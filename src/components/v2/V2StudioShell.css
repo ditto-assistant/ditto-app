@@ -240,6 +240,15 @@
   font-weight: 600;
   color: var(--v2-muted);
 }
+.v2-studio-chat-date {
+  margin: 14px 10px 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--v2-muted);
+}
+.v2-studio-group-label + .v2-studio-chat-date {
+  margin-top: 0;
+}
 .v2-studio-recent-row {
   display: flex;
   align-items: center;

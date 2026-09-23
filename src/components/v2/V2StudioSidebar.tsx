@@ -21,10 +21,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
+import { groupStudioChatsByRecency, sortStudioChats } from "./v2StudioChatOrder"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
@@ -222,21 +227,59 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
+  const t = useT()
+  const preferences = useV2ChatsSidebarPrefs()
+  const sort = () =>
+    preferences.sort() === "priority" ? "priority" : "updated"
   const rows = createMemo(() =>
-    threads
-      .sessions()
-      .filter(
-        (session) =>
-          session.status !== "archived" && session.status !== "deleted"
-      )
+    sortStudioChats(
+      [
+        ...threads.sessions(),
+        ...(sort() === "priority" ? threads.unreadSessions() : []),
+      ],
+      {
+        sort: "updated",
+        activityAt: threads.threadActivityAt,
+        isUnread: threads.isThreadUnread,
+      }
+    )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
   const recent = createMemo(() =>
-    rows().filter((session) => !session.pinned && !session.metadata?.provider)
+    sortStudioChats(
+      rows().filter((session) => !session.pinned),
+      {
+        sort: sort(),
+        activityAt: threads.threadActivityAt,
+        isUnread: threads.isThreadUnread,
+      }
+    )
   )
-  const connected = createMemo(() =>
-    rows().filter((session) => !session.pinned && !!session.metadata?.provider)
-  )
+  // Headings share one keyed list: becoming read or crossing a date boundary
+  // must not recreate a conversation's button and discard keyboard focus.
+  const headings = createMemo(() => {
+    const labels = {
+      today: t(msg("Today")),
+      yesterday: t(msg("Yesterday")),
+      "previous-7-days": t(msg("Previous 7 days")),
+      older: t(msg("Older")),
+    }
+    const byId = new Map<string, string>()
+    const unread =
+      sort() === "priority" ? recent().filter(threads.isThreadUnread) : []
+    if (unread.length) byId.set(unread[0].id, t(msg("Unread")))
+    const datedRows =
+      sort() === "priority"
+        ? recent().filter((session) => !threads.isThreadUnread(session))
+        : recent()
+    for (const group of groupStudioChatsByRecency(datedRows, {
+      activityAt: threads.threadActivityAt,
+    })) {
+      if (group.sessions.length)
+        byId.set(group.sessions[0].id, labels[group.id])
+    }
+    return byId
+  })
   const connectorLabels = createMemo(() =>
     disambiguateConnectorTitles(
       rows().filter((session) => session.type === "external")
@@ -259,6 +302,21 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         <V2Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuRadioGroup
+          value={sort()}
+          aria-label={t(msg("Sort chats"))}
+          onChange={(value) =>
+            preferences.setSort(value === "priority" ? "priority" : "updated")
+          }
+        >
+          <DropdownMenuRadioItem value="updated">
+            <T>Latest activity</T>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="priority">
+            <T>Unread first</T>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
             surfaces.openChatDirectory()
@@ -291,74 +349,104 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     rows: Session[]
     pinned?: boolean
     options?: boolean
-  }) => (
-    <Show when={group.rows.length > 0}>
-      <section class="v2-studio-chat-group" aria-label={group.label}>
-        <div class="v2-studio-group-label">
-          <span>{group.label}</span>
-          <span class="v2-studio-group-actions">
-            <Show when={group.pinned}>
-              <V2Icon name="pin" size={12} />
-            </Show>
-            <Show when={group.options}>
-              <ChatOptions />
-            </Show>
-          </span>
-        </div>
-        <Key each={group.rows} by="id">
-          {(session) => (
-            <div
-              class="v2-studio-recent-row"
-              classList={{
-                "is-selected":
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id,
-              }}
-            >
-              <button
-                type="button"
-                class="v2-studio-recent"
-                data-chat-thread-id={session().id}
-                title={title(session())}
-                aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
-                aria-current={
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id
-                    ? "page"
-                    : undefined
-                }
-                onClick={() => open(session())}
-              >
-                <Show
-                  when={session().metadata?.provider}
-                  fallback={<V2Icon name="chat" size={15} />}
+    headings?: Map<string, string>
+  }) => {
+    let section: HTMLElement | undefined
+    const keyedRows = createMemo(() => {
+      const next = group.rows
+      const focused = document.activeElement
+      // Keyed rows retain identity, but Chromium blurs a focused node when
+      // reconciliation moves it. Restore only that lost focus, without
+      // scrolling or overriding focus deliberately moved to another control.
+      if (focused instanceof HTMLElement && section?.contains(focused)) {
+        queueMicrotask(() => {
+          if (focused.isConnected && document.activeElement === document.body) {
+            focused.focus({ preventScroll: true })
+          }
+        })
+      }
+      return next
+    })
+    return (
+      <Show when={keyedRows().length > 0}>
+        <section
+          ref={(element) => {
+            section = element
+          }}
+          class="v2-studio-chat-group"
+          aria-label={group.label}
+        >
+          <div class="v2-studio-group-label">
+            <span>{group.label}</span>
+            <span class="v2-studio-group-actions">
+              <Show when={group.pinned}>
+                <V2Icon name="pin" size={12} />
+              </Show>
+              <Show when={group.options}>
+                <ChatOptions />
+              </Show>
+            </span>
+          </div>
+          <Key each={keyedRows()} by="id">
+            {(session) => (
+              <>
+                <Show when={group.headings?.get(session().id)}>
+                  {(label) => <h3 class="v2-studio-chat-date">{label()}</h3>}
+                </Show>
+                <div
+                  class="v2-studio-recent-row"
+                  classList={{
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id,
+                  }}
                 >
-                  <ConnectorLogo
-                    provider={session().metadata?.provider}
-                    logoKey={session().metadata?.logoKey}
-                    size={17}
-                  />
-                </Show>
-                <span>
-                  <V2ThreadTitle
-                    threadId={session().id}
+                  <button
+                    type="button"
+                    class="v2-studio-recent"
+                    data-chat-thread-id={session().id}
                     title={title(session())}
-                    streaming={isThreadStreaming(session().id)}
-                  />
-                </span>
-                <Show when={threads.isThreadUnread(session())}>
-                  <i class="v2-studio-unread">
-                    <span class="sr-only">Unread</span>
-                  </i>
-                </Show>
-              </button>
-              <V2ThreadRowMenu session={session()} />
-            </div>
-          )}
-        </Key>
-      </section>
-    </Show>
-  )
+                    aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
+                    aria-current={
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id
+                        ? "page"
+                        : undefined
+                    }
+                    onClick={() => open(session())}
+                  >
+                    <Show
+                      when={session().metadata?.provider}
+                      fallback={<V2Icon name="chat" size={15} />}
+                    >
+                      <ConnectorLogo
+                        provider={session().metadata?.provider}
+                        logoKey={session().metadata?.logoKey}
+                        size={17}
+                      />
+                    </Show>
+                    <span>
+                      <V2ThreadTitle
+                        threadId={session().id}
+                        title={title(session())}
+                        streaming={isThreadStreaming(session().id)}
+                      />
+                    </span>
+                    <Show when={threads.isThreadUnread(session())}>
+                      <i class="v2-studio-unread">
+                        <span class="sr-only">Unread</span>
+                      </i>
+                    </Show>
+                  </button>
+                  <V2ThreadRowMenu session={session()} />
+                </div>
+              </>
+            )}
+          </Key>
+        </section>
+      </Show>
+    )
+  }
   return (
     <>
       <Show when={!rows().length}>
@@ -392,18 +480,36 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           quiet
         />
       </Show>
-      <Group label="Recent chats" rows={recent()} options={!pinned().length} />
       <Group
-        label="Connected conversations"
-        rows={connected()}
-        options={!pinned().length && !recent().length}
+        label={
+          sort() === "priority"
+            ? t(msg("Unread first"))
+            : t(msg("Latest activity"))
+        }
+        rows={recent()}
+        headings={headings()}
+        options={!pinned().length}
       />
+      <Show when={sort() === "priority"}>
+        <InfiniteListSentinel
+          hasMore={threads.hasUnreadNextPage}
+          isFetching={threads.isFetchingUnread}
+          isError={threads.isUnreadError}
+          fetchNext={() =>
+            void (threads.isUnreadError()
+              ? threads.refetchUnreadThreads()
+              : threads.fetchNextUnreadPage())
+          }
+          label="unread chats"
+          quiet={!threads.isUnreadError()}
+        />
+      </Show>
       <InfiniteListSentinel
         hasMore={threads.hasNextPage}
         isFetching={threads.isFetchingNextPage}
         isError={threads.isError}
         fetchNext={() => void threads.fetchNextPage()}
-        label="older chats"
+        label="chats"
         quiet
       />
     </>

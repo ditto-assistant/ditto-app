@@ -9,6 +9,10 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import type {
+  ChatSidebarList,
+  ChatSidebarSelectedItem,
+} from "@/api/chatSidebar"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -227,6 +231,71 @@ function deferSelectedItems(sessionId: string) {
 }
 
 describe("ThreadProvider", () => {
+  it("exposes unread failures and explicit recovery without discarding loaded unread rows", async () => {
+    const defaultFetch =
+      threadMocks.fetchDittoAPIOrThrow.getMockImplementation()!
+    const requests: {
+      resolve: (value: unknown) => void
+      reject: (error: Error) => void
+    }[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation((urlFactory) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      if (!url.includes("/unread")) return defaultFetch(urlFactory)
+      return new Promise((resolve, reject) => {
+        requests.push({ resolve, reject })
+      })
+    })
+    const threads = renderThreadProvider()
+    await waitFor(() => expect(requests).toHaveLength(1))
+    expect(threads().isFetchingUnread()).toBe(true)
+    expect(threads().isFetchingUnreadNextPage()).toBe(false)
+    requests[0].reject(new Error("Unread metadata unavailable"))
+    await waitFor(() => expect(threads().isUnreadError()).toBe(true))
+    expect(threads().isFetchingUnread()).toBe(false)
+    expect(threads().isError()).toBe(false)
+    expect(threads().unreadSessions()).toEqual([])
+
+    const row = { ...makeSession("unread-only"), unread: true }
+    const firstPage = sidebarUnreadResponse([row], "older-unread")
+    const retry = threads().refetchUnreadThreads()
+    await waitFor(() => expect(requests).toHaveLength(2))
+    expect(threads().isFetchingUnread()).toBe(true)
+    requests[1].resolve(firstPage)
+    await retry
+    await waitFor(() => expect(threads().isUnreadError()).toBe(false))
+    expect(threads().unreadSessions()).toEqual([row])
+    expect(threads().hasUnreadNextPage()).toBe(true)
+
+    const nextPage = threads().fetchNextUnreadPage()
+    await waitFor(() => {
+      expect(requests).toHaveLength(3)
+      expect(threads().isFetchingUnread()).toBe(true)
+      expect(threads().isFetchingUnreadNextPage()).toBe(true)
+    })
+    requests[2].reject(new Error("Unread next page unavailable"))
+    await nextPage
+    await waitFor(() => expect(threads().isUnreadError()).toBe(true))
+    expect(threads().unreadSessions()).toEqual([row])
+    expect(threads().hasUnreadNextPage()).toBe(true)
+    expect(threads().isFetchingUnread()).toBe(false)
+
+    const recover = threads().refetchUnreadThreads()
+    await waitFor(() => {
+      expect(requests).toHaveLength(4)
+      expect(threads().isFetchingUnread()).toBe(true)
+      expect(threads().isFetchingUnreadNextPage()).toBe(false)
+    })
+    expect(threads().unreadSessions()).toEqual([row])
+    requests[3].resolve(firstPage)
+    await recover
+    await waitFor(() => expect(threads().isUnreadError()).toBe(false))
+    expect(threads().isFetchingUnread()).toBe(false)
+    expect(threads().unreadSessions()).toEqual([row])
+  })
+
   it("loads only selected metadata until Recents is explicitly enabled, then disables the global lanes again", async () => {
     const [directoryOnly, setDirectoryOnly] = createSignal(true)
     const threads = renderThreadProvider(directoryOnly)
@@ -292,12 +361,81 @@ describe("ThreadProvider", () => {
     }
   })
 
-  it("publishes a successful rename to registered, selected and loaded scoped metadata without Recents", async () => {
+  it("publishes message activity to every loaded copy without changing read state or scope", () => {
+    const row: Session = {
+      ...makeSession("message-target"),
+      lastActivityAt: "2026-07-02T00:00:00.000Z",
+      unread: true,
+      unreadMessages: 3,
+      readToken: "existing-read-frontier",
+    }
+    const keys = ["recent", "pinned", "search", "app-scoped"].map((lane) => [
+      "sessions",
+      "",
+      "user-1",
+      lane,
+      "",
+    ])
+    const otherScopeKey = ["sessions", "other-space", "user-1", "recent", ""]
+    const otherUserKey = ["sessions", "", "other-user", "recent", ""]
+    const selectedKey = ["sessions", "", "user-1", "selected", row.id]
+    const lane = {
+      pages: [sidebarListResponse([row], "next", { pinnedItems: [row] })],
+      pageParams: [""],
+    }
+    for (const key of [...keys, otherScopeKey, otherUserKey])
+      queryClient.setQueryData(key, lane)
+    queryClient.setQueryData(selectedKey, { item: row, agents: [] })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    const earliest = Date.now()
+
+    threads().touchSession(row.id)
+
+    const selected =
+      queryClient.getQueryData<ChatSidebarSelectedItem>(selectedKey)!.item
+    expect(Date.parse(selected.lastActivityAt!)).toBeGreaterThanOrEqual(
+      earliest
+    )
+    expect(Date.parse(selected.lastActivityAt!)).toBeLessThanOrEqual(Date.now())
+    expect(selected).toEqual({
+      ...row,
+      updatedAt: selected.lastActivityAt,
+      lastActivityAt: selected.lastActivityAt,
+    })
+    expect(threads().threadActivityAt(row.id)).toBe(selected.lastActivityAt)
+    for (const key of keys) {
+      expect(
+        queryClient.getQueryData<{ pages: ChatSidebarList[] }>(key)
+      ).toEqual({
+        ...lane,
+        pages: [
+          sidebarListResponse([selected], "next", { pinnedItems: [selected] }),
+        ],
+      })
+      queryClient.removeQueries({ queryKey: key, exact: true })
+    }
+    queryClient.removeQueries({ queryKey: selectedKey, exact: true })
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === row.id)
+    ).toEqual(selected)
+    expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
+    expect(queryClient.getQueryData(otherUserKey)).toEqual(lane)
+    expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("publishes a successful rename without changing message activity or read state", async () => {
     const row = {
       ...makeSession("child"),
       title: "New Thread",
       agentId: "planner",
       threadKind: "normal" as const,
+      lastActivityAt: "2026-07-02T00:00:00.000Z",
+      unread: true,
+      unreadMessages: 3,
+      readToken: "existing-read-frontier",
     }
     const selectedKey = ["sessions", "", "user-1", "selected", row.id]
     const scopedKey = [

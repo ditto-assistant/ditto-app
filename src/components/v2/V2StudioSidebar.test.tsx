@@ -41,6 +41,9 @@ vi.mock("./usePinnedFolders", () => ({
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => <span aria-hidden="true">Connector</span>,
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -52,10 +55,15 @@ const mocks = vi.hoisted(() => ({
   openTemporaryChats: vi.fn(),
   search: vi.fn(),
   refetchThreads: vi.fn(),
+  refetchUnreadThreads: vi.fn(),
   rows: (() => []) as () => Session[],
   surface: "chat",
   pending: false,
   error: false,
+  unreadError: false,
+  chatSort: (() => "updated") as () => "updated" | "priority" | "manual",
+  setChatSort: (() => {}) as (value: "updated" | "priority" | "manual") => void,
+  manualOrder: [] as string[],
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.surface,
@@ -85,8 +93,23 @@ vi.mock("@/hooks/useThreads", () => ({
     refetchThreads: mocks.refetchThreads,
     hasNextPage: () => false,
     hasPinnedNextPage: () => false,
+    hasUnreadNextPage: () => mocks.unreadError,
+    isUnreadError: () => mocks.unreadError,
+    isFetchingUnread: () => false,
     isFetchingNextPage: () => false,
     isFetchingPinnedNextPage: () => false,
+    isFetchingUnreadNextPage: () => false,
+    fetchNextUnreadPage: vi.fn(),
+    refetchUnreadThreads: mocks.refetchUnreadThreads,
+    unreadSessions: () => mocks.rows().filter((row) => row.id === "connected"),
+    threadActivityAt: (row: Session) => row.lastActivityAt,
+  }),
+}))
+vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
+  useV2ChatsSidebarPrefs: () => ({
+    sort: mocks.chatSort,
+    setSort: mocks.setChatSort,
+    manualOrder: () => mocks.manualOrder,
   }),
 }))
 vi.mock("@/hooks/useTemporaryChatsStore", () => ({
@@ -118,10 +141,21 @@ beforeEach(() => {
   resetTemporaryChatsForTests()
   mocks.pending = false
   mocks.error = false
+  mocks.unreadError = false
+  const [chatSort, setChatSort] = createSignal<
+    "updated" | "priority" | "manual"
+  >("updated")
+  mocks.chatSort = chatSort
+  mocks.setChatSort = setChatSort
+  mocks.manualOrder = []
   mocks.rows = () => [
-    session("pinned", { pinned: true }),
-    session("recent"),
-    session("connected", { type: "external", metadata: { provider: "slack" } }),
+    session("pinned", { pinned: true, lastActivityAt: "2026-09-21T12:00:00Z" }),
+    session("recent", { lastActivityAt: "2026-09-21T11:00:00Z" }),
+    session("connected", {
+      type: "external",
+      metadata: { provider: "slack" },
+      lastActivityAt: "2026-09-21T10:00:00Z",
+    }),
     session("archived", { status: "archived" }),
   ]
 })
@@ -131,7 +165,7 @@ afterEach(() => {
 })
 
 describe("Studio sidebar live navigation", () => {
-  it("groups real sessions and routes every chat to its actual ID", async () => {
+  it("keeps pins separate, shows connected chats in activity history, and routes to their actual IDs", async () => {
     const navigate = vi.fn()
     render(() => <V2StudioSidebar onNavigate={navigate} />)
     expect(
@@ -141,19 +175,81 @@ describe("Studio sidebar live navigation", () => {
       )
     ).toHaveAttribute("aria-current", "page")
     expect(
-      within(screen.getByRole("region", { name: "Recent chats" })).getByRole(
+      within(screen.getByRole("region", { name: "Latest activity" })).getByRole(
         "button",
         { name: "recent" }
       )
     ).toBeVisible()
     const connected = within(
-      screen.getByRole("region", { name: "Connected conversations" })
+      screen.getByRole("region", { name: "Latest activity" })
     ).getByRole("button", { name: /connected on slack, unread$/ })
     expect(connected).toHaveTextContent("Unread")
+    expect(
+      screen.queryByRole("region", { name: "Connected conversations" })
+    ).toBeNull()
     expect(screen.queryByRole("button", { name: "archived" })).toBeNull()
     await fireEvent.click(connected)
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
+  })
+  it("sorts chat history by activity and lets unread-first reorder it", async () => {
+    const now = Date.now()
+    const [rows, setRows] = createSignal([
+      session("read-new", {
+        updatedAt: new Date(now).toISOString(),
+        lastActivityAt: new Date(now - 60_000).toISOString(),
+      }),
+      session("connected", {
+        type: "external",
+        metadata: { provider: "slack" },
+        updatedAt: new Date(now - 60_000).toISOString(),
+        lastActivityAt: new Date(now - 120_000).toISOString(),
+      }),
+      session("read-old", {
+        updatedAt: new Date(now - 120_000).toISOString(),
+        lastActivityAt: new Date(now - 180_000).toISOString(),
+      }),
+    ])
+    mocks.rows = rows
+    render(() => <V2StudioSidebar />)
+
+    const activity = screen.getByRole("region", { name: "Latest activity" })
+    const ids = () =>
+      within(activity)
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("data-chat-thread-id"))
+        .map((button) => button.getAttribute("data-chat-thread-id"))
+    expect(ids()).toEqual(["read-new", "connected", "read-old"])
+
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Chat navigation options" }),
+      { pointerType: "mouse", button: 0 }
+    )
+    await fireEvent.keyDown(
+      await screen.findByRole("menuitemradio", { name: "Unread first" }),
+      { key: "Enter" }
+    )
+    expect(mocks.chatSort()).toBe("priority")
+    const unreadFirst = await screen.findByRole("region", {
+      name: "Unread first",
+    })
+    expect(
+      within(unreadFirst)
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("data-chat-thread-id"))
+        .map((button) => button.getAttribute("data-chat-thread-id"))
+    ).toEqual(["connected", "read-new", "read-old"])
+
+    setRows(rows().map((row) => ({ ...row })))
+    expect(
+      within(screen.getByRole("region", { name: "Unread first" })).getByRole(
+        "button",
+        { name: /connected on slack, unread/ }
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("region", { name: "Connected conversations" })
+    ).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)
@@ -205,10 +301,10 @@ describe("Studio sidebar live navigation", () => {
       expect(
         screen.getByRole("navigation", { name: "Primary navigation" })
       ).toBeVisible()
-      expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
       expect(
-        screen.queryByRole("region", { name: "Connected conversations" })
+        screen.queryByRole("region", { name: "Latest activity" })
       ).toBeNull()
+      expect(screen.queryByRole("region", { name: "Unread first" })).toBeNull()
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
@@ -219,7 +315,11 @@ describe("Studio sidebar live navigation", () => {
     const row = screen.getByRole("button", { name: "recent" })
     row.focus()
     setRows(
-      rows().map((value) => ({ ...value, updatedAt: "2026-09-21T12:01:00Z" }))
+      rows().map((value) =>
+        value.id === "recent"
+          ? { ...value, lastActivityAt: "2026-09-21T11:01:00Z" }
+          : { ...value }
+      )
     )
     expect(screen.getByRole("button", { name: "recent" })).toBe(row)
     expect(row).toHaveFocus()
@@ -254,6 +354,17 @@ describe("Studio sidebar live navigation", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetchThreads).toHaveBeenCalledOnce()
+  })
+  it("retries a failed unread page through its own unread query", async () => {
+    mocks.unreadError = true
+    mocks.setChatSort("priority")
+    render(() => <V2StudioSidebar />)
+    const retry = await screen.findByRole("button", {
+      name: "Retry loading unread chats",
+    })
+    await fireEvent.click(retry)
+    expect(mocks.refetchUnreadThreads).toHaveBeenCalledOnce()
+    expect(mocks.refetchThreads).not.toHaveBeenCalled()
   })
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"

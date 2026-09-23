@@ -2820,6 +2820,177 @@ async function main() {
         },
       },
       {
+        // Refetch newer session metadata while a chat row is focused. The
+        // actual activity timestamp should beat bookkeeping updatedAt, move
+        // the row across its date heading, and preserve the keyed DOM node.
+        id: "v2-studio-chat-activity-reorder-preserves-focus",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          const targetId = "sim-activity-focus-target"
+          const anchorId = "sim-activity-focus-anchor"
+          const matcher = /\/chat-sidebar\?.*limit=50(?:&|$)/
+          const payload = (targetActivity: string) => ({
+            items: [
+              {
+                id: targetId,
+                type: "external",
+                title: "Activity focus target",
+                status: "active",
+                pinned: false,
+                metadata: { provider: "slack" },
+                createdAt: "2026-09-01T12:00:00.000Z",
+                // Intentionally newer bookkeeping time than the anchor.
+                updatedAt: new Date(Date.now() - 60_000).toISOString(),
+                lastActivityAt: targetActivity,
+              },
+              {
+                id: anchorId,
+                type: "chat",
+                title: "Activity anchor chat",
+                status: "active",
+                pinned: false,
+                metadata: null,
+                createdAt: "2026-09-01T12:00:00.000Z",
+                updatedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+                lastActivityAt: new Date(
+                  Date.now() - 2 * 86_400_000
+                ).toISOString(),
+              },
+            ],
+            agents: [],
+            nextCursor: "",
+            pinned: { items: [], nextCursor: "", total: 0, returned: 0 },
+          })
+
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-agent-ops-main")
+          )
+          const setRecentPayload = async (targetActivity: string) => {
+            await page.evaluate(
+              async ({ matcherSource, body }) => {
+                window.__dittoSimulator!.setEndpointOverride(
+                  new RegExp(matcherSource),
+                  { method: "GET", status: 200, body }
+                )
+                await window.__dittoSimulator!.refetchChatSidebar()
+              },
+              {
+                matcherSource: matcher.source,
+                targetActivity,
+                body: payload(targetActivity),
+              }
+            )
+          }
+          await setRecentPayload(
+            new Date(Date.now() - 8 * 86_400_000).toISOString()
+          )
+
+          const target = page.locator(
+            `.v2-studio-recent[data-chat-thread-id="${targetId}"]`
+          )
+          const anchor = page.locator(
+            `.v2-studio-recent[data-chat-thread-id="${anchorId}"]`
+          )
+          await target.waitFor({ state: "visible", timeout: 15_000 })
+          await anchor.waitFor({ state: "visible", timeout: 15_000 })
+          await page.waitForFunction(
+            ({ targetId, anchorId }) => {
+              const targetRow = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${targetId}"]`
+              )
+              const anchorRow = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${anchorId}"]`
+              )
+              const row = targetRow?.closest(".v2-studio-recent-row")
+              const heading = row?.previousElementSibling?.matches(
+                ".v2-studio-chat-date"
+              )
+                ? row.previousElementSibling
+                : null
+              return (
+                !!targetRow &&
+                !!anchorRow &&
+                !!heading &&
+                heading.textContent?.trim() === "Older" &&
+                targetRow.compareDocumentPosition(anchorRow) &
+                  Node.DOCUMENT_POSITION_PRECEDING
+              )
+            },
+            { targetId, anchorId }
+          )
+
+          await target.focus()
+          const focusedNode = await target.elementHandle()
+          if (!focusedNode) throw new Error("Focused activity row disappeared")
+          await setRecentPayload(new Date().toISOString())
+          await page.waitForFunction(
+            ({ targetId, anchorId }) => {
+              const targetRow = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${targetId}"]`
+              )
+              const anchorRow = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${anchorId}"]`
+              )
+              const row = targetRow?.closest(".v2-studio-recent-row")
+              const heading = row?.previousElementSibling?.matches(
+                ".v2-studio-chat-date"
+              )
+                ? row.previousElementSibling
+                : null
+              return (
+                !!targetRow &&
+                !!anchorRow &&
+                heading?.textContent?.trim() === "Today" &&
+                targetRow.compareDocumentPosition(anchorRow) &
+                  Node.DOCUMENT_POSITION_FOLLOWING
+              )
+            },
+            { targetId, anchorId }
+          )
+          await page.waitForTimeout(100)
+          const metrics = await page.evaluate(
+            ({ target, targetId, anchorId }) => {
+              const current = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${targetId}"]`
+              )
+              const anchor = document.querySelector<HTMLElement>(
+                `.v2-studio-recent[data-chat-thread-id="${anchorId}"]`
+              )
+              const row = target.closest(".v2-studio-recent-row")
+              const heading = row?.previousElementSibling?.matches(
+                ".v2-studio-chat-date"
+              )
+                ? row.previousElementSibling
+                : null
+              return {
+                sameNode: current === target,
+                connected: target.isConnected,
+                focused: document.activeElement === target,
+                order: [
+                  current?.getAttribute("data-chat-thread-id"),
+                  anchor?.getAttribute("data-chat-thread-id"),
+                ],
+                dateHeading: heading?.textContent?.trim() ?? null,
+              }
+            },
+            { target: focusedNode, targetId, anchorId }
+          )
+          if (
+            !metrics.sameNode ||
+            !metrics.connected ||
+            !metrics.focused ||
+            metrics.order[0] !== targetId ||
+            metrics.order[1] !== anchorId ||
+            metrics.dateHeading !== "Today"
+          ) {
+            throw new Error(
+              `activity reorder replaced the focused chat row: ${JSON.stringify(metrics)}`
+            )
+          }
+          return metrics
+        },
+      },
+      {
         id: "v2-desktop-dm-sidebar-scroll",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }

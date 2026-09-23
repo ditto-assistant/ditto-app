@@ -126,6 +126,11 @@ interface ThreadContextType {
   sidebarCounts: Accessor<ChatSidebarCounts | null>
   /** Bounded unread metadata rows. */
   unreadSessions: Accessor<Session[]>
+  /** Initial, background, or next-page unread metadata request. */
+  isFetchingUnread: Accessor<boolean>
+  /** Unread metadata failed; retained rows can still be rendered. */
+  isUnreadError: Accessor<boolean>
+  refetchUnreadThreads: () => Promise<unknown>
   isFetchingUnreadNextPage: Accessor<boolean>
   hasUnreadNextPage: Accessor<boolean>
   fetchNextUnreadPage: () => Promise<unknown>
@@ -183,7 +188,7 @@ interface ThreadContextType {
     params: UpdateSessionParams
   ) => Promise<void>
   deleteThread: (sessionId: string) => Promise<void>
-  /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
+  /** Optimistically record message activity, preserving metadata/read state. */
   touchSession: (sessionId: string) => void
 }
 
@@ -505,7 +510,11 @@ export function ThreadProvider(props: {
   const touchSession = (sessionId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    patchSidebarSession(sessionId, { updatedAt: new Date().toISOString() })
+    const activityAt = new Date().toISOString()
+    patchSidebarSession(sessionId, {
+      updatedAt: activityAt,
+      lastActivityAt: activityAt,
+    })
   }
 
   function cachedSessionById(id: string): Session | null {
@@ -1046,6 +1055,9 @@ export function ThreadProvider(props: {
         fetchNextPinnedPage: () => pinnedQuery.fetchNextPage(),
         sidebarCounts,
         unreadSessions,
+        isFetchingUnread: () => unreadQuery.isFetching,
+        isUnreadError: () => unreadQuery.isError,
+        refetchUnreadThreads: () => unreadQuery.refetch(),
         isFetchingUnreadNextPage: () => !!unreadQuery.isFetchingNextPage,
         hasUnreadNextPage: () => !!unreadQuery.hasNextPage,
         fetchNextUnreadPage: () => unreadQuery.fetchNextPage(),
