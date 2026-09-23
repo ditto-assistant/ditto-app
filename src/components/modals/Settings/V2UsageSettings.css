@@ -9,6 +9,61 @@
   line-height: 1.2;
   white-space: nowrap;
 }
+.v2-usage-tabs-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border);
+}
+.v2-usage-tabs {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  gap: 4px;
+}
+.v2-usage-tabs > button {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.v2-usage-tabs > button:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.v2-usage-tabs > button[data-selected] {
+  color: var(--foreground);
+  border-bottom-color: var(--primary);
+}
+.v2-usage-tabs > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.v2-usage-panel {
+  min-width: 0;
+  padding-top: 20px;
+}
+.v2-usage-panel:not([data-selected]) {
+  display: none;
+}
+.v2-usage-provider-intro {
+  max-width: 70ch;
+  margin-bottom: 16px;
+}
+.v2-receipts-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+.v2-receipts-pagination > button {
+  min-height: 44px;
+}
 
 .v2-api-keys-settings {
   container: usage-providers / inline-size;
@@ -96,6 +151,14 @@
   }
 }
 @media (max-width: 600px) {
+  .v2-usage-tabs {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .v2-usage-tabs > button {
+    flex: 1 1 calc(50% - 4px);
+    white-space: normal;
+  }
   .v2-usage-provider-layout {
     padding-inline: 0;
   }

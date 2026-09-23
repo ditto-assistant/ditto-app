@@ -35,6 +35,7 @@ const LEG_FILTERS: { id: ReceiptLeg; label: string }[] = [
   { id: "byok", label: msg("Your own keys") },
   { id: "covered", label: msg("Covered") },
 ]
+const PAGE_SIZE = 10
 
 /**
  * Where the credits went: every receipt on this account by billing leg
@@ -47,9 +48,16 @@ const ReceiptsSection: Component = () => {
   const { user } = useAuth()
   const [leg, setLeg] = createSignal<ReceiptLeg>("")
   const [app, setApp] = createSignal("")
+  const [page, setPage] = createSignal(0)
   const query = useDittoQuery({
-    queryKey: () => ["me-receipts", leg(), app()],
-    url: () => receiptsPath({ leg: leg(), app: app() }),
+    queryKey: () => ["me-receipts", leg(), app(), page()],
+    url: () =>
+      receiptsPath({
+        leg: leg(),
+        app: app(),
+        limit: PAGE_SIZE + 1,
+        offset: page() * PAGE_SIZE,
+      }),
     schema: ReceiptsResponseSchema,
     staleTime: 30_000,
   })
@@ -62,6 +70,7 @@ const ReceiptsSection: Component = () => {
         setApps([])
         setApp("")
         setLeg("")
+        setPage(0)
       }
     )
   )
@@ -85,6 +94,8 @@ const ReceiptsSection: Component = () => {
     }
     return out
   })
+  const receipts = () => data()?.receipts.slice(0, PAGE_SIZE) ?? []
+  const hasNext = () => (data()?.receipts.length ?? 0) > PAGE_SIZE
 
   return (
     <section class="v2-receipts-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
@@ -111,7 +122,10 @@ const ReceiptsSection: Component = () => {
               size="sm"
               variant={leg() === f.id ? "default" : "outline"}
               aria-pressed={leg() === f.id}
-              onClick={() => setLeg(f.id)}
+              onClick={() => {
+                setPage(0)
+                setLeg(f.id)
+              }}
             >
               {t(f.label)}
             </Button>
@@ -124,7 +138,10 @@ const ReceiptsSection: Component = () => {
           <select
             class="h-11 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
             value={app()}
-            onChange={(e) => setApp(e.currentTarget.value)}
+            onChange={(e) => {
+              setPage(0)
+              setApp(e.currentTarget.value)
+            }}
             aria-label={t(msg("Filter receipts by app"))}
           >
             <option value="">{t(msg("Everything"))}</option>
@@ -170,12 +187,14 @@ const ReceiptsSection: Component = () => {
           />
         </div>
       </Show>
-      <Show when={query.isSuccess && (data()?.receipts.length ?? 0) === 0}>
+      <Show when={query.isSuccess && receipts().length === 0}>
         <p class="mt-3 text-sm text-muted-foreground">
-          <T>No receipts in this window.</T>
+          {page() === 0
+            ? t(msg("No receipts in this window."))
+            : t(msg("No more receipts."))}
         </p>
       </Show>
-      <Show when={query.isSuccess && (data()?.receipts.length ?? 0) > 0}>
+      <Show when={query.isSuccess && receipts().length > 0}>
         <div class="mt-3 overflow-x-auto">
           <table class="v2-receipts-table w-full text-left text-sm">
             <thead class="text-xs text-muted-foreground">
@@ -195,7 +214,7 @@ const ReceiptsSection: Component = () => {
               </tr>
             </thead>
             <tbody>
-              <For each={data()?.receipts}>
+              <For each={receipts()}>
                 {(r) => (
                   <tr class="border-t">
                     <td class="py-1.5 pr-3 whitespace-nowrap text-muted-foreground">
@@ -235,6 +254,30 @@ const ReceiptsSection: Component = () => {
             </tbody>
           </table>
         </div>
+      </Show>
+      <Show when={query.isSuccess && (page() > 0 || hasNext())}>
+        <nav
+          class="v2-receipts-pagination"
+          aria-label={t(msg("Receipt pages"))}
+        >
+          <Button
+            variant="outline"
+            disabled={page() === 0}
+            onClick={() => setPage((current) => Math.max(0, current - 1))}
+          >
+            <T>Previous</T>
+          </Button>
+          <span aria-live="polite">
+            <T>Page</T> {page() + 1}
+          </span>
+          <Button
+            variant="outline"
+            disabled={!hasNext()}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            <T>Next</T>
+          </Button>
+        </nav>
       </Show>
     </section>
   )
