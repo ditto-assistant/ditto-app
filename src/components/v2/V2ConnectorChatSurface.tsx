@@ -86,10 +86,6 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
-  connectorPrivateOutcome,
-  type ConnectorPrivateResult,
-} from "@/lib/connectorPrivateOutcome"
-import {
   useConnectorAutoSync,
   useConnectorConnections,
   useConnectorMessages,
@@ -2083,11 +2079,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * nothing to key a map by from here.
    */
   let revisionAtLastSend: number | null = null
-  let privateDraftAtSend: {
-    sessionID: string
-    scopeKey: string
-    revision: number
-  } | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -2192,7 +2183,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setThreadRetry(null)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
-    privateDraftAtSend = null
     if (fieldRef) fieldRef.style.height = ""
   }
 
@@ -3235,20 +3225,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
-        <Show when={dittoChat.historyError()}>
-          <div class="v2-connector-private-history-error" role="status">
-            <span>
-              {t(msg("Private chat history could not be refreshed."))}
-            </span>
-            <button
-              type="button"
-              class="v2-connector-private-recover"
-              onClick={() => void dittoChat.refreshHistory()}
-            >
-              {t(msg("Retry"))}
-            </button>
-          </div>
-        </Show>
         <ol
           class="connector-transcript v2-connector-chat-stream"
           data-platform={platform()}
@@ -3345,6 +3321,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <Show when={!composer().enabled}>
             <p class="v2-connector-composer-hint" role="status">
               {composer().hint}
+              <Show when={props.session.metadata?.provider}>
+                <button
+                  ref={(element) => {
+                    recoveryTrigger = element
+                  }}
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4"
+                  onClick={() => setRecoveryOpen(true)}
+                >
+                  {t(msg("Manage connection"))}
+                </button>
+              </Show>
             </p>
           </Show>
           <Show when={threadSendDisclosure()}>
