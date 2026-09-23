@@ -3505,10 +3505,16 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
       .getByRole("link", { name: "Chats", exact: true })
       .click()
     await openMobileAppMenu(page)
-    await page
-      .getByRole("dialog", { name: "App menu", exact: true })
-      .locator(`[data-chat-thread-id="${threadId}"]`)
-      .click()
+    const appMenu = page.getByRole("dialog", {
+      name: "App menu",
+      exact: true,
+    })
+    const expandDittoChats = appMenu.getByRole("button", {
+      name: "Expand Ditto chats",
+      exact: true,
+    })
+    if (await expandDittoChats.count()) await expandDittoChats.click()
+    await appMenu.locator(`[data-chat-thread-id="${threadId}"]`).click()
   } else {
     await openAgentChatDirectory(page)
     const contacts = page.getByRole("region", {

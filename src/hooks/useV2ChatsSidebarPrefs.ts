@@ -49,6 +49,12 @@ export const v2ChatsExplicitView = explicitView
  */
 let syncUnsupported = false
 
+/** App grouping is an explicit local view; older profile schemas cannot store it. */
+type SyncedChatsSidebarPrefs = Partial<{
+  organize: Exclude<V2ChatsOrganize, "by-app">
+  sort: V2ChatsSort
+}>
+
 const [manualScope, setManualScope] = createSignal("")
 const [manualOrders, setManualOrders] = createSignal<Record<string, string[]>>(
   {}
@@ -129,28 +135,26 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
     setManualOrders(loadManualOrder(uid, kgID))
   })
 
-  const mutation = useMutation<User, Error, Partial<V2ChatsSidebarPrefs>>(
-    () => ({
-      scope: { id: "v2-chats-sidebar-prefs" },
-      mutationFn: (prefs) => updateUserPreferences({ sidebar: prefs }),
-      onSuccess: (updatedUser) => {
-        const uid = user()?.uid
-        if (!uid) return
-        queryClient.setQueryData<User>(["user", uid], (current) =>
-          mergeUserProfileUpdate(current, updatedUser)
-        )
-      },
-      onError: (error) => {
-        // Deliberately NOT rolling back the local signal. This preference is
-        // cosmetic and already stored on the device; reverting the list a second
-        // after the user chose would read as the menu being broken.
-        syncUnsupported = true
-        console.warn("Chats sidebar preference not synced:", error)
-      },
-    })
-  )
+  const mutation = useMutation<User, Error, SyncedChatsSidebarPrefs>(() => ({
+    scope: { id: "v2-chats-sidebar-prefs" },
+    mutationFn: (prefs) => updateUserPreferences({ sidebar: prefs }),
+    onSuccess: (updatedUser) => {
+      const uid = user()?.uid
+      if (!uid) return
+      queryClient.setQueryData<User>(["user", uid], (current) =>
+        mergeUserProfileUpdate(current, updatedUser)
+      )
+    },
+    onError: (error) => {
+      // Deliberately NOT rolling back the local signal. This preference is
+      // cosmetic and already stored on the device; reverting the list a second
+      // after the user chose would read as the menu being broken.
+      syncUnsupported = true
+      console.warn("Chats sidebar preference not synced:", error)
+    },
+  }))
 
-  const write = (next: Partial<V2ChatsSidebarPrefs>): void => {
+  const write = (next: SyncedChatsSidebarPrefs): void => {
     if (deviceOverride()) {
       const merged = { ...deviceOverride(), ...next }
       setDeviceOverride(merged)

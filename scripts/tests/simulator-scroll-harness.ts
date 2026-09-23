@@ -10,7 +10,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-scroll-harness.ts
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import {
   navigateMobilePrimary,
@@ -728,6 +728,19 @@ async function navigateChatSurfaceRoundTrip(
     .filter({ visible: true })
   await tab.waitFor({ state: "visible", timeout: 15_000 })
   await tab.click()
+}
+
+/** Studio app groups start collapsed; select Recents when testing the flat list. */
+async function selectStudioRecents(page: Page, sidebar: Locator) {
+  await sidebar
+    .getByRole("button", { name: "Chat navigation options", exact: true })
+    .click()
+  const recents = page.getByRole("menuitemradio", {
+    name: "Recents",
+    exact: true,
+  })
+  await recents.click()
+  await recents.waitFor({ state: "hidden" })
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -2261,6 +2274,40 @@ async function main() {
             return state
           }
           const chat = await waitForWidth(373)
+          const appGroups = sidebar.locator(".v2-studio-app-group-toggle")
+          await appGroups.first().waitFor({ state: "visible" })
+          if (
+            (await appGroups.count()) < 2 ||
+            !(await appGroups.evaluateAll((groups) =>
+              groups.every(
+                (group) => group.getAttribute("aria-expanded") === "false"
+              )
+            ))
+          )
+            throw new Error(
+              "Apps must start with at least two collapsed fixture groups"
+            )
+          await appGroups.nth(0).click()
+          await appGroups.nth(1).click()
+          const appGroupState = await sidebar.evaluateHandle((element) =>
+            [
+              ...element.querySelectorAll<HTMLElement>(
+                ".v2-studio-app-group-toggle"
+              ),
+            ]
+              .slice(0, 2)
+              .map((toggle) => {
+                const content = document.getElementById(
+                  toggle.getAttribute("aria-controls")!
+                )!
+                const row = content.querySelector<HTMLButtonElement>(
+                  "button[data-chat-thread-id]"
+                )!
+                if (!row)
+                  throw new Error("Expanded app group has no fixture chat")
+                return { toggle, content, row }
+              })
+          )
           const textarea = page.getByTestId("chat-composer-textarea")
           const draft = "Keep this draft while the navigation becomes compact"
           await textarea.fill(draft)
@@ -2296,6 +2343,16 @@ async function main() {
                   )
                   .first()
                   .waitFor({ state: "visible" })
+                await sidebar
+                  .getByRole("tab", { name: "Appearance", exact: true })
+                  .click()
+                await page
+                  .locator(
+                    '.settings-surface-scroll[data-settings-tab="preferences"]'
+                  )
+                  .waitFor({ state: "visible" })
+                if (await appGroups.filter({ visible: true }).count())
+                  throw new Error("Settings left the Apps chat groups visible")
               } else {
                 await navigateChatSurfaceRoundTrip(page, "away")
                 await page
@@ -2341,7 +2398,29 @@ async function main() {
               assertAnchorPreserved(before, after, 3)
               if ((await textarea.inputValue()) !== draft)
                 throw new Error(`${destination} return lost the draft`)
+              const restoredGroups = await appGroupState.evaluate((groups) =>
+                groups.map(({ toggle, content, row }) => ({
+                  name: toggle.getAttribute("aria-label"),
+                  sameNodes:
+                    toggle.isConnected &&
+                    document.getElementById(content.id) === content &&
+                    content.contains(row),
+                  expanded: toggle.getAttribute("aria-expanded") === "true",
+                  rowVisible:
+                    row.getClientRects().length > 0 && !content.hidden,
+                }))
+              )
+              if (
+                restoredGroups.some(
+                  (group) =>
+                    !group.sameNodes || !group.expanded || !group.rowVisible
+                )
+              )
+                throw new Error(
+                  `${destination} return reset Apps groups: ${JSON.stringify(restoredGroups)}`
+                )
               visits.push({
+                restoredAppGroups: restoredGroups,
                 destination,
                 compactWidth: compact.width,
                 railWidth: rail.width,
@@ -2367,6 +2446,7 @@ async function main() {
           } finally {
             await identity.evaluate((probe) => probe.observer.disconnect())
             await identity.dispose()
+            await appGroupState.dispose()
             await page.evaluate(() =>
               localStorage.removeItem("ditto.v2.desktopSidebarWidth")
             )
@@ -3114,39 +3194,52 @@ async function main() {
         },
       },
       {
-        // Chat navigation now opens the all-chats directory on demand. Verify
-        // both directory filters remain reachable from the attached menu.
+        // Studio keeps Apps / Recents in the chat menu; All chats opens Chats home.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
           await page.evaluate(() =>
             window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
-          const options = page.getByRole("button", {
+          const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
+          const options = sidebar.getByRole("button", {
             name: "Chat navigation options",
             exact: true,
           })
-          await options.first().waitFor({ state: "visible", timeout: 15_000 })
-          await options.first().click()
-          const allChats = page.getByRole("menuitem", {
-            name: "All chats",
+          await options.waitFor({ state: "visible", timeout: 15_000 })
+          await options.click()
+          const apps = page.getByRole("menuitemradio", {
+            name: "Apps",
             exact: true,
           })
-          await allChats.waitFor({ state: "visible", timeout: 15_000 })
-          await allChats.click()
-          const contacts = page.getByRole("region", {
-            name: "Dittos and chats",
-            exact: true,
-          })
-          await contacts
-            .getByRole("button", { name: /^Filter chats:/ })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          await selectChatFilter(page, contacts, "Recents")
-          await contacts
-            .getByRole("button", { name: "Filter chats: Recents", exact: true })
+          if ((await apps.getAttribute("aria-checked")) !== "true")
+            throw new Error("Apps is not the default chat menu selection")
+          await page
+            .getByRole("menuitemradio", { name: "Recents", exact: true })
+            .click()
+          await sidebar
+            .getByRole("region", { name: "Recent chats", exact: true })
             .waitFor({ state: "visible" })
-          await selectChatFilter(page, contacts, "Dittos")
-          return { allChatsMenu: true, filterChoices: ["Recents", "Dittos"] }
+          await options.click()
+          await apps.click()
+          await sidebar
+            .locator(".v2-studio-app-group-toggle")
+            .first()
+            .waitFor({ state: "visible" })
+          if (
+            await sidebar
+              .getByRole("region", { name: "Recent chats", exact: true })
+              .count()
+          )
+            throw new Error("Apps did not replace the flat Recents view")
+          await options.click()
+          await page
+            .getByRole("menuitem", { name: "All chats", exact: true })
+            .click()
+          await page
+            .getByRole("region", { name: "Chats home", exact: true })
+            .waitFor({ state: "visible" })
+          return { allChatsMenu: true, filterChoices: ["Recents", "Apps"] }
         },
       },
       {
@@ -8737,6 +8830,7 @@ async function main() {
           })
           const sidebar = menu.locator(".v2-studio-sidebar-scroll")
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
+          await selectStudioRecents(page, sidebar)
           const recent = sidebar.getByRole("region", {
             name: "Recent chats",
             exact: true,
@@ -9353,6 +9447,14 @@ async function main() {
                 "mobile Studio recent-chat list is not present on desktop",
             }
           }
+          // Start in a different chat so selecting the recent row below
+          // exercises a real thread switch, not a same-ID reselection.
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached" })
           await setScrollFraction(page, 0.35)
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
@@ -9382,6 +9484,7 @@ async function main() {
               .click()
             await menu.waitFor({ state: "detached", timeout: 15_000 })
             await openMobileAppMenu(page)
+            await selectStudioRecents(page, menu)
             const recent = page
               .locator("#v2-mobile-sidebar")
               .getByRole("region", { name: "Recent chats", exact: true })
