@@ -190,11 +190,10 @@ describe("Studio sidebar live navigation", () => {
         { name: "recent" }
       )
     ).toBeVisible()
+    const slack = screen.getByRole("region", { name: "Slack" })
     expect(
-      within(screen.getByRole("region", { name: "Slack" })).getAllByRole(
-        "button"
-      )
-    ).toHaveLength(4)
+      within(slack).getByRole("button", { name: "slack-one on slack" })
+    ).toBeVisible()
     expect(
       within(screen.getByRole("region", { name: "Telegram" })).getByRole(
         "button",
@@ -206,6 +205,28 @@ describe("Studio sidebar live navigation", () => {
       "true"
     )
     expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible()
+
+    const collapseSlack = within(slack).getByRole("button", {
+      name: "Collapse Slack chats",
+    })
+    expect(collapseSlack).toHaveAttribute("aria-expanded", "true")
+    await fireEvent.click(collapseSlack)
+    expect(collapseSlack).toHaveAttribute("aria-expanded", "false")
+    expect(
+      within(slack).queryByRole("button", { name: "slack-one on slack" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Telegram" })).getByRole(
+        "button",
+        { name: /telegram on telegram/ }
+      )
+    ).toBeVisible()
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    )
+    expect(
+      within(slack).getByRole("button", { name: "slack-one on slack" })
+    ).toBeVisible()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)

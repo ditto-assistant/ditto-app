@@ -223,6 +223,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
   const [view, setView] = createSignal<"recent" | "apps">("recent")
+  const [collapsedApps, setCollapsedApps] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -274,6 +277,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     surfaces.openThread(session.id)
     props.onNavigate?.()
   }
+  const toggleAppGroup = (id: string) => {
+    setCollapsedApps((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
   const ChatOptions = () => (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -316,82 +327,120 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     pinned?: boolean
     options?: boolean
     provider?: string
-  }) => (
-    <Show when={group.rows.length > 0}>
-      <section class="v2-studio-chat-group" aria-label={group.label}>
-        <div class="v2-studio-group-label">
-          <span class="v2-studio-group-name">
-            <Show when={group.provider}>
-              {(provider) => <ConnectorLogo provider={provider()} size={14} />}
-            </Show>
-            <span>{group.label}</span>
-            <Show when={view() === "apps" && !group.pinned}>
-              <small>{group.rows.length}</small>
-            </Show>
-          </span>
-          <span class="v2-studio-group-actions">
-            <Show when={group.pinned}>
-              <V2Icon name="pin" size={12} />
-            </Show>
-            <Show when={group.options}>
-              <ChatOptions />
-            </Show>
-          </span>
-        </div>
-        <Key each={group.rows} by="id">
-          {(session) => (
-            <div
-              class="v2-studio-recent-row"
-              classList={{
-                "is-selected":
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id,
-              }}
+    id?: string
+    collapsible?: boolean
+  }) => {
+    const isCollapsed = () =>
+      !!group.collapsible && !!group.id && collapsedApps().has(group.id)
+    const contentId = () =>
+      group.id ? `v2-studio-app-group-${group.id}` : undefined
+    const GroupName = () => (
+      <>
+        <Show when={group.provider}>
+          {(provider) => <ConnectorLogo provider={provider()} size={14} />}
+        </Show>
+        <span>{group.label}</span>
+        <Show when={view() === "apps" && !group.pinned}>
+          <small>{group.rows.length}</small>
+        </Show>
+        <Show when={group.collapsible}>
+          <V2Icon
+            name="down"
+            size={12}
+            class={isCollapsed() ? "is-collapsed" : ""}
+          />
+        </Show>
+      </>
+    )
+    return (
+      <Show when={group.rows.length > 0}>
+        <section class="v2-studio-chat-group" aria-label={group.label}>
+          <div class="v2-studio-group-label">
+            <Show
+              when={group.collapsible && group.id}
+              fallback={
+                <span class="v2-studio-group-name">
+                  <GroupName />
+                </span>
+              }
             >
               <button
                 type="button"
-                class="v2-studio-recent"
-                data-chat-thread-id={session().id}
-                title={title(session())}
-                aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
-                aria-current={
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id
-                    ? "page"
-                    : undefined
-                }
-                onClick={() => open(session())}
+                class="v2-studio-group-name v2-studio-app-group-toggle"
+                aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${group.label} chats`}
+                aria-expanded={!isCollapsed()}
+                aria-controls={contentId()}
+                onClick={() => toggleAppGroup(group.id!)}
               >
-                <Show
-                  when={session().metadata?.provider}
-                  fallback={<V2Icon name="chat" size={15} />}
-                >
-                  <ConnectorLogo
-                    provider={session().metadata?.provider}
-                    logoKey={session().metadata?.logoKey}
-                    size={17}
-                  />
-                </Show>
-                <span>
-                  <V2ThreadTitle
-                    threadId={session().id}
-                    title={title(session())}
-                    streaming={isThreadStreaming(session().id)}
-                  />
-                </span>
-                <Show when={threads.isThreadUnread(session())}>
-                  <i class="v2-studio-unread">
-                    <span class="sr-only">Unread</span>
-                  </i>
-                </Show>
+                <GroupName />
               </button>
-              <V2ThreadRowMenu session={session()} />
-            </div>
-          )}
-        </Key>
-      </section>
-    </Show>
-  )
+            </Show>
+            <span class="v2-studio-group-actions">
+              <Show when={group.pinned}>
+                <V2Icon name="pin" size={12} />
+              </Show>
+              <Show when={group.options}>
+                <ChatOptions />
+              </Show>
+            </span>
+          </div>
+          <div id={contentId()} hidden={isCollapsed()}>
+            <Key each={group.rows} by="id">
+              {(session) => (
+                <div
+                  class="v2-studio-recent-row"
+                  classList={{
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id,
+                  }}
+                >
+                  <button
+                    type="button"
+                    class="v2-studio-recent"
+                    data-chat-thread-id={session().id}
+                    title={title(session())}
+                    aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
+                    aria-current={
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id
+                        ? "page"
+                        : undefined
+                    }
+                    onClick={() => open(session())}
+                  >
+                    <Show
+                      when={session().metadata?.provider}
+                      fallback={<V2Icon name="chat" size={15} />}
+                    >
+                      <ConnectorLogo
+                        provider={session().metadata?.provider}
+                        logoKey={session().metadata?.logoKey}
+                        size={17}
+                      />
+                    </Show>
+                    <span>
+                      <V2ThreadTitle
+                        threadId={session().id}
+                        title={title(session())}
+                        streaming={isThreadStreaming(session().id)}
+                      />
+                    </span>
+                    <Show when={threads.isThreadUnread(session())}>
+                      <i class="v2-studio-unread">
+                        <span class="sr-only">Unread</span>
+                      </i>
+                    </Show>
+                  </button>
+                  <V2ThreadRowMenu session={session()} />
+                </div>
+              )}
+            </Key>
+          </div>
+        </section>
+      </Show>
+    )
+  }
   return (
     <>
       <div class="v2-studio-chat-view-tabs" role="group" aria-label="Chat view">
@@ -464,6 +513,8 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               label={group.label}
               rows={group.rows}
               provider={group.provider}
+              id={group.id}
+              collapsible
               options={!pinned().length && group.id === appGroups()[0]?.id}
             />
           )}

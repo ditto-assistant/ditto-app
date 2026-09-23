@@ -215,15 +215,18 @@
 .v2-studio-chat-view-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  margin: 0 8px 14px;
-  padding: 3px;
+  width: max-content;
+  gap: 2px;
+  margin: 0 10px 10px auto;
+  padding: 2px;
   border: 1px solid var(--v2-line);
   border-radius: 9px;
   background: color-mix(in srgb, var(--v2-raised) 54%, transparent);
 }
 .v2-studio-chat-view-tabs button {
-  min-height: 30px;
+  min-width: 52px;
+  min-height: 24px;
+  padding: 2px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -282,6 +285,22 @@
   background: var(--v2-raised);
   color: var(--v2-muted);
   font-size: 10px;
+}
+.v2-studio-app-group-toggle {
+  min-height: 26px;
+  margin: -5px 0;
+  padding: 4px 2px 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.v2-studio-app-group-toggle .v2-icon {
+  transition: transform 140ms ease;
+}
+.v2-studio-app-group-toggle .v2-icon.is-collapsed {
+  transform: rotate(-90deg);
 }
 .v2-studio-recent-row {
   display: flex;
@@ -1053,7 +1072,7 @@
     margin-top: 8px;
   }
   .v2-studio-sidebar.is-mobile .v2-studio-chat-view-tabs button {
-    min-height: 44px;
+    min-height: 32px;
   }
   .v2-studio-sidebar.is-mobile .v2-studio-theme-toggle {
     min-height: 44px;
