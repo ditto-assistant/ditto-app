@@ -1,7 +1,7 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
@@ -16,6 +16,7 @@ import V2ConnectorChatSurface, {
 } from "./V2ConnectorChatSurface"
 
 const mocks = vi.hoisted(() => ({
+  recorderCleanup: vi.fn(),
   setMediaUrl: vi.fn(),
   openModal: vi.fn(),
   threadSend: vi.fn(),
@@ -61,6 +62,17 @@ const mocks = vi.hoisted(() => ({
         error?: unknown
       ) => unknown)
     | undefined,
+}))
+
+vi.mock("@/hooks/useAudioInputAvailability", () => ({
+  useAudioInputAvailability: () => ({ hasAudioInput: () => true }),
+}))
+
+vi.mock("@/components/InlineVoiceRecorder", () => ({
+  default: () => {
+    onCleanup(() => mocks.recorderCleanup())
+    return <div data-testid="active-voice-recorder" />
+  },
 }))
 
 /**
@@ -696,6 +708,33 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
 })
 
 describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
+  it("unmounts an active voice recorder when switching to Ditto", async () => {
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        privateMode={privateMode()}
+        onOpenDittoChat={() => setPrivateMode(true)}
+        onCloseDittoChat={() => setPrivateMode(false)}
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Add context or action" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    fireEvent.click(await screen.findByTestId("composer-record"))
+    expect(screen.getByTestId("active-voice-recorder")).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    expect(
+      screen.queryByTestId("active-voice-recorder")
+    ).not.toBeInTheDocument()
+    expect(mocks.recorderCleanup).toHaveBeenCalledTimes(1)
+    setPrivateMode(false)
+    expect(
+      screen.queryByTestId("active-voice-recorder")
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     new Date("2026-09-23T03:00:00Z"),
     "2026-09-23T03:00:00Z",

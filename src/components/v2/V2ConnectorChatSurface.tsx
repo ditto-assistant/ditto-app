@@ -1988,6 +1988,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // The voice recorder replaces the composer row while it is open, the same
   // way it does in the main composer.
   const [recording, setRecording] = createSignal(false)
+  createEffect(() => {
+    // Hiding the provider composer must also release the microphone: its
+    // recorder stops media tracks when this signal unmounts it.
+    if (props.privateMode) setRecording(false)
+  })
   // The message the next send replies to, and the one being rewritten. They
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
