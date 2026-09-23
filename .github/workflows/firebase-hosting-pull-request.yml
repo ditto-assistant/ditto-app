@@ -148,6 +148,51 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      # The raw Firebase origin is not an allowed browser origin for an
+      # isolated backend. Point the check and the deploy action's sticky comment
+      # at the canonical origin previewctl just linked, so clicking "Preview"
+      # does not produce a signed-in shell whose API calls are blocked by CORS.
+      - name: Point branch preview links at the canonical app origin
+        if: steps.backend_alias.outputs.kind == 'branch'
+        uses: actions/github-script@v7
+        env:
+          FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          CANONICAL_PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}-app.heyditto.ai
+        with:
+          script: |
+            const raw = process.env.FIREBASE_PREVIEW_URL;
+            const canonical = process.env.CANONICAL_PREVIEW_URL;
+            const checks = await github.rest.checks.listForRef({
+              ...context.repo,
+              ref: context.payload.pull_request.head.sha,
+              per_page: 100,
+            });
+            for (const check of checks.data.check_runs.filter(
+              item => item.name === 'Deploy Preview'
+            )) {
+              await github.rest.checks.update({
+                ...context.repo,
+                check_run_id: check.id,
+                details_url: canonical,
+              });
+            }
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...context.repo, issue_number: context.issue.number, per_page: 100 }
+            );
+            for (const comment of comments.filter(item =>
+              item.body?.startsWith('Visit the preview URL for this PR')
+            )) {
+              const body = comment.body.split(raw).join(canonical);
+              if (body !== comment.body) {
+                await github.rest.issues.updateComment({
+                  ...context.repo,
+                  comment_id: comment.id,
+                  body,
+                });
+              }
+            }
+
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step. Firebase users are per-PR (deleted on close); every
       # previewctl-managed backend (PR previews and compatibility lanes, which
