@@ -42,6 +42,7 @@
     "test:friend-search-layout:ci": "bash scripts/tests/run-simulator-friend-search-layout-ci.sh",
     "test:native-ios-selection": "bun scripts/tests/native-ios-selection-smoke.ts",
     "test:native-ios-touch-highlight": "bun scripts/tests/native-ios-touch-highlight-smoke.ts",
+    "test:native-ios-notification-layout": "bun scripts/tests/native-ios-notification-layout.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",

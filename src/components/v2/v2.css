@@ -5322,6 +5322,14 @@ button.v2-search-result {
   position: static;
 }
 
+/* The open inbox owns this space. Its static bell anchor is no longer the
+   software banner's containing block, so let the banner yield until it closes.
+   Keep the overlay mounted so its normal expiry still runs while hidden. */
+.v2-island-anchor.has-notification-drawer
+  .v2-island-notification[data-island-presentation="software"] {
+  display: none;
+}
+
 .v2-notifications-header {
   display: flex;
   align-items: center;

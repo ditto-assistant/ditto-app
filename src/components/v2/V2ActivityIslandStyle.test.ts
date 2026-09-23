@@ -58,6 +58,12 @@ describe("V2 activity island styles", () => {
     expect(overlay).not.toContain("v2-island-ripple")
   })
 
+  it("hides only software banners while the notification drawer owns the header", () => {
+    expect(styles).toMatch(
+      /\.v2-island-anchor\.has-notification-drawer\s+\.v2-island-notification\[data-island-presentation="software"\] \{\s*display: none;/
+    )
+  })
+
   it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
     expect(styles).toMatch(
       /\.v2-island-liquid-shoulders \{[\s\S]*?z-index: 2;[\s\S]*?grid-template-columns:[\s\S]*?var\(--v2-island-neck-width\)[\s\S]*?clip-path: inset/

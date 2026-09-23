@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /** WebKit geometry regression with shipped CSS and the alert's DOM structure.
  * Does not emulate Apple's physical cutout; hardware QA remains required.
- * NOTIFICATION_BASELINE=1 runs against HEAD's CSS to reproduce the overflow.
+ * NOTIFICATION_BASELINE=1 uses the pinned pre-fix CSS to reproduce the overflow.
+ * NOTIFICATION_BASELINE_REF=<git ref> checks any explicit historical revision.
  */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
@@ -9,9 +10,16 @@ import { readFile } from "node:fs/promises"
 import { webkit } from "playwright"
 
 const path = "src/components/v2/v2.css"
+const baselineRef =
+  process.env.NOTIFICATION_BASELINE_REF ||
+  (process.env.NOTIFICATION_BASELINE
+    ? "3379d69f4e74b5a9ada23388317f21308e879a0f"
+    : undefined)
 const css = (
-  process.env.NOTIFICATION_BASELINE
-    ? execFileSync("git", ["show", `HEAD:${path}`], { encoding: "utf8" })
+  baselineRef
+    ? execFileSync("git", ["show", `${baselineRef}:${path}`], {
+        encoding: "utf8",
+      })
     : await readFile(path, "utf8")
 ).replace(/@import\s+[^;]+;/g, "")
 const browser = await webkit.launch({ headless: true })
@@ -96,6 +104,42 @@ try {
             "Dismiss is reachable and at least 44x44"
           )
         }
+        // Opening the inbox changes the bell anchor to position:static. A
+        // software banner must yield to that drawer instead of jumping to a
+        // different containing block (and covering the inbox).
+        await page.locator(".v2-island-anchor").evaluate((node) => {
+          node.classList.add("has-notification-drawer")
+        })
+        const drawerGeometry = await page
+          .locator(".v2-island-notification")
+          .evaluate((node) => {
+            const rect = node.getBoundingClientRect()
+            const bell = document
+              .querySelector(".v2-card-indicator-toggle")!
+              .getBoundingClientRect()
+            return {
+              top: rect.top,
+              right: rect.right,
+              bellBottom: bell.bottom,
+              bellRight: bell.right,
+            }
+          })
+        assert.equal(
+          await page.locator(".v2-island-notification").isVisible(),
+          physical,
+          `Software banners yield to the open drawer; physical alerts remain visible: ${JSON.stringify(drawerGeometry)}`
+        )
+        if (physical) {
+          assert.equal(drawerGeometry.top, geometry.top)
+          assert.equal(drawerGeometry.right, geometry.right)
+        }
+        await page.locator(".v2-island-anchor").evaluate((node) => {
+          node.classList.remove("has-notification-drawer")
+        })
+        assert(
+          await page.locator(".v2-island-notification").isVisible(),
+          "Closing the drawer restores any unexpired banner"
+        )
       }
       await page.close()
       console.log(
