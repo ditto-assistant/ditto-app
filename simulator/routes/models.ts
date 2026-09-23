@@ -50,6 +50,26 @@ const makeModel = (options: SimulatorModelOptions) => ({
 const MODELS = {
   families: [
     {
+      name: "GPT-6",
+      provider: "openai",
+      flavors: [
+        makeModel({
+          name: "openai/gpt-6-luna",
+          displayName: "GPT-6 Luna",
+          provider: "OpenAI",
+          family: "GPT-6",
+          flavor: "Luna",
+          speed: 10,
+          intelligence: 9,
+          creativity: 8,
+          stamina: 10,
+          inputCost: 0.1,
+          outputCost: 0.5,
+          maxReasoningLevel: 5,
+        }),
+      ],
+    },
+    {
       name: "GPT-5.6",
       provider: "openai",
       flavors: [

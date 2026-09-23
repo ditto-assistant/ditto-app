@@ -48,3 +48,4 @@ export type StoredContentType =
   | "reasoning"
   | "seed_memories"
   | "token_usage"
+  | "compaction"
