@@ -21,7 +21,6 @@ import {
   Megaphone,
   MessageCircleQuestion,
   Minus,
-  Navigation,
   Palette,
   Pause,
   Play,
@@ -1002,25 +1001,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           />
         )
       }
-      case "steer":
-        if (!part.content.trim()) return null
-        // The user's message, delivered mid-turn after a tool call. Right
-        // aligned like the user's own bubble so the transcript reads as the
-        // conversation the agent actually had.
-        return (
-          <div
-            data-testid="steered-message"
-            class="my-2 ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1"
-          >
-            <span class="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <Navigation class="h-3 w-3" aria-hidden="true" />
-              <T>You steered</T>
-            </span>
-            <div class="whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-primary/10 px-3 py-2 text-sm text-foreground ring-1 ring-primary/20">
-              {part.content}
-            </div>
-          </div>
-        )
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage

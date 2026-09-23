@@ -197,41 +197,6 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
-  it("renders a steered message between the tool activity and the answer", () => {
-    const parts: ContentV2[] = [
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: {
-          id: "call-1",
-          name: "search_web",
-          args: JSON.stringify({ q: "python" }),
-        },
-      },
-      {
-        type: "tool_result",
-        content: "",
-        toolCallResponse: { id: "call-1", output: "python results" },
-      },
-      { type: "steer", content: "actually, use Rust" },
-      { type: "text", content: "Switching to Rust." },
-    ]
-    render(() => <MessagePartsRenderer parts={parts} keyPrefix="steer-test" />)
-
-    const steered = screen.getByTestId("steered-message")
-    expect(steered).toHaveTextContent("You steered")
-    expect(steered).toHaveTextContent("actually, use Rust")
-    const answer = screen.getByText("Switching to Rust.")
-    expect(
-      steered.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    const activity = screen.getByRole("button", { name: /Working|Worked/i })
-    expect(
-      activity.compareDocumentPosition(steered) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-  })
-
   it("keeps every compaction between message parts, including superseded snapshots", () => {
     const part = (id: string, summary: string): ContentV2 => ({
       type: "compaction",
