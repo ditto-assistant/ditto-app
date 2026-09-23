@@ -49,3 +49,6 @@ export type StoredContentType =
   | "seed_memories"
   | "token_usage"
   | "compaction"
+  // A user message steered into a running turn after a tool call. Stored in
+  // the assistant output at the point it landed.
+  | "steer"

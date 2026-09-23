@@ -25,7 +25,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, type JSX, splitProps } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
@@ -1123,9 +1124,19 @@ vi.mock("@/components/ui/tooltip", () => ({
       {props.children}
     </span>
   ),
-  TooltipTrigger: (props: { children: JSX.Element; asChild?: boolean }) => (
-    <>{props.children}</>
-  ),
+  // Polymorphic triggers (`as={Button}`) keep their props, like Kobalte.
+  TooltipTrigger: (props: {
+    children: JSX.Element
+    asChild?: boolean
+    as?: string | ((props: Record<string, unknown>) => JSX.Element)
+  }) => {
+    const [local, rest] = splitProps(props, ["as", "asChild"])
+    return typeof local.as === "function" ? (
+      <Dynamic component={local.as} {...rest} />
+    ) : (
+      <>{props.children}</>
+    )
+  },
 }))
 
 // Mock lucide-solid icons as simple spans
@@ -1145,6 +1156,8 @@ vi.mock("lucide-solid", () => ({
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
+  MoreHorizontal: () => <span data-testid="icon-more" />,
+  Navigation: () => <span data-testid="icon-navigation" />,
   Network: () => <span data-testid="icon-network" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
@@ -5083,6 +5096,68 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
+    })
+
+    it("steers a queued row into the running turn with the Steer button", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockChatQueueState = { items: [queueRow()] }
+      mockSocketExecuteCommand.mockResolvedValueOnce({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          message: queueRow({ metadata: { steer: true } }),
+        },
+      })
+      renderSendMessage()
+
+      fireEvent.click(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      )
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.steer",
+            target: expect.objectContaining({ threadID: "main" }),
+            payload: { turnID: "row-1" },
+          })
+        )
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+    })
+
+    it("hides Steer when no turn is running on the visible agent", () => {
+      mockCommandProtocolEnabled[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).not.toBeInTheDocument()
+    })
+
+    it("marks a steered row as waiting for the next tool call", () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockChatQueueState = {
+        items: [queueRow({ metadata: { steer: true } })],
+      }
+      renderSendMessage()
+
+      expect(
+        screen.getByText("steering · after the next tool call")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).toBeDisabled()
     })
 
     it("submits an idle turn through the command protocol instead of /prompt", async () => {
