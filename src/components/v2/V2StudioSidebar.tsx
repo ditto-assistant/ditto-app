@@ -394,22 +394,18 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           when={group.provider}
           fallback={
             <Show when={group.id === "ditto"}>
-              <V2AppMark size={14} />
+              <V2AppMark size={18} />
             </Show>
           }
         >
-          {(provider) => <ConnectorLogo provider={provider()} size={14} />}
+          {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
-        <span>{group.label}</span>
+        <span class="v2-studio-group-title">{group.label}</span>
         <Show when={group.collapsible && !group.pinned}>
           <small>{group.rows.length}</small>
         </Show>
         <Show when={group.collapsible}>
-          <V2Icon
-            name="down"
-            size={12}
-            class={isCollapsed() ? "is-collapsed" : ""}
-          />
+          <V2Icon name="down" size={20} />
         </Show>
       </>
     )

@@ -2287,7 +2287,37 @@ async function main() {
             throw new Error(
               "Apps must start with at least two collapsed fixture groups"
             )
+          const waitForArrow = (expanded: boolean) =>
+            page.waitForFunction(
+              (expanded) => {
+                const toggle = document.querySelector(
+                  ".v2-desktop-sidebar .v2-studio-app-group-toggle"
+                )
+                const arrow = toggle?.querySelector('[data-v2-icon="down"]')
+                if (
+                  !arrow ||
+                  toggle?.getAttribute("aria-expanded") !== String(expanded)
+                )
+                  return false
+                const transform = getComputedStyle(arrow).transform
+                const matrix = new DOMMatrixReadOnly(
+                  transform === "none" ? undefined : transform
+                )
+                const expected = expanded ? [1, 0, 0, 1] : [0, -1, 1, 0]
+                return [matrix.a, matrix.b, matrix.c, matrix.d].every(
+                  (value, index) => Math.abs(value - expected[index]) < 0.01
+                )
+              },
+              expanded,
+              { timeout: 5_000 }
+            )
+          await waitForArrow(false)
           await appGroups.nth(0).click()
+          await waitForArrow(true)
+          await appGroups.nth(0).click()
+          await waitForArrow(false)
+          await appGroups.nth(0).click()
+          await waitForArrow(true)
           await appGroups.nth(1).click()
           const appGroupState = await sidebar.evaluateHandle((element) =>
             [
