@@ -26,7 +26,8 @@ async function drag(
   x: number,
   y: number,
   dx: number,
-  dy: number
+  dy: number,
+  beforeRelease?: () => Promise<void>
 ) {
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -39,6 +40,7 @@ async function drag(
     })
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
+  await beforeRelease?.()
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchEnd",
     touchPoints: [],
@@ -51,7 +53,7 @@ try {
       viewport: { width, height: 900 },
       hasTouch: true,
       isMobile: true,
-      reducedMotion: "reduce",
+      reducedMotion: width === 768 ? "reduce" : "no-preference",
     })
     // Fixtures only: the real component, routing, query schema and modal run unchanged.
     await context.route(
@@ -122,7 +124,26 @@ try {
     const box = (await body.boundingBox())!
     const x = box.x + box.width / 2
     const y = box.y + Math.min(110, box.height / 2)
-    await drag(cdp, x, y, 95, 0)
+    await drag(cdp, x, y, 95, 0, async () => {
+      const track = page.getByTestId("compaction-summary-track")
+      const translation = await track.evaluate(
+        (el) => new DOMMatrix(getComputedStyle(el).transform).m41
+      )
+      const expected = width === 768 ? 0 : 95
+      if (Math.abs(translation - expected) > 2)
+        throw new Error(
+          `Finger tracking: expected ${expected}px, saw ${translation}px`
+        )
+      if (width !== 768) {
+        const adjacent = page.getByTestId("compaction-summary-neighbor")
+        if (!(await adjacent.textContent())?.includes("Summary 2"))
+          throw new Error("Missing adjacent summary preview")
+        await page.screenshot({
+          path: `/private/tmp/ditto-summary-drag-${width}.png`,
+        })
+      }
+      await assertPage(3) // The selected page changes on release, not during drag.
+    })
     await assertPage(2)
     await drag(cdp, x, y, 95, 0)
     await assertPage(1)

@@ -10,7 +10,9 @@ import {
   type Component,
   createEffect,
   createMemo,
+  createSignal,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -29,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { LiveCompaction } from "@/hooks/useThreadCompaction"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -83,6 +86,40 @@ const SummarySection: Component<SummarySectionProps> = (props) => (
   </Show>
 )
 
+const SummaryContent: Component<{
+  state: ThreadCompactionEntry["compactedState"]
+}> = (props) => {
+  const t = useT()
+  return (
+    <Show
+      when={hasCompactedContent(props.state) ? props.state : null}
+      fallback={
+        <p class="text-sm text-muted-foreground">
+          <T>Nothing has been compacted in this conversation yet.</T>
+        </p>
+      }
+    >
+      {(current) => (
+        <>
+          <SummarySection
+            title={t(msg("Current objective"))}
+            body={current().currentObjective}
+          />
+          <SummarySection
+            title={t(msg("What we've established"))}
+            body={current().knowledgeDiff}
+          />
+          <SummarySection
+            title={t(msg("Constraints to respect"))}
+            body={current().activeConstraints}
+          />
+          <SummarySection title={t(msg("Summary"))} body={current().summary} />
+        </>
+      )}
+    </Show>
+  )
+}
+
 interface CompactionSummaryDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -110,7 +147,26 @@ export const CompactionSummaryDialog: Component<
   })
   const entry = () => props.entries[index()] ?? null
   const state = () => entry()?.compactedState ?? null
+  const reducedMotion = useReducedMotion()
   let summaryBody: HTMLDivElement | undefined
+  let viewport: HTMLDivElement | undefined
+  let track: HTMLDivElement | undefined
+  const [offset, setOffset] = createSignal(0)
+  const [neighborDelta, setNeighborDelta] = createSignal(0)
+  const [settling, setSettling] = createSignal(false)
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let finishSettle: (() => void) | undefined
+  const neighbor = () =>
+    neighborDelta() ? props.entries[index() + neighborDelta()] : undefined
+  const resetMotion = () => {
+    clearTimeout(settleTimer)
+    settleTimer = undefined
+    finishSettle = undefined
+    setSettling(false)
+    setOffset(0)
+    setNeighborDelta(0)
+  }
+  onCleanup(resetMotion)
   let swipe: {
     pointerId: number
     x: number
@@ -119,6 +175,7 @@ export const CompactionSummaryDialog: Component<
   } | null = null
   const cancelSwipe = () => {
     swipe = null
+    resetMotion()
   }
   const selectedKey = createMemo(() => {
     const current = entry()
@@ -128,14 +185,37 @@ export const CompactionSummaryDialog: Component<
     // A reopened dialog or externally selected pass cannot finish an old drag.
     void props.open
     void selectedKey()
+    void reducedMotion()
     cancelSwipe()
     if (summaryBody) summaryBody.scrollTop = 0
   })
   const step = (delta: number) => {
+    cancelSwipe()
     const next = props.entries[index() + delta]
     if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
   }
+  const settle = (delta: number) => {
+    const next = delta ? props.entries[index() + delta] : undefined
+    const width = viewport?.clientWidth ?? 0
+    if (reducedMotion() || !width || offset() === 0) {
+      resetMotion()
+      if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
+      return
+    }
+    // Start from the finger's last painted position, not from a queued style.
+    void track?.getBoundingClientRect()
+    setSettling(true)
+    setOffset(next ? Math.sign(delta) * width : 0)
+    finishSettle = () => {
+      resetMotion()
+      if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
+    }
+    // transitionend is primary; this also covers interrupted/backgrounded CSS.
+    settleTimer = setTimeout(() => finishSettle?.(), 260)
+  }
   const startSwipe = (event: PointerEvent) => {
+    // A fresh gesture completes the prior release, never rewinds a committed page.
+    finishSettle?.()
     cancelSwipe()
     if (
       !props.open ||
@@ -167,11 +247,24 @@ export const CompactionSummaryDialog: Component<
       if (dx < dy * 1.5) cancelSwipe()
       else swipe.horizontal = true
     }
+    if (swipe?.horizontal && !reducedMotion()) {
+      const distance = event.clientX - swipe.x
+      const delta = distance > 0 ? 1 : -1
+      const hasNeighbor = !!props.entries[index() + delta]
+      const width = viewport?.clientWidth ?? 0
+      setNeighborDelta(hasNeighbor ? delta : 0)
+      // At the ends, use bounded rubber-band resistance rather than blank paging.
+      setOffset(
+        hasNeighbor
+          ? Math.sign(distance) * Math.min(Math.abs(distance), width)
+          : Math.sign(distance) * 32 * (1 - Math.exp(-Math.abs(distance) / 100))
+      )
+    }
   }
   const endSwipe = (event: PointerEvent) => {
     if (!swipe || swipe.pointerId !== event.pointerId) return
     const gesture = swipe
-    cancelSwipe()
+    swipe = null
     const dx = event.clientX - gesture.x
     const dy = event.clientY - gesture.y
     if (
@@ -179,10 +272,12 @@ export const CompactionSummaryDialog: Component<
       Math.abs(dx) < 56 ||
       Math.abs(dx) < Math.abs(dy) * 1.5 ||
       window.getSelection()?.isCollapsed === false
-    )
+    ) {
+      settle(0)
       return
+    }
     // History is newest-first, opposite to the visual chronological stepper.
-    step(dx > 0 ? 1 : -1)
+    settle(dx > 0 ? 1 : -1)
   }
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -194,12 +289,20 @@ export const CompactionSummaryDialog: Component<
         onPointerDown={startSwipe}
         onPointerMove={moveSwipe}
         onPointerUp={endSwipe}
-        onPointerCancel={cancelSwipe}
+        onPointerCancel={() => {
+          if (swipe) {
+            swipe = null
+            settle(0)
+          }
+        }}
         onLostPointerCapture={(event: PointerEvent) => {
           // Touch starts with implicit capture on the child under the finger.
           // Moving capture to the dialog releases that child; its bubbled loss
           // must not cancel the gesture we just started.
-          if (event.target === event.currentTarget) cancelSwipe()
+          if (event.target === event.currentTarget && swipe) {
+            swipe = null
+            settle(0)
+          }
         }}
       >
         <DialogClose
@@ -271,15 +374,35 @@ export const CompactionSummaryDialog: Component<
             </Button>
           </div>
         </Show>
-        <Show
-          when={hasCompactedContent(state()) ? state() : null}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>Nothing has been compacted in this conversation yet.</T>
-            </p>
-          }
+        <div
+          ref={(element) => {
+            viewport = element
+          }}
+          class="min-w-0 overflow-hidden"
+          data-testid="compaction-summary-viewport"
         >
-          {(current) => (
+          <div
+            ref={(element) => {
+              track = element
+            }}
+            class="relative"
+            data-testid="compaction-summary-track"
+            style={{
+              transform: `translate3d(${offset()}px, 0, 0)`,
+              transition: settling()
+                ? "transform 220ms cubic-bezier(0.16, 1, 0.3, 1)"
+                : "none",
+              "will-change":
+                offset() !== 0 || settling() ? "transform" : "auto",
+            }}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform"
+              )
+                finishSettle?.()
+            }}
+          >
             <div
               ref={(element) => {
                 summaryBody = element
@@ -287,25 +410,23 @@ export const CompactionSummaryDialog: Component<
               data-testid="compaction-summary-body"
               class="max-h-[60vh] space-y-4 overflow-y-auto pr-1"
             >
-              <SummarySection
-                title={t(msg("Current objective"))}
-                body={current().currentObjective}
-              />
-              <SummarySection
-                title={t(msg("What we've established"))}
-                body={current().knowledgeDiff}
-              />
-              <SummarySection
-                title={t(msg("Constraints to respect"))}
-                body={current().activeConstraints}
-              />
-              <SummarySection
-                title={t(msg("Summary"))}
-                body={current().summary}
-              />
+              <SummaryContent state={state()} />
             </div>
-          )}
-        </Show>
+            <Show when={neighbor()}>
+              {(next) => (
+                <div
+                  aria-hidden="true"
+                  inert
+                  data-testid="compaction-summary-neighbor"
+                  class="absolute top-0 h-full w-full space-y-4 overflow-hidden pr-1"
+                  style={{ left: neighborDelta() > 0 ? "-100%" : "100%" }}
+                >
+                  <SummaryContent state={next().compactedState} />
+                </div>
+              )}
+            </Show>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )

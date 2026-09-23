@@ -51,7 +51,16 @@ const newer: ThreadCompactionEntry = {
 }
 const entries = [newer, older]
 
-afterEach(() => cleanup())
+const motion = vi.hoisted(() => ({ reduced: false }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useReducedMotion: () => () => motion.reduced,
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  motion.reduced = false
+})
 
 describe("formatCompactedAt", () => {
   it("renders relative time and tolerates bad input", () => {
@@ -144,6 +153,92 @@ describe("CompactionSummaryDialog", () => {
     swipe(dialog, 100, 220)
     swipe(dialog, 100, 220)
     expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("tracks the finger, previews the adjacent page, then commits after settling", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    const track = screen.getByTestId("compaction-summary-track")
+    vi.useFakeTimers()
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 200, 250)
+    expect(track.style.transform).toBe("translate3d(100px, 0, 0)")
+    expect(track.style.transition).toBe("none")
+    const neighbor = screen.getByTestId("compaction-summary-neighbor")
+    expect(neighbor).toHaveTextContent("Plan the Lisbon trip")
+    expect(neighbor).toHaveAttribute("aria-hidden", "true")
+    expect(onChange).not.toHaveBeenCalled()
+    pointer(dialog, "pointerup", 200, 250)
+    expect(track.style.transform).toBe("translate3d(300px, 0, 0)")
+    expect(track.style.transition).toContain("220ms")
+    expect(onChange).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(260)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
+    expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
+    expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+  })
+
+  it.each(["short", "cancel", "edge", "close"])(
+    "settles a %s drag without navigation",
+    async (kind) => {
+      const { onChange, setOpen } = renderPager()
+      const dialog = await screen.findByTestId("compaction-summary-dialog")
+      Object.defineProperty(
+        screen.getByTestId("compaction-summary-viewport"),
+        "clientWidth",
+        { value: 300 }
+      )
+      const track = screen.getByTestId("compaction-summary-track")
+      vi.useFakeTimers()
+      const end = kind === "edge" ? 0 : kind === "short" ? 130 : 200
+      pointer(dialog, "pointerdown", 100, 250)
+      pointer(dialog, "pointermove", end, 250)
+      if (kind === "edge") {
+        const distance = Math.abs(
+          Number(track.style.transform.match(/translate3d\(([-\d.]+)px/)?.[1])
+        )
+        expect(distance).toBeGreaterThan(0)
+        expect(distance).toBeLessThan(32)
+        expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+      }
+      pointer(
+        dialog,
+        kind === "cancel" ? "pointercancel" : "pointerup",
+        end,
+        250
+      )
+      if (kind === "close") setOpen(false)
+      vi.advanceTimersByTime(300)
+      expect(onChange).not.toHaveBeenCalled()
+      if (kind === "close") setOpen(true)
+      expect(
+        screen.getByTestId("compaction-summary-track").style.transform
+      ).toBe("translate3d(0px, 0, 0)")
+    }
+  )
+
+  it("keeps paging without spatial motion when Reduce Motion is enabled", async () => {
+    motion.reduced = true
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 200, 250)
+    expect(screen.getByTestId("compaction-summary-track").style.transform).toBe(
+      "translate3d(0px, 0, 0)"
+    )
+    expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+    pointer(dialog, "pointerup", 200, 250)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
   })
 
   it("survives implicit touch capture moving from a child to the dialog", async () => {
