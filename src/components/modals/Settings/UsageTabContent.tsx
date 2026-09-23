@@ -1,4 +1,4 @@
-import { Component } from "solid-js"
+import { Component, createMemo, Show, untrack } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import {
@@ -7,31 +7,60 @@ import {
 } from "@/components/v2/V2SettingsPrimitives"
 import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
-import { T } from "@/i18n"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useUser } from "@/hooks/useUser"
+import { msg, T, useT } from "@/i18n"
+import { formatDollarBalance } from "@/lib/billingFormat"
+import { isNativePlatform } from "@/lib/platform"
 
-const UsageTabContent: Component = () => (
-  <V2SettingsPage class="v2-usage-settings-page">
-    <V2SettingsIntro
-      title={<T>Plans & usage</T>}
-      description={<T>Manage your plan, balance, and spending.</T>}
-    />
+const UsageTabContent: Component = () => {
+  const t = useT()
+  const userQuery = useUser()
+  // A tracked query.data read here can resuspend the entire Settings surface
+  // during a balance refresh, so track the update timestamp instead.
+  const balance = createMemo(() => {
+    if (userQuery.isPending) return null
+    if (userQuery.isError) return t(msg("Unavailable"))
+    void userQuery.dataUpdatedAt
+    return formatDollarBalance(untrack(() => userQuery.data)?.balance)
+  })
 
-    <BillingTabContent embedded />
-    <OrgUsageSection />
-    <ReceiptsSection />
-    <details class="v2-usage-provider-disclosure">
-      <summary class="cursor-pointer py-3 text-sm font-medium">
-        <T>Your provider keys</T>
-      </summary>
-      <p class="mb-3 text-sm text-muted-foreground">
-        <T>
-          Operations handled by Ditto, including available fallbacks, use your
-          balance at the listed price with the standard 15% service markup.
-        </T>
-      </p>
-      <APIKeysTabContent embedded />
-    </details>
-  </V2SettingsPage>
-)
+  return (
+    <V2SettingsPage class="v2-usage-settings-page">
+      <Show when={!isNativePlatform()}>
+        <V2SettingsIntro
+          class="v2-usage-balance-intro"
+          title={<T>Balance</T>}
+          action={
+            <span class="v2-usage-balance" role="status" aria-live="polite">
+              <Show
+                when={balance() !== null}
+                fallback={<Skeleton class="h-6 w-20 rounded" />}
+              >
+                {balance()}
+              </Show>
+            </span>
+          }
+        />
+      </Show>
+
+      <BillingTabContent embedded showBalance={isNativePlatform()} />
+      <OrgUsageSection />
+      <ReceiptsSection />
+      <details class="v2-usage-provider-disclosure">
+        <summary class="cursor-pointer py-3 text-sm font-medium">
+          <T>Your provider keys</T>
+        </summary>
+        <p class="mb-3 text-sm text-muted-foreground">
+          <T>
+            Operations handled by Ditto, including available fallbacks, use your
+            balance at the listed price with the standard 15% service markup.
+          </T>
+        </p>
+        <APIKeysTabContent embedded />
+      </details>
+    </V2SettingsPage>
+  )
+}
 
 export default UsageTabContent

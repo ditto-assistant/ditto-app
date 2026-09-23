@@ -72,7 +72,10 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
   }).format(amount)}/mo`
 }
 
-const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+const WebBillingTabContent: Component<{
+  embedded?: boolean
+  showBalance?: boolean
+}> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
@@ -246,7 +249,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
-      <CreditTopUpCard embedded={props.embedded} />
+      <CreditTopUpCard showBalance={props.showBalance} />
       <V2SettingsGroup
         title={
           <span class="flex items-center gap-2">
@@ -255,10 +258,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           </span>
         }
         description={
-          <T>
-            Set up Ditto-managed provider access when you do not want to bring
-            your own keys.
-          </T>
+          props.embedded ? undefined : (
+            <T>
+              Set up Ditto-managed provider access when you do not want to bring
+              your own keys.
+            </T>
+          )
         }
       >
         <Show when={userQuery.isError}>
@@ -300,21 +305,23 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Show>
           }
         />
-        <V2SettingsRow
-          title={<T>Balance</T>}
-          action={
-            <Show
-              when={!userQuery.isPending}
-              fallback={<Skeleton class="h-4 w-16 rounded" />}
-            >
-              <span class="text-sm font-medium">
-                {userQuery.isError
-                  ? t(msg("Unavailable"))
-                  : formatDollarBalance(user()?.balance)}
-              </span>
-            </Show>
-          }
-        />
+        <Show when={props.showBalance !== false}>
+          <V2SettingsRow
+            title={<T>Balance</T>}
+            action={
+              <Show
+                when={!userQuery.isPending}
+                fallback={<Skeleton class="h-4 w-16 rounded" />}
+              >
+                <span class="text-sm font-medium">
+                  {userQuery.isError
+                    ? t(msg("Unavailable"))
+                    : formatDollarBalance(user()?.balance)}
+                </span>
+              </Show>
+            }
+          />
+        </Show>
         <Show when={showTestFlightFields()}>
           <V2SettingsRow
             title={<T>Status - TestFlight</T>}
@@ -566,7 +573,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       when={isNativeIOSPlatform()}
       fallback={
         <>
-          <CreditTopUpCard embedded />
+          <CreditTopUpCard />
           <NativeBillingLink />
         </>
       }
@@ -584,12 +591,18 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 }
 
-const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
+const BillingTabContent: Component<{
+  embedded?: boolean
+  showBalance?: boolean
+}> = (props) => (
   <Show
     when={!isNativePlatform()}
     fallback={<NativeBillingTabContent embedded={props.embedded} />}
   >
-    <WebBillingTabContent embedded={props.embedded} />
+    <WebBillingTabContent
+      embedded={props.embedded}
+      showBalance={props.showBalance}
+    />
   </Show>
 )
 

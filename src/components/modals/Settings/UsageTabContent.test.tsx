@@ -8,7 +8,20 @@ vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
-  default: () => <div>Billing checkout content</div>,
+  default: (props: { showBalance?: boolean }) => (
+    <div data-show-balance={String(props.showBalance)}>
+      Billing checkout content
+    </div>
+  ),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: { balance: 2_500_000_000 },
+    dataUpdatedAt: 1,
+    isError: false,
+    isPending: false,
+  }),
 }))
 
 vi.mock("@/components/modals/Settings/OrgUsageSection", () => ({
@@ -27,6 +40,12 @@ describe("UsageTabContent", () => {
 
     expect(screen.getByText("API keys content")).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("Billing checkout content")).toHaveAttribute(
+      "data-show-balance",
+      "false"
+    )
     expect(screen.getByText("Org usage content")).toBeInTheDocument()
     const disclosure = screen.getByText("Your provider keys").closest("details")
     expect(disclosure).not.toHaveAttribute("open")

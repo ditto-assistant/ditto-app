@@ -506,7 +506,7 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
@@ -589,21 +589,23 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
         <T>Add one-time credits when your Ditto balance runs low.</T>
       }
     >
-      <V2SettingsRow
-        title={<T>Current balance</T>}
-        action={
-          <Show
-            when={!userQuery.isPending}
-            fallback={<Skeleton class="h-4 w-16 rounded" />}
-          >
-            <span class="text-sm font-medium">
-              {userQuery.isError
-                ? t(msg("Unavailable"))
-                : formatDollarBalance(balance())}
-            </span>
-          </Show>
-        }
-      />
+      <Show when={props.showBalance !== false}>
+        <V2SettingsRow
+          title={<T>Current balance</T>}
+          action={
+            <Show
+              when={!userQuery.isPending}
+              fallback={<Skeleton class="h-4 w-16 rounded" />}
+            >
+              <span class="text-sm font-medium">
+                {userQuery.isError
+                  ? t(msg("Unavailable"))
+                  : formatDollarBalance(balance())}
+              </span>
+            </Show>
+          }
+        />
+      </Show>
 
       <Show when={userQuery.isError}>
         <V2SettingsRow
@@ -630,11 +632,11 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
         />
       </Show>
 
-      <div class="v2-credit-top-up-body border-t p-4">
+      <div class="v2-credit-top-up-body p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
-              <div class="space-y-3 rounded-md border bg-background/60 p-3">
+              <div class="space-y-3">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">

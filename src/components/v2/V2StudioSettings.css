@@ -926,6 +926,7 @@
 .v2-studio-shell
   .v2-studio-settings-content
   [data-account-detail="overview"]
+  .v2-settings-intro:not(.v2-usage-balance-intro)
   .v2-settings-intro-copy
   :is(h1, h2) {
   display: none;
