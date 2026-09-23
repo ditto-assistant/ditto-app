@@ -207,12 +207,12 @@
    Keep prose selectable by default: disabling selection on the body makes any
    new Markdown surface silently impossible to copy. Scope only known chrome
    containers and semantic controls to Capacitor's platform classes so
-   Safari/PWA and Android keep their existing behavior. */
+   Safari/PWA and Android keep their existing behavior. Bare aside/header tags
+   also wrap file previews and document content, so they are not chrome markers.
+   Explicit .select-all content (keys, recovery codes) keeps its copy affordance. */
 body.platform-native.platform-ios
   :is(
     nav,
-    aside,
-    header,
     button,
     label,
     [role="button"],
@@ -226,20 +226,14 @@ body.platform-native.platform-ios
     .v2-shell-header,
     .v2-depth-header,
     .main-surface-header,
-    .v2-card-conversation
+    .messages-scroll-view
   ) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-/* Explicit opt-outs for legacy selection helpers outside the chrome above. */
-body.platform-native.platform-ios .select-all {
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Chat messages inside non-selectable conversation cards must opt back in.
+/* Chat messages inside the non-selectable feed chrome must opt back in.
    All other prose, including connector messages, tasks, memories and subject
    surfaces, stays selectable through the body's default behavior. */
 body.platform-native.platform-ios .messages-scroll-view .chat-text-user,

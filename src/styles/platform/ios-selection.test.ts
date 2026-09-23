@@ -28,15 +28,20 @@ describe("native iOS selection policy", () => {
     expect(chromeRule).toBeDefined()
     for (const selector of [
       "nav",
-      "header",
       "button",
       '[role="button"]',
       ".v2-desktop-sidebar",
       ".v2-mobile-sidebar",
       ".v2-shell-header",
-      ".v2-card-conversation",
+      ".messages-scroll-view",
     ])
       expect(chromeRule).toContain(selector)
+
+    const selectors = chromeRule?.split(",").map((selector) => selector.trim())
+    expect(selectors).not.toContain("aside")
+    expect(selectors).not.toContain("header")
+    expect(selectors).not.toContain(".v2-card-conversation")
+    expect(iosCSS).not.toMatch(/\.select-all\s*\{[^}]*user-select:\s*none/s)
   })
 
   it("tracks the real markup used by chrome and non-chat prose", () => {
@@ -58,6 +63,19 @@ describe("native iOS selection policy", () => {
         ["<MarkdownRenderer"],
       ],
       ["../../components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
+      [
+        "../../components/v2/V2FilesSurface.tsx",
+        ['<aside class="v2-files-document-pane"', "<V2FilePreview"],
+      ],
+      [
+        "../../components/v2/V2FilesRightPane.tsx",
+        ["<aside", 'data-testid="v2-files-right-pane"', "<V2FilePreview"],
+      ],
+      [
+        "../../components/v2/V2FilePreview.tsx",
+        ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
+      ],
+      ["../../components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
     ] as const
 
     for (const [path, markers] of contracts) {

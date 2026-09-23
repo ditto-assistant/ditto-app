@@ -30,6 +30,19 @@ try {
       ["<MarkdownRenderer"],
     ],
     ["../../src/components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
+    [
+      "../../src/components/v2/V2FilesSurface.tsx",
+      ['<aside class="v2-files-document-pane"', "<V2FilePreview"],
+    ],
+    [
+      "../../src/components/v2/V2FilesRightPane.tsx",
+      ["<aside", 'data-testid="v2-files-right-pane"', "<V2FilePreview"],
+    ],
+    [
+      "../../src/components/v2/V2FilePreview.tsx",
+      ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
+    ],
+    ["../../src/components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
   ] as const) {
     const source = await readFile(new URL(path, import.meta.url), "utf8")
     for (const marker of markers)
@@ -42,11 +55,10 @@ try {
   const page = await browser.newPage()
   await page.setContent(`
     <body class="platform-native platform-ios">
+      <style>.select-all { -webkit-user-select: all; user-select: all; }</style>
       <nav class="v2-desktop-sidebar"><span id="sidebar">Main chat</span></nav>
       <div role="dialog" class="v2-mobile-sidebar is-app-menu" style="pointer-events: none"><span id="portal">App menu</span></div>
       <header class="v2-shell-header"><span id="shell-title">Chat</span></header>
-      <div class="v2-card-conversation">
-        <span id="card-label">Conversation</span>
         <div class="messages-scroll-view">
           <span id="timestamp">Yesterday</span>
           <div class="chat-text-user"><p id="user">User message</p></div>
@@ -57,22 +69,31 @@ try {
             <span id="language" class="code-language-label">TypeScript</span>
           </div>
         </div>
-      </div>
       <input id="search" type="search" value="Search Dittos">
       <textarea id="composer">Draft message</textarea>
       <div contenteditable="true"><strong id="editor">Editable document</strong></div>
       <div id="plaintext" contenteditable="plaintext-only">Plain text</div>
       <div id="empty-editor" contenteditable>Editable text</div>
       <div id="not-editor" contenteditable="false">Static label</div>
+      <aside class="v2-files-document-pane" aria-label="Selected file">
       <div class="v2-file-preview">
-        <header id="file-title">File title</header>
+        <header class="v2-preview-bar"><button id="file-title" class="v2-preview-title">File title</button></header>
         <div class="v2-preview-canvas">
           <article><p id="document">Document content</p></article>
+          <pre id="file-plaintext" class="v2-plain-text-preview">Plain text file content</pre>
           <table><tbody><tr><td id="csv">Spreadsheet value</td></tr></tbody></table>
           <button><span id="preview-action">Preview action</span></button>
-          <img id="preview-image" alt="Preview image">
+          <div class="v2-media-preview"><button><img id="preview-image" alt="Preview image"></button></div>
         </div>
       </div>
+      </aside>
+      <aside data-testid="v2-files-right-pane" role="complementary">
+        <div class="v2-file-preview"><div class="v2-preview-canvas">
+          <pre id="right-pane-plaintext" class="v2-plain-text-preview">Right pane file content</pre>
+        </div></div>
+      </aside>
+      <article><header id="content-header">Document heading</header></article>
+      <code id="key" class="select-all">key-example-copy-all</code>
       <div class="media-viewer-container markdown"><p id="modal-document">Modal document</p></div>
       <div class="media-viewer-container csv"><span id="modal-csv">Modal cell</span></div>
       <div class="media-viewer-container image"><img id="viewer-image" class="image-viewer-img" alt="Image"></div>
@@ -105,7 +126,6 @@ try {
     "sidebar",
     "portal",
     "shell-title",
-    "card-label",
     "timestamp",
     "copy",
     "language",
@@ -126,6 +146,9 @@ try {
     "empty-editor",
     "not-editor",
     "document",
+    "file-plaintext",
+    "right-pane-plaintext",
+    "content-header",
     "csv",
     "modal-document",
     "modal-csv",
@@ -135,6 +158,11 @@ try {
   ]) {
     assert.equal(await selection(id), "text", `${id} must remain selectable`)
   }
+  assert.equal(
+    await selection("key"),
+    "all",
+    "Explicit select-all keeps copying keys usable"
+  )
   // Desktop WebKit does not implement -webkit-touch-callout. The iOS native
   // Copy/image menu remains a device QA check, not a vacuous assertion here.
 
@@ -146,6 +174,10 @@ try {
     ["connector-message", true],
     ["task-output", true],
     ["document", true],
+    ["file-plaintext", true],
+    ["right-pane-plaintext", true],
+    ["content-header", true],
+    ["key", true],
   ] as const) {
     await page.evaluate(() => window.getSelection()?.removeAllRanges())
     await page.locator(`#${id}`).dblclick({ position: { x: 15, y: 10 } })
@@ -155,6 +187,11 @@ try {
       `${id} gesture`
     )
   }
+  assert.equal(
+    await page.evaluate(() => window.getSelection()?.toString()),
+    "key-example-copy-all",
+    "Selecting a key selects its full value"
+  )
   await page.locator("#composer").focus()
   await page.keyboard.press("Home")
   await page.keyboard.press("Shift+End")
