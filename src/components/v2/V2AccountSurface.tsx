@@ -13,6 +13,7 @@ import {
   Suspense,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { User } from "@/api/getUser"
 import {
   getAgentDisplayName,
   useAgentAccountsList,
@@ -238,15 +239,12 @@ function V2SettingsDetail(props: {
 // fallback. The fallback is passed in already translated so `t()` is never
 // applied to a person's own name, which could collide with a dictionary key.
 function profileName(
-  profile: ReturnType<typeof useUser>,
+  profile: User | undefined,
   authName: string | null | undefined,
   fallback: string
 ): string {
-  if (profile.isPending || profile.isLoading) return authName || fallback
   return (
-    [profile.data?.firstName, profile.data?.lastName]
-      .filter(Boolean)
-      .join(" ") ||
+    [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") ||
     authName ||
     fallback
   )
@@ -324,7 +322,7 @@ function V2AccountLanguageRow() {
       </label>
       <select
         id={selectId}
-        class="v2-account-language-select"
+        class="v2-account-language-select min-h-11!"
         value={locale()}
         onChange={(event) => selectLocale(event.currentTarget.value)}
       >
@@ -385,19 +383,29 @@ function V2AccountLanding(props: {
     if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
   })
   const accountFallback = (): string => t(msg("Ditto account"))
+  // Query resets must not remove the identity rows above an open editor and
+  // shift its scroll position. Retain the last profile only for this user.
+  const retainedProfile = createMemo<{ uid: string; data: User } | undefined>(
+    (previous) => {
+      const uid = user()?.uid
+      if (!uid) return undefined
+      const retained = previous?.uid === uid ? previous : undefined
+      if (profile.isPending || profile.isLoading) return retained
+      void profile.dataUpdatedAt
+      const data = untrack(() => profile.data)
+      return data ? { uid, data } : undefined
+    }
+  )
+  const profileData = () => retainedProfile()?.data
   const name = createMemo(() =>
-    profileName(profile, user()?.displayName, t(msg("Your account")))
+    profileName(profileData(), user()?.displayName, t(msg("Your account")))
   )
-  const handle = createMemo(() =>
-    profile.isPending || profile.isLoading
-      ? ""
-      : profile.data?.handle || profile.data?.username || ""
+  const handle = createMemo(
+    () => profileData()?.handle || profileData()?.username || ""
   )
-  const avatarURL = createMemo(() => {
-    if (profile.isPending || profile.isLoading)
-      return userAvatarSrc(user()?.photoURL)
-    return userAvatarSrc(profile.data?.avatarURL, user()?.photoURL)
-  })
+  const avatarURL = createMemo(() =>
+    userAvatarSrc(profileData()?.avatarURL, user()?.photoURL)
+  )
   const [avatarFailed, setAvatarFailed] = createSignal(false)
   const [accountSwitcherOpen, setAccountSwitcherOpen] = createSignal(false)
   const [switchingAccountID, setSwitchingAccountID] = createSignal<
@@ -409,18 +417,13 @@ function V2AccountLanding(props: {
   let firstSwitchTarget: HTMLButtonElement | undefined
   let addAccountTarget: HTMLButtonElement | undefined
   createEffect(on(avatarURL, () => setAvatarFailed(false)))
-  const description = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return ""
-    return profile.data?.profileDescription || ""
-  })
-  const profileLinks = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return []
-    return profile.data?.profileLinks ?? []
-  })
+  const description = createMemo(() => profileData()?.profileDescription || "")
+  const profileLinks = createMemo(() => profileData()?.profileLinks ?? [])
   const plan = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return t(msg("Loading plan…"))
-    const planTier = profile.data?.planTier ?? 0
-    return profile.data?.subscriptionStatus === "active" || planTier > 0
+    const data = profileData()
+    if (!data) return t(msg("Loading plan…"))
+    const planTier = data.planTier ?? 0
+    return data.subscriptionStatus === "active" || planTier > 0
       ? t(msg("{{tier}} · Active"), {
           tier: planTierDisplayName(planTier || 1),
         })
@@ -445,10 +448,9 @@ function V2AccountLanding(props: {
     return t(msg("Ready"))
   })
   const hasPaidPlan = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return false
     return (
-      profile.data?.subscriptionStatus === "active" ||
-      (profile.data?.planTier ?? 0) > 0
+      profileData()?.subscriptionStatus === "active" ||
+      (profileData()?.planTier ?? 0) > 0
     )
   })
   const connectedServices = createMemo<ConnectedService[]>(() => {
@@ -1023,7 +1025,7 @@ function V2AccountLanding(props: {
             </small>
           </span>
           <span>
-            {profile.isPending || profile.isLoading
+            {!profileData()
               ? "…"
               : hasPaidPlan()
                 ? t(msg("Active"))

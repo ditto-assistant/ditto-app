@@ -256,3 +256,38 @@ Appearance saves immediately, Profile has Save/Reset, provider editors can show 
 5. **Finish visual QA:** light/dark theme pairs, focus visibility, contrast measurements, 200% zoom, RTL, and native-specific notification/billing checks. Confirm scroll and focus survive navigation and background updates.
 
 All component references without a full prefix in this document are under `src/components/modals/Settings/`; V2 layout/CSS references are under `src/components/v2/`. References describe the serving worktree captured above and may move as existing uncommitted work changes.
+
+## Remediation checkpoint
+
+This checkpoint separates the original September 22 browser/source snapshot above from later code. The original evidence and reproduction conditions remain unchanged; its findings are not a current-state claim by themselves.
+
+### Original snapshot
+
+The audit was captured from the serving working tree identified under **Coverage and evidence**. It records the observed defects and source risks at that time, including F01's measured clipping. Findings labelled Live, Source, or Conditional retain those meanings and were not retroactively rewritten.
+
+### Committed baseline: `31b81830b`
+
+The committed remediation baseline includes shared Settings layout/compactness work and updates across Account, Companies, Providers, Dev, Notifications, Voice, Usage, Import/Export, and Code Mode documentation. It also includes the pending-user billing-layout stabilization, focused tests, and simulator stability harness changes. PR #2860 merged this baseline into `v2` as `3379d69f4`; their source trees match. This is not proof that every original finding is closed or that the merged code is deployed.
+
+### Current follow-up working tree
+
+Changes made after that baseline include a modest desktop inner inset for Settings section headings and content; more compact Profile editing and adjacent avatar actions; a compact Export summary with technical details disclosed; feedback empty-state navigation; company eligibility messaging; localized, compact keyboard rows; a selected-voice summary and searchable voice list; and receipt formatting for very small charges. The notification settings surface already owns translated labels; the hook now retains notification kinds only as ordering metadata. These are code changes under review, not deployment claims.
+
+### Remaining work and acceptance boundary
+
+- **Appearance information architecture:** response/custom instructions still sit within Appearance. Keep them discoverable while choosing an appropriate existing destination or progressive disclosure; no relocation/new route is claimed here.
+- **Plan benefit copy and feature labels:** benefit text and feature labels are sourced verbatim from the subscriptions API. Resolve inconsistencies at that source or agree on a safe presentation contract before changing frontend copy; do not silently paraphrase catalog claims.
+- **Locale and platform acceptance:** `msg`/`T` wiring is not proof of completed translations. Verify a real non-English locale and longer strings. Native notification/billing behavior, RTL, 200% zoom, measured contrast in light/dark themes, and screen-reader output remain unverified.
+- **Original findings:** do not close remaining F/D items from visual changes alone. Use the original evidence labels and controlled fixtures for delayed/error states, and record new live measurements when a finding is rechecked.
+
+### Validation status
+
+Local validation completed:
+
+- Regular production and production simulator builds, typecheck, changed-file lint, and formatting pass.
+- The full suite passed 8,208 tests across 631 files, with 6 skipped. A later Profile scroll fix passed all 32 focused Account tests, including two new regressions for pending data and account isolation.
+- Nine selected production-simulator stability scenarios pass: Account, Usage, Keyboard, App development, Export, Voice, Settings-to-composer focus, and the 320px/390px layout gates. The combined final run passed eight; Account passed separately after its obsolete Cancel-button cleanup was updated for the new disclosure. Scroll, focus, draft, and DOM-preservation assertions were retained.
+- A real browser check caught Profile's identity summary collapsing during a query reset and moving the editor by 94px. The fix retains displayed identity only for the same authenticated user; the final browser probe keeps scroll at 846px through pending, settled, and normal refetch states with no DOM removal or lost input focus.
+- Manual production-simulator checks at 320, 390, 1024, and 1280px cover the changed layouts in light/dark appearances: Export's Download action is visible on the initial phone screen, voice search preserves the selected voice, closing/reopening Profile preserves its draft, Escape cancels shortcut recording with focus retained, and the desktop header/body inset leaves both navigation columns visible.
+
+These checks use simulator fixtures. Live sign-in, payment/export operations, native devices, translation coverage, contrast measurements, RTL, and 200% zoom remain outside this validation. No production account or billing data was mutated.

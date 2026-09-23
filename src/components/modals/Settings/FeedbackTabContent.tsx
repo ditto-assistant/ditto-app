@@ -6,6 +6,8 @@ import {
   isFeedbackOpen,
   ticketLabel,
 } from "@/api/feedbackReports"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   FeedbackEngineeringBadge,
   FeedbackReportDialog,
@@ -23,6 +25,10 @@ import {
   useFeedbackReports,
   useFeedbackSummary,
 } from "@/hooks/useFeedbackReports"
+import { requestNewChat } from "@/hooks/useHomeScreen"
+import { useThreads } from "@/hooks/useThreads"
+import { useAuth } from "@/hooks/useAuth"
+import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -66,6 +72,9 @@ function hasUnreadTeamReply(r: FeedbackReport): boolean {
  */
 const FeedbackTabContent: Component = () => {
   const t = useT()
+  const compose = useComposeContext()
+  const threads = useThreads()
+  const { user } = useAuth()
   const [filter, setFilter] = createSignal<Filter>("all")
   const [selectedId, setSelectedId] = createSignal<string | undefined>()
   const reports = useFeedbackReports()
@@ -80,7 +89,23 @@ const FeedbackTabContent: Component = () => {
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
+  const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
   const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
+  const startReportInChat = () => {
+    const prompt = t(
+      msg("Help me draft a report about a problem or idea. Don't send it yet.")
+    )
+    const switchingFromThread = !!threads.activeThreadId()
+    if (switchingFromThread) {
+      queueComposerPrefill(user()?.uid ?? "", MAIN_SESSION_ID, prompt)
+      threads.setActiveThreadId(null)
+      requestNewChat()
+    } else {
+      requestNewChat()
+      if (!compose.message().trim()) compose.setMessage(prompt)
+    }
+    requestAnimationFrame(() => compose.focusMainInput())
+  }
 
   return (
     <V2SettingsPage>
@@ -97,29 +122,31 @@ const FeedbackTabContent: Component = () => {
         <p class="mt-2 text-xs text-muted-foreground">
           <T>
             <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
-            drafts · <Var>{counts().resolved ?? 0}</Var> resolved
+            drafts · <Var>{closedCount()}</Var> closed
           </T>
         </p>
       </Show>
-      <div
-        class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
-        role="group"
-        aria-label={t(msg("Filter feedback"))}
-      >
-        <For each={FILTERS}>
-          {(f) => (
-            <Button
-              size="sm"
-              class="min-h-11 min-w-0 px-2"
-              aria-pressed={filter() === f.id}
-              variant={filter() === f.id ? "default" : "outline"}
-              onClick={() => setFilter(f.id)}
-            >
-              {t(f.label)}
-            </Button>
-          )}
-        </For>
-      </div>
+      <Show when={reports.isSuccess && (reports.data?.length ?? 0) > 0}>
+        <div
+          class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
+          role="group"
+          aria-label={t(msg("Filter feedback"))}
+        >
+          <For each={FILTERS}>
+            {(f) => (
+              <Button
+                size="sm"
+                class="min-h-11 min-w-0 px-2"
+                aria-pressed={filter() === f.id}
+                variant={filter() === f.id ? "default" : "outline"}
+                onClick={() => setFilter(f.id)}
+              >
+                {t(f.label)}
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
 
       <Show when={reports.isPending}>
         <div class="space-y-2">
@@ -135,16 +162,31 @@ const FeedbackTabContent: Component = () => {
         />
       </Show>
       <Show when={reports.isSuccess && visible().length === 0}>
-        <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <Inbox class="h-6 w-6" />
           <Show
             when={filter() === "all"}
-            fallback={<T>Nothing here for this filter.</T>}
+            fallback={
+              <p>
+                <T>Nothing here for this filter.</T>
+              </p>
+            }
           >
-            <T>
-              No feedback yet. Tell Ditto about a bug or an idea and it will
-              draft a report for the team.
-            </T>
+            <div class="space-y-1">
+              <p class="font-medium text-foreground">
+                <T>No feedback reports yet</T>
+              </p>
+              <p>
+                <T>
+                  Start in chat. Ditto will help prepare a draft, and nothing is
+                  sent until you choose to send it.
+                </T>
+              </p>
+              <Button class="mt-2 min-h-11" onClick={startReportInChat}>
+                <MessageSquareReply class="mr-2 size-4" />
+                <T>Start a report in chat</T>
+              </Button>
+            </div>
           </Show>
         </div>
       </Show>

@@ -103,15 +103,8 @@ export default function PassportTabContent() {
   return (
     <V2SettingsPage class="v2-settings-passport-page">
       <V2SettingsIntro
-        title={<T>Memory Passport</T>}
-        description={
-          <T>
-            A Memory Passport is a signed, portable copy of your entire Ditto
-            memory graph. Download it, verify it independently, and carry it to
-            another account. It's proof you own your memory and aren't locked
-            in.
-          </T>
-        }
+        title={<T>Export & backup</T>}
+        description={<T>Download a portable copy of your Ditto memory.</T>}
       />
 
       <ExportPassportCard />
@@ -286,21 +279,12 @@ export function ExportPassportCard() {
 
   return (
     <V2SettingsGroup
-      title={<T>Download your passport</T>}
-      description={
-        <span>
-          <T>Download a signed</T>{" "}
-          <code class="rounded bg-muted px-1 py-0.5 text-xs">passport.zip</code>{" "}
-          <T>
-            of the graph below. Verify it independently, or re-import it into
-            another Ditto account from the Import tab.
-          </T>
-        </span>
-      }
+      title={<T>Download passport.zip</T>}
+      description={<T>A signed export of the selected workspace.</T>}
     >
       <V2SettingsRow
         title={<T>Workspace scope</T>}
-        description={<T>Choose the graph included in this passport.</T>}
+        description={<T>Choose what to include.</T>}
         action={
           <Show
             when={!exporting()}
@@ -342,83 +326,19 @@ export function ExportPassportCard() {
           />
         )}
       </Show>
-      <Show
-        when={!loadingEstimate()}
-        fallback={
-          <>
-            <V2SettingsRow
-              title={<T>Memories</T>}
-              action={<Skeleton class="h-5 w-12" />}
-            />
-            <V2SettingsRow
-              title={<T>Subjects</T>}
-              action={<Skeleton class="h-5 w-12" />}
-            />
-            <V2SettingsRow
-              title={<T>Links</T>}
-              action={<Skeleton class="h-5 w-12" />}
-            />
-            <V2SettingsRow
-              title={<T>Approx. size</T>}
-              action={<Skeleton class="h-5 w-16" />}
-            />
-          </>
-        }
-      >
-        <Show
-          when={estimate()}
-          fallback={
-            <V2SettingsRow
-              title={<T>Estimate unavailable</T>}
-              description={
-                exportError() ??
-                t(msg("Export is not available right now. Try again later."))
-              }
-              icon={<AlertTriangle class="h-4 w-4" aria-hidden="true" />}
-              iconStyle="bare"
-              tone={exportError() ? "danger" : "neutral"}
-              role={exportError() ? "alert" : "status"}
-              ariaLive="polite"
-            />
+      <Show when={!loadingEstimate() && !estimate()}>
+        <V2SettingsRow
+          title={<T>Estimate unavailable</T>}
+          description={
+            exportError() ??
+            t(msg("Export is not available right now. Try again later."))
           }
-        >
-          {(est) => (
-            <>
-              <V2SettingsRow
-                title={<T>Memories</T>}
-                action={
-                  <output class="text-sm font-medium tabular-nums">
-                    {est().memories}
-                  </output>
-                }
-              />
-              <V2SettingsRow
-                title={<T>Subjects</T>}
-                action={
-                  <output class="text-sm font-medium tabular-nums">
-                    {est().subjects}
-                  </output>
-                }
-              />
-              <V2SettingsRow
-                title={<T>Links</T>}
-                action={
-                  <output class="text-sm font-medium tabular-nums">
-                    {est().subject_links}
-                  </output>
-                }
-              />
-              <V2SettingsRow
-                title={<T>Approx. size</T>}
-                action={
-                  <output class="text-sm font-medium tabular-nums">
-                    {formatBytes(est().approx_bytes)}
-                  </output>
-                }
-              />
-            </>
-          )}
-        </Show>
+          icon={<AlertTriangle class="h-4 w-4" aria-hidden="true" />}
+          iconStyle="bare"
+          tone={exportError() ? "danger" : "neutral"}
+          role={exportError() ? "alert" : "status"}
+          ariaLive="polite"
+        />
       </Show>
       <Show when={exportError() && estimate()}>
         <V2SettingsRow
@@ -431,29 +351,13 @@ export function ExportPassportCard() {
           ariaLive="polite"
         />
       </Show>
-      <V2SettingsRow
-        title={<T>Create passport.zip</T>}
-        description={<T>Build, sign, and download the selected graph.</T>}
-        action={
-          <Button
-            size="sm"
-            disabled={!activeGraph().ready || !estimate() || exporting()}
-            onClick={handleExport}
-          >
-            <Show
-              when={exporting()}
-              fallback={
-                <span class="inline-flex items-center gap-2">
-                  <Download class="h-4 w-4" aria-hidden="true" />
-                  <T>Download passport.zip</T>
-                </span>
-              }
-            >
-              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-              {exportStatus() || t(msg("Preparing download…"))}
-            </Show>
-          </Button>
-        }
+      <PassportExportSummary
+        estimate={estimate() ?? undefined}
+        loading={loadingEstimate()}
+        blocked={!activeGraph().ready || !estimate() || exporting()}
+        exporting={exporting()}
+        status={exportStatus()}
+        onExport={handleExport}
       />
       <V2SettingsActionRow
         title={<T>Verify a passport without signing in</T>}
@@ -469,85 +373,172 @@ export function ExportPassportCard() {
   )
 }
 
+function PassportExportSummary(props: {
+  estimate?: PassportExportEstimate
+  loading?: boolean
+  blocked: boolean
+  exporting: boolean
+  status: string
+  onExport: () => void
+}) {
+  const t = useT()
+  return (
+    <V2SettingsRow
+      title={<T>Contents</T>}
+      description={
+        <div class="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+          <PassportEstimate
+            label={t(msg("Memories"))}
+            value={props.estimate?.memories}
+            loading={props.loading}
+          />
+          <PassportEstimate
+            label={t(msg("Subjects"))}
+            value={props.estimate?.subjects}
+            loading={props.loading}
+          />
+          <PassportEstimate
+            label={t(msg("Links"))}
+            value={props.estimate?.subject_links}
+            loading={props.loading}
+          />
+          <PassportEstimate
+            label={t(msg("Approx. size"))}
+            value={
+              props.estimate
+                ? formatBytes(props.estimate.approx_bytes)
+                : undefined
+            }
+            loading={props.loading}
+          />
+        </div>
+      }
+      action={
+        <Button
+          size="sm"
+          class="min-h-11 sm:min-h-8"
+          disabled={props.blocked || props.loading || !props.estimate}
+          onClick={props.onExport}
+          aria-label={t(msg("Download passport.zip"))}
+        >
+          <Show
+            when={props.exporting}
+            fallback={
+              <span class="inline-flex items-center gap-2">
+                <Download class="h-4 w-4" aria-hidden="true" />
+                <T>Download</T>
+              </span>
+            }
+          >
+            <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+            {props.status || t(msg("Preparing download…"))}
+          </Show>
+        </Button>
+      }
+      class="v2-settings-row-compact-action"
+    />
+  )
+}
+
+function PassportEstimate(props: {
+  label: string
+  value?: number | string
+  loading?: boolean
+}) {
+  return (
+    <span class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 text-xs">
+      <span class="min-w-0 text-muted-foreground">{props.label}</span>
+      <Show when={!props.loading} fallback={<Skeleton class="h-4 w-10" />}>
+        <output class="font-medium tabular-nums text-foreground">
+          {props.value}
+        </output>
+      </Show>
+    </span>
+  )
+}
+
 function PassportStructureGroup() {
   const t = useT()
   return (
     <V2SettingsGroup
-      title={<T>How your passport is built</T>}
-      description={
-        <span>
-          <T>A passport is a plain</T>{" "}
-          <code class="rounded bg-muted px-1 py-0.5 text-xs">.zip</code>
-          <T>
-            . No proprietary format, nothing to install. Ditto builds it, signs
-            it, and streams it straight to you. We don't keep a copy. Inside:
-          </T>
-        </span>
-      }
+      title={<T>Passport format and verification</T>}
+      description={<T>Technical details about the files and signature.</T>}
       bodyClass="[overflow-wrap:anywhere]"
     >
-      <ul class="m-0 list-none p-0" aria-label={t(msg("Passport contents"))}>
-        <For each={PASSPORT_CONTENTS}>
-          {(item) => (
-            <V2SettingsRow
-              as="li"
-              title={
-                <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
-                  {item.file}
-                </code>
-              }
-              description={t(item.desc)}
-              icon={<FileJson class="h-4 w-4" aria-hidden="true" />}
-              iconStyle="bare"
-            />
-          )}
-        </For>
-      </ul>
+      <details class="border-t border-border px-4 py-3">
+        <summary class="min-h-11 cursor-pointer py-2 text-sm font-medium text-foreground">
+          <T>Show technical details</T>
+        </summary>
+        <p class="mb-3 mt-1 text-sm text-muted-foreground">
+          <T>
+            A passport is a plain .zip with no proprietary format. Ditto builds
+            and signs it, then streams it to you without keeping a copy.
+          </T>
+        </p>
+        <ul class="m-0 list-none p-0" aria-label={t(msg("Passport contents"))}>
+          <For each={PASSPORT_CONTENTS}>
+            {(item) => (
+              <V2SettingsRow
+                as="li"
+                title={
+                  <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
+                    {item.file}
+                  </code>
+                }
+                description={t(item.desc)}
+                icon={<FileJson class="h-4 w-4" aria-hidden="true" />}
+                iconStyle="bare"
+              />
+            )}
+          </For>
+        </ul>
 
-      <V2SettingsRow
-        title={<T>Tamper-evident by design</T>}
-        description={
-          <span>
-            <T>The Ed25519 signature is computed over the</T>{" "}
-            <strong>
-              <T>exact bytes</T>
-            </strong>{" "}
-            <T>of</T>{" "}
-            <code class="rounded bg-muted px-1 py-0.5 text-xs">
-              manifest.json
-            </code>
-            <T>
-              , with no canonicalisation games. Alter a single memory and its
-              SHA-256 no longer matches the manifest. Alter the manifest and the
-              signature fails. The bundle either verifies whole or it doesn't.
-            </T>
-          </span>
-        }
-        icon={<ShieldCheck class="h-4 w-4" aria-hidden="true" />}
-        iconStyle="bare"
-      />
+        <V2SettingsRow
+          title={<T>Tamper-evident by design</T>}
+          description={
+            <span>
+              <T>The Ed25519 signature is computed over the</T>{" "}
+              <strong>
+                <T>exact bytes</T>
+              </strong>{" "}
+              <T>of</T>{" "}
+              <code class="rounded bg-muted px-1 py-0.5 text-xs">
+                manifest.json
+              </code>
+              <T>
+                , with no canonicalisation games. Alter a single memory and its
+                SHA-256 no longer matches the manifest. Alter the manifest and
+                the signature fails. The bundle either verifies whole or it
+                doesn't.
+              </T>
+            </span>
+          }
+          icon={<ShieldCheck class="h-4 w-4" aria-hidden="true" />}
+          iconStyle="bare"
+        />
 
-      <V2SettingsRow
-        title={<T>Verify in your browser</T>}
-        description={
-          <span>
-            <T>
-              Anyone can check it without trusting us. The public verifier reads
-              the manifest, fetches the signing public key at
-            </T>{" "}
-            <code class="rounded bg-muted px-1 py-0.5 text-xs">
-              /api/v5/passport/verification-key/&#123;kid&#125;
-            </code>
-            <T>
-              , confirms the Ed25519 signature via WebCrypto, and re-hashes
-              every file, all in your browser. Your passport never leaves your
-              machine.
-            </T>
-          </span>
-        }
-        icon={<FileJson class="h-4 w-4" aria-hidden="true" />}
-        iconStyle="bare"
-      />
+        <V2SettingsRow
+          title={<T>Verify in your browser</T>}
+          description={
+            <span>
+              <T>
+                Anyone can check it without trusting us. The public verifier
+                reads the manifest, fetches the signing public key at
+              </T>{" "}
+              <code class="rounded bg-muted px-1 py-0.5 text-xs">
+                /api/v5/passport/verification-key/&#123;kid&#125;
+              </code>
+              <T>
+                , confirms the Ed25519 signature via WebCrypto, and re-hashes
+                every file, all in your browser. Your passport never leaves your
+                machine.
+              </T>
+            </span>
+          }
+          icon={<FileJson class="h-4 w-4" aria-hidden="true" />}
+          iconStyle="bare"
+        />
+      </details>
     </V2SettingsGroup>
   )
 }

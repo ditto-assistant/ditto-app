@@ -1,0 +1,162 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import FeedbackTabContent from "./FeedbackTabContent"
+
+const mocks = vi.hoisted(() => ({
+  message: "",
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  handleSubmit: vi.fn(),
+  requestNewChat: vi.fn(),
+  activeThreadId: null as string | null,
+  setActiveThreadId: vi.fn(),
+  uid: "feedback-user",
+  queuePrefill: vi.fn(),
+  reports: {
+    isSuccess: true,
+    isPending: false,
+    isError: false,
+    data: [] as unknown[],
+    error: undefined as Error | undefined,
+    refetch: vi.fn(),
+  },
+  summary: {
+    isSuccess: true,
+    counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
+    data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
+  },
+}))
+
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    message: () => mocks.message,
+    setMessage: mocks.setMessage,
+    focusMainInput: mocks.focusMainInput,
+    handleSubmit: mocks.handleSubmit,
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestNewChat: mocks.requestNewChat,
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("@/lib/pendingComposerPrefill", () => ({
+  queueComposerPrefill: mocks.queuePrefill,
+}))
+
+vi.mock("@/hooks/useFeedbackReports", () => ({
+  useFeedbackReport: () => ({ isSuccess: false, data: undefined }),
+  useFeedbackReports: () => mocks.reports,
+  useFeedbackSummary: () => mocks.summary,
+}))
+
+vi.mock("@/components/chat-message/FeedbackReportDialog", () => ({
+  FeedbackEngineeringBadge: () => null,
+  FeedbackReportDialog: () => null,
+  FeedbackStatusBadge: () => null,
+}))
+
+describe("FeedbackTabContent empty state", () => {
+  beforeEach(() => {
+    mocks.message = ""
+    mocks.setMessage.mockClear()
+    mocks.focusMainInput.mockClear()
+    mocks.handleSubmit.mockClear()
+    mocks.requestNewChat.mockClear()
+    mocks.activeThreadId = null
+    mocks.setActiveThreadId.mockClear()
+    mocks.queuePrefill.mockClear()
+    mocks.reports = {
+      isSuccess: true,
+      isPending: false,
+      isError: false,
+      data: [],
+      error: undefined,
+      refetch: vi.fn(),
+    }
+    mocks.summary = {
+      isSuccess: true,
+      counts: { new: 2, resolved: 2, closed: 1, draft: 1 },
+      data: { counts: { new: 2, resolved: 2, closed: 1, draft: 1 }, total: 6 },
+    }
+  })
+
+  afterEach(() => cleanup())
+
+  it("starts a report draft in chat without sending it", async () => {
+    render(() => <FeedbackTabContent />)
+
+    expect(
+      screen.queryByRole("group", { name: "Filter feedback" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/nothing is sent until you choose to send it/i)
+    ).toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    )
+
+    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+    expect(mocks.setMessage).toHaveBeenCalledWith(
+      "Help me draft a report about a problem or idea. Don't send it yet."
+    )
+    await waitFor(() => expect(mocks.focusMainInput).toHaveBeenCalledOnce())
+    expect(mocks.handleSubmit).not.toHaveBeenCalled()
+  })
+
+  it("preserves an existing chat draft when opening report help", async () => {
+    mocks.message = "Keep this draft intact"
+    render(() => <FeedbackTabContent />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    )
+
+    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+    expect(mocks.handleSubmit).not.toHaveBeenCalled()
+  })
+
+  it("routes a selected thread draft to a fresh main chat without overwriting its draft", async () => {
+    mocks.activeThreadId = "selected-thread"
+    mocks.message = "Keep this thread draft intact"
+    render(() => <FeedbackTabContent />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a report in chat" })
+    )
+
+    expect(mocks.queuePrefill).toHaveBeenCalledWith(
+      "feedback-user",
+      "main",
+      "Help me draft a report about a problem or idea. Don't send it yet."
+    )
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+    expect(mocks.setMessage).not.toHaveBeenCalled()
+    expect(mocks.handleSubmit).not.toHaveBeenCalled()
+  })
+
+  it("uses Closed for the aggregate of resolved and closed reports", () => {
+    render(() => <FeedbackTabContent />)
+
+    expect(screen.getByText(/2 open · 1 drafts · 3 closed/)).toBeInTheDocument()
+    expect(screen.queryByText(/resolved/i)).toBeNull()
+  })
+})

@@ -7,6 +7,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
@@ -25,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   }>,
   createCheckout: vi.fn(),
   createPortal: vi.fn(),
+  revision: (() => 0) as () => number,
+  userPending: false,
   isNative: false,
   isNativeIOS: false,
   userData: {
@@ -85,9 +88,19 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: mocks.userData,
-    isLoading: false,
-    isPending: false,
+    get data() {
+      mocks.revision()
+      if (mocks.userPending) throw new Error("Pending billing data read")
+      return mocks.userData
+    },
+    get isLoading() {
+      mocks.revision()
+      return false
+    },
+    get isPending() {
+      mocks.revision()
+      return mocks.userPending
+    },
     status: "success",
   }),
 }))
@@ -125,6 +138,8 @@ describe("BillingTabContent", () => {
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
+    mocks.revision = () => 0
+    mocks.userPending = false
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -188,7 +203,7 @@ describe("BillingTabContent", () => {
     )
     expect(selectedPlan).toHaveAttribute(
       "aria-describedby",
-      "billing-plan-1-description"
+      "billing-plan-1-description billing-plan-1-state"
     )
     expect(selectedPlan).toHaveAccessibleName(/Flex.*\$/)
     expect(selectedPlan.closest("li")).toHaveClass("v2-settings-row")
@@ -278,6 +293,90 @@ describe("BillingTabContent", () => {
 
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
+  })
+
+  it("keeps the subscribed plan separate from comparisons and opens the generic portal", async () => {
+    mocks.userData = {
+      ...mocks.userData,
+      billingProvider: "stripe",
+      planTier: 1,
+      stripeCustomerID: "cus_current",
+      subscriptionStatus: "active",
+    }
+    mocks.additionalTiers = [
+      {
+        description: "More monthly Ditto access",
+        mostPopular: false,
+        name: "Plus",
+        planTier: 2,
+        prices: [
+          {
+            amount: 20,
+            currency: "usd",
+            interval: "month",
+            lookupKey: "plus_monthly",
+          },
+        ],
+      },
+    ]
+    mocks.createPortal.mockRejectedValueOnce(new Error("Navigation blocked"))
+    render(() => <BillingTabContent />)
+
+    const current = screen.getByRole("button", { name: /Flex/ })
+    const comparison = screen.getByRole("button", { name: /Plus/ })
+    fireEvent.click(comparison)
+
+    expect(current).toHaveAttribute("aria-pressed", "false")
+    expect(current).toHaveAccessibleDescription(/Current plan/)
+    expect(comparison).toHaveAttribute("aria-pressed", "true")
+    expect(comparison).toHaveAccessibleDescription(/Previewing/)
+    expect(
+      within(current.closest("li")!).getByText("Current plan")
+    ).toBeInTheDocument()
+    expect(
+      within(comparison.closest("li")!).queryByText("Current plan")
+    ).toBeNull()
+    const manage = screen.getByRole("button", { name: "Manage subscription" })
+    expect(manage).toHaveAccessibleDescription(
+      "Plan selections here are for comparison. Choose and confirm changes in the billing portal."
+    )
+    expect(mocks.createPortal).not.toHaveBeenCalled()
+    fireEvent.click(manage)
+    await waitFor(() =>
+      expect(mocks.createPortal).toHaveBeenCalledWith({
+        stripeCustomerID: "cus_current",
+      })
+    )
+    expect(mocks.createCheckout).not.toHaveBeenCalled()
+  })
+
+  it("retains the current plan and portal surface during an idle-pending profile refresh", () => {
+    const [revision, setRevision] = createSignal(0)
+    mocks.revision = revision
+    mocks.userData = {
+      ...mocks.userData,
+      billingProvider: "stripe",
+      planTier: 1,
+      stripeCustomerID: "cus_current",
+      subscriptionStatus: "active",
+    }
+    render(() => <BillingTabContent />)
+    const manage = screen.getByRole("button", { name: "Manage subscription" })
+
+    mocks.userPending = true
+    setRevision(1)
+    expect(screen.getByText("Current plan")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Manage subscription" })).toBe(
+      manage
+    )
+    expect(manage).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeNull()
+
+    mocks.userPending = false
+    setRevision(2)
+    expect(manage).not.toBeDisabled()
   })
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {

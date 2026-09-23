@@ -131,18 +131,28 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("passport workspace safety", () => {
-  it("uses flat Settings groups and rows for export details and bundle contents", async () => {
+  it("keeps export estimates beside the download and discloses technical details", async () => {
     const { container } = render(() => <PassportTabContent />)
 
     await screen.findByText("100 B")
 
     expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(2)
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
-    expect(container.querySelector(".grid.grid-cols-2")).toBeNull()
+    expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
-    for (const label of ["Memories", "Subjects", "Links", "Approx. size"]) {
-      expect(screen.getByText(label).closest(".v2-settings-row")).not.toBeNull()
-    }
+    const metricRows = ["Memories", "Subjects", "Links", "Approx. size"].map(
+      (label) => screen.getByText(label).closest(".v2-settings-row")
+    )
+    expect(metricRows[0]).not.toBeNull()
+    expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
+    const download = screen.getByRole("button", {
+      name: "Download passport.zip",
+    })
+    expect(download.closest(".v2-settings-row")).toBe(metricRows[0])
+
+    const disclosure = screen.getByText("Show technical details")
+    expect(disclosure.closest("details")).not.toHaveAttribute("open")
+    await fireEvent.click(disclosure)
 
     const contents = screen.getByRole("list", { name: "Passport contents" })
     expect(within(contents).getAllByRole("listitem")).toHaveLength(5)
