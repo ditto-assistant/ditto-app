@@ -384,6 +384,14 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({ dataUpdatedAt: 0 }),
+}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({ getQueryData: () => ({ features: {} }) }),
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: {
@@ -1664,26 +1672,33 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toContainElement(action)
   })
 
-  it("keeps the Settings directory on its surface while global navigation remains available", () => {
+  it("shows Settings sections in the desktop sidebar while keeping the content on its surface", () => {
     mocks.mainSurface = "settings"
     render(() => (
       <V2Shell
         chatFeed={
-          <section aria-label="Settings sections">Settings canvas</section>
+          <section aria-label="Settings content">Settings canvas</section>
         }
       />
     ))
     expect(
-      screen.getAllByRole("region", { name: "Settings sections" })
+      screen.getAllByRole("tablist", { name: "Settings sections" })
     ).toHaveLength(1)
     expect(screen.getByRole("main")).toContainElement(
-      screen.getByRole("region", { name: "Settings sections" })
+      screen.getByRole("region", { name: "Settings content" })
     )
     expect(
       screen.getByRole("button", { name: "Exit settings" })
     ).not.toHaveAttribute("aria-current")
-    expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
-    expectDesktopPrimaryNavigation()
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      screen.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("complementary", { name: "Ditto navigation" })
+    ).toContainElement(
+      screen.getByRole("tablist", { name: "Settings sections" })
+    )
   })
 
   it.each(["memories", "agent-tasks"])(
@@ -2650,11 +2665,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawerQueries.getByRole("link", { name: "Chats" })).toBeVisible()
   })
 
-  // The settings directory in the left pane is a NARROW-view affordance: on a
-  // phone the drawer is the only route into settings. On desktop the pane
-  // follows the active destination, so a wide Chats view must show the thread
-  // list. #2226 unified the two sidebars and dragged the mobile behavior onto
-  // desktop, listing Account/Billing/Connections while Chats was active.
+  // Contextual Settings navigation must not replace normal chat history after exit.
   it("keeps the desktop left pane on the destination, not Settings", () => {
     setIsDesktop(true)
 
@@ -2676,7 +2687,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   })
 
-  it("turns the Settings control into Back while Chats remains directly reachable", () => {
+  it("turns Settings into Exit settings and restores primary navigation when leaving", () => {
     setIsDesktop(true)
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -2698,6 +2709,11 @@ describe("V2Shell desktop sidebar", () => {
     expect(settingsGraphic).not.toBe("")
     fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+    expect(within(sidebar).queryByRole("link", { name: "Chats" })).toBeNull()
+    setMainSurface("chat")
+    expect(
+      within(sidebar).queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
     fireEvent.click(within(sidebar).getByRole("link", { name: "Chats" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
@@ -2772,23 +2788,27 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it("does not duplicate the Settings page directory in the global sidebar", () => {
+  it("has one desktop Settings directory and preserves the Exit settings footer", () => {
     mocks.mainSurface = "settings"
     render(() => (
       <V2Shell
         chatFeed={
-          <section aria-label="Settings sections">Settings canvas</section>
+          <section aria-label="Settings content">Settings canvas</section>
         }
       />
     ))
     const sidebar = screen.getByRole("complementary", {
       name: "Ditto navigation",
     })
+    const navigation = within(sidebar).getByRole("tablist", {
+      name: "Settings sections",
+    })
     expect(
-      within(sidebar).queryByRole("region", { name: "Settings sections" })
-    ).toBeNull()
+      screen.getAllByRole("tablist", { name: "Settings sections" })
+    ).toHaveLength(1)
+    expect(screen.getByRole("main")).not.toContainElement(navigation)
     expect(screen.getByRole("main")).toContainElement(
-      screen.getByRole("region", { name: "Settings sections" })
+      screen.getByRole("region", { name: "Settings content" })
     )
     expect(
       within(sidebar).getByRole("button", { name: "Exit settings" })

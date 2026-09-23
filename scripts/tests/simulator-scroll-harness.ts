@@ -11,6 +11,7 @@
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
 import { chromium, type Page } from "playwright"
+import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import {
   navigateMobilePrimary,
   openAgentChatDirectory,
@@ -713,6 +714,14 @@ async function navigateChatSurfaceRoundTrip(
     await menu.waitFor({ state: "detached" })
     return
   }
+  const exitSettings = page.getByRole("button", {
+    name: "Exit settings",
+    exact: true,
+  })
+  if (direction === "return" && (await exitSettings.isVisible())) {
+    await exitSettings.click()
+    return
+  }
   const tab = page
     .getByRole("navigation", { name: "Primary navigation", exact: true })
     .getByRole("link", { name: label, exact: true })
@@ -1223,6 +1232,12 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   const openPrimary = async (label: string) => {
     const studioShell = (await page.locator(".v2-studio-shell").count()) > 0
     if (desktop) {
+      const exitSettings = page.getByRole("button", {
+        name: "Exit settings",
+        exact: true,
+      })
+      if (label !== "Settings" && (await exitSettings.isVisible()))
+        await exitSettings.click()
       const navigation =
         label === "Settings"
           ? page.locator(".v2-studio-sidebar-footer")
@@ -5712,6 +5727,10 @@ async function main() {
         },
       },
       {
+        id: "v2-desktop-settings-sidebar-owns-navigation",
+        run: () => runDesktopSettingsSidebar(page, viewport.id),
+      },
+      {
         id: "v2-settings-back-preserves-active-chat",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -5732,11 +5751,7 @@ async function main() {
               .getByRole("button", { name: "Settings", exact: true })
               .click()
             await sidebar
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Exit settings", exact: true })
               .click()
           } else {
             await openMobileAppMenu(page)
@@ -5875,7 +5890,7 @@ async function main() {
             throw new Error("desktop shell identity nodes are missing")
           }
 
-          const navigation = page.getByRole("navigation", {
+          const navigation = page.getByRole("tablist", {
             name: "Settings sections",
             exact: true,
           })
@@ -5896,7 +5911,7 @@ async function main() {
             .waitFor({ state: "visible", timeout: 15_000 })
           await account.click()
           await page
-            .locator('.settings-surface-scroll[data-settings-tab="general"]')
+            .locator(".v2-account-scroll input[name=handle]")
             .waitFor({ state: "visible", timeout: 15_000 })
 
           const state = await page.evaluate(
