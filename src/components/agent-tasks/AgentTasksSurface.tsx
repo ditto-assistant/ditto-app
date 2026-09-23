@@ -27,10 +27,7 @@ export function AgentTasksSurface() {
               "v2-depth-scroll": !isDesktop(),
             }}
           >
-            <Show
-              when={!isDesktop()}
-              fallback={<V2FilesDesktopActions tasksSelected />}
-            >
+            <Show when={!isDesktop()}>
               <V2FilesFolderBrowser layout="carousel" tasksSelected />
             </Show>
             <div class="v2-storage-files-tray v2-tasks-files-tray">
@@ -43,6 +40,9 @@ export function AgentTasksSurface() {
                     <T>Tasks</T>
                   </h2>
                 </div>
+                <Show when={isDesktop()}>
+                  <V2FilesDesktopActions tasksSelected />
+                </Show>
               </header>
               <div class="v2-tasks-folder-content">
                 {/* Keep the list's task creation and detail views together in

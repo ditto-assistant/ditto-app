@@ -188,8 +188,6 @@ export default function V2FilesSurface() {
 
 function V2SelectedFilesTray(props: {
   desktop?: boolean
-  onCreate?: () => void
-  onUpload?: () => void
   memoriesSelected: boolean
   memoryGraphOpen: boolean
   onOpenMemoryGraph: () => void
@@ -227,7 +225,9 @@ function V2SelectedFilesTray(props: {
           : "v2-storage-file-heading"
       }
     >
-      <Show when={!props.memoriesSelected || props.memoryGraphOpen}>
+      <Show
+        when={props.desktop || !props.memoriesSelected || props.memoryGraphOpen}
+      >
         <header
           class="v2-storage-file-heading"
           classList={{ "is-desktop": props.desktop }}
@@ -244,12 +244,7 @@ function V2SelectedFilesTray(props: {
                 <V2Icon name="back" />
               </button>
             </Show>
-            <Show
-              when={props.desktop}
-              fallback={<h2 id="v2-storage-file-heading">{heading()}</h2>}
-            >
-              <h2 id="v2-storage-file-heading">{heading()}</h2>
-            </Show>
+            <h2 id="v2-storage-file-heading">{heading()}</h2>
             <Show when={!props.memoriesSelected}>
               <button
                 type="button"
@@ -263,19 +258,10 @@ function V2SelectedFilesTray(props: {
               </button>
             </Show>
           </div>
-          <Show when={props.desktop && (props.onCreate || props.onUpload)}>
-            <div class="v2-storage-overview-actions">
-              <button type="button" onClick={props.onCreate}>
-                <V2Icon name="doc-plus" />
-                <span>{t(msg("Create"))}</span>
-              </button>
-              <button type="button" onClick={props.onUpload}>
-                <V2Icon name="send" />
-                <span>{t(msg("Upload"))}</span>
-              </button>
-            </div>
+          <Show when={props.desktop && !props.memoryGraphOpen}>
+            <V2FilesDesktopActions />
           </Show>
-          <Show when={!props.memoriesSelected}>
+          <Show when={!props.desktop && !props.memoriesSelected}>
             <V2FileLayoutToggle />
           </Show>
           <Show when={!props.memoriesSelected}>
@@ -303,6 +289,9 @@ function V2SelectedFilesTray(props: {
               </div>
               <V2FileLibraryToolbar />
               <V2FileFilterMenu />
+              <Show when={props.desktop}>
+                <V2FileLayoutToggle />
+              </Show>
             </div>
           </Show>
         </header>
@@ -319,7 +308,9 @@ function V2SelectedFilesTray(props: {
               role="region"
               aria-label={t(msg("Memories and subjects"))}
             >
-              <h3>{t(msg("Memories"))}</h3>
+              <Show when={!props.desktop}>
+                <h3>{t(msg("Memories"))}</h3>
+              </Show>
               <V2MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
               <h3>{t(msg("Subjects"))}</h3>
               <V2SubjectDirectory fileTray />
@@ -370,9 +361,6 @@ function V2FilesDesktopLanding(props: {
         <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
       </Show>
 
-      <Show when={!props.memoryGraphOpen}>
-        <V2FilesDesktopActions />
-      </Show>
       <V2SelectedFilesTray
         desktop
         memoriesSelected={props.memoriesSelected}

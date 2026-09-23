@@ -83,17 +83,17 @@ describe("Tasks folder surface", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("keeps desktop file actions while leaving folder navigation to the app sidebar", () => {
+  it("keeps desktop file actions in the Tasks title row and folder navigation in the app sidebar", () => {
     mocks.isDesktop = () => true
     render(() => <AgentTasksSurface />)
 
     expect(
       screen.queryByRole("group", { name: "File folders" })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("group", { name: "File actions" })).toHaveAttribute(
-      "data-tasks-selected",
-      "true"
-    )
+    const fileActions = screen.getByRole("group", { name: "File actions" })
+    const title = screen.getByRole("heading", { name: "Tasks", level: 2 })
+    expect(title.closest("header")).toContainElement(fileActions)
+    expect(fileActions).toHaveAttribute("data-tasks-selected", "true")
     expect(screen.getByRole("button", { name: "New file" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()

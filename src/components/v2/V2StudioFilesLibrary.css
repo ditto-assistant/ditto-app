@@ -497,8 +497,7 @@
   transform: rotate(180deg);
 }
 
-/* Library composition: one page heading, category shelf, then a single
-   coordinated library header/toolbar. This overrides legacy stacked chrome. */
+/* A shared title row and toolbar keep the library controls together. */
 .v2-studio-shell.v2-product-shell .v2-files-document-pane {
   flex-direction: column;
 }
@@ -907,6 +906,117 @@
   > span {
   align-items: center;
   text-align: center;
+}
+
+@media (min-width: 1024px) {
+  .v2-studio-shell.v2-product-shell
+    .v2-files-surface:not(.is-memory-graph-open)
+    .v2-storage-file-heading {
+    gap: 12px 8px;
+    margin-bottom: 16px;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-storage-file-heading.is-desktop
+    > div:first-child {
+    min-width: 0;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-surface:not(.is-memory-graph-open)
+    .v2-storage-file-heading
+    h2 {
+    font-size: 20px;
+    line-height: 28px;
+    overflow-wrap: anywhere;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-storage-file-heading
+    .v2-files-desktop-actions {
+    flex-wrap: nowrap;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-storage-file-heading
+    .v2-files-directory-tools {
+    gap: 8px;
+  }
+  .v2-studio-shell.v2-product-shell .v2-files-directory-tools .v2-files-search {
+    flex: 1 1 180px;
+    max-width: none;
+    height: 44px;
+    min-height: 44px;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-directory-tools
+    :is(.v2-file-toolbar-button, .v2-file-layout-toggle) {
+    height: 44px;
+    min-height: 44px;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-directory-tools
+    .v2-file-layout-toggle {
+    margin-inline-start: auto;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-directory-tools
+    .v2-file-local-note {
+    order: 1;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-directory-tools
+    .v2-file-layout-toggle
+    > button {
+    width: 36px;
+    height: 38px;
+  }
+  .v2-studio-shell.v2-product-shell
+    .v2-files-directory-tools
+    .v2-file-filter-trigger {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    background: var(--v2-surface);
+  }
+  @container (max-width: 620px) {
+    .v2-studio-shell.v2-product-shell
+      .v2-storage-file-heading
+      .v2-files-directory-tools {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .v2-studio-shell.v2-product-shell
+      .v2-files-directory-tools
+      .v2-files-search {
+      grid-column: 1;
+      grid-row: 1;
+      width: 100%;
+    }
+    .v2-studio-shell.v2-product-shell
+      .v2-files-directory-tools
+      .v2-file-layout-toggle {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .v2-studio-shell.v2-product-shell
+      .v2-files-directory-tools
+      .v2-file-library-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+      padding: 0;
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .v2-studio-shell.v2-product-shell
+      .v2-files-directory-tools
+      .v2-file-filter-trigger {
+      grid-column: 2;
+      grid-row: 2;
+      justify-self: end;
+      align-self: start;
+    }
+  }
 }
 
 /* An open graph owns the workspace. Keep library browsing outside the canvas
