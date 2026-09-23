@@ -37,7 +37,7 @@ const WINDOW_SHADOW =
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
-  let liveViewFrame: HTMLIFrameElement | undefined = undefined
+  const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   let disposed = false
   const [generation, setGeneration] = createSignal(1)
@@ -153,7 +153,7 @@ export default function BrowserSurface() {
       }
       // The toolbar takes focus away from the cross-origin view. Restore it
       // before inserting so the remote page's focused field receives the text.
-      liveViewFrame?.focus()
+      liveViewFrame()?.focus()
       await transferBrowserClipboard("paste", text)
       setClipboardStatus("Pasted into remote browser")
     } catch {
@@ -173,7 +173,7 @@ export default function BrowserSurface() {
         return
       }
       await navigator.clipboard.writeText(text)
-      liveViewFrame?.focus()
+      liveViewFrame()?.focus()
       setClipboardStatus("Copied from remote browser")
     } catch {
       setClipboardStatus("Couldn’t copy. Check clipboard permission.")
@@ -427,7 +427,7 @@ export default function BrowserSurface() {
             }
           >
             <iframe
-              ref={liveViewFrame}
+              ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
               title="Remote browser control"
