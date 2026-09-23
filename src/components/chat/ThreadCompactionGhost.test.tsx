@@ -115,15 +115,15 @@ describe("CompactionSummaryDialog", () => {
     pointer(target, "pointermove", to, 252)
     pointer(target, "pointerup", to, 252)
   }
-  const renderPager = () => {
-    const [activeKey, setActiveKey] = createSignal("compaction:2")
+  const renderPager = (pages = entries, initial = "compaction:2") => {
+    const [activeKey, setActiveKey] = createSignal(initial)
     const onChange = vi.fn(setActiveKey)
     const [open, setOpen] = createSignal(true)
     render(() => (
       <CompactionSummaryDialog
         open={open()}
         onOpenChange={setOpen}
-        entries={entries}
+        entries={pages}
         activeKey={activeKey()}
         onActiveKeyChange={onChange}
       />
@@ -181,6 +181,41 @@ describe("CompactionSummaryDialog", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
     expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
     expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+  })
+
+  it("commits each of two rapid swipes instead of rewinding the settling page", async () => {
+    const latest = { ...newer, id: 3 }
+    const { onChange } = renderPager([latest, ...entries], "compaction:3")
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    const track = screen.getByTestId("compaction-summary-track")
+    vi.useFakeTimers()
+    swipe(dialog, 100, 200)
+    vi.advanceTimersByTime(100) // Second touch starts within the 220ms release.
+    expect(onChange).not.toHaveBeenCalled()
+    pointer(dialog, "pointerdown", 100, 250)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:2")
+    pointer(dialog, "pointermove", 200, 250)
+    expect(track.style.transform).toBe("translate3d(100px, 0, 0)")
+    expect(screen.getByTestId("compaction-summary-neighbor")).toHaveTextContent(
+      "Plan the Lisbon trip"
+    )
+    pointer(dialog, "pointerup", 200, 250)
+    // The first fallback timer must not prematurely finish the second release.
+    vi.advanceTimersByTime(160)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const settled = new Event("transitionend", { bubbles: true })
+    Object.assign(settled, { propertyName: "transform" })
+    fireEvent(track, settled)
+    expect(onChange.mock.calls).toEqual([["compaction:2"], ["compaction:1"]])
+    expect(dialog).toHaveTextContent("Compaction 1 of 3")
+    expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
+    vi.advanceTimersByTime(300)
+    expect(onChange).toHaveBeenCalledTimes(2)
   })
 
   it.each(["short", "cancel", "edge", "close"])(
