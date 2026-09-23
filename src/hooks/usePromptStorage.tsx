@@ -4,6 +4,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import type { DraftHydration, DraftMeta } from "@/lib/composerDrafts"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
+import { isConnectorDittoChatSession } from "@/components/v2/v2ConnectorDittoChatState"
 
 interface PromptStorageData {
   /**
@@ -47,16 +48,41 @@ export function usePromptStorage(): PromptStorageData {
     kgID: () => activeGraph().kgID,
     enabled: () => activeGraph().ready,
   })
+  const isPrivateConnectorChat = (): boolean =>
+    isConnectorDittoChatSession(agentId())
+  const hydration = (): DraftHydration | undefined => {
+    const resolved = draft.hydration()
+    if (!resolved) return undefined
+    const mode = resolved.meta?.composerMode
+    const belongsHere = isPrivateConnectorChat()
+      ? mode === "ditto"
+      : mode !== "thread"
+    return belongsHere
+      ? resolved
+      : {
+          prompt: "",
+          source: "none",
+          updatedAt: resolved.updatedAt,
+        }
+  }
 
   return {
-    hydration: draft.hydration,
+    hydration,
     agentId,
-    scopeKey: draft.scopeKey,
+    // The underlying endpoint is shared, but ComposeContext must treat a
+    // destination switch as a scope switch so provider text cannot remain in
+    // the private Ditto box (or vice versa) while the thread id stays equal.
+    scopeKey: () =>
+      `${draft.scopeKey()}\u0000${isPrivateConnectorChat() ? "ditto" : "chat"}`,
     get isLoading() {
       return draft.isLoading()
     },
     isDurable: draft.isDurable,
-    savePrompt: draft.save,
+    savePrompt: (prompt, meta) =>
+      draft.save(
+        prompt,
+        isPrivateConnectorChat() ? { ...meta, composerMode: "ditto" } : meta
+      ),
     discardPrompt: draft.discard,
   }
 }

@@ -5,14 +5,12 @@ import type {
   ConnectorMessage,
   ConnectorMessagesPage,
 } from "@/api/connectors"
-import type { Memory } from "@/types/memory"
 import type { ConnectorMention, ConnectorParticipant } from "@/api/connectors"
 import {
   activeConnectorMentions,
   addConnectorFiles,
   applyConnectorMention,
   buildConnectorChatItems,
-  buildConnectorThreadItems,
   connectionForProvider,
   connectionSyncIsStale,
   CONNECTOR_CONTINUATION_WINDOW_MS,
@@ -29,25 +27,18 @@ import {
   connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
-  type ConnectorPlatformItem,
-  type ConnectorPrivateExchange,
-  connectorPrivateExchangeFromMemory,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
   connectorVisibleReactions,
-  draftHasDittoPrefix,
-  effectiveComposerMode,
   filterConnectorParticipants,
   flattenConnectorPages,
   forgetConnectorLocalAttachments,
-  isConnectorBatchPair,
   mergeConnectorMessagePages,
   rememberConnectorLocalAttachments,
   resetConnectorLocalAttachments,
-  stripDittoPrefix,
 } from "./connectorChat"
 
 let seq = 0
@@ -542,9 +533,8 @@ describe("attachments", () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Silent Ditto: @ditto prefix + composer mode
-// ---------------------------------------------------------------------------
+/* Removed with the custom connector-private rail. Private Ditto turns now use
+   the regular ChatFeed and its ordinary composer/execution path.
 
 describe("draftHasDittoPrefix / stripDittoPrefix", () => {
   it("detects @ditto at the start, case-insensitively", () => {
@@ -877,6 +867,8 @@ describe("buildConnectorThreadItems", () => {
     expect((threadItems[1] as ConnectorPlatformItem).continuation).toBe(true)
   })
 })
+
+*/
 
 describe("outbound attachments", () => {
   const file = (name: string, type: string, size = 10) =>

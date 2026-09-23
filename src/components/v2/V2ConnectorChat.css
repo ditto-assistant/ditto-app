@@ -348,160 +348,6 @@ button.v2-connector-attachment-state {
   border-color: color-mix(in srgb, #5865f2 45%, var(--border));
 }
 
-/* ------------------------------------------------- private "silent Ditto" */
-
-/* Inset private-rail card: a Ditto-accented, left-railed card that can never
-   read as a platform bubble — distinct background tint, dashed frame, the
-   "Private · Ditto" chip, and the glyph avatar on the response. Colors derive
-   from --primary over the theme tokens, so light/dark follow automatically. */
-.v2-connector-private {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 10px 12px;
-  padding: 10px 12px 8px;
-  border: 1px dashed color-mix(in srgb, var(--primary) 45%, var(--border));
-  border-left: 3px solid var(--primary);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--primary) 7%, var(--card));
-}
-
-.v2-connector-private-chip {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-/* Your prompt: right-aligned inside the card, quiet bubble of its own. */
-.v2-connector-private-prompt {
-  align-self: flex-end;
-  max-width: 85%;
-  padding: 7px 12px;
-  border-radius: 12px 12px 4px 12px;
-  background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.v2-connector-private-response {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.v2-connector-private-avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 12%, var(--card));
-  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
-  margin-top: 2px;
-}
-
-.v2-connector-private-answer {
-  min-width: 0;
-  color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.v2-connector-private-thinking {
-  color: var(--muted-foreground);
-  font-size: 13px;
-  animation: v2-connector-pulse 1.6s ease-in-out infinite;
-}
-
-.v2-connector-private-meta {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.v2-connector-private-meta .chat-token-usage {
-  min-width: 0;
-  margin-top: 0;
-}
-
-.v2-connector-private-time {
-  flex: none;
-}
-
-.v2-connector-private-outcome {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  color: var(--foreground);
-}
-
-.v2-connector-private-outcome p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.v2-connector-private-details,
-.v2-connector-private-error-details {
-  min-width: 0;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-
-.v2-connector-private-details summary,
-.v2-connector-private-error-details summary {
-  cursor: pointer;
-  min-height: 32px;
-  align-content: center;
-}
-
-.v2-connector-private-details[open] .chat-token-usage {
-  padding-top: 4px;
-}
-
-.v2-connector-private-recover {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--foreground);
-  background: var(--card);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.v2-connector-private-recover:hover {
-  background: var(--muted);
-}
-
-.v2-connector-private-recover:focus-visible,
-.v2-connector-private-details summary:focus-visible,
-.v2-connector-private-error-details summary:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.v2-connector-private-history-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-
 /* ------------------------------------------------- replies and reactions */
 
 /* The quoted parent above a reply. A left rule plus a tighter type scale is
@@ -1231,16 +1077,6 @@ button.v2-connector-attachment-state {
   outline-offset: 2px;
 }
 
-/* The unmistakable privacy line while in Ditto mode. */
-.v2-connector-private-note {
-  min-width: 0;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--v2-muted);
-  overflow-wrap: anywhere;
-}
-
 /* Thread-mode composer status when platform sending is unavailable (the
    toggle carries the same hint as its title). */
 .v2-connector-composer-hint {
@@ -1335,10 +1171,6 @@ button.v2-connector-attachment-state {
   place-items: center;
   pointer-events: none;
   color: var(--v2-ink);
-}
-
-.v2-connector-composer[data-mode="ditto"] .v2-connector-composer-field {
-  padding-left: 10px;
 }
 
 .v2-connector-composer-field {

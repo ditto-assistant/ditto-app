@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   listConnectorReactionOptions: vi.fn(() =>
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
   ),
+  syncConnection: vi.fn(),
+  connectionsPending: true,
+  connections: undefined as unknown[] | undefined,
 }))
 
 vi.mock("@/api/connectors", () => ({
@@ -34,7 +37,7 @@ vi.mock("@/api/connectors", () => ({
   sendConnectorMessage: mocks.sendConnectorMessage,
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
-  syncConnection: vi.fn(),
+  syncConnection: mocks.syncConnection,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -42,7 +45,14 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({ isPending: true, data: undefined }),
+  useDittoQuery: () => ({
+    get isPending() {
+      return mocks.connectionsPending
+    },
+    get data() {
+      return mocks.connections
+    },
+  }),
 }))
 
 vi.mock("sonner-solid", () => ({
@@ -54,6 +64,7 @@ import {
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
   useConnectorMessages,
+  useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
 import {
@@ -68,6 +79,45 @@ const emptyPage: ConnectorMessagesPage = {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("useConnectorAutoSync", () => {
+  it("refreshes both native messages and the regular ChatFeed conversation", async () => {
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    mocks.connectionsPending = false
+    mocks.connections = [
+      {
+        id: "connection-auto-sync",
+        provider: "slack",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockResolvedValue({ ok: {} })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [session] = createSignal({
+      id: "connector-auto-sync-test",
+      metadata: { provider: "slack" },
+    })
+
+    renderHook(() => useConnectorAutoSync(session as never), { wrapper })
+
+    await waitFor(() =>
+      expect(mocks.syncConnection).toHaveBeenCalledWith("connection-auto-sync")
+    )
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] })
+    )
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["connector-messages", "u1", "connector-auto-sync-test"],
+    })
+    queryClient.clear()
+  })
+})
 
 describe("optimisticConnectorReactions", () => {
   it("adds, replaces, removes, and preserves other people's totals", () => {
