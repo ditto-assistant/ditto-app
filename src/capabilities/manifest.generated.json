@@ -2029,7 +2029,7 @@
     },
     {
       "id": "settings.developer",
-      "title": "Developer",
+      "title": "App development",
       "summary": "Developer tools — API keys, app publishing, and admin controls.",
       "category": "integrations",
       "kind": "settings-tab",

@@ -71,6 +71,7 @@ export default function V2StudioSettingsLayout(
   )
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const usesDesktopNavigation = () => isDesktop()
   const title = () => t(navigationSpaceTitle(props.space))
   const groups = createMemo(() =>
     SETTINGS_SECTION_ORDER.filter((section) =>
@@ -157,7 +158,7 @@ export default function V2StudioSettingsLayout(
       >
         <Show when={props.enabled}>
           <Show
-            when={isDesktop()}
+            when={usesDesktopNavigation()}
             fallback={
               <div class="v2-studio-settings-picker">
                 <SettingsSectionSelector
@@ -218,9 +219,11 @@ export default function V2StudioSettingsLayout(
               ? "v2-studio-settings-content"
               : "v2-studio-settings-pass-through"
           }
-          role={props.enabled && isDesktop() ? "tabpanel" : undefined}
+          role={
+            props.enabled && usesDesktopNavigation() ? "tabpanel" : undefined
+          }
           aria-labelledby={
-            props.enabled && isDesktop() ? activeId() : undefined
+            props.enabled && usesDesktopNavigation() ? activeId() : undefined
           }
         >
           <Show

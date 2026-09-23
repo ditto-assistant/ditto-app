@@ -3251,6 +3251,22 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/passport\/export\/estimate(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        memories: 33,
+        subjects: 8,
+        subject_links: 48,
+        approx_bytes: 65536,
+      },
+    }
+  }
+
   // Group sharing fixture: a company-owned group with one external guest. This
   // keeps Settings -> Groups testable without Firebase or a staging backend.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {

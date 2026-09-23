@@ -32,7 +32,6 @@ import {
   FLAG_APPS,
   FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
 import { JSX } from "solid-js"
@@ -78,7 +77,6 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
   Record<SettingsSurfaceTab, readonly string[]>
 > = {
   companies: [FLAG_COMPANIES],
-  groups: [FLAG_DEDICATED_GRAPHS],
   apps: [FLAG_APPS, FLAG_CHAT_CONNECTORS],
   developer: [FLAG_APPS],
   endpoints: [FLAG_APPS],
@@ -406,7 +404,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "developer",
     label: msg("App development"),
-    pageTitle: msg("Developer"),
+    pageTitle: msg("App development"),
     icon: <DeveloperSettings size={16} />,
     section: "Advanced",
     aliases: ["api keys", "apps", "publish", "developer"],
@@ -473,6 +471,10 @@ export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
+    // Memory settings owns everyday memory sharing. Dedicated graph tooling is
+    // gated inside that page so a disabled developer feature never strands the
+    // Privacy → Manage sharing shortcut.
+    if (item.id === "groups") return true
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })

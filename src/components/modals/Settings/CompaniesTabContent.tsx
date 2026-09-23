@@ -198,7 +198,11 @@ function goToUsage() {
 }
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
-function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
+function CompanyPanel(props: {
+  company: Company
+  mergeTargets: Company[]
+  atCompanyLimit: boolean
+}) {
   const t = useT()
   const companyId = () => props.company.id
   const members = useCompanyMembers(companyId)
@@ -207,6 +211,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const addMember = useAddCompanyMember(companyId)
   const removeMember = useRemoveCompanyMember(companyId)
   const updateMember = useUpdateCompanyMember(companyId)
+  const [pendingRoles, setPendingRoles] = createStore<Record<string, boolean>>(
+    {}
+  )
   const revokeInvite = useRevokeCompanyInvite(companyId)
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
@@ -299,8 +306,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // Promotion consumes a team-company slot, so it needs the company-creating plan
   // tier or the temporary per-user whitelist.
   const canPromote = () =>
-    hasCompanyCreationWhitelist() ||
-    effectivePlanTier(profile()) >= COMPANY_TIER
+    !props.atCompanyLimit &&
+    (hasCompanyCreationWhitelist() ||
+      effectivePlanTier(profile()) >= COMPANY_TIER)
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -825,12 +833,17 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       <select
                         class="h-11 rounded-md border border-input bg-background px-2 text-xs"
                         value={m.role}
+                        disabled={!!pendingRoles[m.id]}
                         aria-label={t(msg("Role for {{name}}"), {
                           name: m.name || m.handle || m.userUid,
                         })}
                         onChange={async (e) => {
-                          const role = e.currentTarget.value
-                          if (role === m.role) return
+                          const select = e.currentTarget
+                          const previousRole = m.role
+                          const role = select.value
+                          if (role === previousRole || pendingRoles[m.id])
+                            return
+                          setPendingRoles(m.id, true)
                           try {
                             await updateMember.mutateAsync({
                               memberId: m.id,
@@ -840,7 +853,10 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                               t(msg("Role updated to {{role}}"), { role })
                             )
                           } catch (err) {
+                            select.value = previousRole
                             toast.error(getErrorMessage(err))
+                          } finally {
+                            setPendingRoles(m.id, false)
                           }
                         }}
                       >
@@ -886,7 +902,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           </Match>
           <Match
             when={
-              (members.isLoading || members.isPending) &&
+              (members.isLoading ||
+                members.isPending ||
+                members.dataUpdatedAt === 0) &&
               memberList().length === 0
             }
           >
@@ -923,10 +941,17 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground hover:underline"
                     >
                       <Lock size={12} />{" "}
-                      <T>
-                        Upgrade to the <Var>{tierName()}</Var> plan to invite
-                        teammates
-                      </T>
+                      <Show
+                        when={!props.atCompanyLimit}
+                        fallback={
+                          <T>Team company limit reached. Manage your plan.</T>
+                        }
+                      >
+                        <T>
+                          Upgrade to the <Var>{tierName()}</Var> plan to invite
+                          teammates
+                        </T>
+                      </Show>
                     </button>
                   }
                 >
@@ -1003,6 +1028,18 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
       </div>
 
       {/* Pending invites — manager-only (the revoke control mutates membership). */}
+      <Show when={isManager() && invites.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load pending invites"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void invites.refetch()}
+        />
+      </Show>
+      <Show when={isManager() && invites.isPending && inviteList.length === 0}>
+        <p role="status" class="text-xs text-muted-foreground">
+          <T>Loading invitations…</T>
+        </p>
+      </Show>
       <Show when={isManager() && inviteList.length > 0}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">
@@ -1526,6 +1563,18 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <h4 class="text-sm font-medium">
             <T>Allowed email domains</T>
           </h4>
+          <Show when={domains.isError}>
+            <ErrorState
+              title={t(msg("Couldn't load email domains"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={() => void domains.refetch()}
+            />
+          </Show>
+          <Show when={domains.isPending && domainList.length === 0}>
+            <p role="status" class="text-xs text-muted-foreground">
+              <T>Loading email domains…</T>
+            </p>
+          </Show>
           <p class="text-xs text-muted-foreground">
             <T>
               Anyone with a verified email at these domains can join this
@@ -1970,10 +2019,11 @@ export default function CompaniesTabContent() {
   // Create normally requires Hero, with a temporary per-user whitelist, and is
   // limited to one real company (the personal dev-org doesn't count).
   const isHero = () => effectivePlanTier(profile()) >= COMPANY_TIER
-  const hasCompany = () => companyList.some((c) => c.kind === "company")
+  const ownsCompany = () =>
+    companyList.some((c) => c.kind === "company" && c.role === "owner")
   const hasCompanyCreationAccess = () =>
     isHero() || hasCompanyCreationWhitelist()
-  const canCreate = () => hasCompanyCreationAccess() && !hasCompany()
+  const canCreate = () => hasCompanyCreationAccess() && !companiesAtLimit()
 
   // Keep the resolved quota hint through a transient reset. Reading the query
   // in a render memo registers the Settings Suspense boundary even when guarded
@@ -1986,7 +2036,9 @@ export default function CompaniesTabContent() {
     (data) => usageFor(data, RESOURCE_COMPANY),
     undefined
   )
-  const companiesAtLimit = createMemo(() => atLimit(companyUsage()))
+  const companiesAtLimit = createMemo(() =>
+    companyUsage() ? atLimit(companyUsage()) : ownsCompany()
+  )
   const companyUsageLabel = createMemo(() => usageLabel(companyUsage()))
 
   const create = async () => {
@@ -2036,6 +2088,7 @@ export default function CompaniesTabContent() {
       <Show when={expandedId() === c.id}>
         <CompanyPanel
           company={c}
+          atCompanyLimit={companiesAtLimit()}
           mergeTargets={managedCompanies().filter(
             (target) =>
               target.id !== c.id &&
@@ -2068,6 +2121,18 @@ export default function CompaniesTabContent() {
       </Show>
 
       {/* Incoming invitations: "{inviter} invited you to join {company}" */}
+      <Show when={invitations.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load company invitations"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void invitations.refetch()}
+        />
+      </Show>
+      <Show when={invitations.isPending && invitationList.length === 0}>
+        <p role="status" class="text-sm text-muted-foreground">
+          <T>Loading invitations…</T>
+        </p>
+      </Show>
       <Show when={invitationList.length > 0}>
         <div class="space-y-2">
           <Label>
@@ -2122,6 +2187,13 @@ export default function CompaniesTabContent() {
       </Show>
 
       {/* Domain-allowlist discovery: "You can join @omniaura" */}
+      <Show when={joinOptions.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load companies you can join"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void joinOptions.refetch()}
+        />
+      </Show>
       <Show when={joinableList().length > 0}>
         <div class="space-y-2">
           <Label>

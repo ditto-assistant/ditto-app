@@ -9,6 +9,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -22,6 +23,7 @@ import {
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
+import type { User } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -74,6 +76,21 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
+  let retainedUserID = authUser()?.uid
+  const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
+    userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+  )
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    const currentUser =
+      userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+    if (retainedUserID !== nextUserID) {
+      retainedUserID = nextUserID
+      setRetainedUser(currentUser)
+    } else if (currentUser) {
+      setRetainedUser(currentUser)
+    }
+  })
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -90,9 +107,13 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   const user = () =>
-    userQuery.isLoading || userQuery.isPending || userQuery.isError
+    userQuery.isError
       ? undefined
-      : userQuery.data
+      : userQuery.isLoading || userQuery.isPending
+        ? retainedUserID === authUser()?.uid
+          ? retainedUser()
+          : undefined
+        : userQuery.data
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!user()
 
@@ -345,6 +366,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       }
                       tone="warning"
                       role="status"
+                      action={
+                        <Button
+                          variant="outline"
+                          onClick={() => void tiersQuery.refetch()}
+                        >
+                          <T>Try again</T>
+                        </Button>
+                      }
                     />
                   }
                 >
@@ -418,7 +447,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 >
                                   {formatMonthlyPrice(tier)}
                                 </span>
-                                <Show when={isSelected()}>
+                                <Show
+                                  when={
+                                    isSelected() ||
+                                    currentPlanTier() === tier.planTier
+                                  }
+                                >
                                   <span class="flex items-center gap-1 text-xs font-medium text-primary">
                                     <Check class="h-3.5 w-3.5" />
                                     {currentPlanTier() === tier.planTier ? (

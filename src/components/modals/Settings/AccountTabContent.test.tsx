@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
@@ -363,10 +364,14 @@ describe("AccountTabContent", () => {
     expect(mocks.persistentAvatarSource?.()).toBe(
       "https://example.com/profile-avatar.png"
     )
-    expect(screen.getByAltText("User avatar")).toHaveAttribute(
-      "src",
-      "blob:account-avatar"
-    )
+    const identity = screen.getByRole("region", {
+      name: "Identity and sign-in",
+    })
+    const avatar = within(identity).getByAltText("")
+    expect(avatar).toHaveAttribute("src", "blob:account-avatar")
+    fireEvent.error(avatar)
+    expect(avatar).not.toBeInTheDocument()
+    expect(within(identity).getByText("T")).toBeInTheDocument()
   })
 
   it("puts the privacy policy link on a separate legal links row", () => {
@@ -499,6 +504,77 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
   })
+  it("keeps successful name changes and retries only the remaining profile fields", async () => {
+    mocks.setDittoHandle.mockRejectedValueOnce(new Error("Handle is taken"))
+    renderAccount()
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Updated" },
+    })
+    fireEvent.input(screen.getByLabelText("Ditto handle"), {
+      target: { value: "updated_user" },
+    })
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Updated description." },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+      firstName: "Updated",
+      handle: "test_user",
+      profileDescription: "Building useful tools.",
+    })
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "Updated description."
+    )
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
+    )
+    expect(mocks.updateUserName).toHaveBeenCalledOnce()
+    expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2)
+    expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+      firstName: "Updated",
+      handle: "updated_user",
+      profileDescription: "Updated description.",
+    })
+  })
+
+  it("uses the saved profile as the next baseline without remounting an embedded editor", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const firstName = screen.getByLabelText("First name")
+    fireEvent.input(firstName, { target: { value: "Updated" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(screen.getByLabelText("First name")).toBe(firstName)
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.updateUserName).toHaveBeenCalledOnce()
+    expect(mocks.setDittoHandle).not.toHaveBeenCalled()
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])(
     "defers account switching and its success toast until leaving is allowed (%s)",
     async (allowed) => {

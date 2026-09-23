@@ -19387,6 +19387,10 @@ html.dark
   background: transparent;
 }
 
+.v2-personalization-settings {
+  container: appearance / inline-size;
+}
+
 .v2-personalization-settings .v2-interface-settings-row {
   display: grid;
   align-items: start;
@@ -19923,7 +19927,7 @@ html.dark
   flex: none;
 }
 
-@media (min-width: 760px) {
+@container appearance (min-width: 520px) {
   .v2-personalization-settings .v2-interface-settings-row {
     align-items: center;
     grid-template-columns: 32px minmax(150px, 0.78fr) minmax(260px, 1.22fr);

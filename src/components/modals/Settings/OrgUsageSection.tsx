@@ -14,6 +14,7 @@ import type { Company } from "@/api/companies"
 import { usageLegLabel } from "@/api/orgInference"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import ErrorState from "@/components/ui/ErrorState"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import {
@@ -124,6 +125,38 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </div>
         </Show>
       </div>
+      <Show when={credits.isPending && !retainedCredits()}>
+        <p role="status" class="mt-2 text-sm text-muted-foreground">
+          <T>Loading balance…</T>
+        </p>
+      </Show>
+      <Show when={credits.isError}>
+        <ErrorState
+          title={t(msg("Couldn't refresh organization balance"))}
+          message={
+            retainedCredits()
+              ? t(msg("Showing the last loaded balance."))
+              : t(msg("Balance and allowance are unavailable."))
+          }
+          onRetry={() => void credits.refetch()}
+        />
+      </Show>
+      <Show when={usage.isPending && !retainedUsage()}>
+        <p role="status" class="mt-2 text-sm text-muted-foreground">
+          <T>Loading usage…</T>
+        </p>
+      </Show>
+      <Show when={usage.isError}>
+        <ErrorState
+          title={t(msg("Couldn't refresh organization usage"))}
+          message={
+            retainedUsage()
+              ? t(msg("Showing the last loaded usage."))
+              : t(msg("Usage is unavailable."))
+          }
+          onRetry={() => void usage.refetch()}
+        />
+      </Show>
       <Show when={retainedCredits()}>
         <p class="mt-1 text-xs text-muted-foreground">
           <Show
@@ -249,6 +282,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
  * requests.
  */
 const OrgUsageSection: Component = () => {
+  const t = useT()
   const { user } = useAuth()
   const companies = useCompanies()
   const [retained, setRetained] = createStore<{ orgs: Company[] }>({ orgs: [] })
@@ -277,24 +311,33 @@ const OrgUsageSection: Component = () => {
   })
   const orgs = createMemo(() => retained.orgs)
   return (
-    <Show when={orgs().length > 0}>
-      <section class="v2-org-usage-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
-        <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
-          <Building2 class="h-4 w-4 text-primary" />
-          <T>Organizations</T>
-        </h3>
-        <p class="mt-1 text-sm text-muted-foreground">
-          <T>
-            Organization endpoints spend the organization's balance through
-            member allowances. Ditto lists usage on shared keys for accounting
-            but does not bill it.
-          </T>
-        </p>
-        <div class="mt-3 space-y-3">
-          <For each={orgs()}>{(c) => <OrgUsageCard company={c} />}</For>
-        </div>
-      </section>
-    </Show>
+    <>
+      <Show when={companies.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load organizations"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void companies.refetch()}
+        />
+      </Show>
+      <Show when={orgs().length > 0}>
+        <section class="v2-org-usage-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
+          <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <Building2 class="h-4 w-4 text-primary" />
+            <T>Organizations</T>
+          </h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            <T>
+              Organization endpoints spend the organization's balance through
+              member allowances. Ditto lists usage on shared keys for accounting
+              but does not bill it.
+            </T>
+          </p>
+          <div class="mt-3 space-y-3">
+            <For each={orgs()}>{(c) => <OrgUsageCard company={c} />}</For>
+          </div>
+        </section>
+      </Show>
+    </>
   )
 }
 

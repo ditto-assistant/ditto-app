@@ -109,7 +109,8 @@ function ShowDesktopSettingsSidebar(props: {
 
 function useSettingsContent(
   onTabChange: (tab: SettingsSurfaceTab) => void,
-  showPageTitle: () => boolean
+  showPageTitle: () => boolean,
+  accountOnly: () => boolean = () => false
 ) {
   const t = useT()
   const navigate = useNavigate()
@@ -176,7 +177,7 @@ function useSettingsContent(
   // Create the tab content for the danger zone
   const dangerTabContent = (
     <V2SettingsPage>
-      <V2SettingsGroup title={<T>Privacy & account</T>}>
+      <V2SettingsGroup title={<T>Privacy</T>}>
         <V2SettingsRow
           title={<T>Memory sharing</T>}
           description={
@@ -197,8 +198,19 @@ function useSettingsContent(
             </ModalButton>
           }
         />
+        <V2SettingsRow
+          title={<T>Account security</T>}
+          description={
+            <T>Manage sign-in methods and account access from your profile.</T>
+          }
+          action={
+            <ModalButton onClick={() => onTabChange("general")}>
+              <T>Open account settings</T>
+            </ModalButton>
+          }
+        />
       </V2SettingsGroup>
-      <V2SettingsGroup title={<T>Permanent actions</T>}>
+      <V2SettingsGroup title={<T>Delete account</T>}>
         <V2SettingsRow
           title={<T>Delete account</T>}
           description={
@@ -230,6 +242,7 @@ function useSettingsContent(
             <AccountTabContent
               onLogout={handleLogout}
               onAddAccount={handleAddAccount}
+              accountOnly={accountOnly()}
             />
           </div>
         )
@@ -319,7 +332,11 @@ export function SettingsSurfaceContent(props: {
     else requestSettings(tabId)
     track("settings", { action: "navigate", context: tabId })
   }
-  const content = useSettingsContent(selectTab, () => true)
+  const content = useSettingsContent(
+    selectTab,
+    () => true,
+    () => hasSectionOwner
+  )
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).

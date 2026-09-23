@@ -1644,6 +1644,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   // height. The page element is an ancestor, so it still holds every control
   // this scenario drives — it is just the one that actually scrolls.
   const panel = page.locator(".v2-usage-page")
+  await panel.locator(".v2-usage-provider-disclosure > summary").click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3678,14 +3679,14 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps" | "Companies" | "Models" | "Appearance"
+  label: "Apps & services" | "Companies" | "Models" | "Appearance"
   section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
   { id: "models", label: "Models", section: "Agents & AI" },
-  { id: "apps", label: "Apps", section: "Connections" },
+  { id: "apps", label: "Apps & services", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {

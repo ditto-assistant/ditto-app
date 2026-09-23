@@ -1,12 +1,21 @@
 import "./V2UsageSettings.css"
 import { Receipt as ReceiptIcon } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  Show,
+} from "solid-js"
 import {
   type ReceiptLeg,
   receiptsPath,
   ReceiptsResponseSchema,
 } from "@/api/receipts"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
@@ -35,6 +44,7 @@ const LEG_FILTERS: { id: ReceiptLeg; label: string }[] = [
  */
 const ReceiptsSection: Component = () => {
   const t = useT()
+  const { user } = useAuth()
   const [leg, setLeg] = createSignal<ReceiptLeg>("")
   const [app, setApp] = createSignal("")
   const query = useDittoQuery({
@@ -44,12 +54,29 @@ const ReceiptsSection: Component = () => {
     staleTime: 30_000,
   })
   const data = () => (query.isSuccess ? query.data : undefined)
-  const apps = createMemo(() => {
-    const seen = new Map<string, string>()
-    for (const line of data()?.summary ?? []) {
-      if (line.appID) seen.set(line.appID, line.appName || line.appID)
-    }
-    return [...seen.entries()]
+  const [apps, setApps] = createSignal<[string, string][]>([])
+  createEffect(
+    on(
+      () => user()?.uid,
+      () => {
+        setApps([])
+        setApp("")
+        setLeg("")
+      }
+    )
+  )
+  createEffect(() => {
+    if (!query.isSuccess) return
+    const summary = query.data?.summary ?? []
+    // Options outlive individual filter responses so loading, empty results,
+    // and errors never remove the focused select or its reset option.
+    setApps((previous) => {
+      const seen = new Map(previous)
+      for (const line of summary) {
+        if (line.appID) seen.set(line.appID, line.appName || line.appID)
+      }
+      return [...seen.entries()]
+    })
   })
   const totals = createMemo(() => {
     const out: Record<string, number> = {}
@@ -90,25 +117,23 @@ const ReceiptsSection: Component = () => {
             </Button>
           )}
         </For>
-        <Show when={apps().length > 0}>
-          <label class="v2-receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
-            <span class="text-muted-foreground">
-              <T>App</T>
-            </span>
-            <select
-              class="h-11 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
-              value={app()}
-              onChange={(e) => setApp(e.currentTarget.value)}
-              aria-label={t(msg("Filter receipts by app"))}
-            >
-              <option value="">{t(msg("Everything"))}</option>
-              <option value="-">{t(msg("Ditto only (no app)"))}</option>
-              <For each={apps()}>
-                {([id, name]) => <option value={id}>{name}</option>}
-              </For>
-            </select>
-          </label>
-        </Show>
+        <label class="v2-receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
+          <span class="text-muted-foreground">
+            <T>App</T>
+          </span>
+          <select
+            class="h-11 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+            value={app()}
+            onChange={(e) => setApp(e.currentTarget.value)}
+            aria-label={t(msg("Filter receipts by app"))}
+          >
+            <option value="">{t(msg("Everything"))}</option>
+            <option value="-">{t(msg("Ditto only (no app)"))}</option>
+            <For each={apps()}>
+              {([id, name]) => <option value={id}>{name}</option>}
+            </For>
+          </select>
+        </label>
       </div>
 
       <Show when={query.isSuccess && Object.keys(totals()).length > 0}>

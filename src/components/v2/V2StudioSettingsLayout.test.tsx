@@ -11,11 +11,39 @@ import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
 import V2StudioSettingsLayout from "./V2StudioSettingsLayout"
 
-vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => () => true }))
+const mediaState = vi.hoisted(() => ({ desktop: true }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mediaState.desktop,
+}))
 vi.mock("./v2ListMotion", () => ({ createV2ListMotion: () => () => {} }))
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  mediaState.desktop = true
+})
 
 describe("Studio Settings keyboard navigation", () => {
+  it("uses a compact section picker below desktop width", () => {
+    mediaState.desktop = false
+    render(() => (
+      <V2StudioSettingsLayout
+        enabled
+        space="settings"
+        activeTab="dev"
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={() => {}}
+      >
+        <div data-testid="settings-content-scroll" />
+      </V2StudioSettingsLayout>
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Settings section" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).not.toBeInTheDocument()
+  })
+
   it("reveals End and Home targets in the section list without moving content", async () => {
     const [active, setActive] = createSignal<SettingsSurfaceTab>("preferences")
     render(() => (

@@ -36,7 +36,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("groups")).toBe("Memory settings")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
-    expect(settingsNavTitleForTab("developer")).toBe("Developer")
+    expect(settingsNavTitleForTab("developer")).toBe("App development")
     expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
 })
@@ -78,19 +78,20 @@ describe("visibleSettingsNavItems", () => {
     ).toBe(true)
   })
 
-  it("fails closed for gated destinations while flags are unresolved", () => {
+  it("keeps core memory settings available while other flags are unresolved", () => {
     // Fail-closed is now the CALLER's contract: whoever builds the predicate
     // decides what "unresolved" means. `useFeature` returns false while the
     // query is pending, and that behaviour is covered in
     // useFeatures.reactivity.test.tsx against a real query client. Here the
     // nav's own obligation is asserted: given a predicate that reports nothing
-    // on, every gated destination is hidden and ungated ones remain.
+    // on, gated destinations are hidden. Core memory settings remain available
+    // because they do not depend on the dedicated-graphs feature.
     const ids = visibleSettingsNavItems(() => false).map((item) => item.id)
 
     expect(ids).not.toContain("apps")
     expect(ids).not.toContain("developer")
     expect(ids).not.toContain("companies")
-    expect(ids).not.toContain("groups")
+    expect(ids).toContain("groups")
     expect(ids).not.toContain("notifications")
     expect(ids).toContain("preferences")
   })
@@ -161,7 +162,7 @@ describe("settingsNavItems", () => {
     })
     expect(items.find((item) => item.id === "developer")).toMatchObject({
       label: "App development",
-      pageTitle: "Developer",
+      pageTitle: "App development",
     })
   })
 

@@ -22,6 +22,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  on,
   onMount,
   Show,
   untrack,
@@ -104,6 +105,40 @@ const displayLastName = (user: User, displayName: string | null | undefined) =>
 
 const userHandle = (user: User) => user.handle || user.username || ""
 
+const SettingsAccountAvatar: Component<{
+  src?: string | null
+  label: string
+  class: string
+}> = (props) => {
+  const [failed, setFailed] = createSignal(false)
+  createEffect(
+    on(
+      () => props.src,
+      () => setFailed(false)
+    )
+  )
+  return (
+    <Show
+      when={props.src && !failed()}
+      fallback={
+        <span
+          aria-hidden="true"
+          class={`${props.class} inline-flex items-center justify-center font-semibold text-muted-foreground`}
+        >
+          {props.label.trim().charAt(0).toUpperCase() || "D"}
+        </span>
+      }
+    >
+      <img
+        src={props.src || undefined}
+        alt=""
+        class={props.class}
+        onError={() => setFailed(true)}
+      />
+    </Show>
+  )
+}
+
 interface ProfileReadOnlyProps {
   user: User
 }
@@ -184,6 +219,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       firstNameInput?.focus({ preventScroll: true })
   })
   const [pending, setPending] = createSignal(false)
+  // A successful field write advances the baseline without replacing the
+  // mounted form or overwriting other unsaved fields.
+  const [baseline, setBaseline] = createSignal(props.user)
   const [profileForm, setProfileForm] = createStore<{
     firstName: string
     lastName: string
@@ -202,7 +240,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const descriptionLength = createMemo(
     () => [...profileForm.profileDescription].length
   )
-  const currentHandle = () => userHandle(props.user)
+  const currentHandle = () => userHandle(baseline())
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
   const updateCachedUser = (patch: Partial<User>) => {
@@ -212,6 +250,10 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         ...patch,
       })
     )
+    setBaseline((current) => ({
+      ...normalizeUserHandle({ ...current, ...patch }),
+      uid: current.uid,
+    }))
   }
 
   const saveProfile = async (event: Event) => {
@@ -220,6 +262,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const lastName = profileForm.lastName.trim()
     const handle = profileForm.handle.trim()
     const profileLinks = cleanProfileLinks(profileForm.profileLinks)
+    const profileDescription = profileForm.profileDescription
 
     if (!firstName || !lastName) {
       toast.error(t(msg("Both first and last name are required")))
@@ -247,12 +290,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     }
 
     const nameChanged =
-      firstName !== displayFirstName(props.user, props.authDisplayName) ||
-      lastName !== displayLastName(props.user, props.authDisplayName)
+      firstName !== displayFirstName(baseline(), props.authDisplayName) ||
+      lastName !== displayLastName(baseline(), props.authDisplayName)
     const handleChanged = handle !== currentHandle()
     const profileDetailsChanged =
-      profileForm.profileDescription !== props.user.profileDescription ||
-      !profileLinksEqual(profileLinks, props.user.profileLinks)
+      profileDescription !== baseline().profileDescription ||
+      !profileLinksEqual(profileLinks, baseline().profileLinks)
 
     setPending(true)
     try {
@@ -271,12 +314,17 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           )
           return
         }
+        updateCachedUser({ firstName, lastName })
       }
 
       if (handleChanged) {
         try {
           const response = await setDittoHandle(handle)
           savedHandle = response.handle
+          updateCachedUser({ username: savedHandle, handle: savedHandle })
+          // Preserve any text entered while the request was pending.
+          if (profileForm.handle.trim() === handle)
+            setProfileForm("handle", savedHandle)
         } catch (error) {
           toast.error(
             t(msg("Failed to update handle: {{error}}"), {
@@ -289,7 +337,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
 
       if (profileDetailsChanged) {
         const result = await updateProfileDetails({
-          profileDescription: profileForm.profileDescription,
+          profileDescription,
           profileLinks,
         })
         if (result.err) {
@@ -300,22 +348,20 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           )
           return
         }
+        updateCachedUser({ profileDescription, profileLinks })
       }
-
-      updateCachedUser({
-        firstName,
-        lastName,
-        username: savedHandle,
-        handle: savedHandle,
-        profileDescription: profileForm.profileDescription,
-        profileLinks,
-      })
       toast.success(
         nameChanged || handleChanged || profileDetailsChanged
           ? t(msg("Profile updated"))
           : t(msg("No profile changes to save"))
       )
       props.onSuccess()
+    } catch (error) {
+      toast.error(
+        t(msg("Unable to save remaining changes: {{error}}"), {
+          error: getErrorMessage(error),
+        })
+      )
     } finally {
       setPending(false)
     }
@@ -328,9 +374,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       classList={{ "v2-studio-profile-form": !!props.embedded }}
     >
       <div class="flex min-w-0 items-start gap-3">
-        <img
-          src={props.avatar() || undefined}
-          alt={t(msg("User avatar"))}
+        <SettingsAccountAvatar
+          src={props.avatar()}
+          label={profileForm.firstName}
           class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
         />
         <div class="min-w-0 flex-1 space-y-3">
@@ -662,6 +708,7 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
 }
 
 interface AccountTabContentProps {
+  accountOnly?: boolean
   onLogout: () => void
   onAddAccount?: () => void
 }
@@ -907,9 +954,9 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           class="v2-settings-row-compact-action"
           iconStyle="bare"
           icon={
-            <img
-              src={userAvatar() || undefined}
-              alt={t(msg("User avatar"))}
+            <SettingsAccountAvatar
+              src={userAvatar()}
+              label={displayName()}
               class="h-10 w-10 rounded-full bg-muted object-cover"
             />
           }
@@ -928,6 +975,8 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           }
         />
       </V2SettingsGroup>
+
+      <SignInSecuritySection fallbackEmail={() => user()?.email} />
 
       <V2SettingsGroup
         title={<T>Signed-in accounts</T>}
@@ -964,22 +1013,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                 class={isActive() ? "bg-muted/30" : undefined}
                 iconStyle="bare"
                 icon={
-                  <Show
-                    when={userAvatarSrc(account.photoURL)}
-                    fallback={
-                      <span class="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-                        {accountInitial(account)}
-                      </span>
-                    }
-                  >
-                    {(photoURL) => (
-                      <img
-                        src={photoURL()}
-                        alt=""
-                        class="h-9 w-9 rounded-full object-cover"
-                      />
-                    )}
-                  </Show>
+                  <SettingsAccountAvatar
+                    src={userAvatarSrc(account.photoURL)}
+                    label={accountInitial(account)}
+                    class="h-9 w-9 shrink-0 rounded-full bg-muted object-cover"
+                  />
                 }
                 title={accountLabel(account)}
                 description={account.email || account.uid}
@@ -1045,64 +1083,67 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
         </For>
       </V2SettingsGroup>
 
-      <V2SettingsGroup title={<T>Public profile</T>}>
-        <Show
-          when={editingProfile()}
-          fallback={
-            <Show when={user()}>
-              {(profile) => (
-                <>
-                  <V2SettingsRow
-                    title={<T>Ditto handle</T>}
-                    description={
-                      username()
-                        ? `@${username()}`
-                        : t(msg("Claim a public handle for shared files."))
-                    }
-                  />
-                  <ProfileReadOnly user={profile()} />
-                  <V2SettingsRow
-                    class="v2-settings-row-compact-action"
-                    title={<T>Edit your public profile</T>}
-                    description={
-                      <T>
-                        Change your name, avatar, handle, description, or links.
-                      </T>
-                    }
-                    action={
-                      <Button
-                        variant="default"
-                        size="sm"
-                        onClick={startEditingProfile}
-                        disabled={!user() || !authUser()}
-                        class="min-h-11 px-4"
-                        title={t(msg("Edit profile"))}
-                        aria-label={t(msg("Edit profile"))}
-                      >
-                        <Edit3 class="h-3.5 w-3.5" />
-                        <T>Edit profile</T>
-                      </Button>
-                    }
-                  />
-                </>
-              )}
-            </Show>
-          }
-        >
-          {(editing) => (
-            <div class="p-4">
-              <AccountEditForm
-                user={editing().user}
-                avatar={userAvatar}
-                currentAvatarURL={() => userAvatarSrc(user()?.avatarURL)}
-                authDisplayName={editing().authDisplayName}
-                onCancel={stopEditingProfile}
-                onSuccess={stopEditingProfile}
-              />
-            </div>
-          )}
-        </Show>
-      </V2SettingsGroup>
+      <Show when={!props.accountOnly}>
+        <V2SettingsGroup title={<T>Public profile</T>}>
+          <Show
+            when={editingProfile()}
+            fallback={
+              <Show when={user()}>
+                {(profile) => (
+                  <>
+                    <V2SettingsRow
+                      title={<T>Ditto handle</T>}
+                      description={
+                        username()
+                          ? `@${username()}`
+                          : t(msg("Claim a public handle for shared files."))
+                      }
+                    />
+                    <ProfileReadOnly user={profile()} />
+                    <V2SettingsRow
+                      class="v2-settings-row-compact-action"
+                      title={<T>Edit your public profile</T>}
+                      description={
+                        <T>
+                          Change your name, avatar, handle, description, or
+                          links.
+                        </T>
+                      }
+                      action={
+                        <Button
+                          variant="default"
+                          size="sm"
+                          onClick={startEditingProfile}
+                          disabled={!user() || !authUser()}
+                          class="min-h-11 px-4"
+                          title={t(msg("Edit profile"))}
+                          aria-label={t(msg("Edit profile"))}
+                        >
+                          <Edit3 class="h-3.5 w-3.5" />
+                          <T>Edit profile</T>
+                        </Button>
+                      }
+                    />
+                  </>
+                )}
+              </Show>
+            }
+          >
+            {(editing) => (
+              <div class="p-4">
+                <AccountEditForm
+                  user={editing().user}
+                  avatar={userAvatar}
+                  currentAvatarURL={() => userAvatarSrc(user()?.avatarURL)}
+                  authDisplayName={editing().authDisplayName}
+                  onCancel={stopEditingProfile}
+                  onSuccess={stopEditingProfile}
+                />
+              </div>
+            )}
+          </Show>
+        </V2SettingsGroup>
+      </Show>
 
       <V2SettingsGroup
         title={
@@ -1194,7 +1235,6 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           }
         />
       </V2SettingsGroup>
-      <SignInSecuritySection fallbackEmail={() => user()?.email} />
     </V2SettingsPage>
   )
 }

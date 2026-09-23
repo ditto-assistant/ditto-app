@@ -28,9 +28,14 @@ describe("UsageTabContent", () => {
     expect(screen.getByText("API keys content")).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
     expect(screen.getByText("Org usage content")).toBeInTheDocument()
+    const disclosure = screen.getByText("Your provider keys").closest("details")
+    expect(disclosure).not.toHaveAttribute("open")
+    expect(disclosure).toContainElement(screen.getByText("API keys content"))
     expect(
-      screen.getByText(/provider's rates, quotas, and charges apply/i)
-    ).toBeInTheDocument()
+      screen
+        .getByText("Billing checkout content")
+        .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(
       screen.getByText(/available fallbacks.*standard 15% service markup/i)
     ).toBeInTheDocument()

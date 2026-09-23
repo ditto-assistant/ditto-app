@@ -87,6 +87,8 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
+import { FLAG_DEDICATED_GRAPHS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 function createRetainedQueryList<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -1491,6 +1493,7 @@ function AppGraphsPanel() {
 }
 
 export default function KnowledgeGraphsTabContent() {
+  const dedicatedGraphsEnabled = useFeature(FLAG_DEDICATED_GRAPHS)
   const t = useT()
   const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
@@ -1689,9 +1692,11 @@ export default function KnowledgeGraphsTabContent() {
 
       {/* Dedicated graphs (a developer tool) live last — create + manage
           single-purpose graphs for agents/CI, below the everyday sharing UI. */}
-      <div class="border-t pt-6">
-        <DedicatedGraphsSection />
-      </div>
+      <Show when={dedicatedGraphsEnabled()}>
+        <div class="border-t pt-6">
+          <DedicatedGraphsSection />
+        </div>
+      </Show>
     </V2SettingsPage>
   )
 }
