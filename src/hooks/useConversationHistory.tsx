@@ -217,7 +217,7 @@ interface ConversationContextType {
   hasNextPage: Accessor<boolean>
   /** Has cached pages not yet revealed (progressive reveal) */
   hasUnrevealedPages: Accessor<boolean>
-  fetchNextPage: () => void
+  fetchNextPage: () => Promise<void>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -1324,7 +1324,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Smart "load more" that reveals cached pages first, then fetches from server
-  const loadMore = () => {
+  const loadMore = async (): Promise<void> => {
     if (checkHasUnrevealedPages()) {
       // Revealing a cached older page prepends rows at the visual top, which
       // shoves the viewport down. Capture the reading anchor before the reveal
@@ -1351,7 +1351,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       data.pages.every((page) => page.items.length === 0)
     if (allEmpty) {
       setVisiblePageCount(1)
-      void queryClient.resetQueries({
+      await queryClient.resetQueries({
         queryKey: conversationKeys.list(
           user()?.uid ?? "",
           activeConversationGraphID(),
@@ -1364,7 +1364,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    query.fetchNextPage()
+    await query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache

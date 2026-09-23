@@ -1819,7 +1819,7 @@ async function main() {
               // DOMRect can report 43.99994 for a 44px control at fractional
               // layout coordinates. Keep subpixel noise below the threshold.
               geometry.buttonHeights.some(
-                (height) => height < 44 - 0.001 || height > 60 + 0.001
+                (height) => height < 44 - 0.01 || height > 60 + 0.01
               )
             ) {
               throw new Error(
@@ -9802,6 +9802,174 @@ async function main() {
          * zeroes scrollTop and blurs the focused textarea. Measured before the
          * fix: scroller 1390 → 0, activeElement → body, two swaps 2ms apart.
          */
+        id: "v2-connector-private-pair-stays-inline",
+        run: async () => {
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, CONNECTOR_TELEGRAM_A)
+          const native = page.locator(CONNECTOR_SCROLLER)
+          await native.evaluate((element) =>
+            element.setAttribute("data-inline-identity", "original")
+          )
+          const rows = await native.locator("[data-message-id]").count()
+          const toggle = page.getByTestId("composer-mode-thread")
+          let toggleBefore = await toggle.boundingBox()
+          const assertTogglePosition = async (compact = true) => {
+            const after = await toggle.boundingBox()
+            if (
+              !toggleBefore ||
+              !after ||
+              Math.abs(after.x - toggleBefore.x) > 1 ||
+              Math.abs(after.y - toggleBefore.y) > 1
+            )
+              throw new Error(
+                `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
+              )
+            const input = await page
+              .locator(
+                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+              )
+              .boundingBox()
+            if (!input || after.y + after.height > input.y)
+              throw new Error(
+                "Destination toggle is not above the message input"
+              )
+            if (
+              compact &&
+              input.y - (after.y + after.height) >
+                (viewport.id === "desktop" ? 40 : 20)
+            )
+              throw new Error(
+                "Destination toggle leaves an oversized input gap"
+              )
+          }
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .waitFor({ state: "visible" })
+          await assertTogglePosition()
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Ditto toggle replaced connector feed")
+          if ((await native.locator("[data-message-id]").count()) !== rows)
+            throw new Error("Ditto toggle changed the transcript")
+          // The return control is next to the composer and works even before
+          // sending a private turn, without needing to find the thread header.
+          if (
+            (await page
+              .getByTestId("composer-mode-ditto")
+              .getAttribute("aria-pressed")) !== "true"
+          )
+            throw new Error("Ditto destination toggle is not selected")
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          const prompt = `inline private summary ${viewport.id}`
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill("Context row layout check")
+          await page.waitForTimeout(350)
+          await assertTogglePosition()
+          const contextPanel = page.locator(
+            ".v2-composer-context-panel:visible"
+          )
+          if (await contextPanel.count()) {
+            const controls = await contextPanel.locator("button:visible").all()
+            const toggleBox = await toggle.boundingBox()
+            for (const control of controls) {
+              const box = await control.boundingBox()
+              if (
+                box &&
+                toggleBox &&
+                box.x < toggleBox.x + 100 &&
+                box.y < toggleBox.y + toggleBox.height &&
+                box.y + box.height > toggleBox.y
+              )
+                throw new Error(
+                  "Context controls overlap the destination toggle"
+                )
+            }
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill(Array(16).fill("Long private draft").join("\n"))
+          await page.waitForTimeout(300)
+          toggleBefore = await toggle.boundingBox()
+          await assertTogglePosition(false)
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition(false)
+          await page.getByTestId("composer-mode-ditto").click()
+          await parkConnectorReader(page, 0.35)
+          await page.getByTestId("chat-composer-textarea").fill(prompt)
+          await page
+            .getByRole("button", { name: "Send message", exact: true })
+            .click()
+          const pair = native
+            .getByTestId("connector-private-pair")
+            .filter({ hasText: prompt })
+          await pair.waitFor({ state: "visible", timeout: 30_000 })
+          await page
+            .getByRole("button", { name: "Stop generation", exact: true })
+            .waitFor({ state: "hidden", timeout: 45_000 })
+          await page.waitForFunction(
+            () => {
+              const pair = document.querySelector(
+                '[data-testid="connector-private-pair"] .message-pair'
+              )
+              return (
+                pair &&
+                pair.getAttribute("data-streaming") !== "true" &&
+                pair.textContent!.length > 80
+              )
+            },
+            undefined,
+            { timeout: 45_000 }
+          )
+          if ((await pair.locator(".message-pair").count()) !== 1)
+            throw new Error(
+              "Private turn must use exactly one regular message pair"
+            )
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-completed-${viewport.id}.png`,
+            })
+          }
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-inline-${viewport.id}.png`,
+            })
+          }
+          await page
+            .getByRole("button", { name: "Thread", exact: true })
+            .click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Returning to provider replaced the timeline")
+          if ((await pair.count()) !== 1)
+            throw new Error("Private pair disappeared on provider toggle")
+          return { platformRows: rows, privatePairs: await pair.count() }
+        },
+      },
+      {
         id: "v2-connector-refetch-keeps-focus-and-place",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -9828,9 +9996,12 @@ async function main() {
                 element.getBoundingClientRect().top +
                 parseFloat(fieldStyle.paddingTop) +
                 parseFloat(fieldStyle.lineHeight) / 2
-              const toggle = wrapper.querySelector(".v2-connector-mode-toggle")!
+              const toggle = element
+                .closest(".chat-feed-container")!
+                .querySelector(
+                  ".connector-destination-shelf .v2-connector-mode-toggle"
+                )!
               const controls = [
-                toggle,
                 composer.querySelector(".v2-connector-composer-attach")!,
                 composer.querySelector(".v2-connector-composer-send")!,
               ].filter((control) => control.getBoundingClientRect().height > 0)
@@ -9841,6 +10012,8 @@ async function main() {
                   return box.top + box.height / 2 - center
                 })
               return {
+                toggleAboveInput:
+                  toggle.getBoundingClientRect().bottom <= wrapperBox.top,
                 controlOffsets,
                 caretFontHeight:
                   fontMetrics.fontBoundingBoxAscent +
@@ -9857,7 +10030,7 @@ async function main() {
                       Math.ceil(wrapperBox.bottom) - 1
                     )
                     .includes(wrapper),
-                controlHeights: controls.map(
+                controlHeights: [...controls, toggle].map(
                   (control) => control.getBoundingClientRect().height
                 ),
                 expectedControlHeight: 48,
@@ -9892,6 +10065,7 @@ async function main() {
               geometry.caretFontHeight > 17 ||
               Math.abs(geometry.textCenterOffset) > 0.5 ||
               !geometry.bottomBorderVisible ||
+              !geometry.toggleAboveInput ||
               geometry.transform !== "none" ||
               geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
             ) {
@@ -9903,6 +10077,7 @@ async function main() {
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
+            !restingGeometry.toggleAboveInput ||
             restingGeometry.controlOffsets.some(
               (offset) => Math.abs(offset) > 0.5
             ) ||
@@ -9921,36 +10096,33 @@ async function main() {
             throw new Error("Composer must still grow for multiline drafts")
           }
           await field.fill("")
-          // Exercise both selected-icon orders while enforcing the persistent
-          // two-destination control before the draft/refetch stability checks.
-          for (const next of ["ditto", "thread"]) {
-            await field.focus()
-            await field.press("Tab")
-            await page.mouse.move(0, 0)
-            if ((await visibleChoices.count()) !== 2) {
-              throw new Error(
-                "Both destination choices must remain visible at rest"
-              )
-            }
-            await page.getByTestId(`composer-mode-${next}`).click()
-            if ((await visibleChoices.count()) !== 2) {
-              throw new Error(
-                "Both destination choices must remain visible during interaction"
-              )
-            }
-            if (
-              (await page
-                .getByTestId("v2-connector-composer")
-                .getAttribute("data-mode")) !== next ||
-              !(await toggle.isVisible()) ||
-              (await field.evaluate(
-                (element) => element === document.activeElement
-              ))
-            ) {
-              throw new Error(
-                "Destination selection must keep the toggle available without activating the composer"
-              )
-            }
+          // The provider surface owns only provider sends now. Its Ditto
+          // choice hands off to the ordinary ChatFeed, so do not click it in a
+          // test whose remaining assertions intentionally stay on this
+          // surface. Keep both choices visible and verify the provider choice
+          // remains a focus-safe, explicit destination.
+          await field.focus()
+          await field.press("Tab")
+          await page.mouse.move(0, 0)
+          if ((await visibleChoices.count()) !== 2) {
+            throw new Error(
+              "Both destination choices must remain visible at rest"
+            )
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          if (
+            (await visibleChoices.count()) !== 2 ||
+            (await page
+              .getByTestId("v2-connector-composer")
+              .getAttribute("data-mode")) !== "thread" ||
+            !(await toggle.isVisible()) ||
+            (await field.evaluate(
+              (element) => element === document.activeElement
+            ))
+          ) {
+            throw new Error(
+              "Provider destination must keep both choices available without activating the composer"
+            )
           }
           await field.click()
           await field.pressSequentially("kept through every refetch", {
@@ -10201,6 +10373,10 @@ async function main() {
           }
           // Cold remount (no remembered place): the first painted frame with
           // rows is already the bottom.
+          // Earlier scenarios deliberately leave a remembered reading place.
+          // Return to the newest message to clear that anchor before testing
+          // a cold remount; clearing composer drafts does not clear anchors.
+          await parkConnectorReader(page, 1)
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(800)
           const cold = await sampleConnectorPaints(page, 90, {

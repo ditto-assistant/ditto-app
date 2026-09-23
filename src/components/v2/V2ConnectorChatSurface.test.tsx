@@ -1,18 +1,11 @@
-/**
- * Silent-Ditto composer routing on the native connector chat surface.
- *
- * The load-bearing assertions: a Ditto-mode send must NEVER reach the
- * platform send path (and vice versa), the @ditto prefix switches the mode
- * live and is stripped from what Ditto receives, and a read-only connection
- * defaults the composer to Ditto with the Thread toggle disabled-with-hint.
- */
+/** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
-import type { DraftMeta } from "@/lib/composerDrafts"
-import type { ConnectorPrivateResult as ConnectorPrivateExchange } from "@/lib/connectorPrivateOutcome"
+import type { Memory } from "@/api/memories"
+import type { ServerDraft } from "@/lib/composerDrafts"
 import {
   recordConnectorTyping,
   resetConnectorTyping,
@@ -23,6 +16,7 @@ import V2ConnectorChatSurface, {
 } from "./V2ConnectorChatSurface"
 
 const mocks = vi.hoisted(() => ({
+  recorderCleanup: vi.fn(),
   setMediaUrl: vi.fn(),
   openModal: vi.fn(),
   threadSend: vi.fn(),
@@ -44,28 +38,18 @@ const mocks = vi.hoisted(() => ({
     customAllowed: false,
   },
   participants: [] as Array<Record<string, unknown>>,
-  dittoSend: vi.fn(),
-  dittoOnSendError: undefined as
-    | ((text: string, sessionID: string, files: readonly File[]) => void)
-    | undefined,
-  privateHistoryError: false,
-  refreshPrivateHistory: vi.fn(),
-  privateRecoveryDraft: vi.fn(),
   connection: {
     id: "conn-1",
     provider: "telegram",
     status: "active",
     capabilities: { canSend: true, sendHint: "", sendMode: "user" },
   } as Record<string, unknown>,
-  exchanges: [] as ConnectorPrivateExchange[],
   messages: [] as Record<string, unknown>[],
   messagesSource: undefined as (() => Record<string, unknown>[]) | undefined,
   messagesPending: false,
   messagesError: false,
   threadSending: false,
   sendFlag: true,
-  dittoSending: false,
-  pendingExchange: null as ConnectorPrivateExchange | null,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
   threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
@@ -80,6 +64,17 @@ const mocks = vi.hoisted(() => ({
     | undefined,
 }))
 
+vi.mock("@/hooks/useAudioInputAvailability", () => ({
+  useAudioInputAvailability: () => ({ hasAudioInput: () => true }),
+}))
+
+vi.mock("@/components/InlineVoiceRecorder", () => ({
+  default: () => {
+    onCleanup(() => mocks.recorderCleanup())
+    return <div data-testid="active-voice-recorder" />
+  },
+}))
+
 /**
  * The connector composer's drafts go through the SAME store as the Ditto
  * composer. Only solid-query's wiring is replaced here (the surface renders
@@ -91,10 +86,7 @@ const mocks = vi.hoisted(() => ({
 const draftMocks = vi.hoisted(() => ({
   uid: "user-a",
   clock: 1_000,
-  server: {} as Record<
-    string,
-    { prompt: string; updatedAt: number; meta?: DraftMeta } | undefined
-  >,
+  server: {} as Record<string, ServerDraft | undefined>,
   save: vi.fn(
     async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
   ),
@@ -242,30 +234,6 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => {},
 }))
 
-vi.mock("@/hooks/useConnectorDittoChat", () => ({
-  useConnectorDittoChat: (
-    _session: () => string,
-    opts?: {
-      onSendError?: (
-        text: string,
-        sessionID: string,
-        files: readonly File[]
-      ) => void
-    }
-  ) => {
-    mocks.dittoOnSendError = opts?.onSendError
-    return {
-      exchanges: () => mocks.exchanges,
-      pendingExchange: () => mocks.pendingExchange,
-      send: mocks.dittoSend,
-      isSending: () => mocks.dittoSending,
-      historyError: () => mocks.privateHistoryError,
-      refreshHistory: mocks.refreshPrivateHistory,
-      recoveryDraft: mocks.privateRecoveryDraft,
-    }
-  },
-}))
-
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () =>
     flag === "chat_connectors_send" ? mocks.sendFlag : true,
@@ -357,25 +325,15 @@ beforeEach(() => {
     },
     { id: "2", name: "Brian White", username: "", isSelf: false, isBot: false },
   ]
-  mocks.dittoSend.mockReset()
-  mocks.dittoSend.mockReturnValue(true)
-  mocks.dittoOnSendError = undefined
-  mocks.privateHistoryError = false
-  mocks.refreshPrivateHistory.mockReset()
-  mocks.privateRecoveryDraft.mockReset()
-  mocks.privateRecoveryDraft.mockReturnValue(null)
   mocks.connection.capabilities = {
     canSend: true,
     sendHint: "",
     sendMode: "user",
   }
-  mocks.exchanges = []
   mocks.messages = [platformMessage]
   mocks.messagesPending = false
   mocks.messagesError = false
   mocks.threadSending = false
-  mocks.dittoSending = false
-  mocks.pendingExchange = null
   mocks.setTyping.mockClear()
   resetConnectorTyping()
   mocks.attachmentFetch.mockReset()
@@ -710,7 +668,6 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expect(screen.getByRole("textbox")).toBe(composer)
     expect(composer).toHaveValue("Keep this unsent draft")
     expect(mocks.threadSend).not.toHaveBeenCalled()
-    expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
   it("renders in a read-only thread, with Thread visibly disabled + hinted", () => {
@@ -735,20 +692,6 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expectToggleVisible()
   })
 
-  it("renders mid-stream while a private Ditto turn is streaming", () => {
-    mocks.dittoSending = true
-    mocks.pendingExchange = {
-      id: "pending",
-      prompt: "what did we decide?",
-      response: "Checking…",
-      sentAt: new Date("2026-08-29T10:05:00Z"),
-    }
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    expect(composer().getAttribute("data-mode")).toBe("ditto")
-    expectToggleVisible()
-  })
-
   it("keeps both destinations visible while the user is typing", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     field().focus()
@@ -764,21 +707,108 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
   })
 })
 
-describe("V2ConnectorChatSurface silent Ditto mode", () => {
-  it("keeps the send icon and does not focus typing when switching destinations", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    for (const destination of ["ditto", "thread"]) {
-      const button = screen.getByTestId(`composer-mode-${destination}`)
-      button.focus()
-      fireEvent.click(button)
-      expect(composer()).toHaveAttribute("data-mode", destination)
-      expect(field()).not.toHaveFocus()
+describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
+  it("unmounts an active voice recorder when switching to Ditto", async () => {
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        privateMode={privateMode()}
+        onOpenDittoChat={() => setPrivateMode(true)}
+        onCloseDittoChat={() => setPrivateMode(false)}
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Add context or action" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    fireEvent.click(await screen.findByTestId("composer-record"))
+    expect(screen.getByTestId("active-voice-recorder")).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    expect(
+      screen.queryByTestId("active-voice-recorder")
+    ).not.toBeInTheDocument()
+    expect(mocks.recorderCleanup).toHaveBeenCalledTimes(1)
+    setPrivateMode(false)
+    expect(
+      screen.queryByTestId("active-voice-recorder")
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    new Date("2026-09-23T03:00:00Z"),
+    "2026-09-23T03:00:00Z",
+    1790132400000,
+    "invalid-timestamp",
+  ])(
+    "keeps platform rows mounted and inserts a private pair with timestamp %s",
+    async (timestamp) => {
+      const [privateMode, setPrivateMode] = createSignal(false)
+      const [pairs, setPairs] = createSignal<Memory[]>([])
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session()}
+          privateMode={privateMode()}
+          onOpenDittoChat={() => setPrivateMode(true)}
+          onCloseDittoChat={() => setPrivateMode(false)}
+          privateMessages={pairs()}
+          renderPrivateMessage={(pair) => (
+            <div data-testid="standard-pair">
+              {pair.input?.[0]?.content} {pair.output?.[0]?.content}
+            </div>
+          )}
+        />
+      ))
+      type("unsent platform draft")
+      const row = document.querySelector(
+        `[data-message-id="${platformMessage.messageId}"]`
+      )
+      fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+      expect(composer()).not.toBeVisible()
       expect(
-        composer().querySelector(
-          '.v2-connector-composer-send [data-v2-icon="send"]'
+        document.querySelector(
+          `[data-message-id="${platformMessage.messageId}"]`
         )
-      ).toBeInTheDocument()
+      ).toBe(row)
+      setPairs([
+        {
+          id: "private-1",
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+          // JSON-restored history can bypass the API schema's Date coercion.
+          timestamp: timestamp as Date,
+          input: [{ type: "text", content: "Summarize this thread" }],
+          output: [{ type: "text", content: "Here is the summary" }],
+        },
+      ])
+      await waitFor(() =>
+        expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
+      )
+      expect(screen.getByTestId("standard-pair")).toHaveTextContent(
+        "Summarize this thread Here is the summary"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Message thread" }))
+      expect(field()).toHaveValue("unsent platform draft")
+      expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
+      expect(mocks.threadSend).not.toHaveBeenCalled()
     }
+  )
+
+  it("opens the regular Ditto ChatFeed without changing the platform composer", () => {
+    const onOpenDittoChat = vi.fn()
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        onOpenDittoChat={onOpenDittoChat}
+      />
+    ))
+    const button = screen.getByTestId("composer-mode-ditto")
+    button.focus()
+    fireEvent.click(button)
+    expect(onOpenDittoChat).toHaveBeenCalledOnce()
+    expect(composer()).toHaveAttribute("data-mode", "thread")
+    expect(field()).not.toHaveFocus()
   })
 
   it("defaults to Thread mode and routes sends ONLY to the platform", () => {
@@ -792,64 +822,44 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
       replyToMessageId: "",
       mentions: [],
     })
-    expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
-  it("the toggle switches to Ditto mode and routes ONLY to Ditto", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    expect(composer().getAttribute("data-mode")).toBe("ditto")
-    expect(screen.getByTestId("private-mode-note").textContent).toContain(
-      "Aurora Launch Crew"
-    )
-    type("what did we decide?")
-    submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?", [])
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
-  it("an @Ditto prefix switches the mode LIVE and is stripped on send", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(composer().getAttribute("data-mode")).toBe("thread")
-    type("@Ditto what did we decide?")
-    expect(composer().getAttribute("data-mode")).toBe("ditto")
-    submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("what did we decide?", [])
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
-  it("deleting the @ditto prefix reverts to the previous mode", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    type("@ditto hm")
-    expect(composer().getAttribute("data-mode")).toBe("ditto")
-    type("hm actually")
-    expect(composer().getAttribute("data-mode")).toBe("thread")
-  })
-
-  it("a read-only connection defaults to Ditto with Thread disabled-with-hint", () => {
+  it("keeps the Ditto handoff available when platform sending is read-only", () => {
     mocks.connection.capabilities = {
       canSend: false,
       sendHint: "Reconnect Slack to enable sending",
       sendMode: "read_only",
     }
+    const onOpenDittoChat = vi.fn()
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        onOpenDittoChat={onOpenDittoChat}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    expect(onOpenDittoChat).toHaveBeenCalledOnce()
+    expect(screen.getByTestId("composer-mode-thread")).toBeDisabled()
+  })
+
+  it("treats @Ditto as ordinary platform text instead of a hidden send path", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(composer().getAttribute("data-mode")).toBe("ditto")
-    const threadToggle = screen.getByTestId(
-      "composer-mode-thread"
-    ) as unknown as HTMLButtonElement
-    expect(threadToggle.disabled).toBe(true)
-    expect(threadToggle.title).toBe("Reconnect Slack to enable sending")
-    // The fallback into Ditto mode is EXPLICIT: the private note plus the
-    // reason platform send is unavailable — never a composer that silently
-    // accepts text the user thinks goes to the platform.
-    expect(screen.getByTestId("private-mode-note")).toBeTruthy()
-    expect(
-      screen.getByTestId("thread-send-unavailable-hint").textContent
-    ).toContain("Reconnect Slack to enable sending")
-    type("summarize this thread")
+    expect(composer().getAttribute("data-mode")).toBe("thread")
+    type("@Ditto what did we decide?")
+    expect(composer().getAttribute("data-mode")).toBe("thread")
     submitViaEnter()
-    expect(mocks.dittoSend).toHaveBeenCalledWith("summarize this thread", [])
-    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "@Ditto what did we decide?",
+      expect.any(Object)
+    )
+  })
+
+  it("deleting the @ditto prefix reverts to the previous mode", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    type("@ditto hm")
+    expect(composer().getAttribute("data-mode")).toBe("thread")
+    type("hm actually")
+    expect(composer().getAttribute("data-mode")).toBe("thread")
   })
 
   it("does not send on Enter during IME composition", () => {
@@ -857,7 +867,6 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     type("こんにちは")
     fireEvent.keyDown(field(), { key: "Enter", isComposing: true })
     expect(mocks.threadSend).not.toHaveBeenCalled()
-    expect(mocks.dittoSend).not.toHaveBeenCalled()
     expect(field().value).toBe("こんにちは")
   })
 
@@ -909,198 +918,10 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(field().value).toBe("")
   })
 
-  it("renders stored private exchanges as segregated private-rail cards", () => {
-    mocks.exchanges = [
-      {
-        id: "e1",
-        prompt: "Summarize where launch prep stands",
-        response: "Launch prep is on track.",
-        sentAt: new Date("2026-08-29T10:00:00Z"),
-      },
-    ]
+  it("does not render a second custom private conversation inside the connector stream", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
-    const card = screen.getByTestId("private-exchange")
-    expect(card.textContent).toContain("Private · Ditto")
-    expect(card.textContent).toContain("Summarize where launch prep stands")
-    expect(card.textContent).toContain("Launch prep is on track.")
-    // The platform message renders outside the card, never inside it.
-    expect(card.textContent).not.toContain("who owns the status page?")
-  })
-
-  it("does not render a historical empty reply as live thinking", () => {
-    mocks.exchanges = [
-      {
-        id: "empty-old",
-        prompt: "An old question",
-        response: "",
-        sentAt: new Date(),
-      },
-    ]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(screen.getByTestId("private-exchange")).toHaveAttribute(
-      "data-outcome",
-      "unavailable"
-    )
-    expect(
-      screen.getByText("No saved answer is available for this exchange.")
-    ).toBeTruthy()
-    expect(screen.queryByText("Ditto is thinking…")).toBeNull()
-    expect(screen.getByRole("button", { name: "Use prompt" })).toBeTruthy()
-  })
-
-  it("only shows thinking while a private exchange is actually pending", () => {
-    mocks.pendingExchange = {
-      id: "live-empty",
-      prompt: "Current question",
-      response: "",
-      pending: true,
-      sentAt: new Date(),
-    }
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(screen.getByText("Ditto is thinking…")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Use prompt" })).toBeNull()
-  })
-
-  it("keeps partial text with a truthful interrupted status", () => {
-    mocks.exchanges = [
-      {
-        id: "partial",
-        prompt: "Analyze this",
-        response: "The first finding is",
-        outcome: "failed",
-        errorMessage: "Connection lost",
-        sentAt: new Date(),
-      },
-    ]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    const card = screen.getByTestId("private-exchange")
-    expect(card.textContent).toContain("The first finding is")
-    expect(card.textContent).toContain("This reply did not finish.")
-    expect(card.textContent).toContain("Connection lost")
-    expect(card.querySelector(".v2-connector-private-thinking")).toBeNull()
-  })
-
-  it("restores an empty-terminal prompt into private mode without sending it", () => {
-    mocks.exchanges = [
-      {
-        id: "finished-empty",
-        prompt: "Summarize privately",
-        response: "",
-        outcome: "empty",
-        sentAt: new Date(),
-      },
-    ]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(composer()).toHaveAttribute("data-mode", "thread")
-    fireEvent.click(screen.getByRole("button", { name: "Use prompt" }))
-    expect(composer()).toHaveAttribute("data-mode", "ditto")
-    expect(field().value).toBe("Summarize privately")
-    expect(field()).toHaveAttribute(
-      "aria-describedby",
-      "connector-private-recipient-note"
-    )
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-    expect(mocks.dittoSend).not.toHaveBeenCalled()
-  })
-
-  it("does not replace a current draft when restoring an older private prompt", () => {
-    mocks.exchanges = [
-      {
-        id: "finished-empty",
-        prompt: "Old private question",
-        response: "",
-        outcome: "empty",
-        sentAt: new Date(),
-      },
-    ]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    type("new work")
-    fireEvent.click(screen.getByRole("button", { name: "Use prompt" }))
-    expect(field().value).toBe("new work")
-    expect(composer()).toHaveAttribute("data-mode", "thread")
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
-  it("does not restore a failed private send into a thread recipient", () => {
-    const current = session()
-    render(() => <V2ConnectorChatSurface session={current} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    type("private question")
-    submitViaEnter()
-    fireEvent.click(screen.getByTestId("composer-mode-thread"))
-    mocks.dittoOnSendError?.("private question", current.id, [])
-    expect(field().value).toBe("")
-    expect(composer()).toHaveAttribute("data-mode", "thread")
-  })
-
-  it("does not restore an older failed prompt after a newer draft was typed and cleared", () => {
-    const current = session()
-    render(() => <V2ConnectorChatSurface session={current} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    type("old question")
-    submitViaEnter()
-    type("newer question")
-    type("")
-    mocks.dittoOnSendError?.("old question", current.id, [])
-    expect(field().value).toBe("")
-  })
-
-  it("restores a failed private prompt and its files only into its unchanged composer", () => {
-    const current = session()
-    render(() => <V2ConnectorChatSurface session={current} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    type("private question")
-    submitViaEnter()
-    const file = new File(["x"], "context.txt", { type: "text/plain" })
-    mocks.dittoOnSendError?.("private question", current.id, [file])
-    expect(field().value).toBe("private question")
-    expect(screen.getByTestId("composer-attachments").textContent).toContain(
-      "context.txt"
-    )
-    expect(composer()).toHaveAttribute("data-mode", "ditto")
-  })
-
-  it("offers scoped history recovery without hiding the external transcript", () => {
-    mocks.privateHistoryError = true
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    expect(
-      screen.getByText("Private chat history could not be refreshed.")
-    ).toBeTruthy()
-    expect(screen.getByText("who owns the status page?")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
-    expect(mocks.refreshPrivateHistory).toHaveBeenCalledTimes(1)
-  })
-
-  it("shows cost first and expands usage details on private Ditto replies", () => {
-    mocks.exchanges = [
-      {
-        id: "e-usage",
-        prompt: "What are they talking about?",
-        response: "They are discussing emissions transparency.",
-        sentAt: new Date("2026-08-29T10:00:00Z"),
-        tokenUsage: {
-          model: "openai/gpt-5.6-luna-pro",
-          agentTurns: 5,
-          inputTokens: 377_863,
-          outputTokens: 7_966,
-          costCredits: 123,
-          billed: true,
-          costAvailable: true,
-        },
-      },
-    ]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-
-    const card = screen.getByTestId("private-exchange")
-    const footer = card.querySelector(".chat-token-usage")!
-    const trigger = footer.querySelector("button")!
-    expect(trigger.textContent).toBe("<$0.0001")
-    expect(footer.textContent).not.toContain("tokens")
-    expect(footer.textContent).not.toContain("steps")
-    fireEvent.click(trigger)
-    expect(footer.textContent).toContain("Total tokens")
-    expect(footer.textContent).toContain("385,829")
-    expect(footer.textContent).toContain("5 model calls")
+    expect(screen.queryByTestId("private-exchange")).toBeNull()
+    expect(screen.getByText("who owns the status page?")).toBeInTheDocument()
   })
 })
 
@@ -1257,42 +1078,6 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     type("just this one")
     submitViaEnter()
     expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
-  })
-
-  // Asking Ditto privately about a chat is often asking about something IN
-  // it — a screenshot, a PDF someone dropped. The files ride the private ask
-  // and must never reach the platform.
-  it("attaches files to a private Ditto exchange, not to the thread", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-
-    // Private Ditto mode keeps the shared Add menu available.
-    expect(screen.getByTestId("composer-attach")).toBeInTheDocument()
-
-    pasteFiles([png("screenshot.png")])
-    expect(screen.getByTestId("composer-attachments").textContent).toContain(
-      "screenshot.png"
-    )
-
-    type("what is this?")
-    submitViaEnter()
-    const [text, attached] = mocks.dittoSend.mock.calls[0] as [string, File[]]
-    expect(text).toBe("what is this?")
-    expect(attached.map((file) => file.name)).toEqual(["screenshot.png"])
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
-
-  // An attachment with no words is a real question.
-  it("sends an attachment-only private ask", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-
-    pasteFiles([png("chart.png")])
-    submitViaEnter()
-
-    const [text, attached] = mocks.dittoSend.mock.calls[0] as [string, File[]]
-    expect(text).toBe("")
-    expect(attached).toHaveLength(1)
   })
 
   it("does not reuse a failed file-only receipt for a changed attachment batch", () => {
@@ -1893,15 +1678,6 @@ describe("V2ConnectorChatSurface typing", () => {
     expect(mocks.setTyping).toHaveBeenCalledWith(expect.any(String), "cancel")
   })
 
-  it("never reports typing during a private Ditto exchange", () => {
-    const active = session()
-    render(() => <V2ConnectorChatSurface session={active} />)
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-
-    type("what did we decide?")
-    expect(mocks.setTyping).not.toHaveBeenCalled()
-  })
-
   it("does not report typing on a read-only connection", () => {
     mocks.connection.capabilities = {
       canSend: false,
@@ -1939,6 +1715,18 @@ describe("V2ConnectorChatSurface typing", () => {
  * into a Telegram conversation. These are the cases that were losing text.
  */
 describe("V2ConnectorChatSurface draft durability", () => {
+  it("does not restore a private Ditto draft into the provider composer", () => {
+    const open = session()
+    draftMocks.server[open.id] = {
+      prompt: "ask Ditto privately",
+      updatedAt: 2_000,
+      meta: { composerMode: "ditto" },
+    }
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    expect(field().value).toBe("")
+  })
+
   it("restores unsent text after a remount", async () => {
     const open = session()
     const first = render(() => <V2ConnectorChatSurface session={open} />)
@@ -2021,49 +1809,6 @@ describe("V2ConnectorChatSurface draft durability", () => {
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
   })
 
-  it("keeps an explicit destination change when the same reply draft has stale server metadata", async () => {
-    const open = session()
-    mocks.messages = [platformMessage]
-    draftMocks.server[open.id] = {
-      prompt: "Keep this reply draft",
-      updatedAt: 1,
-      meta: {
-        composerMode: "ditto",
-        replyTo: {
-          messageId: platformMessage.messageId,
-          preview: platformMessage.text,
-          author: platformMessage.senderName,
-        },
-      },
-    }
-    render(() => <V2ConnectorChatSurface session={open} />)
-    await waitFor(() => {
-      expect(field()).toHaveValue("Keep this reply draft")
-      expect(composer()).toHaveAttribute("data-mode", "ditto")
-      expect(screen.getByTestId("composer-context")).toHaveTextContent(
-        platformMessage.text
-      )
-    })
-
-    // The pending PATCH leaves the old server metadata in place while the
-    // local mirror saves the same text with the user's new destination.
-    fireEvent.click(screen.getByTestId("composer-mode-thread"))
-
-    await waitFor(() => {
-      expect(composer()).toHaveAttribute("data-mode", "thread")
-      expect(screen.getByTestId("composer-mode-thread")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-    })
-    expect(field()).toHaveValue("Keep this reply draft")
-    expect(screen.getByTestId("composer-context")).toHaveTextContent(
-      platformMessage.text
-    )
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-    expect(mocks.dittoSend).not.toHaveBeenCalled()
-  })
-
   it("clears the draft only after the send is confirmed", async () => {
     const open = session()
     render(() => <V2ConnectorChatSurface session={open} />)
@@ -2108,29 +1853,6 @@ describe("V2ConnectorChatSurface draft durability", () => {
     await waitFor(() =>
       expect(field().value).toBe("this send is going to fail")
     )
-  })
-
-  it("restores a private Ditto question into the Ditto composer, never the thread", async () => {
-    const open = session()
-    const first = render(() => <V2ConnectorChatSurface session={open} />)
-    // Choose the private rail explicitly, then type a question about the chat.
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    type("who is this person again?")
-    await waitFor(() => expect(field().value).toBe("who is this person again?"))
-    first.unmount()
-
-    // The mode choice lived in a module map that a reload wipes. If only the
-    // text came back, this private question would be sitting in the box that
-    // posts to the real conversation — one Enter away from being sent to it.
-    render(() => <V2ConnectorChatSurface session={open} />)
-    await waitFor(() => expect(field().value).toBe("who is this person again?"))
-    expect(screen.getByTestId("composer-mode-ditto")).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    )
-    submitViaEnter()
-    await waitFor(() => expect(mocks.dittoSend).toHaveBeenCalled())
-    expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
   it("restores the reply target so the reply does not become a loose message", async () => {
