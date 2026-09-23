@@ -76,14 +76,12 @@ import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
 import {
   connectorPrivateOutcome,
   type ConnectorPrivateResult,
@@ -99,12 +97,11 @@ import {
   activeConnectorMentions,
   addConnectorFiles,
   applyConnectorMention,
-  buildConnectorThreadItems,
+  buildConnectorChatItems,
   connectionForProvider,
   CONNECTOR_QUICK_REACTIONS,
   connectorAttachmentLabel,
   connectorAttachmentTypeForFile,
-  type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorMentionQuery,
@@ -115,17 +112,12 @@ import {
   connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
-  type ConnectorPrivateItem,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
-  type ConnectorThreadItem,
   connectorTimeLabel,
   connectorVisibleReactions,
-  draftHasDittoPrefix,
-  effectiveComposerMode,
   filterConnectorParticipants,
-  stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
@@ -315,13 +307,6 @@ function clampMenuAxis(
 }
 
 /**
- * The composer mode the user explicitly chose, per session id, for this app
- * session — reopening a thread keeps the mode it was left in. In-memory on
- * purpose: a fresh app open should fall back to the capability-driven default.
- */
-const composerModeChoices = new Map<string, ConnectorComposerMode>()
-
-/**
  * Loading wireframe for the native connector chat.
  *
  * It carries a placeholder composer footer — including the Thread | Ditto
@@ -361,6 +346,8 @@ export const V2ConnectorChatSkeleton: Component = () => (
 
 interface V2ConnectorChatSurfaceProps {
   session: Session
+  /** Opens this connector session in the regular private Ditto ChatFeed. */
+  onOpenDittoChat?: () => void
   /**
    * Short qualifier ("Group", "Channel", a short id suffix) appended to the
    * header title when this thread shares its name with another in the same
@@ -1918,116 +1905,6 @@ const PlatformMessageRow: Component<{
   )
 }
 
-/**
- * One private user↔Ditto exchange: an inset "private rail" card, visually
- * segregated from the platform stream so it can never be mistaken for a
- * platform message. The user's prompt sits right-aligned inside the card; the
- * Ditto response carries the glyph avatar. While `pending` and the response is
- * still empty, an animated "Ditto is thinking…" placeholder holds the spot.
- */
-const PrivateExchangeCard: Component<{
-  item: ConnectorPrivateItem
-  onRestorePrompt: (exchange: ConnectorPrivateResult) => void
-}> = (props) => {
-  const t = useT()
-  const exchange = () => props.item.exchange as ConnectorPrivateResult
-  const outcome = () => connectorPrivateOutcome(exchange())
-  const needsRecovery = () =>
-    ["empty", "failed", "unavailable"].includes(outcome())
-  return (
-    <article
-      class="v2-connector-private"
-      data-testid="private-exchange"
-      data-outcome={outcome()}
-      aria-label={t(msg("Private exchange with Ditto"))}
-    >
-      <div class="v2-connector-private-chip">
-        <V2Glyph size={12} />
-        <span>{t(msg("Private · Ditto"))}</span>
-      </div>
-      <div class="v2-connector-private-prompt">
-        <span class="sr-only">
-          {t(msg("You, privately to Ditto"))}
-          {": "}
-        </span>
-        <MarkdownRenderer>{exchange().prompt}</MarkdownRenderer>
-      </div>
-      <div class="v2-connector-private-response">
-        <span class="v2-connector-private-avatar" aria-hidden="true">
-          <V2Glyph
-            size={18}
-            thinking={!!exchange().pending && !exchange().response}
-          />
-        </span>
-        <div class="v2-connector-private-answer">
-          <Show when={exchange().response.trim()}>
-            <span class="sr-only">
-              {t(msg("Ditto"))}
-              {": "}
-            </span>
-            <MarkdownRenderer>{exchange().response}</MarkdownRenderer>
-          </Show>
-          <Show when={outcome() === "streaming" && !exchange().response.trim()}>
-            <p class="v2-connector-private-thinking" role="status">
-              {t(msg("Ditto is thinking…"))}
-            </p>
-          </Show>
-          <Show when={needsRecovery()}>
-            <div class="v2-connector-private-outcome" role="status">
-              <p>
-                <Switch>
-                  <Match when={outcome() === "failed"}>
-                    {t(msg("This reply did not finish."))}
-                  </Match>
-                  <Match when={outcome() === "empty"}>
-                    {t(msg("Ditto finished without a readable answer."))}
-                  </Match>
-                  <Match when={outcome() === "unavailable"}>
-                    {t(msg("No saved answer is available for this exchange."))}
-                  </Match>
-                </Switch>
-              </p>
-              <Show when={exchange().errorMessage}>
-                {(message) => (
-                  <details class="v2-connector-private-error-details">
-                    <summary>{t(msg("Error details"))}</summary>
-                    <p>{message()}</p>
-                  </details>
-                )}
-              </Show>
-              <button
-                type="button"
-                class="v2-connector-private-recover"
-                onClick={() => props.onRestorePrompt(exchange())}
-              >
-                {t(msg("Use prompt"))}
-              </button>
-            </div>
-          </Show>
-        </div>
-      </div>
-      <div class="v2-connector-private-meta">
-        <Show when={exchange().tokenUsage}>
-          {(usage) => (
-            <details class="v2-connector-private-details">
-              <summary>{t(msg("Details"))}</summary>
-              <TokenUsageDisplay usage={usage()} />
-            </details>
-          )}
-        </Show>
-        <time
-          class="v2-connector-time v2-connector-private-time"
-          // props.item.sentAt (not exchange().sentAt): the builder coerces the
-          // cache-rehydrated ISO-string case back into a Date.
-          datetime={props.item.sentAt.toISOString()}
-        >
-          {connectorTimeLabel(props.item.sentAt)}
-        </time>
-      </div>
-    </article>
-  )
-}
-
 const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   props
 ) => {
@@ -2212,6 +2089,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * that posts to the real conversation.
    */
   const draftMeta = (): DraftMeta => ({
+    composerMode: "thread",
     ...(files().length > 0
       ? {
           attachments: files().map((file) => ({
@@ -2231,7 +2109,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         }
       : {}),
     ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
-    composerMode: mode(),
   })
 
   /**
@@ -2262,12 +2139,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // composer, since the bytes cannot come back with it.
   createEffect(
     on(
-      () => [
-        files().length,
-        replyTo()?.messageId ?? "",
-        mentions().length,
-        mode(),
-      ],
+      () => [files().length, replyTo()?.messageId ?? "", mentions().length],
       () => {
         if (editing()) return
         const text = draft()
@@ -2296,9 +2168,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * `setDraftSignal`, NOT `setDraft`: persisting here would DISCARD the draft
    * saved for the thread being opened.
    */
-  const resetComposerForSession = (id: string): void => {
+  const resetComposerForSession = (): void => {
     cancelTyping()
-    setChosenMode(composerModeChoices.get(id) ?? null)
     setDraftSignal("")
     lastAppliedDraft = null
     pendingReplyToMessageId = ""
@@ -2325,10 +2196,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const sessionID = props.session.id
     const resolved = composerDraft.hydration()
     if (previousSessionID !== null && previousSessionID !== sessionID) {
-      untrack(() => resetComposerForSession(sessionID))
+      untrack(resetComposerForSession)
     }
     previousSessionID = sessionID
     if (!resolved) return
+    // The provider composer and private Ditto ChatFeed share a durable draft
+    // endpoint. Never restore a private prompt into the box that posts to the
+    // real external conversation.
+    if (resolved.meta?.composerMode === "ditto") return
     const identity = `${sessionID}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
@@ -2340,16 +2215,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
       setDraftSignal(resolved.prompt)
-      if (meta?.composerMode) {
-        // Restore the mode BEFORE anything can send: a private Ditto question
-        // must not come back in the composer that posts to the conversation.
-        //
-        // Only this surface's own signal, NOT `composerModeChoices`. That map
-        // remembers an explicit toggle for the app session; writing a restored
-        // draft's mode into it would outlive the draft itself, so clearing
-        // drafts would no longer return the composer to its default.
-        setChosenMode(meta.composerMode)
-      }
       if (meta?.mentions?.length) setMentions([...meta.mentions])
       // Only NEW attachment refs earn the re-attach banner. Every ordinary
       // save mirrors the attachment the user just staged, and its echo arrives
@@ -2391,31 +2256,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (!editing() && !replyTo()) setReplyTo(found)
     })
   })
-
-  // A failed send restores the draft so the text isn't lost — but only into
-  // the thread it targeted, and never over text the user has typed since.
-  const restoreDraftAfterSendError = (
-    text: string,
-    forSessionID: string,
-    failedFiles: readonly File[]
-  ): boolean => {
-    const owner = privateDraftAtSend
-    if (
-      !owner ||
-      forSessionID !== props.session.id ||
-      owner.sessionID !== forSessionID ||
-      owner.scopeKey !== composerDraft.scopeKey() ||
-      owner.revision !== composerRevision() ||
-      mode() !== "ditto" ||
-      draft().length > 0 ||
-      files().length > 0
-    )
-      return false
-    privateDraftAtSend = null
-    setFiles([...failedFiles])
-    setDraft(text)
-    return true
-  }
 
   const restoreThreadDraftAfterSendError = (
     text: string,
@@ -2551,51 +2391,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     toast.error(t(msg("Couldn't copy the Discord invite link")))
   }
-  // Private "silent Ditto" exchanges on this same session (memory pairs, the
-  // normal Ditto prompt flow) — nothing here touches the platform send path.
-  const dittoChat = useConnectorDittoChat(() => props.session.id, {
-    onSendError: restoreDraftAfterSendError,
-  })
-
-  const restorePrivatePrompt = (exchange: ConnectorPrivateResult): void => {
-    // Restoring is editing, never a retry/send. In particular, do not put an
-    // old private prompt into Thread mode or overwrite a newer follow-up.
-    if (draft().length > 0 || files().length > 0 || editing() || replyTo()) {
-      toast.info(
-        t(msg("Keep or clear your current draft before using this prompt."))
-      )
-      return
-    }
-    const recovery = dittoChat.recoveryDraft(exchange.id)
-    bumpComposerRevision()
-    chooseMode("ditto", false)
-    setFiles([...(recovery?.files ?? [])])
-    setDraft(recovery?.text ?? exchange.prompt)
-    fieldRef?.focus()
-    if (fieldRef) autoGrow(fieldRef)
-  }
-
   // <For> uses object identity. Polling rebuilds the decorated wrappers, so
   // reconcile them by durable identity to preserve focus and open menus while
   // still updating edited messages, reactions, and sender-run decoration.
   const [stableItems, setStableItems] = createStore<
-    Array<ConnectorThreadItem & { id: string }>
+    Array<ConnectorPlatformItem & { id: string }>
   >([])
   createEffect(() => {
-    const privateExchanges = [...dittoChat.exchanges()]
-    const pending = dittoChat.pendingExchange()
-    if (pending) privateExchanges.push(pending)
-    const next = buildConnectorThreadItems(
-      thread.messages(),
-      privateExchanges
-    ).map((item) => ({
+    const next = buildConnectorChatItems(thread.messages()).map((item) => ({
       ...item,
+      kind: "platform" as const,
       id: JSON.stringify([
         props.session.id,
-        item.kind,
-        item.kind === "platform"
-          ? item.message.messageId || item.message.id
-          : item.exchange.id,
+        item.message.messageId || item.message.id,
       ]),
     }))
     // Reconciliation mutates its owned graph; never adopt query-cache objects.
@@ -2785,12 +2593,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    *
    * Fire-and-forget on purpose: nothing about the message depends on it, so a
    * failure is silent rather than a toast about a feature the user did not ask
-   * for. Only in thread mode — a private Ditto exchange is nobody else's
-   * business, and telling Telegram someone is typing when they are talking to
-   * Ditto would leak exactly that.
+   * for.
    */
   const pingTyping = (): void => {
-    if (mode() !== "thread" || !composer().enabled) return
+    if (!composer().enabled) return
     const now = Date.now()
     // The platform's own status lasts seconds, and the server throttles too;
     // this just avoids a request we already know would be dropped.
@@ -2933,11 +2739,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   createEffect(
     on(
       () => {
-        const pending = dittoChat.pendingExchange()
         return {
           sessionID: props.session.id,
           count: items().length,
-          streamed: pending?.response.length ?? 0,
         }
       },
       ({ sessionID, count }) => {
@@ -2990,52 +2794,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
-  // Explicit per-thread mode choice; null = capability-driven default.
-  const [chosenMode, setChosenMode] =
-    createSignal<ConnectorComposerMode | null>(
-      composerModeChoices.get(props.session.id) ?? null
-    )
-  // The session-switch reset lives in `resetComposerForSession`, called from
-  // the single reset+hydrate effect above so that clearing this thread's
-  // composer can never land AFTER the next thread's draft was restored into
-  // it. (It did, when these were two effects: Solid makes no promise about
-  // their relative order, and a blank composer was the result.)
-
-  /**
-   * The LIVE composer mode: an `@ditto` draft prefix wins while present, then
-   * the user's toggle choice, then the default — Thread when the platform can
-   * send, Ditto for read-only threads.
-   */
-  const mode = createMemo(() =>
-    effectiveComposerMode({
-      draft: draft(),
-      chosen: chosenMode(),
-      threadSendAvailable: composer().enabled,
-    })
-  )
-
-  const chooseMode = (next: ConnectorComposerMode, focusField = true): void => {
-    if (next === "thread") {
-      if (!composer().enabled) return
-      // The toggle is the way back from Ditto mode; a lingering @ditto prefix
-      // would override the choice, so switching strips it.
-      if (draftHasDittoPrefix(draft())) setDraft(stripDittoPrefix(draft()))
-    }
-    composerModeChoices.set(props.session.id, next)
-    setChosenMode(next)
-    if (focusField) fieldRef?.focus()
-  }
-
-  /**
-   * Stages files for the next send. Both modes take them: the thread posts
-   * them to the platform, and Ditto mode uploads them as attachments on the
-   * private ask — "what is this?" about a screenshot is the whole point of
-   * asking Ditto about a chat.
-   */
+  /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
     bumpComposerRevision()
     if (incoming.length === 0) return
-    if (mode() === "thread" && !composer().enabled) {
+    if (!composer().enabled) {
       toast.error(composer().hint)
       return
     }
@@ -3061,23 +2824,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fieldRef?.focus()
   }
 
-  /**
-   * Why attaching is unavailable right now, or "" when it is fine. Ditto mode
-   * only needs a place to put the files; the thread needs a connection that
-   * can actually send them.
-   */
+  /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
-    if (mode() === "ditto")
-      return dittoChat.isSending() ? t(msg("Ditto is answering…")) : ""
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
   const canSubmit = (): boolean => {
-    if (mode() === "ditto") {
-      if (dittoChat.isSending()) return false
-      return draft().trim().length > 0 || files().length > 0
-    }
     if (!composer().enabled || thread.isSending()) return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
@@ -3106,7 +2859,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     bumpComposerRevision()
     setEditing(null)
     setReplyTo(message)
-    chooseMode("thread")
     fieldRef?.focus()
   }
 
@@ -3118,7 +2870,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setDraft(message.text)
     setFiles([])
     setMentions([])
-    chooseMode("thread")
     requestAnimationFrame(() => {
       fieldRef?.focus()
       fieldRef?.setSelectionRange(message.text.length, message.text.length)
@@ -3161,7 +2912,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
-    if (mode() !== "thread" || !composer().enabled) return null
+    if (!composer().enabled) return null
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
@@ -3227,62 +2978,42 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const submit = (): void => {
-    const raw = draft()
-    if (mode() === "ditto") {
-      if (dittoChat.isSending()) return
-      const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
-      const attached = files()
-      if (!text && attached.length === 0) return
-      privateDraftAtSend = {
-        sessionID: props.session.id,
-        scopeKey: composerDraft.scopeKey(),
-        revision: composerRevision(),
-      }
-      if (dittoChat.send(text, attached) === false) {
-        privateDraftAtSend = null
-        return
-      }
-      setThreadRetry(null)
-      setFiles([])
-    } else {
-      if (!composer().enabled || thread.isSending()) return
-      const text = raw.trim()
-      const target = editing()
-      if (target) {
-        // An edit is not a send: it rewrites a message that already exists,
-        // and carries no attachments, reply target, or idempotency key.
-        if (!text) return
-        setEditing(null)
-        thread.edit(target.messageId, text)
-        setDraft("")
-        if (fieldRef) fieldRef.style.height = ""
-        return
-      }
-      const attached = files()
-      // An attachment-only message is a real message; only a wholly empty
-      // composer is a no-op.
-      if (!text && attached.length === 0) return
-      const retry = threadRetry()
-      const parent = replyTo()
-      const sentMentions = activeConnectorMentions(text, mentions())
-      const retryActionId =
-        retry?.sessionID === props.session.id &&
-        retry.text === text &&
-        retry.files.length === attached.length &&
-        retry.files.every((file, index) => file === attached[index]) &&
-        retry.replyToMessageId === (parent?.messageId ?? "") &&
-        JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
-          ? retry.actionId
-          : undefined
-      revisionAtLastSend = composerRevision()
-      thread.send(text, {
-        files: attached,
-        retryActionId,
-        replyToMessageId: parent?.messageId ?? "",
-        mentions: sentMentions,
-      })
+    if (!composer().enabled || thread.isSending()) return
+    const text = draft().trim()
+    const target = editing()
+    if (target) {
+      // An edit is not a send: it rewrites a message that already exists,
+      // and carries no attachments, reply target, or idempotency key.
+      if (!text) return
+      setEditing(null)
+      thread.edit(target.messageId, text)
+      setDraft("")
+      if (fieldRef) fieldRef.style.height = ""
+      return
     }
-    if (mode() === "ditto") setDraft("")
+    const attached = files()
+    // An attachment-only message is a real message; only a wholly empty
+    // composer is a no-op.
+    if (!text && attached.length === 0) return
+    const retry = threadRetry()
+    const parent = replyTo()
+    const sentMentions = activeConnectorMentions(text, mentions())
+    const retryActionId =
+      retry?.sessionID === props.session.id &&
+      retry.text === text &&
+      retry.files.length === attached.length &&
+      retry.files.every((file, index) => file === attached[index]) &&
+      retry.replyToMessageId === (parent?.messageId ?? "") &&
+      JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
+        ? retry.actionId
+        : undefined
+    revisionAtLastSend = composerRevision()
+    thread.send(text, {
+      files: attached,
+      retryActionId,
+      replyToMessageId: parent?.messageId ?? "",
+      mentions: sentMentions,
+    })
     // The message has landed, so the typing status must go with it — otherwise
     // the recipient sees "typing…" hanging under a message already sent.
     cancelTyping()
@@ -3316,14 +3047,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       <button
         type="button"
         class="v2-connector-mode-option"
-        aria-pressed={mode() === "thread"}
+        aria-pressed="true"
         disabled={!composer().enabled}
         title={composer().enabled ? t(msg("Thread")) : composer().hint}
         aria-label={t(msg("Thread"))}
-        onClick={(event) => {
-          if (mode() === "thread") event.currentTarget.focus()
-          else chooseMode("thread", false)
-        }}
+        onClick={(event) => event.currentTarget.focus()}
         data-testid="composer-mode-thread"
       >
         <ConnectorLogo
@@ -3336,11 +3064,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       <button
         type="button"
         class="v2-connector-mode-option"
-        aria-pressed={mode() === "ditto"}
-        onClick={(event) => {
-          if (mode() === "ditto") event.currentTarget.focus()
-          else chooseMode("ditto", false)
-        }}
+        aria-pressed="false"
+        onClick={() => props.onOpenDittoChat?.()}
         data-testid="composer-mode-ditto"
         aria-label={t(msg("Ask Ditto privately"))}
         title={t(msg("Ask Ditto privately"))}
@@ -3443,22 +3168,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     {item.daySeparator}
                   </div>
                 </Show>
-                {item.kind === "private" ? (
-                  <PrivateExchangeCard
-                    item={item}
-                    onRestorePrompt={restorePrivatePrompt}
-                  />
-                ) : (
-                  <PlatformMessageRow
-                    item={item}
-                    parent={connectorReplyParent(
-                      thread.messages(),
-                      item.message.replyToMessageId
-                    )}
-                    actions={messageActions}
-                    onJumpToParent={jumpToMessage}
-                  />
-                )}
+                <PlatformMessageRow
+                  item={item}
+                  parent={connectorReplyParent(
+                    thread.messages(),
+                    item.message.replyToMessageId
+                  )}
+                  actions={messageActions}
+                  onJumpToParent={jumpToMessage}
+                />
               </li>
             )}
           </For>
@@ -3485,12 +3203,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       <div
         class="v2-connector-composer"
         data-platform={platform()}
-        data-mode={mode()}
+        data-mode="thread"
         data-testid="v2-connector-composer"
         onDragOver={(event) => {
-          // Ditto mode accepts files too, so only a thread that cannot send
-          // refuses the drop.
-          if (mode() === "thread" && !composer().enabled) return
+          if (!composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
           // Without this the browser navigates away to the dropped file.
           event.preventDefault()
@@ -3511,102 +3227,56 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         classList={{ "is-dropping": dragging() }}
       >
         <div class="v2-connector-composer-meta">
-          <Show
-            when={mode() === "ditto"}
-            fallback={
-              <>
-                <Show when={!composer().enabled}>
-                  <p class="v2-connector-composer-hint" role="status">
-                    {composer().hint}
-                  </p>
-                </Show>
-                <Show when={threadSendDisclosure()}>
-                  {(disclosure) => (
-                    <div
-                      class="v2-connector-composer-help"
-                      classList={{
-                        "is-action-needed": discordPermissionError(),
-                      }}
-                      role={discordPermissionError() ? "status" : "note"}
-                      data-testid="thread-send-disclosure"
-                    >
-                      <span class="v2-connector-composer-hint">
-                        {discordPermissionError()
-                          ? t(
-                              msg(
-                                "Ditto needs Manage Webhooks permission to send here."
-                              )
-                            )
-                          : disclosure()}
-                      </span>
-                      <Show
-                        when={discordPermissionError() && discordInviteLink()}
+          <Show when={!composer().enabled}>
+            <p class="v2-connector-composer-hint" role="status">
+              {composer().hint}
+            </p>
+          </Show>
+          <Show when={threadSendDisclosure()}>
+            {(disclosure) => (
+              <div
+                class="v2-connector-composer-help"
+                classList={{
+                  "is-action-needed": discordPermissionError(),
+                }}
+                role={discordPermissionError() ? "status" : "note"}
+                data-testid="thread-send-disclosure"
+              >
+                <span class="v2-connector-composer-hint">
+                  {discordPermissionError()
+                    ? t(
+                        msg(
+                          "Ditto needs Manage Webhooks permission to send here."
+                        )
+                      )
+                    : disclosure()}
+                </span>
+                <Show when={discordPermissionError() && discordInviteLink()}>
+                  {(inviteURL) => (
+                    <span class="v2-connector-invite-actions">
+                      <a
+                        class="v2-connector-invite-link"
+                        href={inviteURL()}
+                        target="_blank"
+                        rel="noreferrer"
                       >
-                        {(inviteURL) => (
-                          <span class="v2-connector-invite-actions">
-                            <a
-                              class="v2-connector-invite-link"
-                              href={inviteURL()}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <span>{t(msg("Invite or update bot"))}</span>
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </a>
-                            <button
-                              type="button"
-                              class="v2-connector-invite-copy"
-                              onClick={() => void copyDiscordInviteLink()}
-                              aria-label={t(msg("Copy Discord invite link"))}
-                              title={t(msg("Copy Discord invite link"))}
-                            >
-                              <Copy size={14} aria-hidden="true" />
-                            </button>
-                          </span>
-                        )}
-                      </Show>
-                    </div>
+                        <span>{t(msg("Invite or update bot"))}</span>
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                      <button
+                        type="button"
+                        class="v2-connector-invite-copy"
+                        onClick={() => void copyDiscordInviteLink()}
+                        aria-label={t(msg("Copy Discord invite link"))}
+                        title={t(msg("Copy Discord invite link"))}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                      </button>
+                    </span>
                   )}
                 </Show>
-              </>
-            }
-          >
-            <p
-              class="v2-connector-private-note"
-              role="status"
-              data-testid="private-mode-note"
-              id="connector-private-recipient-note"
-            >
-              {t(msg("Private to you. Not sent to {{target}}."), {
-                target: chatLabel() || providerLabel(),
-              })}
-            </p>
-            {/* When Ditto mode is the FALLBACK (platform send unavailable, not
-                a user choice), also say why — otherwise the composer silently
-                became a private-Ditto composer where the docs promised a
-                read-only bar. */}
-            <Show when={!composer().enabled}>
-              <p
-                class="v2-connector-composer-hint"
-                role="status"
-                data-testid="thread-send-unavailable-hint"
-              >
-                {composer().hint}
-                <Show when={props.session.metadata?.provider}>
-                  {" "}
-                  <button
-                    ref={(element) => {
-                      recoveryTrigger = element
-                    }}
-                    type="button"
-                    class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => setRecoveryOpen(true)}
-                  >
-                    {t(msg("Manage connection"))}
-                  </button>
-                </Show>
-              </p>
-            </Show>
+              </div>
+            )}
           </Show>
         </div>
         <Show when={replyTo() || editing()}>
@@ -3790,14 +3460,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           }
         >
           <div class="v2-connector-composer-row">
-            {/* The same attach control the main composer uses: camera, photo
-              library (handhelds), files — in the thread AND in the private
-              Ditto rail. */}
+            {/* The same attach control the main composer uses. */}
             <ComposerAttachMenu
               trigger="plus"
               triggerClass="v2-connector-composer-attach"
               triggerAriaLabel={t(msg("Add context or action"))}
-              galleryVideo={mode() === "thread"}
+              galleryVideo
               disabled={attachDisabledReason() !== ""}
               disabledReason={attachDisabledReason()}
               onCamera={camera.open}
@@ -3823,21 +3491,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 ref={setFieldRef}
                 class="v2-connector-composer-field"
                 rows="1"
-                placeholder={
-                  mode() === "ditto"
-                    ? t(msg("Ask Ditto privately about this chat…"))
-                    : connectorComposerPlaceholder(chatLabel())
-                }
-                aria-label={
-                  mode() === "ditto"
-                    ? t(msg("Ask Ditto privately about this chat…"))
-                    : connectorComposerPlaceholder(chatLabel())
-                }
-                aria-describedby={
-                  mode() === "ditto"
-                    ? "connector-private-recipient-note"
-                    : undefined
-                }
+                placeholder={connectorComposerPlaceholder(chatLabel())}
+                aria-label={connectorComposerPlaceholder(chatLabel())}
                 value={draft()}
                 onInput={(event) => {
                   // The ONLY signal of user intent for the text. Bumped here
@@ -3913,24 +3568,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               onClick={submit}
               disabled={!canSubmit()}
               aria-label={
-                mode() === "ditto"
-                  ? t(msg("Ask Ditto privately"))
-                  : editing()
-                    ? t(msg("Save edit"))
-                    : t(msg("Send message"))
+                editing() ? t(msg("Save edit")) : t(msg("Send message"))
               }
             >
               <Show
-                when={
-                  mode() === "ditto"
-                    ? dittoChat.isSending()
-                    : thread.isSending()
-                }
+                when={thread.isSending()}
                 fallback={
-                  <Show
-                    when={mode() === "thread" && editing()}
-                    fallback={<V2Icon name="send" />}
-                  >
+                  <Show when={editing()} fallback={<V2Icon name="send" />}>
                     <Check size={18} aria-hidden="true" />
                   </Show>
                 }

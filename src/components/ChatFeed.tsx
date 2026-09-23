@@ -19,7 +19,7 @@ import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
-import { ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
+import { ArrowLeft, ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import { NotificationSchema } from "@/api/notifications"
 import {
@@ -157,9 +157,17 @@ import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatCom
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
+import {
+  closeConnectorDittoChat,
+  connectorDittoChatSessionID,
+  openConnectorDittoChat,
+} from "@/components/v2/v2ConnectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import type { Session } from "@/api/sessions"
-import { useConnectorSurfaceDecision } from "@/hooks/useConnectorMessages"
+import {
+  useConnectorAutoSync,
+  useConnectorSurfaceDecision,
+} from "@/hooks/useConnectorMessages"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
@@ -224,6 +232,50 @@ interface ChatFeedProps {
   ) => void
 }
 
+const ConnectorDittoContextBar: Component<{
+  session: Session
+  onBack: () => void
+}> = (props) => {
+  const t = useT()
+  const threadLabel = () =>
+    props.session.metadata?.chat || props.session.title || t(msg("this chat"))
+  const providerLabel = () =>
+    props.session.metadata?.connector ||
+    props.session.metadata?.provider ||
+    t(msg("the connected app"))
+
+  return (
+    <section
+      class="connector-ditto-context"
+      aria-label={t(msg("Private chat with Ditto"))}
+      data-testid="connector-ditto-context"
+    >
+      <button
+        type="button"
+        class="connector-ditto-context-back"
+        onClick={props.onBack}
+        aria-label={t(msg("Back to {{thread}}"), { thread: threadLabel() })}
+      >
+        <ArrowLeft size={16} aria-hidden="true" />
+      </button>
+      <span class="connector-ditto-context-avatar" aria-hidden="true">
+        <V2Glyph size={20} />
+      </span>
+      <div class="connector-ditto-context-copy">
+        <strong>{t(msg("Private chat with Ditto"))}</strong>
+        <span>
+          {t(
+            msg(
+              "Using the synced conversation from {{thread}} as context. Nothing you send here is posted to {{provider}}."
+            ),
+            { thread: threadLabel(), provider: providerLabel() }
+          )}
+        </span>
+      </div>
+    </section>
+  )
+}
+
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
@@ -266,6 +318,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const connectorDecision = useConnectorSurfaceDecision(() =>
     chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null
   )
+  const connectorDittoSession = createMemo(() => {
+    const session = activeConnectorSession()
+    return session?.id === connectorDittoChatSessionID() ? session : null
+  })
+  createEffect(() => {
+    const privateSessionID = connectorDittoChatSessionID()
+    if (privateSessionID && activeConnectorSession()?.id !== privateSessionID)
+      closeConnectorDittoChat()
+  })
+  // Keep the connector projection current while its ordinary ChatFeed is
+  // open. The same external session already contains the synced transcript,
+  // so the regular prompt pipeline receives that context without a second
+  // private-history or streaming implementation.
+  useConnectorAutoSync(connectorDittoSession)
   // Session to hand the native surface: non-null while the decision is
   // "native" (render it) or still "pending" (hold a skeleton rather than
   // flashing the legacy cards and swapping). "legacy" — including flag off,
@@ -273,6 +339,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
     if (!session || !chatConnectorsEnabled()) return null
+    if (connectorDittoSession()) return null
     return connectorDecision() === "legacy" ? null : session
   })
   // The session the mounted surface reads: the last non-null one. A non-keyed
@@ -1490,6 +1557,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <V2ConnectorChatSurface
                   session={mountedConnectorSession()}
                   titleQualifier={connectorTitleQualifier()}
+                  onOpenDittoChat={() =>
+                    openConnectorDittoChat(mountedConnectorSession().id)
+                  }
                 />
               </Show>
             </Suspense>
@@ -1533,6 +1603,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     : undefined
                 }
               >
+                <Show when={connectorDittoSession()}>
+                  {(session) => (
+                    <ConnectorDittoContextBar
+                      session={session()}
+                      onBack={closeConnectorDittoChat}
+                    />
+                  )}
+                </Show>
                 <CustomScrollToBottom
                   class={cn(
                     "messages-container",

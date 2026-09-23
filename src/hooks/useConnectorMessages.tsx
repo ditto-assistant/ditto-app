@@ -815,6 +815,10 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
         queryKey: messagesQueryKey(uid, current.id),
       })
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      // Private connector chats use the ordinary ChatFeed, whose transcript
+      // and context come from the conversation query rather than the native
+      // connector-messages projection.
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] })
       void queryClient.invalidateQueries({
         queryKey: ["connector-connections"],
       })

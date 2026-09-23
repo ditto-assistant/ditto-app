@@ -20,6 +20,70 @@
   );
 }
 
+.connector-ditto-context {
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: min(calc(100% - 24px), 66rem);
+  margin: 10px auto 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  box-shadow: var(--shadow-surface);
+}
+
+.connector-ditto-context-back,
+.connector-ditto-context-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+}
+
+.connector-ditto-context-back {
+  border: 0;
+  background: var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.connector-ditto-context-back:hover {
+  background: color-mix(in srgb, var(--primary) 12%, var(--muted));
+}
+
+.connector-ditto-context-back:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.connector-ditto-context-avatar {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+}
+
+.connector-ditto-context-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.connector-ditto-context-copy strong {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.connector-ditto-context-copy span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 /* Non-iOS specific styles */
 @supports not (-webkit-touch-callout: none) {
   /* Position follow button for desktop and Android */
