@@ -7,6 +7,12 @@ const read = (path: string) =>
 const iosCSS = read("./ios.css")
 
 describe("native iOS selection policy", () => {
+  it("opts preview content back into selection inside shell chrome", () => {
+    expect(iosCSS).toMatch(
+      /body\.platform-native\.platform-ios \.v2-preview-canvas\s*\{[^}]*-webkit-user-select:\s*text;[^}]*user-select:\s*text;[^}]*-webkit-touch-callout:\s*default;/
+    )
+  })
+
   it("keeps document prose selectable by default", () => {
     expect(iosCSS).not.toMatch(
       /body\.platform-native\.platform-ios\s*{[^}]*user-select:\s*none/s
@@ -52,6 +58,8 @@ describe("native iOS selection policy", () => {
           'class="v2-desktop-sidebar"',
           'class="v2-mobile-sidebar is-app-menu"',
           'class="v2-shell-header"',
+          'class="v2-header-context-drawer"',
+          "<V2ContextRightPane headerDrawer />",
         ],
       ],
       [
@@ -76,6 +84,10 @@ describe("native iOS selection policy", () => {
         ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
       ],
       ["../../components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
+      [
+        "../../components/v2/V2ContextRightPane.tsx",
+        ['id="v2-context-panel-files"', "<V2FilesRightPaneContent"],
+      ],
     ] as const
 
     for (const [path, markers] of contracts) {

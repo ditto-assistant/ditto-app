@@ -243,6 +243,15 @@ body.platform-native.platform-ios .messages-scroll-view .chat-text-agent {
   -webkit-touch-callout: default;
 }
 
+/* The header's context drawer can contain a file preview. Opt its content
+   back in even when it inherits non-selectable shell chrome; the control
+   rules below still keep preview actions and titles non-selectable. */
+body.platform-native.platform-ios .v2-preview-canvas {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* Preview images may offer WebKit's native image callout. Keep the viewer's
    existing pan/pinch behavior; this does not add a custom save gesture. */
 body.platform-native.platform-ios .image-viewer-img,

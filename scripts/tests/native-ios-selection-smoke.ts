@@ -19,6 +19,8 @@ try {
         'class="v2-desktop-sidebar"',
         'class="v2-mobile-sidebar is-app-menu"',
         'class="v2-shell-header"',
+        'class="v2-header-context-drawer"',
+        "<V2ContextRightPane headerDrawer />",
       ],
     ],
     [
@@ -43,6 +45,10 @@ try {
       ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
     ],
     ["../../src/components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
+    [
+      "../../src/components/v2/V2ContextRightPane.tsx",
+      ['id="v2-context-panel-files"', "<V2FilesRightPaneContent"],
+    ],
   ] as const) {
     const source = await readFile(new URL(path, import.meta.url), "utf8")
     for (const marker of markers)
@@ -92,6 +98,18 @@ try {
           <pre id="right-pane-plaintext" class="v2-plain-text-preview">Right pane file content</pre>
         </div></div>
       </aside>
+      <header class="v2-shell-header">
+        <section class="v2-header-context-drawer" style="position: static; visibility: visible; opacity: 1; transform: none; height: auto; width: 600px; max-height: none; pointer-events: auto">
+          <div id="v2-context-panel-files"><div class="v2-file-preview">
+            <header class="v2-preview-bar"><button id="drawer-title" class="v2-preview-title">Drawer file title</button></header>
+            <div class="v2-preview-canvas">
+              <pre id="drawer-plaintext" class="v2-plain-text-preview">Drawer file text</pre>
+              <article><p id="drawer-document">Drawer document content</p></article>
+              <button id="drawer-action">Preview action</button>
+            </div>
+          </div></div>
+        </section>
+      </header>
       <article><header id="content-header">Document heading</header></article>
       <code id="key" class="select-all">key-example-copy-all</code>
       <div class="media-viewer-container markdown"><p id="modal-document">Modal document</p></div>
@@ -131,6 +149,8 @@ try {
     "language",
     "file-title",
     "preview-action",
+    "drawer-title",
+    "drawer-action",
   ]) {
     assert.equal(await selection(id), "none", `${id} must not select`)
   }
@@ -148,6 +168,8 @@ try {
     "document",
     "file-plaintext",
     "right-pane-plaintext",
+    "drawer-plaintext",
+    "drawer-document",
     "content-header",
     "csv",
     "modal-document",
@@ -176,6 +198,8 @@ try {
     ["document", true],
     ["file-plaintext", true],
     ["right-pane-plaintext", true],
+    ["drawer-plaintext", true],
+    ["drawer-document", true],
     ["content-header", true],
     ["key", true],
   ] as const) {
