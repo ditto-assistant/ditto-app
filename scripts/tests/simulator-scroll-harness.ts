@@ -1785,6 +1785,12 @@ async function main() {
       {
         id: "v2-contact-detail-linked-agents-layout",
         run: async () => {
+          // Exercise measurement during a slow sidebar close: the detail is
+          // visible before its ancestor stage has finished scaling back to 1.
+          await page.addStyleTag({
+            content:
+              ".v2-shell-stage { transition-duration: 1500ms !important; }",
+          })
           await page.evaluate(() => {
             const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
               (id, index) => ({
@@ -1846,6 +1852,21 @@ async function main() {
             await detail
               .getByRole("tablist", { name: `${name} resources`, exact: true })
               .waitFor()
+            // Visibility alone permits a 44px control to measure below 44px
+            // while the mobile shell's closing transform is still running.
+            // Keep the actual size assertion strict and wait for settled layout.
+            await page.waitForFunction(
+              () =>
+                !document
+                  .querySelector(".v2-shell-stage")
+                  ?.getAnimations()
+                  .some(
+                    (animation) =>
+                      animation.playState === "running" || animation.pending
+                  ),
+              undefined,
+              { timeout: 15_000 }
+            )
             const geometry = await detail.evaluate((element) => {
               const tabs = element.querySelector<HTMLElement>(
                 ".v2-chat-contact-tabs"
