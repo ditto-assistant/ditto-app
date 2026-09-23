@@ -34,6 +34,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
 } from "./chatSocketBridge"
 
@@ -1230,6 +1231,81 @@ describe("planStreamEvent", () => {
       sessionId: MAIN_SESSION_ID,
       errorMessage:
         "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
+    })
+  })
+
+  describe("stopped vs failed terminals (#2845)", () => {
+    const NO_PAIR_ERROR =
+      "response ended before a durable assistant message was created"
+    const stoppedTurns = new Set(["turn-stopped"])
+    const viewingMainWithStops = {
+      ...viewingMain,
+      wasStopRequested: (turnID: string | undefined) =>
+        !!turnID && stoppedTurns.has(turnID),
+    }
+
+    it("shows a stopped notice when a queued turn is canceled before its first token", () => {
+      // The per-turn SSE fallback reports a canceled row by status, which
+      // also covers a stop issued from another device.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-other-device",
+            status: "canceled",
+            error: "turn ended before streaming started",
+          }),
+          viewingMain
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+        identity: { turnID: "turn-other-device" },
+      })
+    })
+
+    it("shows a stopped notice when this device stopped a turn after partial output", () => {
+      // A stopped running turn ends in the same generic worker error as a
+      // failure; only the local stop request distinguishes it.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-stopped",
+            streamID: "stream-1",
+            seq: 9,
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+    })
+
+    it("keeps provider-failure guidance for a genuine upstream failure", () => {
+      for (const [turnID, error] of [
+        ["turn-failed", NO_PAIR_ERROR],
+        ["turn-failed", "provider failed: 429 rate limit exceeded"],
+      ]) {
+        const plan = planStreamEvent(
+          mainStream("stream.error", { turnID, error }),
+          viewingMainWithStops
+        )
+        expect(plan).toMatchObject({ kind: "rehydrate" })
+        expect(plan).not.toMatchObject({ errorMessage: STOPPED_REPLY_MESSAGE })
+      }
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-failed",
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        errorMessage:
+          "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
+      })
     })
   })
 
