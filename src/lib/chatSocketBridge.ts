@@ -847,16 +847,19 @@ export const STOPPED_REPLY_MESSAGE = "_You stopped this response._"
 const CANCELED_STATUSES = new Set(["canceled", "cancelled", "stopped"])
 
 /**
- * A terminal `stream.error` that ended because someone stopped the turn rather
- * than because the provider or connection failed. The per-turn SSE fallback
- * reports a canceled queue row by status; a running turn stopped from this
- * device only shows up in `wasStopRequested`.
+ * A terminal frame for a turn that ended because someone stopped it rather
+ * than because the provider or connection failed. A backend that saves the
+ * partial answer ends a stopped turn with `stream.done`; an older one ends it
+ * with a generic `stream.error`. The per-turn SSE fallback reports a canceled
+ * queue row by status; a running turn stopped from this device only shows up
+ * in `wasStopRequested`.
  */
-export function isStoppedStreamError(
+export function isStoppedStreamTerminal(
   event: ChatSocketEvent,
   wasStopRequested?: (turnID: string | undefined) => boolean
 ): boolean {
-  if (event.type !== "stream.error") return false
+  if (event.type !== "stream.error" && event.type !== "stream.done")
+    return false
   if (CANCELED_STATUSES.has(event.status.toLowerCase())) return true
   return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
 }
@@ -930,13 +933,11 @@ export function planStreamEvent(
       graphId,
       sessionId,
       ...(pairId ? { pairId } : {}),
-      ...(event.type === "stream.error"
-        ? {
-            errorMessage: isStoppedStreamError(event, scope.wasStopRequested)
-              ? STOPPED_REPLY_MESSAGE
-              : streamErrorDisplayMessage(event),
-          }
-        : {}),
+      ...(isStoppedStreamTerminal(event, scope.wasStopRequested)
+        ? { errorMessage: STOPPED_REPLY_MESSAGE }
+        : event.type === "stream.error"
+          ? { errorMessage: streamErrorDisplayMessage(event) }
+          : {}),
       ...identity,
     }
   }

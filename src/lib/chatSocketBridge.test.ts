@@ -1282,6 +1282,33 @@ describe("planStreamEvent", () => {
       })
     })
 
+    it("marks a stopped turn whose partial answer the backend saved (stream.done)", () => {
+      // A backend that persists the partial answer ends the stopped turn with
+      // stream.done + pairID rather than an error.
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-stopped",
+            data: { pairID: "pair-partial" },
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        pairId: "pair-partial",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-finished",
+            data: { pairID: "pair-full" },
+          }),
+          viewingMainWithStops
+        )
+      ).not.toHaveProperty("errorMessage")
+    })
+
     it("keeps provider-failure guidance for a genuine upstream failure", () => {
       for (const [turnID, error] of [
         ["turn-failed", NO_PAIR_ERROR],

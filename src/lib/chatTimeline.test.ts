@@ -39,6 +39,22 @@ const failed = (
 })
 
 describe("buildChatTimeline", () => {
+  it("shows a failed turn once, as its Retry card, not also as the live error row (#2845)", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-earlier", "2026-09-01T10:00:00Z"),
+        memory("remote-turn-1", "2026-09-01T10:05:00Z"),
+        memory("remote-turn-2", "2026-09-01T10:06:00Z"),
+      ],
+      [failed("turn-1", "2026-09-01T10:05:00Z")]
+    )
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "memory:pair-earlier",
+      "failed:turn-1",
+      "memory:remote-turn-2",
+    ])
+  })
+
   it("keeps a weeks-old failed prompt between the conversations around it", () => {
     const timeline = buildChatTimeline(
       [
