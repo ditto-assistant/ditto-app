@@ -53,3 +53,13 @@ test("shell, composer, scroll, simulator and unknown edits keep full coverage", 
   }
   assert.deepEqual(classify([]), { js: "true", browser: "true" })
 })
+
+test("mixed preview and tooling edits still skip browser jobs", () => {
+  assert.deepEqual(
+    classify([
+      "scripts/ci/preview-cleanup.ts",
+      ".depot/workflows/preview-cleanup.yml",
+    ]),
+    { js: "true", browser: "false" }
+  )
+})
