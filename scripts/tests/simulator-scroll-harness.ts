@@ -10389,6 +10389,12 @@ async function main() {
     const selectedScenarios = SCENARIO_FILTER
       ? scenarios.filter((scenario) => SCENARIO_FILTER.has(scenario.id))
       : scenarios
+    if (SCENARIO_FILTER && selectedScenarios.length !== SCENARIO_FILTER.size) {
+      const missing = [...SCENARIO_FILTER].filter(
+        (id) => !selectedScenarios.some((scenario) => scenario.id === id)
+      )
+      throw new Error(`Unknown scroll scenario(s): ${missing.join(", ")}`)
+    }
     if (selectedScenarios.length === 0) {
       throw new Error(
         `No matching scenarios for SCROLL_HARNESS_SCENARIOS=${process.env.SCROLL_HARNESS_SCENARIOS}`

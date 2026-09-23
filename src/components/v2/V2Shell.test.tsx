@@ -2228,7 +2228,7 @@ describe("V2Shell desktop sidebar", () => {
     }
     expectNavigation(false)
     startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
-    expectNavigation(true)
+    expectNavigation(false)
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     expectNavigation(true)
     setMainSurface("settings")

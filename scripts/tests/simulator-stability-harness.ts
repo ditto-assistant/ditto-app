@@ -3496,13 +3496,27 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await openAgentChatDirectory(page)
-  const contacts = page.getByRole("region", {
-    name: "Dittos and chats",
-    exact: true,
-  })
-  await selectChatFilter(page, contacts, "Recents")
-  await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  if (await page.locator(".v2-studio-shell").count()) {
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .getByRole("navigation", { name: "Primary navigation", exact: true })
+      .getByRole("link", { name: "Chats", exact: true })
+      .click()
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .locator(`[data-chat-thread-id="${threadId}"]`)
+      .click()
+  } else {
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
+      exact: true,
+    })
+    await selectChatFilter(page, contacts, "Recents")
+    await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  }
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -7707,25 +7721,31 @@ async function runScenario(
 async function main() {
   const browser = await chromium.launch({ headless: true })
   const mobileNavigationPages = await Promise.all(
-    mobileChatNavigationCases.map(async (testCase) => ({
-      testCase,
-      page: await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
-      }),
-    }))
+    mobileChatNavigationCases
+      .filter((testCase) =>
+        selected(`v2-mobile-chat-navigation-${testCase.id}`)
+      )
+      .map(async (testCase) => ({
+        testCase,
+        page: await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        }),
+      }))
   )
   // Theme and directory membership are cold-start contracts. Each narrow
   // case owns a context so edits/search/persisted queries cannot mask them.
   const narrowChatPages = await Promise.all(
-    narrowChatCases.map(async (testCase) => {
-      const page = await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
+    narrowChatCases
+      .filter((testCase) => selected(`v2-narrow-chat-layout-${testCase.id}`))
+      .map(async (testCase) => {
+        const page = await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        })
+        await prepareNarrowChatLayout(page, testCase)
+        return { testCase, page }
       })
-      await prepareNarrowChatLayout(page, testCase)
-      return { testCase, page }
-    })
   )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -7753,6 +7773,11 @@ async function main() {
   })
   const deepLinkMobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
+  })
+  // The connector composer persists its own draft. Keep parity independent of
+  // the preceding remount test, which deliberately leaves a draft behind.
+  const connectorParityPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
   })
   // Expanding without ever opening Details must fetch its own bounded lane.
   // Separate contexts prevent earlier detail tests/registered rows masking it.
@@ -7826,6 +7851,7 @@ async function main() {
     mobilePage,
     deepLinkDesktopPage,
     deepLinkMobilePage,
+    connectorParityPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -8109,8 +8135,9 @@ async function main() {
     },
     {
       id: "v2-connector-message-parity",
+      page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(page),
+      run: () => runV2ConnectorMessageParity(connectorParityPage),
     },
     {
       /**
@@ -8180,42 +8207,48 @@ async function main() {
     },
   ].filter((scenario) => selected(scenario.id))
 
+  if (SCENARIO_FILTER.size && scenarios.length !== SCENARIO_FILTER.size) {
+    const missing = [...SCENARIO_FILTER].filter(
+      (id) => !scenarios.some((scenario) => scenario.id === id)
+    )
+    throw new Error(`Unknown stability scenario(s): ${missing.join(", ")}`)
+  }
+
   if (scenarios.length === 0) {
     throw new Error(
       `No matching scenarios for STABILITY_HARNESS_SCENARIOS=${process.env.STABILITY_HARNESS_SCENARIOS}`
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    // Composer drafts are durable, and these scenarios share one browser
-    // profile: without this, a scenario that types into a composer leaves its
-    // text for whatever opens that thread next, and the failure lands on the
-    // innocent scenario. (Measured: v2-connector-typing-indicators passes in
-    // isolation and failed in sequence for exactly this reason.)
-    for (const target of [
-      page,
-      mobilePage,
-      narrowPhonePage,
-      narrowPhonePage,
-      compactIOSPage,
-      touchPortraitPage,
-      touchLandscapePage,
-      compactPage,
-    ]) {
-      await target
-        .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
-        .catch(() => undefined)
-    }
-    results.push({
-      ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-        shell: scenario.shell,
-        initialPath: scenario.initialPath,
-      })),
-      knownFailing: scenario.knownFailing,
+  // Each page is an independent browser context. Run separate page sequences
+  // concurrently, but retain declaration order and draft isolation within a
+  // page; scenarios sharing a page can mutate the same simulator state.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        await target
+          .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
+          .catch(() => undefined)
+        results[index] = {
+          ...(await runScenario(target, scenario.id, scenario.run, {
+            allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+            shell: scenario.shell,
+            initialPath: scenario.initialPath,
+          })),
+          knownFailing: scenario.knownFailing,
+        }
+      }
     })
-  }
+  )
 
   for (const { page } of narrowChatPages) await page.close()
   for (const { page } of mobileNavigationPages) await page.close()
@@ -8223,6 +8256,7 @@ async function main() {
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
+  await connectorParityPage.close().catch(() => undefined)
   await inlineDesktopPage.close().catch(() => undefined)
   await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)

@@ -984,9 +984,6 @@ function V2ShellHeader(props: {
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
-  const showContactBack = () =>
-    !props.contactSurfaceOpen &&
-    (isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread()))
   const contextDrawerOpen = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
     rightSidebarOpen()
@@ -1265,11 +1262,7 @@ function V2ShellHeader(props: {
           </button>
         </Show>
         <Show
-          when={
-            !props.isDesktop &&
-            !props.contactSurfaceOpen &&
-            (showChatBack() || showContactBack())
-          }
+          when={!props.isDesktop && !props.contactSurfaceOpen && showChatBack()}
         >
           <button
             type="button"

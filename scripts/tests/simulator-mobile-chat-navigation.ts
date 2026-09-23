@@ -9,6 +9,7 @@ import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
   openAgentChatDirectory,
+  openMobileAppMenu,
 } from "./simulator-agent-chats"
 
 const menu = (page: Page) =>
@@ -270,7 +271,63 @@ export const mobileChatNavigationCases = [
   { id: "tablet", viewport: { width: 768, height: 1024 }, path: "/" },
 ]
 
+async function runStudioMobileChatNavigation(page: Page) {
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.waitFor({ state: "visible" })
+  assert(
+    (await page.evaluate(
+      () => window.__dittoSimulator!.activeChat().threadId
+    )) === null,
+    "Fresh Studio launch selected an existing chat"
+  )
+  await composer.fill("Keep the unsent Main draft")
+  const main = await page.locator("#main-content").elementHandle()
+  const originalComposer = await composer.elementHandle()
+  assert(main && originalComposer, "Studio Main draft has no stable DOM owner")
+  try {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+    const navigation = menu.getByRole("navigation", {
+      name: "Primary navigation",
+      exact: true,
+    })
+    for (const name of [
+      "Chats",
+      "Folders",
+      "Agents & AI",
+      "Connections",
+      "Friends",
+    ]) {
+      await navigation.getByRole("link", { name, exact: true }).waitFor()
+    }
+    assert(
+      (await navigation.getByRole("link").count()) === 5,
+      "Studio mobile navigation duplicated a destination"
+    )
+    await menu
+      .locator(".v2-studio-chat-group [data-chat-thread-id]")
+      .first()
+      .waitFor()
+    await closeMobileAppMenu(page)
+    assert(
+      (await composer.inputValue()) === "Keep the unsent Main draft" &&
+        (await main.evaluate((node) => node.isConnected)) &&
+        (await originalComposer.evaluate((node) => node.isConnected)) &&
+        (await page.evaluate(
+          () => window.__dittoSimulator!.activeChat().threadId
+        )) === null,
+      "Opening Studio navigation replaced or changed the Main draft"
+    )
+    return { destinations: 5, mainDraftPreserved: true }
+  } finally {
+    await main.dispose()
+    await originalComposer.dispose()
+  }
+}
+
 export async function runMobileChatNavigation(page: Page) {
+  if (await page.locator(".v2-studio-shell").count())
+    return runStudioMobileChatNavigation(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await page.getByRole("heading", { name: "Chats", exact: true }).waitFor()
   await composer.waitFor({ state: "visible" })
