@@ -35,6 +35,22 @@ export const NotificationSchema = z.object({
 
 export type FileNotification = z.infer<typeof NotificationSchema>
 
+/** Resolve socket graph scope before schema defaults erase omitted kgId.
+ * Explicit "" is Personal Main; old producers omit it entirely. A graph on
+ * the envelope is authoritative only when the payload did not supply one.
+ */
+export function notificationEventData(event: {
+  data?: unknown
+  graphID?: string
+}): unknown {
+  const data = event.data
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data
+  const payload = data as Record<string, unknown>
+  return payload.kgId === undefined && event.graphID !== undefined
+    ? { ...payload, kgId: event.graphID }
+    : data
+}
+
 export const UnreadCountSchema = z.object({
   count: z.number().optional().default(0),
 })

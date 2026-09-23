@@ -1558,26 +1558,28 @@ async function main() {
           const emit = async (
             id: string,
             sessionId: string,
-            kind = "turn_completed"
+            kind = "turn_completed",
+            envelopeGraph?: string
           ) => {
             const emitted = await page.evaluate(
-              ({ id, sessionId, kind }) =>
+              ({ id, sessionId, kind, envelopeGraph }) =>
                 window.__dittoSimulator!.emitChatFrame({
                   type: "notification",
                   topic: "user:simulator-user",
                   eventID: id,
+                  graphID: envelopeGraph,
                   data: {
                     notificationId: id,
                     type: kind,
                     kind,
-                    kgId: "",
+                    ...(envelopeGraph === undefined ? { kgId: "" } : {}),
                     agentId: sessionId,
                     title: id,
                     body: "QA completion",
                     createdAt: new Date().toISOString(),
                   },
                 }),
-              { id, sessionId, kind }
+              { id, sessionId, kind, envelopeGraph }
             )
             if (!emitted) throw new Error("Notification socket was not ready")
           }
@@ -1585,6 +1587,16 @@ async function main() {
           // A positive control on the same transport establishes delivery before
           // checking the absent alert; do not pass on an unconnected socket.
           await emit("qa-other-completion", "unattended-thread")
+          await emit(
+            "qa-other-graph-completion",
+            "sim-history-long",
+            "turn_completed",
+            "company-graph"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-graph-completion" })
+            .waitFor()
           await page
             .locator("[data-sonner-toast]")
             .filter({ hasText: "qa-other-completion" })
@@ -1610,6 +1622,7 @@ async function main() {
           return {
             visibleChatQuiet: true,
             otherChatNotifies: true,
+            otherGraphNotifies: true,
             backgroundTaskNotifies: true,
             anchorPreserved: true,
           }

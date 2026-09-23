@@ -1,16 +1,54 @@
-import { createSignal } from "solid-js"
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { isNativePlatform } from "@/lib/platform"
 
 const [visibleThread, setVisibleThread] = createSignal("")
+let visibleThreadOwner: symbol | undefined
 // The first native mount starts foregrounded; cleanup and remount use the
 // controller's authoritative Capacitor lifecycle state.
 let nativeAppActive = true
 
 export function setVisibleNotificationThread(
-  graphId: string,
+  graphId: string | undefined,
   sessionId: string
 ): void {
-  setVisibleThread(sessionId ? `${graphId}:${sessionId}` : "")
+  visibleThreadOwner = undefined
+  setVisibleThread(
+    graphId !== undefined && sessionId ? `${graphId}:${sessionId}` : ""
+  )
+}
+
+/** The ChatFeed binding: unresolved graph scope is NOT Personal Main ("").
+ * Cleanup belongs to the mounted feed, so a departing owner cannot clear a
+ * replacement feed that has already published its presence.
+ */
+export function useChatNotificationPresence(
+  scope: Accessor<{
+    graphId: string | undefined
+    sessionId: string
+    surface: string
+    cardsOpen: boolean
+    transcriptVisible: boolean
+  }>
+): void {
+  const owner = Symbol("chat-notification-presence")
+  createEffect(() => {
+    const current = scope()
+    visibleThreadOwner = owner
+    setVisibleThread(
+      current.graphId !== undefined &&
+        current.sessionId &&
+        current.surface === "chat" &&
+        !current.cardsOpen &&
+        current.transcriptVisible
+        ? `${current.graphId}:${current.sessionId}`
+        : ""
+    )
+  })
+  onCleanup(() => {
+    if (visibleThreadOwner !== owner) return
+    visibleThreadOwner = undefined
+    setVisibleThread("")
+  })
 }
 
 export function setNotificationAppActive(active: boolean): void {

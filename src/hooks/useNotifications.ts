@@ -4,6 +4,7 @@ import {
   type FileNotification,
   markAllRead,
   markNotificationRead,
+  notificationEventData,
   NotificationSchema,
   UnreadCountSchema,
 } from "@/api/notifications"
@@ -244,7 +245,7 @@ export function handleNotificationEvent(
   event: ChatSocketEvent,
   activeSessionId?: string | null
 ) {
-  const parsed = NotificationSchema.safeParse(event.data)
+  const parsed = NotificationSchema.safeParse(notificationEventData(event))
   if (!parsed.success) {
     if (import.meta.env.DEV) {
       console.warn("[notifications] Dropped malformed notification", event.data)

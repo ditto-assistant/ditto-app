@@ -139,6 +139,17 @@ function stored(id: string) {
 }
 
 describe("turn-completed notifications", () => {
+  it("keeps a completion unread when its graph comes from the socket envelope", () => {
+    setVisibleNotificationThread("", "session-a")
+    handleNotificationEvent({
+      ...turnCompleted("turn-other-envelope-graph", "session-a"),
+      graphID: "company-graph",
+    })
+    expect(stored("turn-other-envelope-graph")?.kgId).toBe("company-graph")
+    expect(stored("turn-other-envelope-graph")?.read).toBe(false)
+    expect(notificationsApi.markNotificationRead).not.toHaveBeenCalled()
+  })
+
   it("does not surface a completion for the chat the user is watching", () => {
     setVisibleNotificationThread("", "session-a")
     handleNotificationEvent(

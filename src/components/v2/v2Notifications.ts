@@ -1,4 +1,5 @@
 import { createMemo, createSignal } from "solid-js"
+import { notificationEventData } from "@/api/notifications"
 import {
   CompactionStatusPayloadSchema,
   hasCompactedContent,
@@ -432,7 +433,7 @@ export function ingestV2SocketNotification(
     return
   }
   if (event.type === "notification") {
-    const data = (event.data ?? {}) as {
+    const data = (notificationEventData(event) ?? {}) as {
       notificationId?: string
       kind?: string
       type?: string
@@ -458,6 +459,7 @@ export function ingestV2SocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
+    const graphId = data.kgId ?? ""
     upsertV2Notification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: v2KindFromServerKind(serverKind),
@@ -484,11 +486,11 @@ export function ingestV2SocketNotification(
           : "info",
       threadKey:
         data.agentId || data.kgId
-          ? `${data.kgId ?? ""}:${data.agentId ?? ""}`
+          ? `${graphId}:${data.agentId ?? ""}`
           : undefined,
       thread:
         serverKind === "turn_completed" && data.agentId
-          ? { graphId: data.kgId ?? "", sessionId: data.agentId }
+          ? { graphId, sessionId: data.agentId }
           : undefined,
       timestamp: at,
     })
