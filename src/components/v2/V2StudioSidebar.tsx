@@ -276,7 +276,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     // The recent lane stops at one page, while provider totals cover the whole
     // selected Space. Keep an app visible even when none of its conversations
     // have reached the client yet and no connection row is available.
-    for (const count of threads.sidebarCounts()?.providers ?? []) {
+    const providerCounts =
+      typeof threads.sidebarCounts === "function"
+        ? (threads.sidebarCounts()?.providers ?? [])
+        : []
+    for (const count of providerCounts) {
       const provider = normalizeChatSidebarProvider(count.provider)
       if (count.total <= 0 || !isChatSidebarConnectorProvider(provider))
         continue
