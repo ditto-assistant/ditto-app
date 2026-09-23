@@ -7690,6 +7690,11 @@ async function main() {
                       )
                     return control.getBoundingClientRect()
                   })
+                  const title = header.querySelector<HTMLElement>(
+                    ".v2-studio-header-title"
+                  )
+                  if (!title || title.getBoundingClientRect().width < 32)
+                    throw new Error("320px header hides the chat title")
                   const label = header.querySelector<HTMLElement>(
                     ".v2-workspace-trigger-label"
                   )

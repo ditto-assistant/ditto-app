@@ -151,11 +151,17 @@ vi.mock("@/components/v2/V2ActivityIsland", () => ({
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
-  default: (props: { "aria-label"?: string }) => (
+  default: (props: {
+    "aria-label"?: string
+    provider?: string
+    logoKey?: string
+  }) => (
     <span
       role="img"
       aria-label={props["aria-label"]}
       data-testid="connector-logo"
+      data-provider={props.provider}
+      data-logo-key={props.logoKey}
     />
   ),
 }))
@@ -2086,7 +2092,55 @@ describe("V2Shell desktop sidebar", () => {
     ).toHaveAttribute("data-details-presentation", "surface")
   })
 
-  it("keeps mobile shell controls without redundant connector identity", () => {
+  it("updates one title-row identity across native and connected chats", () => {
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "native-chat"
+    mocks.sessions = [
+      { id: "native-chat", title: "Release notes" },
+      ...["slack", "telegram"].map((provider) => ({
+        id: `external:${provider}`,
+        type: "external",
+        title: `${provider} conversation`,
+        metadata: { provider, logoKey: `${provider}-logo` },
+      })),
+    ]
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const heading = screen.getByRole("heading", {
+      name: "Release notes",
+      level: 1,
+    })
+    const header = heading.closest("header")!
+    const logo = () => heading.querySelector(".v2-studio-chat-logo")
+    expect(heading).toHaveTextContent("Release notes")
+    expect(logo()).toHaveAttribute("aria-hidden", "true")
+    expect(logo()?.querySelector("[data-v2-app-mark]")).toBeInTheDocument()
+    expect(within(heading).queryByTestId("connector-logo")).toBeNull()
+    for (const provider of ["slack", "telegram"]) {
+      mocks.activeThreadID = `external:${provider}`
+      setMainSurface("chat")
+      expect(heading).toHaveTextContent(`${provider} conversation`)
+      expect(within(heading).getByTestId("connector-logo")).toHaveAttribute(
+        "data-provider",
+        provider
+      )
+      expect(within(heading).getByTestId("connector-logo")).toHaveAttribute(
+        "data-logo-key",
+        `${provider}-logo`
+      )
+      expect(logo()?.querySelector("[data-v2-app-mark]")).toBeNull()
+    }
+    mocks.activeThreadID = "native-chat"
+    setMainSurface("chat")
+    expect(heading.parentElement).toHaveTextContent(/^Release notes$/)
+    expect(logo()?.querySelector("[data-v2-app-mark]")).toBeInTheDocument()
+    expect(within(heading).queryByTestId("connector-logo")).toBeNull()
+    setMainSurface("settings")
+    expect(heading).toHaveTextContent("Settings")
+    expect(logo()).toBeNull()
+    expect(heading.closest("header")).toBe(header)
+  })
+
+  it("keeps mobile shell controls with one connector identity in the title", () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "external:slack-launch"
@@ -2117,7 +2171,11 @@ describe("V2Shell desktop sidebar", () => {
       within(header).getByRole("heading", { name: "#launch-week" })
     ).toBeVisible()
     expect(header.querySelector(".v2-header-connector-identity")).toBeNull()
-    expect(within(header).queryByTestId("connector-logo")).toBeNull()
+    expect(
+      within(
+        header.querySelector<HTMLElement>("[data-header-page-title]")!
+      ).getByTestId("connector-logo")
+    ).toHaveAttribute("data-provider", "slack")
     expect(
       within(header).getByRole("button", { name: "Compact memory selector" })
     ).toHaveTextContent("Compact memory selector")

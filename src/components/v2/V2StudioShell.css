@@ -585,15 +585,35 @@
   flex: none;
 }
 .v2-studio-breadcrumbs > h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--v2-ink);
   font-size: 12px;
   font-weight: 600;
   margin: 0;
   line-height: 1.5;
+}
+.v2-studio-breadcrumbs > h1:has(.v2-studio-chat-logo) {
+  font-size: 14px;
+}
+.v2-studio-chat-logo {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+.v2-studio-header-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-shell .v2-connector-chat-header {
+  display: none;
 }
 .v2-studio-shell .v2-shell-header .v2-header-search-trigger {
   flex: none;
@@ -1155,7 +1175,8 @@
     :is(
       .v2-studio-icon-button,
       .v2-header-search-trigger,
-      .v2-card-indicator-toggle
+      .v2-card-indicator-toggle,
+      .v2-card-indicator-toggle.has-count
     ) {
     min-width: 44px;
     width: 44px;
@@ -1169,6 +1190,7 @@
   .v2-studio-shell .v2-shell-header .v2-workspace-trigger {
     height: 44px;
     min-height: 44px;
+    min-width: 44px;
     padding-inline: 7px;
   }
   .v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
@@ -1190,13 +1212,6 @@
   }
 }
 @media (max-width: 700px) {
-  .v2-studio-shell
-    .v2-shell-header:has(.v2-card-indicator-toggle.has-count)
-    > .v2-card-indicator-anchor {
-    width: 68px;
-    min-width: 68px;
-    flex: none;
-  }
   .v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
     display: none;
   }
@@ -1216,6 +1231,17 @@
   .v2-studio-shell .v2-header-memory-drawer-body {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+}
+@media (max-width: 360px) {
+  .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
+    padding-inline: 8px;
+  }
+  .v2-studio-shell .v2-shell-header .v2-workspace-trigger {
+    padding-inline: 1px;
+  }
+  .v2-studio-breadcrumbs > h1 {
+    gap: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

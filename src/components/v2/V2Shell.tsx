@@ -19,7 +19,8 @@ import {
   v2NotificationsPopoverOpen,
 } from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
@@ -1134,11 +1135,9 @@ function V2ShellHeader(props: {
     if (!id) return null
     return sessions().find((entry) => entry.id === id) ?? null
   })
-  const mobileConnectorSession = createMemo(() => {
+  const connectorSession = createMemo(() => {
     const session = activeSession()
-    return !props.isDesktop &&
-      session?.type === "external" &&
-      session.metadata?.provider
+    return session?.type === "external" && session.metadata?.provider
       ? session
       : null
   })
@@ -1239,7 +1238,7 @@ function V2ShellHeader(props: {
       classList={{ "is-search-open": headerSearchOpen() }}
       data-device={props.isDesktop ? "desktop" : "mobile"}
       data-mobile-thread-layout={
-        mobileConnectorSession() ? "connector" : "standard"
+        !props.isDesktop && connectorSession() ? "connector" : "standard"
       }
       data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
@@ -1288,11 +1287,25 @@ function V2ShellHeader(props: {
           </button>
         </Show>
         <div class="v2-studio-breadcrumbs">
-          <Show when={isThread()}>
-            <span>Chats</span>
-            <V2Icon name="forward" size={12} />
-          </Show>
-          <h1 data-header-page-title>{headerTitle()}</h1>
+          <h1 data-header-page-title>
+            <Show when={isThread()}>
+              <span class="v2-studio-chat-logo" aria-hidden="true">
+                <Show
+                  when={connectorSession()}
+                  fallback={<V2AppMark size={24} />}
+                >
+                  {(session) => (
+                    <ConnectorLogo
+                      logoKey={session().metadata?.logoKey}
+                      provider={session().metadata?.provider}
+                      size={24}
+                    />
+                  )}
+                </Show>
+              </span>
+            </Show>
+            <span class="v2-studio-header-title">{headerTitle()}</span>
+          </h1>
         </div>
       </div>
       <button
