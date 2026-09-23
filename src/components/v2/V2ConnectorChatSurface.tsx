@@ -352,6 +352,7 @@ interface V2ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
+  externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
   isLoadingOlderPrivateMessages?: boolean
@@ -3122,7 +3123,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const DestinationToggle = () => (
-    <Show when={!props.privateMode}>
+    <Show when={!props.privateMode && !props.externalDestinationToggle}>
       <ConnectorDestinationToggle
         session={props.session}
         threadDisabled={!composer().enabled}

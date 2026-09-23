@@ -14,6 +14,7 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -1438,8 +1439,66 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
+  let feedRoot: HTMLDivElement | undefined
+  createEffect(() => {
+    if (!connectorChatSession() || !feedRoot) return
+    const root = feedRoot
+    let nativeHeight = 0
+    let privateHeight = 0
+    const measured = new Set<Element>()
+    const measure = () => {
+      const bottom = root.getBoundingClientRect().bottom
+      let nativeContent = 0
+      let privateContent = 0
+      const regions = root.querySelectorAll<HTMLElement>(
+        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body"
+      )
+      for (const region of regions) {
+        const isPrivate = region.classList.contains("composer-form-body")
+        if (isPrivate !== !!connectorDittoSession()) continue
+        if (!measured.has(region)) {
+          measured.add(region)
+          observer.observe(region)
+        }
+        const rect = region.getBoundingClientRect()
+        if (!rect.width || !rect.height) continue
+        const position = getComputedStyle(region).position
+        if (position === "absolute" || position === "fixed") continue
+        // The standard composer can extend its context deck above its body.
+        const deckSpace =
+          isDesktop() && region.classList.contains("composer-form-body")
+            ? 48
+            : 8
+        const height = Math.ceil(bottom - rect.top + deckSpace)
+        if (isPrivate) privateContent = height
+        else nativeContent = Math.max(nativeContent, height)
+      }
+      // Retain the hidden destination's natural height, not the largest draft
+      // ever typed. Clearing a draft can reclaim space without mode jumps.
+      if (nativeContent) nativeHeight = nativeContent
+      if (privateContent) privateHeight = privateContent
+      const reserved = Math.max(140, nativeHeight, privateHeight)
+      root.style.setProperty("--connector-composer-space", `${reserved}px`)
+    }
+    const observer = new ResizeObserver(measure)
+    const mutations = new MutationObserver(measure)
+    mutations.observe(root, { childList: true, subtree: true })
+    untrack(measure)
+    onCleanup(() => {
+      observer.disconnect()
+      mutations.disconnect()
+      root.style.removeProperty("--connector-composer-space")
+    })
+  })
+
   return (
-    <div class="chat-feed-container">
+    <div
+      ref={(element) => {
+        feedRoot = element
+      }}
+      class="chat-feed-container"
+      classList={{ "has-inline-connector": !!connectorChatSession() }}
+    >
       {/*
         Coarse, polite status announcer. The transcript itself is held quiet
         during streaming via aria-busy on the role="log" container (so screen
@@ -1564,6 +1623,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     openConnectorDittoChat(mountedConnectorSession().id)
                   }
                   privateMode={!!connectorDittoSession()}
+                  externalDestinationToggle
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
                   }
@@ -1794,20 +1854,21 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               >
                 {props.sendMessage}
               </Suspense>
-              <Show when={connectorDittoSession()}>
-                {(session) => (
-                  <div class="relative z-30 flex justify-start px-3">
-                    <ConnectorDestinationToggle
-                      session={session()}
-                      privateMode
-                      onThread={closeConnectorDittoChat}
-                    />
-                  </div>
-                )}
-              </Show>
             </div>
           </Show>
         </footer>
+      </Show>
+      <Show when={connectorChatSession()}>
+        {(session) => (
+          <div class="connector-destination-shelf">
+            <ConnectorDestinationToggle
+              session={session()}
+              privateMode={!!connectorDittoSession()}
+              onThread={closeConnectorDittoChat}
+              onDitto={() => openConnectorDittoChat(session().id)}
+            />
+          </div>
+        )}
       </Show>
       <Show when={showBrowser()}>
         <Portal>

@@ -9811,10 +9811,35 @@ async function main() {
             element.setAttribute("data-inline-identity", "original")
           )
           const rows = await native.locator("[data-message-id]").count()
+          const toggle = page.getByTestId("composer-mode-thread")
+          let toggleBefore = await toggle.boundingBox()
+          const assertTogglePosition = async () => {
+            const after = await toggle.boundingBox()
+            if (
+              !toggleBefore ||
+              !after ||
+              Math.abs(after.x - toggleBefore.x) > 1 ||
+              Math.abs(after.y - toggleBefore.y) > 1
+            )
+              throw new Error(
+                `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
+              )
+            const input = await page
+              .locator(
+                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+              )
+              .boundingBox()
+            if (!input || after.y + after.height > input.y)
+              throw new Error(
+                "Destination toggle is not above the message input"
+              )
+          }
+          await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
           await page
             .getByTestId("chat-composer-textarea")
             .waitFor({ state: "visible" })
+          await assertTogglePosition()
           if (
             (await native.getAttribute("data-inline-identity")) !== "original"
           )
@@ -9831,8 +9856,19 @@ async function main() {
             throw new Error("Ditto destination toggle is not selected")
           await page.getByTestId("composer-mode-thread").click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
           const prompt = `inline private summary ${viewport.id}`
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill(Array(16).fill("Long private draft").join("\n"))
+          await page.waitForTimeout(300)
+          toggleBefore = await toggle.boundingBox()
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
           await page

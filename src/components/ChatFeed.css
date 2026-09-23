@@ -1,6 +1,30 @@
 @import "../styles/variables.css";
 @import "../styles/animations.css";
 
+/* Both destinations reserve the same dock, so switching composers never
+   moves the shared destination control or swaps its buttons under a pointer. */
+.v2-product-shell .has-inline-connector .v2-connector-composer,
+.v2-product-shell
+  .has-inline-connector
+  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: calc(var(--connector-composer-space, 140px) + 52px);
+  box-sizing: border-box;
+}
+
+.connector-destination-shelf {
+  position: absolute;
+  z-index: 30;
+  left: 20px;
+  bottom: var(--connector-composer-space, 140px);
+}
+
+.connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
+  order: 0;
+}
+
 .chat-feed-container {
   display: flex;
   flex-direction: column;
