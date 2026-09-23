@@ -9960,9 +9960,12 @@ async function main() {
                 element.getBoundingClientRect().top +
                 parseFloat(fieldStyle.paddingTop) +
                 parseFloat(fieldStyle.lineHeight) / 2
-              const toggle = wrapper.querySelector(".v2-connector-mode-toggle")!
+              const toggle = element
+                .closest(".chat-feed-container")!
+                .querySelector(
+                  ".connector-destination-shelf .v2-connector-mode-toggle"
+                )!
               const controls = [
-                toggle,
                 composer.querySelector(".v2-connector-composer-attach")!,
                 composer.querySelector(".v2-connector-composer-send")!,
               ].filter((control) => control.getBoundingClientRect().height > 0)
@@ -9973,6 +9976,8 @@ async function main() {
                   return box.top + box.height / 2 - center
                 })
               return {
+                toggleAboveInput:
+                  toggle.getBoundingClientRect().bottom <= wrapperBox.top,
                 controlOffsets,
                 caretFontHeight:
                   fontMetrics.fontBoundingBoxAscent +
@@ -9989,7 +9994,7 @@ async function main() {
                       Math.ceil(wrapperBox.bottom) - 1
                     )
                     .includes(wrapper),
-                controlHeights: controls.map(
+                controlHeights: [...controls, toggle].map(
                   (control) => control.getBoundingClientRect().height
                 ),
                 expectedControlHeight: 48,
@@ -10024,6 +10029,7 @@ async function main() {
               geometry.caretFontHeight > 17 ||
               Math.abs(geometry.textCenterOffset) > 0.5 ||
               !geometry.bottomBorderVisible ||
+              !geometry.toggleAboveInput ||
               geometry.transform !== "none" ||
               geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
             ) {
@@ -10035,6 +10041,7 @@ async function main() {
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
+            !restingGeometry.toggleAboveInput ||
             restingGeometry.controlOffsets.some(
               (offset) => Math.abs(offset) > 0.5
             ) ||
