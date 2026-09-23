@@ -25,7 +25,6 @@ import {
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import V2FilePreview from "@/components/v2/V2FilePreview"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import { usePinnedFolders } from "./usePinnedFolders"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import {
   filesMemoryView,
@@ -195,7 +194,6 @@ function V2SelectedFilesTray(props: {
 }) {
   const t = useT()
   const directory = useV2FilesDirectory()
-  const pinnedFolders = usePinnedFolders()
   const workspaces = useWorkspaceDirectory()
   const activeGraphTitle = (): string => {
     const graph = workspaces.activeWorkspace()
@@ -245,18 +243,6 @@ function V2SelectedFilesTray(props: {
               </button>
             </Show>
             <h2 id="v2-storage-file-heading">{heading()}</h2>
-            <Show when={!props.memoriesSelected}>
-              <button
-                type="button"
-                class="v2-file-pin-folder"
-                aria-label={`${pinnedFolders.isPinned(directory.category()) ? "Unpin" : "Pin"} ${directory.categoryLabel()} folder`}
-                aria-pressed={pinnedFolders.isPinned(directory.category())}
-                title="Saved in this browser"
-                onClick={() => pinnedFolders.toggle(directory.category())}
-              >
-                <V2Icon name="pin" />
-              </button>
-            </Show>
           </div>
           <Show when={props.desktop && !props.memoryGraphOpen}>
             <V2FilesDesktopActions />

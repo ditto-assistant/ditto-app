@@ -23,14 +23,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: mocks.togglePinnedFolder,
-  }),
-}))
-
 const mocks = vi.hoisted(() => ({
   categoryPending: false,
   fileCategory: "docs",
@@ -51,7 +43,6 @@ const mocks = vi.hoisted(() => ({
   setFilesSurfaceSelection: vi.fn(),
   selectFileCategory: vi.fn(),
   selectFileLayout: vi.fn(),
-  togglePinnedFolder: vi.fn(),
   openFileArtifact: vi.fn(),
   showFileCreate: vi.fn(),
   openUploadPicker: vi.fn(),
@@ -501,9 +492,10 @@ describe("V2 desktop content ownership", () => {
     const create = within(header).getByRole("button", { name: "New file" })
     const upload = within(header).getByRole("button", { name: "Upload" })
     expect(create.parentElement).toBe(upload.parentElement)
-    const pin = within(header).getByRole("button", { name: "Pin Docs folder" })
-    await fireEvent.click(pin)
-    expect(mocks.togglePinnedFolder).toHaveBeenCalledExactlyOnceWith("docs")
+    expect(
+      screen.queryByRole("button", { name: /^(Pin|Unpin) .+ folder$/ })
+    ).toBeNull()
+    expect(within(sidebar).queryByText("Pinned folders")).toBeNull()
     expect(
       within(screen.getByRole("main")).getAllByRole("button", {
         name: "New file",

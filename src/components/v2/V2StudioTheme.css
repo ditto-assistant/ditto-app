@@ -101,48 +101,8 @@ html
 .v2-studio-sidebar.is-collapsed .v2-studio-theme-toggle span {
   display: none;
 }
-.v2-studio-pinned-folders {
-  margin: 8px 0 20px;
-}
-.v2-studio-pinned-folders h2 {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--v2-muted);
-  padding: 0 10px;
-  margin-bottom: 8px;
-}
-.v2-studio-pinned-folders > div {
-  display: flex;
-  border-radius: 8px;
-}
-.v2-studio-pinned-folders > div:hover {
-  background: var(--v2-hover);
-}
-.v2-studio-pinned-folders button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 36px;
-  padding: 8px 10px;
-  font-size: 12px;
-  text-align: left;
-}
-.v2-studio-pinned-folders button:first-child {
-  flex: 1;
-}
-.v2-studio-unpin-folder {
-  opacity: 0;
-}
-.v2-studio-pinned-folders > div:hover .v2-studio-unpin-folder,
-.v2-studio-pinned-folders > div:focus-within .v2-studio-unpin-folder {
-  opacity: 1;
-}
 @media (max-width: 1279px) {
-  .v2-studio-theme-toggle,
-  .v2-studio-pinned-folders button {
+  .v2-studio-theme-toggle {
     min-height: 44px;
-  }
-  .v2-studio-unpin-folder {
-    opacity: 1;
   }
 }

@@ -35,13 +35,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
-  }),
-}))
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))

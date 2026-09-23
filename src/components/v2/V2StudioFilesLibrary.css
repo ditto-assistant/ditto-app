@@ -466,30 +466,6 @@
   }
 }
 
-.v2-studio-shell .v2-file-pin-folder {
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  color: var(--v2-muted);
-  cursor: pointer;
-}
-.v2-studio-shell .v2-file-pin-folder[aria-pressed="true"] {
-  color: var(--v2-action);
-  background: var(--v2-control-hover);
-}
-.v2-studio-shell .v2-file-pin-folder .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-@media (max-width: 1023px) {
-  .v2-studio-shell .v2-file-pin-folder {
-    width: 44px;
-    height: 44px;
-  }
-}
-
 .v2-studio-shell
   .v2-folder-carousel-controls
   [aria-label="Previous folder"]
@@ -726,11 +702,6 @@
     border: 1px solid var(--v2-line);
     border-radius: 8px;
     background: var(--v2-surface);
-  }
-  .v2-studio-shell.v2-product-shell .v2-file-pin-folder {
-    width: 32px;
-    min-height: 44px;
-    opacity: 0.6;
   }
   .v2-studio-shell.v2-product-shell .v2-file-list:not(.is-grid) {
     border-top: 1px solid var(--v2-line);

@@ -61,13 +61,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
-  }),
-}))
 const mocks = vi.hoisted(() => ({
   createHotkey: vi.fn(),
   isDesktop: true,
