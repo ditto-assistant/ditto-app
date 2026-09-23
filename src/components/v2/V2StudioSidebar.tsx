@@ -31,7 +31,11 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
-import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import {
+  shouldShowV2ChatHistory,
+  V2_PRIMARY_DESTINATIONS,
+  v2DestinationForSurface,
+} from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
@@ -50,6 +54,9 @@ export default function V2StudioSidebar(props: {
   const settingsActive = () => mainSurface() === "settings"
   const desktopSettingsActive = () => settingsActive() && !props.mobile
   const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
+  const [chatView, setChatView] = createSignal<"recent" | "apps">("apps")
+  const showChatOptions = () =>
+    !props.collapsed && v2DestinationForSurface(mainSurface()) === "chats"
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -125,11 +132,31 @@ export default function V2StudioSidebar(props: {
         </button>
         <For each={V2_PRIMARY_DESTINATIONS}>
           {(destination) => (
-            <V2DestinationButton
-              destination={destination.id}
-              suppressSelection={settingsActive()}
-              onNavigate={props.onNavigate}
-            />
+            <Show
+              when={destination.id === "chats"}
+              fallback={
+                <V2DestinationButton
+                  destination={destination.id}
+                  suppressSelection={settingsActive()}
+                  onNavigate={props.onNavigate}
+                />
+              }
+            >
+              <div class="v2-studio-chats-row">
+                <V2DestinationButton
+                  destination="chats"
+                  suppressSelection={settingsActive()}
+                  onNavigate={props.onNavigate}
+                />
+                <Show when={showChatOptions()}>
+                  <V2StudioChatOptions
+                    view={chatView()}
+                    onViewChange={setChatView}
+                    onNavigate={props.onNavigate}
+                  />
+                </Show>
+              </div>
+            </Show>
           )}
         </For>
       </nav>
@@ -153,7 +180,12 @@ export default function V2StudioSidebar(props: {
           >
             <Show
               when={mainSurface() === "temporary"}
-              fallback={<V2StudioRecentChats onNavigate={props.onNavigate} />}
+              fallback={
+                <V2StudioRecentChats
+                  view={chatView()}
+                  onNavigate={props.onNavigate}
+                />
+              }
             >
               <button
                 type="button"
@@ -260,11 +292,69 @@ function V2StudioAccount(props: { onNavigate?: () => void }) {
   )
 }
 
-function V2StudioRecentChats(props: { onNavigate?: () => void }) {
+function V2StudioChatOptions(props: {
+  view: "recent" | "apps"
+  onViewChange: (view: "recent" | "apps") => void
+  onNavigate?: () => void
+}) {
+  const surfaces = useSurfaceCoordinator()
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        class="v2-studio-icon-button v2-studio-chats-options"
+        aria-label="Chat navigation options"
+      >
+        <V2Icon name="more" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuRadioGroup
+          value={props.view}
+          onChange={(value) => props.onViewChange(value as "recent" | "apps")}
+        >
+          <DropdownMenuRadioItem value="recent" closeOnSelect>
+            <T>Recents</T>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="apps" closeOnSelect>
+            <T>Apps</T>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            surfaces.openChatDirectory()
+            props.onNavigate?.()
+          }}
+        >
+          All chats
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            surfaces.openArchive()
+            props.onNavigate?.()
+          }}
+        >
+          Archive
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            surfaces.openTemporaryChats()
+            props.onNavigate?.()
+          }}
+        >
+          Temporary chat
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function V2StudioRecentChats(props: {
+  view: "recent" | "apps"
+  onNavigate?: () => void
+}) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps">("apps")
   const [pinnedExpanded, setPinnedExpanded] = createSignal(true)
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
@@ -328,59 +418,10 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       return next
     })
   }
-  const ChatOptions = () => (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger
-        class="v2-studio-icon-button"
-        aria-label="Chat navigation options"
-      >
-        <V2Icon name="more" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
-        <DropdownMenuRadioGroup
-          value={view()}
-          onChange={(value) => setView(value as "recent" | "apps")}
-        >
-          <DropdownMenuRadioItem value="recent" closeOnSelect>
-            <T>Recents</T>
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="apps" closeOnSelect>
-            <T>Apps</T>
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openChatDirectory()
-            props.onNavigate?.()
-          }}
-        >
-          All chats
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openArchive()
-            props.onNavigate?.()
-          }}
-        >
-          Archive
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openTemporaryChats()
-            props.onNavigate?.()
-          }}
-        >
-          Temporary chat
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
   const Group = (group: {
     label: string
     rows: Session[]
     pinned?: boolean
-    options?: boolean
     provider?: string
     id?: string
     collapsible?: boolean
@@ -446,11 +487,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 <GroupName />
               </button>
             </Show>
-            <span class="v2-studio-group-actions">
-              <Show when={group.options}>
-                <ChatOptions />
-              </Show>
-            </span>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
             <Key each={group.rows} by="id">
@@ -512,9 +548,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   return (
     <>
       <Show when={!rows().length}>
-        <div class="v2-studio-chats-tools">
-          <ChatOptions />
-        </div>
         <p class="v2-studio-sidebar-status" role="status">
           {threads.isPending()
             ? "Loading chats…"
@@ -532,14 +565,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </button>
         </Show>
       </Show>
-      <Group
-        id="pinned"
-        label="Pinned"
-        rows={pinned()}
-        pinned
-        collapsible
-        options
-      />
+      <Group id="pinned" label="Pinned" rows={pinned()} pinned collapsible />
       <Show when={pinnedExpanded() && threads.hasPinnedNextPage()}>
         <InfiniteListSentinel
           hasMore={threads.hasPinnedNextPage}
@@ -550,19 +576,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         />
       </Show>
       <Show
-        when={view() === "apps"}
+        when={props.view === "apps"}
         fallback={
           <>
-            <Group
-              label="Recent chats"
-              rows={recent()}
-              options={!pinned().length}
-            />
-            <Group
-              label="Connected conversations"
-              rows={connected()}
-              options={!pinned().length && !recent().length}
-            />
+            <Group label="Recent chats" rows={recent()} />
+            <Group label="Connected conversations" rows={connected()} />
           </>
         }
       >
@@ -574,7 +592,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               provider={group().provider}
               id={group().id}
               collapsible
-              options={!pinned().length && group().id === appGroups()[0]?.id}
             />
           )}
         </Key>

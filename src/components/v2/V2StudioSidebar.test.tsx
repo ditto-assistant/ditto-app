@@ -216,9 +216,9 @@ describe("Studio sidebar live navigation", () => {
     })
     const row = within(pinned).getByRole("button", { name: "pinned" })
     const rowContainer = row.closest(".v2-studio-recent-row")
-    const options = within(pinned).getByRole("button", {
-      name: "Chat navigation options",
-    })
+    const options = within(
+      screen.getByRole("navigation", { name: "Primary navigation" })
+    ).getByRole("button", { name: "Chat navigation options" })
     const ditto = screen.getByRole("button", { name: "Expand Ditto chats" })
     const slack = screen.getByRole("button", { name: "Expand Slack chats" })
     const pagination = () =>
@@ -330,6 +330,53 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
+  it.each([false, true])(
+    "keeps one menu beside Chats only on Chats screens with mobile=%s",
+    (mobile) => {
+      const [surface, setSurface] = createSignal("chat")
+      const [collapsed, setCollapsed] = createSignal(false)
+      const menu = () =>
+        screen.queryByRole("button", { name: "Chat navigation options" })
+      mocks.readSurface = surface
+      render(() => <V2StudioSidebar mobile={mobile} collapsed={collapsed()} />)
+      for (const destination of ["chat", "new-chat", "archived"]) {
+        setSurface(destination)
+        const menus = screen.getAllByRole("button", {
+          name: "Chat navigation options",
+        })
+        expect(menus).toHaveLength(1)
+        const chats = screen.getByRole("link", { name: "Chats" })
+        expect(chats.closest(".v2-studio-chats-row")).toContainElement(menus[0])
+        expect(menus[0].closest("a")).toBeNull()
+        expect(
+          document.querySelector(
+            '.v2-studio-chat-group [aria-label="Chat navigation options"]'
+          )
+        ).toBeNull()
+      }
+      for (const destination of [
+        "files",
+        "memories",
+        "agent-tasks",
+        "ai",
+        "connections",
+        "friends",
+        "temporary",
+        "settings",
+        "browser",
+      ]) {
+        setSurface(destination)
+        expect(menu()).toBeNull()
+      }
+      setSurface("chat")
+      expect(menu()).toBeVisible()
+      if (!mobile) {
+        setCollapsed(true)
+        expect(menu()).toBeNull()
+        expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
+      }
+    }
+  )
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })

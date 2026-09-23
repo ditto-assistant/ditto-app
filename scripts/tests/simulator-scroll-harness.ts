@@ -8865,7 +8865,7 @@ async function main() {
           })
           const sidebar = menu.locator(".v2-studio-sidebar-scroll")
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
-          await selectStudioRecents(page, sidebar)
+          await selectStudioRecents(page, menu)
           const recent = sidebar.getByRole("region", {
             name: "Recent chats",
             exact: true,
