@@ -239,12 +239,16 @@ function V2SelectedFilesTray(props: {
                 aria-label={t(msg("Back to memories list"))}
                 title={t(msg("Back to memories list"))}
               >
-                <V2Icon name="back" />
+                <V2Icon name="forward" />
               </button>
             </Show>
             <h2 id="v2-storage-file-heading">{heading()}</h2>
           </div>
-          <Show when={props.desktop && !props.memoryGraphOpen}>
+          <Show
+            when={
+              props.desktop && props.memoriesSelected && !props.memoryGraphOpen
+            }
+          >
             <V2FilesDesktopActions />
           </Show>
           <Show when={!props.desktop && !props.memoriesSelected}>
@@ -277,6 +281,7 @@ function V2SelectedFilesTray(props: {
               <V2FileFilterMenu />
               <Show when={props.desktop}>
                 <V2FileLayoutToggle />
+                <V2FilesDesktopActions />
               </Show>
             </div>
           </Show>
@@ -371,12 +376,19 @@ export function V2FilesDesktopActions(props: { tasksSelected?: boolean }) {
     })
   return (
     <div class="v2-files-desktop-actions v2-storage-overview-actions">
-      <button type="button" onClick={() => runAction(directory.showCreate)}>
+      <button
+        type="button"
+        aria-label={t(msg("New file"))}
+        title={t(msg("New file"))}
+        onClick={() => runAction(directory.showCreate)}
+      >
         <V2Icon name="plus" />
         <span>{t(msg("New file"))}</span>
       </button>
       <button
         type="button"
+        aria-label={t(msg("Upload"))}
+        title={t(msg("Upload"))}
         onClick={() => runAction(directory.openUploadPicker)}
       >
         <V2Icon name="send" />
@@ -543,10 +555,10 @@ export function V2FilesSidebarDirectory() {
       : !memoriesSelected() && directory.category() === id
   }
 
-  const folderDetail = (
+  const folderCount = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
-  ): string => {
-    if (mainSurface() === "agent-tasks") return t(folder.detail)
+  ): string | undefined => {
+    if (mainSurface() === "agent-tasks") return undefined
     if (folder.id === "memories") {
       if (workspaces.isPending()) return t(msg("Loading…"))
       const count = workspaces.workspaces().length
@@ -566,7 +578,7 @@ export function V2FilesSidebarDirectory() {
         : t(msg("{{count}} items"), { count })
     }
 
-    return t(folder.detail)
+    return undefined
   }
 
   const openFolder = (id: V2StorageFolderId): void => {
@@ -591,14 +603,15 @@ export function V2FilesSidebarDirectory() {
       class="v2-files-sidebar-directory"
       aria-label={t(msg("Files sidebar"))}
     >
-      <h2>{t(msg("Browse your library"))}</h2>
+      <h2 class="v2-studio-group-label">{t(msg("Browse your library"))}</h2>
       <nav class="v2-files-sidebar-list" aria-label={t(msg("File folders"))}>
         <For each={V2_STORAGE_FOLDERS}>
           {(folder) => (
             <button
               type="button"
-              class="v2-files-sidebar-folder"
+              class="v2-sidebar-nav-button v2-files-sidebar-folder"
               classList={{ "is-selected": isSelected(folder.id) }}
+              title={t(folder.detail)}
               aria-label={t(msg("Open {{folder}} folder"), {
                 folder: t(folder.label),
               })}
@@ -607,10 +620,14 @@ export function V2FilesSidebarDirectory() {
               onClick={() => openFolder(folder.id)}
             >
               <V2Icon name={folder.icon} />
-              <span class="v2-files-sidebar-folder-copy">
-                <span>{t(folder.label)}</span>
-                <small>{folderDetail(folder)}</small>
+              <span class="v2-files-sidebar-folder-label">
+                <strong>{t(folder.label)}</strong>
               </span>
+              <Show when={folderCount(folder)}>
+                {(count) => (
+                  <span class="v2-files-sidebar-folder-count">{count()}</span>
+                )}
+              </Show>
             </button>
           )}
         </For>

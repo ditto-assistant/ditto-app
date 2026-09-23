@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -36,11 +37,25 @@ vi.mock("@/components/v2/V2FilesSurface", () => ({
 }))
 
 vi.mock("./AgentJobsList", () => ({
-  AgentJobsList: () => (
-    <button type="button" onClick={mocks.newTask}>
-      New Task
-    </button>
-  ),
+  AgentJobsList: (props: { createActionTarget?: HTMLElement }) => {
+    const NewTask = () => (
+      <button type="button" onClick={mocks.newTask}>
+        New Task
+      </button>
+    )
+    return (
+      <div data-testid="task-content">
+        <Show when={props.createActionTarget} fallback={<NewTask />}>
+          {(target) => (
+            <Portal mount={target()}>
+              <NewTask />
+            </Portal>
+          )}
+        </Show>
+        <p>Existing task</p>
+      </div>
+    )
+  },
 }))
 
 import { AgentTasksSurface } from "./AgentTasksSurface"
@@ -81,9 +96,14 @@ describe("Tasks folder surface", () => {
     expect(
       screen.queryByRole("group", { name: "File actions" })
     ).not.toBeInTheDocument()
+    const taskAction = screen.getByRole("button", { name: "New Task" })
+    expect(screen.getByTestId("task-content")).toContainElement(taskAction)
+    expect(
+      screen.getByRole("heading", { name: "Tasks", level: 2 }).closest("header")
+    ).not.toContainElement(taskAction)
   })
 
-  it("keeps desktop file actions in the Tasks title row and folder navigation in the app sidebar", () => {
+  it("keeps desktop task and file actions in the Tasks title row and folder navigation in the app sidebar", async () => {
     mocks.isDesktop = () => true
     render(() => <AgentTasksSurface />)
 
@@ -96,14 +116,21 @@ describe("Tasks folder surface", () => {
     expect(fileActions).toHaveAttribute("data-tasks-selected", "true")
     expect(screen.getByRole("button", { name: "New file" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()
+    const taskAction = screen.getByRole("button", { name: "New Task" })
+    expect(title.closest("header")).toContainElement(taskAction)
+    expect(screen.getByTestId("task-content")).not.toContainElement(taskAction)
+    await fireEvent.click(taskAction)
+    expect(mocks.newTask).toHaveBeenCalledOnce()
   })
 
   it("preserves the mounted task content when the viewport changes", () => {
     const [isDesktop, setIsDesktop] = createSignal(true)
     mocks.isDesktop = isDesktop
     render(() => <AgentTasksSurface />)
-    const taskAction = screen.getByRole("button", { name: "New Task" })
+    const taskContent = screen.getByTestId("task-content")
+    const header = screen
+      .getByRole("heading", { name: "Tasks", level: 2 })
+      .closest("header")
 
     setIsDesktop(false)
 
@@ -111,13 +138,25 @@ describe("Tasks folder surface", () => {
       "data-layout",
       "carousel"
     )
-    expect(screen.getByRole("button", { name: "New Task" })).toBe(taskAction)
+    expect(screen.getByTestId("task-content")).toBe(taskContent)
+    expect(taskContent).toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
+    expect(header).not.toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
 
     setIsDesktop(true)
 
     expect(
       screen.queryByRole("group", { name: "File folders" })
     ).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "New Task" })).toBe(taskAction)
+    expect(screen.getByTestId("task-content")).toBe(taskContent)
+    expect(header).toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
+    expect(taskContent).not.toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
   })
 })
