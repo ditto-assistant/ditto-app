@@ -269,6 +269,12 @@ describe("Studio sidebar live navigation", () => {
     })
 
     expect(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "Expand Ditto chats" }
+      )
+    ).toHaveTextContent("67")
+    expect(
       within(screen.getByRole("region", { name: "Slack" })).getByRole(
         "button",
         { name: "Expand Slack chats" }

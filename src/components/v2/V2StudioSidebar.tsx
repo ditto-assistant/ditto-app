@@ -282,17 +282,21 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         : []
     for (const count of providerCounts) {
       const provider = normalizeChatSidebarProvider(count.provider)
-      if (count.total <= 0 || !isChatSidebarConnectorProvider(provider))
+      const id = provider === "ditto" ? "ditto" : provider
+      if (
+        count.total <= 0 ||
+        (id !== "ditto" && !isChatSidebarConnectorProvider(provider))
+      )
         continue
-      const group = groups.get(provider) ?? {
-        id: provider,
-        label: appLabel(provider),
-        provider,
+      const group = groups.get(id) ?? {
+        id,
+        label: id === "ditto" ? "Ditto" : appLabel(provider),
+        provider: id === "ditto" ? undefined : provider,
         rows: [],
         total: 0,
       }
       group.total = Math.max(group.total, count.total)
-      groups.set(provider, group)
+      groups.set(id, group)
     }
     return [...groups.values()].sort(
       (left, right) =>
