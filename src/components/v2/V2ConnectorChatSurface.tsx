@@ -31,6 +31,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Dynamic, Portal } from "solid-js/web"
+import { useQueryClient } from "@tanstack/solid-query"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   CONNECTOR_SEND_MAX_BYTES,
@@ -39,6 +40,7 @@ import {
   type ConnectorMention,
   type ConnectorMessage,
   type ConnectorParticipant,
+  backfillWhatsAppThread,
   fetchConnectorAttachment,
   setConnectorTyping,
 } from "@/api/connectors"
@@ -2362,6 +2364,43 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const threadAvatarBlob = useConnectorAvatar(threadAvatarUrl)
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
+  const queryClient = useQueryClient()
+  const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
+    "idle" | "loading" | "available" | "unavailable" | "error"
+  >("idle")
+  let attemptedWhatsAppThread = ""
+  const requestWhatsAppHistory = async () => {
+    const sessionID = props.session.id
+    const threadID = props.session.metadata?.threadId
+    if (!threadID || whatsAppBackfill() === "loading") return
+    setWhatsAppBackfill("loading")
+    const result = await backfillWhatsAppThread(sessionID, threadID)
+    if (props.session.id !== sessionID) return
+    if (result.err) {
+      setWhatsAppBackfill("error")
+      return
+    }
+    if (result.ok.imported === 0) {
+      setWhatsAppBackfill("unavailable")
+      return
+    }
+    setWhatsAppBackfill("available")
+    void queryClient.invalidateQueries({
+      queryKey: ["connector-messages", user()?.uid, sessionID],
+    })
+  }
+  createEffect(() => {
+    const key = `${user()?.uid ?? ""}:${props.session.id}`
+    if (
+      props.session.metadata?.provider?.toLowerCase() !== "whatsapp" ||
+      thread.isPending() ||
+      thread.isError()
+    )
+      return
+    if (thread.messages().length > 0 || attemptedWhatsAppThread === key) return
+    attemptedWhatsAppThread = key
+    void requestWhatsAppHistory()
+  })
 
   // `.data` read untracked: a tracked read here registered this surface's
   // <Suspense> boundary, and the next connections refetch swapped the whole
@@ -3240,6 +3279,34 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 <span>{t(msg("Loading…"))}</span>
               </Show>
             </button>
+          </div>
+        </Show>
+
+        <Show
+          when={
+            props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+            !thread.isPending() &&
+            thread.messages().length === 0
+          }
+        >
+          <div class="v2-connector-history-status" role="status" aria-live="polite">
+            <Show
+              when={whatsAppBackfill() === "loading"}
+              fallback={
+                <p>
+                  This chat is listed by WhatsApp, but its older messages
+                  haven’t arrived. Keep your phone online and retry. Reconnecting
+                  WhatsApp may send more history.
+                </p>
+              }
+            >
+              <p>Importing available history from your WhatsApp phone…</p>
+            </Show>
+            <Show when={whatsAppBackfill() !== "loading"}>
+              <button type="button" onClick={() => void requestWhatsAppHistory()}>
+                Try importing history
+              </button>
+            </Show>
           </div>
         </Show>
 

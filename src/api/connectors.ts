@@ -408,6 +408,21 @@ export function listConnectorMessages(
   )
 }
 
+export const WhatsAppBackfillResultSchema = z.object({ imported: z.number() })
+
+/** Ask the linked primary phone for an empty WhatsApp chat's recent history. */
+export function backfillWhatsAppThread(
+  sessionID: string,
+  threadID: string
+): Promise<Result<z.infer<typeof WhatsAppBackfillResultSchema>>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/backfill-whatsapp`,
+    WhatsAppBackfillResultSchema,
+    { method: "POST", body: { threadId: threadID } }
+  )
+}
+
 /**
  * Loads a connector attachment through Ditto's authenticated media route.
  * Only relative API paths are accepted: this prevents accidentally forwarding

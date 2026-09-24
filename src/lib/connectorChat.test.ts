@@ -361,6 +361,14 @@ describe("connectorSurfaceDecision (native vs legacy fallback)", () => {
       connectorSurfaceDecision({
         isSuccess: true,
         isError: false,
+        messageCount: 0,
+        nativeWhenEmpty: true,
+      })
+    ).toBe("native")
+    expect(
+      connectorSurfaceDecision({
+        isSuccess: true,
+        isError: false,
         messageCount: 3,
       })
     ).toBe("native")

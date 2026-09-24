@@ -259,7 +259,8 @@ function connectorMessagesQueryOptions(
  * sharing the cache entry, so the branch decision still costs no extra fetch.
  */
 export function useConnectorSurfaceDecision(
-  sessionID: Accessor<string | null>
+  sessionID: Accessor<string | null>,
+  nativeWhenEmpty?: Accessor<boolean>
 ): Accessor<ConnectorSurfaceDecision> {
   const { user } = useAuth()
   const query = useInfiniteQuery(() => ({
@@ -285,6 +286,7 @@ export function useConnectorSurfaceDecision(
       isSuccess: query.isSuccess,
       isError: query.isError,
       messageCount: untrackedQueryData(query) ?? 0,
+      nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
     })
   })
 }

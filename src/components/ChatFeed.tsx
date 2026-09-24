@@ -303,8 +303,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   // --- Native connector chat (external threads with a connector origin) ---
   // A connector-backed thread renders the dedicated 1:1 view when the v5
-  // per-message endpoint has rows; empty (pre per-message-storage connections)
-  // or errored falls through to the legacy batch-card ChatFeed unchanged. The
+  // per-message endpoint has rows. Empty WhatsApp chats use that view too so
+  // they can show the history-recovery state; other empty chats or errors
+  // fall through to the legacy batch-card ChatFeed unchanged. The
   // hook here and the one inside V2ConnectorChatSurface share a query key, so
   // this branch decision costs no extra fetch — and it `select`s down to a
   // count, so it does not also keep the whole transcript in a second store.
@@ -318,8 +319,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ? session
       : null
   })
-  const connectorDecision = useConnectorSurfaceDecision(() =>
-    chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null
+  const connectorDecision = useConnectorSurfaceDecision(
+    () => chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
+    () => activeConnectorSession()?.metadata?.provider?.toLowerCase() === "whatsapp"
   )
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()
