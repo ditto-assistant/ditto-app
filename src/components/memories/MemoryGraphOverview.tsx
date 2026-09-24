@@ -32,12 +32,17 @@ const MemoryGraphOverview: Component<{
   const t = useT()
   const activeKgID = useActiveGraphKgID()
   const [selected, setSelected] = createSignal<Selection | null>(null)
+  const [staleGraph, setStaleGraph] = createSignal<string | null>(null)
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
+  let topicsHeading: HTMLHeadingElement | undefined = undefined
   const [overview, { refetch }] = createResource(
     activeKgID,
-    async (kg): Promise<OverviewResult> => {
-      const result = await getKGGraphOverview(kg)
+    async (kg, info): Promise<OverviewResult> => {
+      const result = await getKGGraphOverview(
+        kg,
+        info.refetching === "no-cache" ? "no-cache" : undefined
+      )
       if (result.err) {
         // Older preview backends may not have this route yet. The legacy map
         // still requests at most 80 subjects and 300 edges.
@@ -72,11 +77,17 @@ const MemoryGraphOverview: Component<{
     Math.max(1, ...clusters().map((cluster) => cluster.size))
   const refreshOverview = () => {
     setSelected(null)
-    void refetch()
+    void refetch("no-cache")
+  }
+  const refreshAfterStale = () => {
+    setStaleGraph(activeKgID() ?? null)
+    refreshOverview()
+    queueMicrotask(() => topicsHeading?.focus())
   }
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
+    setStaleGraph(null)
     setSelected({ kg, cluster })
     queueMicrotask(() => backButton?.focus())
   }
@@ -97,12 +108,33 @@ const MemoryGraphOverview: Component<{
           <>
             <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
               <div>
-                <h2 class="text-sm font-semibold text-foreground">
+                <h2
+                  ref={(element) => {
+                    topicsHeading = element
+                  }}
+                  tabindex={-1}
+                  class="text-sm font-semibold text-foreground"
+                >
                   <T>Memory topics</T>
                 </h2>
                 <p class="text-xs text-muted-foreground">
                   <T>Choose a topic to explore its subjects.</T>
                 </p>
+                <Show
+                  when={
+                    staleGraph() === activeKgID() &&
+                    overview.state !== "errored"
+                  }
+                >
+                  <p role="status" class="text-xs text-muted-foreground">
+                    <Show
+                      when={overview.state === "ready"}
+                      fallback={<T>Topics changed. Refreshing the list…</T>}
+                    >
+                      <T>Topics updated. Choose a topic again.</T>
+                    </Show>
+                  </p>
+                </Show>
               </div>
               <Show when={result()?.kind === "clusters"}>
                 <span class="text-xs text-muted-foreground">
@@ -256,7 +288,7 @@ const MemoryGraphOverview: Component<{
                   id: selection.cluster.id,
                   fingerprint: selection.cluster.fingerprint,
                 }}
-                onStale={refreshOverview}
+                onStale={refreshAfterStale}
               />
             </div>
           </>
