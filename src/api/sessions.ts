@@ -109,10 +109,20 @@ const SessionTypeSchema = z
 /**
  * Where a thread sits inside its agent: the agent's `main` thread (today's
  * "agent" row), a `normal` thread the user or a session opened under it, or a
- * `subagent` thread. Older payloads omit it; treat those as main threads.
+ * `subagent` thread, or an `mcp_session` data thread created by a time-windowed
+ * MCP connection. Older payloads omit it; treat those as main threads.
  */
-export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
+export const ThreadKindSchema = z.enum([
+  "main",
+  "normal",
+  "subagent",
+  "mcp_session",
+])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
+
+/** MCP sessions belong to an agent but are data history, not human chats. */
+export const isMCPSession = (session: Pick<Session, "threadKind">): boolean =>
+  session.threadKind === "mcp_session"
 
 const SessionBaseSchema = z.object({
   id: z.string(),

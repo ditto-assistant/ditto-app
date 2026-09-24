@@ -35,7 +35,7 @@ const ChatSidebarItemRawSchema = z.object({
   updatedAt: DateLikeSchema,
   lastActivityAt: DateLikeSchema.optional(),
   agentId: z.string().optional().default(""),
-  threadKind: z.enum(["main", "normal", "subagent"]).optional(),
+  threadKind: z.enum(["main", "normal", "subagent", "mcp_session"]).optional(),
   provider: z.string().optional().default(""),
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
