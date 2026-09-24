@@ -1828,6 +1828,31 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-marcus",
         "Marcus Webb",
+        "Here are the three crops",
+        daysAgoAt(0, 9, 52),
+        false,
+        [
+          {
+            type: "image",
+            name: "Wide launch artwork",
+            url: "/assets/simulator/slow-wide.svg?gallery=wide",
+          },
+          {
+            type: "image",
+            name: "Portrait launch artwork",
+            url: "/assets/simulator/slow-portrait.svg?gallery=portrait",
+          },
+          {
+            type: "image",
+            name: "Square launch artwork",
+            url: "/assets/simulator/slow-square.svg?gallery=square",
+          },
+        ]
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
         "Launch preview",
         daysAgoAt(0, 9, 53),
         false,

@@ -18,6 +18,8 @@ import V2ConnectorChatSurface, {
 const mocks = vi.hoisted(() => ({
   recorderCleanup: vi.fn(),
   setMediaUrl: vi.fn(),
+  setMediaGallery: vi.fn(),
+  updateMediaGalleryItem: vi.fn(),
   openModal: vi.fn(),
   threadSend: vi.fn(),
   threadReact: vi.fn(),
@@ -249,6 +251,8 @@ vi.mock("@/hooks/useImageViewer", () => ({
   useMediaViewer: () => ({
     mediaUrl: () => "",
     setMediaUrl: mocks.setMediaUrl,
+    setMediaGallery: mocks.setMediaGallery,
+    updateMediaGalleryItem: mocks.updateMediaGalleryItem,
   }),
 }))
 vi.mock("@/hooks/useModal", () => ({
@@ -308,6 +312,8 @@ const submitViaEnter = () => {
 }
 
 beforeEach(() => {
+  mocks.setMediaGallery.mockClear()
+  mocks.updateMediaGalleryItem.mockClear()
   localStorage.clear()
   draftMocks.uid = "user-a"
   draftMocks.clock = 1_000
@@ -386,6 +392,63 @@ describe("V2ConnectorChatSurface title ownership", () => {
 })
 
 describe("V2ConnectorChatSurface attachments", () => {
+  it("groups a message's images into a stable collage and opens the selected gallery image", async () => {
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      {
+        ...platformMessage,
+        text: "Three photos",
+        attachments: [
+          { type: "image", name: "Wide", url: "data:image/png;base64,AA==" },
+          {
+            type: "image",
+            name: "Portrait",
+            url: "data:image/png;base64,AQ==",
+          },
+          { type: "image", name: "Square", url: "data:image/png;base64,Ag==" },
+        ],
+      },
+    ])
+    mocks.messagesSource = messages
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const collage = await screen.findByRole("group", {
+      name: "3 image attachments",
+    })
+    expect(collage.querySelectorAll(".v2-image-collage-tile")).toHaveLength(2)
+    expect(
+      collage.querySelector(".v2-image-collage-featured img")
+    ).toHaveAttribute("alt", "Wide")
+    expect(
+      collage.querySelectorAll(".v2-connector-attachment.is-image")
+    ).toHaveLength(3)
+    fireEvent.click(
+      collage.querySelectorAll<HTMLButtonElement>(
+        ".v2-connector-attachment-image-link"
+      )[1]
+    )
+    expect(mocks.setMediaGallery).toHaveBeenCalledWith(
+      expect.stringContaining(platformMessage.id),
+      [
+        { filename: "Wide", url: "data:image/png;base64,AA==" },
+        { filename: "Portrait", url: "data:image/png;base64,AQ==" },
+        { filename: "Square", url: "data:image/png;base64,Ag==" },
+      ],
+      1
+    )
+    expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
+    setMessages([
+      {
+        ...messages()[0],
+        attachments: [
+          ...(messages()[0].attachments as Array<Record<string, unknown>>),
+        ].map((image) => ({ ...image })),
+      },
+    ])
+    expect(
+      screen
+        .getByRole("group", { name: "3 image attachments" })
+        .querySelectorAll(".v2-connector-attachment.is-image")
+    ).toHaveLength(3)
+  })
   it("keeps an undecodable optimistic attachment downloadable", async () => {
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")

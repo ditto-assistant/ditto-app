@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Pause,
   Play,
@@ -36,10 +38,14 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  galleryCount: number
+  galleryIndex: number
+  onGalleryMove: (delta: number) => void
 }
 
 export default function ImageViewer() {
-  const { mediaUrl, mediaMetadata } = useImageViewer()
+  const viewer = useImageViewer()
+  const { mediaUrl, mediaMetadata } = viewer
 
   // Determine media type from URL
   const getMediaType = (url: string): MediaType => {
@@ -77,6 +83,9 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      galleryCount={viewer.mediaGallery().length}
+      galleryIndex={viewer.mediaGalleryIndex()}
+      onGalleryMove={viewer.moveMediaGallery}
     />
   )
 }
@@ -92,6 +101,17 @@ function MediaViewer(props: MediaViewerProps) {
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
+
+  createEffect(() => {
+    if (props.galleryCount < 2) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+      event.preventDefault()
+      props.onGalleryMove(event.key === "ArrowLeft" ? -1 : 1)
+    }
+    document.addEventListener("keydown", onKeyDown)
+    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+  })
 
   // Pinch zoom state (using refs to avoid reactivity overhead during gestures)
   let pinchStartDistance = 0
@@ -228,6 +248,12 @@ function MediaViewer(props: MediaViewerProps) {
     setScale(1)
     setPosition({ x: 0, y: 0 })
   }
+
+  createEffect(() => {
+    if (!props.url) return
+    setScale(1)
+    setPosition({ x: 0, y: 0 })
+  })
 
   // Pinch zoom handling
   const handleWheel = (e: WheelEvent) => {
@@ -463,21 +489,30 @@ function MediaViewer(props: MediaViewerProps) {
       default: // image
         return (
           <>
-            <img
-              ref={imageRef}
-              src={props.url}
-              alt={t(msg("Media preview"))}
-              class="media-viewer-content image-viewer-img"
-              style={{
-                transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
-                transition:
-                  isDragging() || isPinching()
-                    ? "none"
-                    : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-                "max-width": scale() <= 1 ? "100%" : "none",
-                "max-height": scale() <= 1 ? "100%" : "none",
-              }}
-            />
+            <Show
+              when={props.url}
+              fallback={
+                <span role="status" class="media-gallery-loading">
+                  {t(msg("Loading attachment…"))}
+                </span>
+              }
+            >
+              <img
+                ref={imageRef}
+                src={props.url}
+                alt={t(msg("Media preview"))}
+                class="media-viewer-content image-viewer-img"
+                style={{
+                  transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
+                  transition:
+                    isDragging() || isPinching()
+                      ? "none"
+                      : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+                  "max-width": scale() <= 1 ? "100%" : "none",
+                  "max-height": scale() <= 1 ? "100%" : "none",
+                }}
+              />
+            </Show>
             <Show when={controlsVisible()}>
               <div class="media-viewer-controls">
                 <button
@@ -561,6 +596,41 @@ function MediaViewer(props: MediaViewerProps) {
         }}
       >
         {renderMediaContent()}
+
+        <Show when={props.type === "image" && props.galleryCount > 1}>
+          <div
+            class="media-gallery-navigation"
+            aria-label={t(msg("Image gallery"))}
+          >
+            <button
+              type="button"
+              class="media-control-button"
+              aria-label={t(msg("Previous image"))}
+              disabled={props.galleryIndex === 0}
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onGalleryMove(-1)
+              }}
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <span aria-live="polite" class="media-gallery-count">
+              {props.galleryIndex + 1} / {props.galleryCount}
+            </span>
+            <button
+              type="button"
+              class="media-control-button"
+              aria-label={t(msg("Next image"))}
+              disabled={props.galleryIndex === props.galleryCount - 1}
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onGalleryMove(1)
+              }}
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+        </Show>
 
         <Show when={showZoomControls()}>
           <div class="media-viewer-controls">

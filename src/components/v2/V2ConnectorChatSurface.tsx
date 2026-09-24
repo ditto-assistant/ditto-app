@@ -30,6 +30,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile, unwrap } from "solid-js/store"
+import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "solid-js/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
@@ -436,6 +437,9 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  */
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
+  onImageClick?: (url: string) => void
+  onImageReady?: (url: string) => void
+  imageLabel?: string
 }> = (props) => {
   const t = useT()
   const modal = useModal()
@@ -467,6 +471,7 @@ export const ConnectorAttachmentView: Component<{
     if (!isAuthenticated()) {
       setLocalURL(props.attachment.url)
       setState("ready")
+      props.onImageReady?.(props.attachment.url)
       return props.attachment.url
     }
     if (state() === "loading") return ""
@@ -491,6 +496,7 @@ export const ConnectorAttachmentView: Component<{
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
+    props.onImageReady?.(objectURL)
     return objectURL
   }
 
@@ -591,8 +597,12 @@ export const ConnectorAttachmentView: Component<{
           <button
             type="button"
             class="v2-connector-attachment-image-link"
-            onClick={() => openMedia(localURL())}
-            aria-label={t(msg("Open image attachment"))}
+            onClick={() =>
+              props.onImageClick
+                ? props.onImageClick(localURL())
+                : openMedia(localURL())
+            }
+            aria-label={props.imageLabel || t(msg("Open image attachment"))}
           >
             <img
               class="v2-connector-attachment-image"
@@ -679,6 +689,138 @@ export const ConnectorAttachmentView: Component<{
       </Switch>
     </div>
   )
+}
+
+/** A compact, fixed-height image group; each source keeps its own retry state. */
+const ConnectorImageCollage: Component<{
+  images: ConnectorAttachment[]
+  messageId: string
+}> = (props) => {
+  const t = useT()
+  const modal = useModal()
+  const viewer = useMediaViewer()
+  const [urls, setUrls] = createSignal<string[]>([])
+  const extraURLs: string[] = []
+  const extraRequests: AbortController[] = []
+  let disposed = false
+  const galleryId = `connector-${props.messageId}`
+
+  const imageReady = (index: number, url: string) => {
+    setUrls((current) => {
+      const next = [...current]
+      next[index] = url
+      return next
+    })
+    viewer.updateMediaGalleryItem(galleryId, index, url)
+  }
+
+  const openGallery = (index: number) => {
+    viewer.setMediaGallery(
+      galleryId,
+      props.images.map((image, position) => ({
+        url: urls()[position] || "",
+        filename: image.name || t(msg("Image attachment")),
+      })),
+      index
+    )
+    track("media", { action: "view", context: "connector_attachment" })
+    modal.createOpenHandler(ModalId.imageViewer)()
+    // Offscreen carousel tiles may not have intersected yet. Resolve them for
+    // the open gallery so keyboard navigation can reach every original.
+    props.images.forEach((image, position) => {
+      if (urls()[position] || !image.url) return
+      if (!image.url.startsWith("/api/")) {
+        imageReady(position, image.url)
+        return
+      }
+      const controller = new AbortController()
+      extraRequests.push(controller)
+      void fetchConnectorAttachment(image.url, controller.signal).then(
+        (result) => {
+          if (result.err || disposed) return
+          const url = URL.createObjectURL(result.ok)
+          extraURLs.push(url)
+          imageReady(position, url)
+        }
+      )
+    })
+  }
+  onCleanup(() => {
+    disposed = true
+    extraRequests.forEach((controller) => controller.abort())
+    extraURLs.forEach((url) => URL.revokeObjectURL(url))
+  })
+
+  return (
+    <div
+      class="v2-image-collage"
+      role="group"
+      aria-label={t(msg("{{count}} image attachments"), {
+        count: props.images.length,
+      })}
+    >
+      <div class="v2-image-collage-featured">
+        <ConnectorAttachmentView
+          attachment={props.images[0]}
+          onImageReady={(url) => imageReady(0, url)}
+          onImageClick={() => openGallery(0)}
+          imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
+            name: props.images[0].name || t(msg("Image attachment")),
+            index: 1,
+            count: props.images.length,
+          })}
+        />
+      </div>
+      <div class="v2-image-collage-strip">
+        <For each={props.images.slice(1)}>
+          {(image, index) => (
+            <div class="v2-image-collage-tile">
+              <ConnectorAttachmentView
+                attachment={image}
+                onImageReady={(url) => imageReady(index() + 1, url)}
+                onImageClick={() => openGallery(index() + 1)}
+                imageLabel={t(
+                  msg("Open {{name}}, image {{index}} of {{count}}"),
+                  {
+                    name: image.name || t(msg("Image attachment")),
+                    index: index() + 2,
+                    count: props.images.length,
+                  }
+                )}
+              />
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+type AttachmentGroup =
+  | { kind: "images"; start: number; attachments: ConnectorAttachment[] }
+  | { kind: "other"; start: number; attachment: ConnectorAttachment }
+
+function groupConnectorAttachments(
+  attachments: ConnectorAttachment[]
+): AttachmentGroup[] {
+  const groups: AttachmentGroup[] = []
+  for (let index = 0; index < attachments.length; ) {
+    const attachment = attachments[index]
+    if (attachment.type !== "image") {
+      groups.push({ kind: "other", start: index, attachment })
+      index += 1
+      continue
+    }
+    const start = index
+    while (index < attachments.length && attachments[index].type === "image")
+      index += 1
+    groups.push({
+      kind: "images",
+      start,
+      attachments: attachments.slice(start, index),
+    })
+  }
+  return groups
 }
 
 /** One platform message row — the ConnectorTranscript-styled bubble. */
@@ -1885,9 +2027,41 @@ const PlatformMessageRow: Component<{
             />
           </div>
         </Show>
-        <For each={connectorMessageAttachments(item().message)}>
-          {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
-        </For>
+        <Key
+          each={groupConnectorAttachments(
+            connectorMessageAttachments(item().message)
+          )}
+          by={(group) =>
+            `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
+          }
+        >
+          {(group) => {
+            const current = group()
+            if (current.kind === "other") {
+              const attachment = () => {
+                const value = group()
+                return value.kind === "other"
+                  ? value.attachment
+                  : current.attachment
+              }
+              return <ConnectorAttachmentView attachment={attachment()} />
+            }
+            const images = () => {
+              const value = group()
+              return value.kind === "images"
+                ? value.attachments
+                : current.attachments
+            }
+            return current.attachments.length === 1 ? (
+              <ConnectorAttachmentView attachment={images()[0]} />
+            ) : (
+              <ConnectorImageCollage
+                images={images()}
+                messageId={`${item().message.id}-${current.start}`}
+              />
+            )
+          }}
+        </Key>
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
         <Show when={!connectorMessageHasText(item().message)}>

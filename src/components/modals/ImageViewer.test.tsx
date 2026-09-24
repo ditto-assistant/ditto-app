@@ -59,6 +59,23 @@ function Controls() {
       >
         Open image
       </button>
+      <button
+        onClick={() =>
+          viewer.setMediaGallery(
+            "test-gallery",
+            [
+              { url: "https://storage.example/wide.png", filename: "Wide" },
+              {
+                url: "https://storage.example/portrait.png",
+                filename: "Portrait",
+              },
+            ],
+            0
+          )
+        }
+      >
+        Open gallery
+      </button>
       <ImageViewer />
     </>
   )
@@ -77,6 +94,28 @@ afterEach(() => {
 })
 
 describe("URL-only document preview", () => {
+  it("navigates full images with visible controls and arrow keys", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open gallery"))
+    expect(screen.getByAltText("Media preview")).toHaveAttribute(
+      "src",
+      "https://storage.example/wide.png"
+    )
+    expect(screen.getByText("1 / 2")).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: "ArrowRight" })
+    expect(screen.getByAltText("Media preview")).toHaveAttribute(
+      "src",
+      "https://storage.example/portrait.png"
+    )
+    expect(screen.getByText("2 / 2")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Previous image" }))
+    expect(screen.getByAltText("Media preview")).toHaveAttribute(
+      "src",
+      "https://storage.example/wide.png"
+    )
+    fireEvent.click(screen.getByText("Open image"))
+    expect(screen.queryByText("1 / 2")).toBeNull()
+  })
   it("loads Markdown with MIME metadata and resets to an image on the next open", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("# Pasted document"))
     vi.stubGlobal("fetch", fetch)
