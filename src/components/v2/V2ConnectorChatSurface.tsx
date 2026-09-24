@@ -34,13 +34,13 @@ import { Dynamic, Portal } from "solid-js/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
+  backfillWhatsAppThread,
   CONNECTOR_SEND_MAX_BYTES,
   CONNECTOR_SEND_MAX_FILES,
   type ConnectorAttachment,
   type ConnectorMention,
   type ConnectorMessage,
   type ConnectorParticipant,
-  backfillWhatsAppThread,
   fetchConnectorAttachment,
   setConnectorTyping,
 } from "@/api/connectors"
@@ -3289,21 +3289,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             thread.messages().length === 0
           }
         >
-          <div class="v2-connector-history-status" role="status" aria-live="polite">
+          <div
+            class="v2-connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
             <Show
               when={whatsAppBackfill() === "loading"}
               fallback={
                 <p>
-                  This chat is listed by WhatsApp, but its older messages
-                  haven’t arrived. Keep your phone online and retry. Reconnecting
-                  WhatsApp may send more history.
+                  {whatsAppBackfill() === "error"
+                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                    : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
                 </p>
               }
             >
               <p>Importing available history from your WhatsApp phone…</p>
             </Show>
             <Show when={whatsAppBackfill() !== "loading"}>
-              <button type="button" onClick={() => void requestWhatsAppHistory()}>
+              <button
+                type="button"
+                onClick={() => void requestWhatsAppHistory()}
+              >
                 Try importing history
               </button>
             </Show>

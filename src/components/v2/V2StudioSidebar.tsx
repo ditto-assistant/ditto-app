@@ -29,6 +29,7 @@ import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
+import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import {
@@ -498,11 +499,26 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 ) === "telegram"
               }
               fallback={
-                <ConnectorLogo
-                  provider={row.session().metadata?.provider}
-                  logoKey={row.session().metadata?.logoKey}
-                  size={17}
-                />
+                <Show
+                  when={
+                    normalizeChatSidebarProvider(
+                      row.session().metadata?.provider
+                    ) === "whatsapp"
+                  }
+                  fallback={
+                    <ConnectorLogo
+                      provider={row.session().metadata?.provider}
+                      logoKey={row.session().metadata?.logoKey}
+                      size={17}
+                    />
+                  }
+                >
+                  <V2WhatsAppConversationAvatar
+                    threadId={row.session().metadata?.threadId}
+                    threadKind={row.session().metadata?.threadKind}
+                    enabled={!!row.avatarEnabled}
+                  />
+                </Show>
               }
             >
               <TelegramConversationAvatar

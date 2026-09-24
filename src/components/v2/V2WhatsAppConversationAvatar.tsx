@@ -7,12 +7,43 @@ import { fetchConnectorAvatar } from "@/api/connectors"
 export function V2WhatsAppConversationAvatar(props: {
   threadId: string | undefined
   threadKind: string | undefined
+  enabled: boolean
 }) {
   const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
+  const [anchor, setAnchor] = createSignal<HTMLSpanElement>()
+  const [visible, setVisible] = createSignal(false)
+
+  createEffect(() => {
+    const element = anchor()
+    if (!props.enabled || !element) {
+      setVisible(false)
+      return
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setVisible(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: "160px" }
+    )
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  })
 
   createEffect(() => {
     const threadId = props.threadId
-    if (!threadId || !/^[^/]+@(s\.whatsapp\.net|lid|g\.us)$/.test(threadId)) {
+    if (
+      !props.enabled ||
+      !visible() ||
+      !threadId ||
+      !/^[^/]+@(s\.whatsapp\.net|lid|g\.us)$/.test(threadId)
+    ) {
       setAvatarUrl(null)
       return
     }
@@ -39,23 +70,25 @@ export function V2WhatsAppConversationAvatar(props: {
   })
 
   return (
-    <Show
-      when={avatarUrl()}
-      fallback={
-        props.threadKind === "group" ? (
-          <UsersRound size={17} aria-hidden="true" />
-        ) : (
-          <UserRound size={17} aria-hidden="true" />
-        )
-      }
-    >
-      <img
-        src={avatarUrl() ?? undefined}
-        alt=""
-        width={17}
-        height={17}
-        style={{ "border-radius": "50%", "object-fit": "cover" }}
-      />
-    </Show>
+    <span ref={setAnchor} style={{ display: "inline-flex", flex: "none" }}>
+      <Show
+        when={avatarUrl()}
+        fallback={
+          props.threadKind === "group" ? (
+            <UsersRound size={17} aria-hidden="true" />
+          ) : (
+            <UserRound size={17} aria-hidden="true" />
+          )
+        }
+      >
+        <img
+          src={avatarUrl() ?? undefined}
+          alt=""
+          width={17}
+          height={17}
+          style={{ "border-radius": "50%", "object-fit": "cover" }}
+        />
+      </Show>
+    </span>
   )
 }

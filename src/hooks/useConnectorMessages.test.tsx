@@ -636,4 +636,17 @@ describe("connector message list is derived once per change", () => {
     )
     await waitFor(() => expect(result()).toBe("legacy"))
   })
+
+  it("keeps an empty WhatsApp thread on the native surface for recovery", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    const { result } = renderHook(
+      () =>
+        useConnectorSurfaceDecision(
+          () => "thread-B",
+          () => true
+        ),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+  })
 })

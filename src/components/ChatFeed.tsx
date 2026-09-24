@@ -320,8 +320,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       : null
   })
   const connectorDecision = useConnectorSurfaceDecision(
-    () => chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
-    () => activeConnectorSession()?.metadata?.provider?.toLowerCase() === "whatsapp"
+    () =>
+      chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
+    () =>
+      activeConnectorSession()?.metadata?.provider?.toLowerCase() === "whatsapp"
   )
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()
