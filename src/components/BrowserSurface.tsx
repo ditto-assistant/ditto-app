@@ -323,27 +323,29 @@ export default function BrowserSurface() {
             </For>
           </div>
         </Show>
-        <div class="flex shrink-0 items-center text-muted-foreground/60 transition-colors hover:text-foreground motion-reduce:transition-none">
+        <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
           <Show when={!minimized() && viewSession()}>
             <Button
               variant="ghost"
-              size="icon"
-              class="size-7 text-current"
+              size="sm"
+              class="h-7 gap-1 px-2 text-xs text-current"
               aria-label="Paste from clipboard into remote browser"
               title="Paste from clipboard"
               onClick={pasteClipboard}
             >
               <ClipboardPaste size={14} />
+              Paste
             </Button>
             <Button
               variant="ghost"
-              size="icon"
-              class="size-7 text-current"
+              size="sm"
+              class="h-7 gap-1 px-2 text-xs text-current"
               aria-label="Copy selected remote browser text"
               title="Copy selected text"
               onClick={copySelection}
             >
               <Clipboard size={14} />
+              Copy
             </Button>
           </Show>
           <Button
@@ -426,12 +428,15 @@ export default function BrowserSurface() {
                 : undefined
             }
           >
+            {/* The ticket URL redirects from our API origin to Browserbase's
+                www origin. Use the exact origin: Chromium does not grant the
+                redirected frame clipboard access with the wildcard here. */}
             <iframe
               ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
               title="Remote browser control"
-              allow="autoplay; clipboard-read; clipboard-write; fullscreen"
+              allow="autoplay; clipboard-read https://www.browserbase.com; clipboard-write https://www.browserbase.com; fullscreen"
             />
           </div>
         )}
