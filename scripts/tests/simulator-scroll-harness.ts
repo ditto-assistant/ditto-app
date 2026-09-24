@@ -11,6 +11,7 @@
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
 import { chromium, type Page } from "playwright"
+import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import {
   navigateMobilePrimary,
   openAgentChatDirectory,
@@ -5495,6 +5496,10 @@ async function main() {
         },
       },
       {
+        id: "v2-personal-settings-layout",
+        run: () => runPersonalSettingsLayout(page, viewport.id),
+      },
+      {
         id: "v2-settings-back-preserves-active-chat",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -5658,7 +5663,7 @@ async function main() {
             throw new Error("desktop shell identity nodes are missing")
           }
 
-          const navigation = page.getByRole("navigation", {
+          const navigation = page.getByRole("tablist", {
             name: "Settings sections",
             exact: true,
           })
@@ -5679,7 +5684,7 @@ async function main() {
             .waitFor({ state: "visible", timeout: 15_000 })
           await account.click()
           await page
-            .locator('.settings-surface-scroll[data-settings-tab="general"]')
+            .locator(".v2-account-scroll input[name=handle]")
             .waitFor({ state: "visible", timeout: 15_000 })
 
           const state = await page.evaluate(
