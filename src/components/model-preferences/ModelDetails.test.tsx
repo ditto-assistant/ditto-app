@@ -159,7 +159,7 @@ describe("ModelDetails", () => {
   })
 
   it("shows known zero pricing and does not infer free pricing from absent catalog prices", async () => {
-    const [model, setModel] = createSignal({
+    const [model, setModel] = createSignal<LLMModel>({
       ...baseModel,
       hasCatalogPricing: true,
       costPerMillionInputTokens: 0,
@@ -171,6 +171,8 @@ describe("ModelDetails", () => {
     await Promise.resolve()
     expect(screen.getAllByText("$0.000/M tokens")).toHaveLength(2)
     setModel({ ...model(), hasCatalogPricing: false })
+    expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
+    setModel({ ...model(), hasCatalogPricing: undefined })
     expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
   })
 

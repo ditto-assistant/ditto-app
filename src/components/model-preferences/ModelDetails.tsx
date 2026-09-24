@@ -188,7 +188,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 when={
                   isLLMModel() &&
                   "costPerMillionInputTokens" in model() &&
-                  (model() as LLMModel).hasCatalogPricing !== false
+                  (model() as LLMModel).hasCatalogPricing !== false &&
+                  ((model() as LLMModel).hasCatalogPricing === true ||
+                    (model() as LLMModel).modelFlavor === "Free" ||
+                    (model() as LLMModel).costPerMillionInputTokens > 0 ||
+                    (model() as LLMModel).costPerMillionOutputTokens > 0)
                 }
               >
                 <div class="border-t border-border pt-5">
