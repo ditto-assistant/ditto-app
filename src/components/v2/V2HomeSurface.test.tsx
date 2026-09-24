@@ -18,6 +18,33 @@ const composeMocks = vi.hoisted(() => ({
   focusMainInput: vi.fn(),
   draft: "",
 }))
+const welcomeMocks = vi.hoisted(() => ({
+  pending: false,
+  suggestions: [
+    {
+      label: "Move a project forward",
+      prompt: "Help me make progress on launch planning.",
+    },
+    {
+      label: "Plan a learning step",
+      prompt: "Help me plan the next step for language learning.",
+    },
+    {
+      label: "Explore a team angle",
+      prompt: "Help me explore team workflows.",
+    },
+  ],
+}))
+vi.mock("@/hooks/useWelcomeSuggestions", () => ({
+  useWelcomeSuggestions: () => ({
+    get isPending() {
+      return welcomeMocks.pending
+    },
+    get data() {
+      return { suggestions: welcomeMocks.suggestions }
+    },
+  }),
+}))
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: () => composeMocks.draft,
@@ -64,6 +91,7 @@ describe("V2ThreadEmptyState", () => {
     window.localStorage.clear()
     vi.clearAllMocks()
     setMainSurface("new-chat")
+    welcomeMocks.pending = false
   })
 
   it("renders the idle Ditto surface without the retired product tour", () => {
@@ -191,8 +219,39 @@ it("prepares a starter without submitting or replacing an existing draft", async
   composeMocks.draft = ""
   render(() => <V2ThreadEmptyState />)
   await fireEvent.click(
-    screen.getByRole("button", { name: "Think it through" })
+    screen.getByRole("button", { name: "Move a project forward" })
   )
-  expect(composeMocks.setMessage).toHaveBeenCalledWith("Help me think through ")
+  expect(composeMocks.setMessage).toHaveBeenCalledWith(
+    "Help me make progress on launch planning."
+  )
   expect(composeMocks.focusMainInput).toHaveBeenCalled()
+})
+
+it("renders exactly three personalized suggestions in the narrow mobile home", () => {
+  mocks.desktop = false
+  render(() => <V2HomeSurface />)
+
+  const suggestions = screen.getByRole("group", { name: "Start with a prompt" })
+  expect(suggestions.querySelectorAll("button")).toHaveLength(3)
+  expect(
+    screen.getByRole("button", { name: "Move a project forward" })
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "Plan a learning step" })
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "Explore a team angle" })
+  ).toBeVisible()
+})
+
+it("shows deterministic safe suggestions while personalization loads", () => {
+  welcomeMocks.pending = true
+  render(() => <V2ThreadEmptyState />)
+
+  expect(
+    screen.getByRole("button", { name: "Plan my next step" })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole("button", { name: "Move a project forward" })
+  ).not.toBeInTheDocument()
 })
