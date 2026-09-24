@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -63,6 +64,7 @@ const mocks = vi.hoisted(() => ({
   refetchThreads: vi.fn(),
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
+  avatarPaths: [] as string[],
   rows: (() => []) as () => Session[],
   surface: "chat",
   pending: false,
@@ -74,6 +76,12 @@ const mocks = vi.hoisted(() => ({
     unreadMessages: number
     agentsTotal: number
     providers: { provider: string; total: number }[]
+  },
+}))
+vi.mock("@/api/connectors", () => ({
+  fetchConnectorAvatar: (path: (uid: string) => string) => {
+    mocks.avatarPaths.push(path("viewer"))
+    return Promise.resolve({ ok: new Blob(["photo"], { type: "image/png" }) })
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -164,6 +172,7 @@ beforeEach(() => {
   mocks.counts = () => null
   mocks.scopedCalls = []
   mocks.scopedRows = {}
+  mocks.avatarPaths = []
   mocks.rows = () => [
     session("pinned", { pinned: true }),
     session("recent"),
@@ -280,6 +289,74 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("region", { name: "Connected conversations" })
     ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+  })
+  it("shows Telegram DM and group photos only after expanding their app", async () => {
+    const nativeUrl = URL
+    const createObjectURL = vi
+      .fn()
+      .mockReturnValueOnce("blob:telegram-dm")
+      .mockReturnValueOnce("blob:telegram-group")
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal(
+      "URL",
+      class extends nativeUrl {
+        static createObjectURL = createObjectURL
+        static revokeObjectURL = revokeObjectURL
+      }
+    )
+    try {
+      mocks.rows = () => [
+        session("telegram-dm", {
+          title: "Alex",
+          type: "external",
+          metadata: {
+            provider: "telegram",
+            threadId: "user:42",
+          },
+        }),
+        session("telegram-group", {
+          title: "Project group",
+          type: "external",
+          metadata: {
+            provider: "telegram",
+            threadId: "chat:84",
+          },
+        }),
+      ]
+      render(() => <V2StudioSidebar />)
+      expect(mocks.avatarPaths).toEqual([])
+
+      const telegram = screen.getByRole("region", { name: "Telegram" })
+      await fireEvent.click(
+        within(telegram).getByRole("button", { name: "Expand Telegram chats" })
+      )
+      await waitFor(() =>
+        expect(mocks.avatarPaths).toEqual([
+          "/api/v5/users/viewer/connectors/telegram/avatars/user:42",
+          "/api/v5/users/viewer/connectors/telegram/avatars/chat:84",
+        ])
+      )
+      expect(
+        within(telegram)
+          .getByRole("button", { name: "Alex on telegram" })
+          .querySelector("img")
+      ).toHaveAttribute("src", "blob:telegram-dm")
+      expect(
+        within(telegram)
+          .getByRole("button", { name: "Project group on telegram" })
+          .querySelector("img")
+      ).toHaveAttribute("src", "blob:telegram-group")
+
+      await fireEvent.click(
+        within(telegram).getByRole("button", {
+          name: "Collapse Telegram chats",
+        })
+      )
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-dm")
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-group")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it("loads chats for apps beyond the recent page when they are expanded", async () => {
     mocks.rows = () => [session("recent")]
