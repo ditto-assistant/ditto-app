@@ -518,24 +518,24 @@ describe("Studio sidebar live navigation", () => {
       ],
     })
 
-    expect(
-      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
-        "button",
-        { name: "Expand Ditto chats" }
-      )
-    ).toHaveTextContent("67")
-    expect(
-      within(screen.getByRole("region", { name: "Slack" })).getByRole(
-        "button",
-        { name: "Expand Slack chats" }
-      )
-    ).toHaveTextContent("14")
-    expect(
-      within(screen.getByRole("region", { name: "Google Messages" })).getByRole(
-        "button",
-        { name: "Expand Google Messages chats" }
-      )
-    ).toHaveTextContent("2")
+    const dittoToggle = within(
+      screen.getByRole("region", { name: "Ditto" })
+    ).getByRole("button", { name: "Expand Ditto chats" })
+    const slackToggle = within(
+      screen.getByRole("region", { name: "Slack" })
+    ).getByRole("button", { name: "Expand Slack chats" })
+    const messagesToggle = within(
+      screen.getByRole("region", { name: "Google Messages" })
+    ).getByRole("button", { name: "Expand Google Messages chats" })
+    expect(dittoToggle).not.toHaveTextContent("67")
+    expect(slackToggle).not.toHaveTextContent("14")
+    expect(messagesToggle).not.toHaveTextContent("2")
+    for (const toggle of [dittoToggle, slackToggle, messagesToggle]) {
+      expect(toggle.querySelector(".v2-studio-group-title")).toBeVisible()
+      expect(
+        toggle.querySelector('.v2-icon[data-v2-icon="down"]')
+      ).toBeVisible()
+    }
     expect(screen.queryByRole("region", { name: "Inference" })).toBeNull()
 
     await fireEvent.click(
