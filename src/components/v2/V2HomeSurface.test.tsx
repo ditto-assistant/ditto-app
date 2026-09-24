@@ -22,16 +22,19 @@ const welcomeMocks = vi.hoisted(() => ({
   pending: false,
   suggestions: [
     {
-      label: "Move a project forward",
-      prompt: "Help me make progress on launch planning.",
+      label: "Prioritize a project decision",
+      prompt:
+        "Compare options for launch planning and recommend the best next decision.",
     },
     {
-      label: "Plan a learning step",
-      prompt: "Help me plan the next step for language learning.",
+      label: "Make a focused learning plan",
+      prompt:
+        "Turn language learning into a three-action plan and flag the likeliest blocker.",
     },
     {
-      label: "Explore a team angle",
-      prompt: "Help me explore team workflows.",
+      label: "Unblock a team priority",
+      prompt:
+        "Review team workflows for gaps and risks, then suggest one specific improvement.",
     },
   ],
 }))
@@ -219,10 +222,10 @@ it("prepares a starter without submitting or replacing an existing draft", async
   composeMocks.draft = ""
   render(() => <V2ThreadEmptyState />)
   await fireEvent.click(
-    screen.getByRole("button", { name: "Move a project forward" })
+    screen.getByRole("button", { name: "Prioritize a project decision" })
   )
   expect(composeMocks.setMessage).toHaveBeenCalledWith(
-    "Help me make progress on launch planning."
+    "Compare options for launch planning and recommend the best next decision."
   )
   expect(composeMocks.focusMainInput).toHaveBeenCalled()
 })
@@ -234,13 +237,13 @@ it("renders exactly three personalized suggestions in the narrow mobile home", (
   const suggestions = screen.getByRole("group", { name: "Start with a prompt" })
   expect(suggestions.querySelectorAll("button")).toHaveLength(3)
   expect(
-    screen.getByRole("button", { name: "Move a project forward" })
+    screen.getByRole("button", { name: "Prioritize a project decision" })
   ).toBeVisible()
   expect(
-    screen.getByRole("button", { name: "Plan a learning step" })
+    screen.getByRole("button", { name: "Make a focused learning plan" })
   ).toBeVisible()
   expect(
-    screen.getByRole("button", { name: "Explore a team angle" })
+    screen.getByRole("button", { name: "Unblock a team priority" })
   ).toBeVisible()
 })
 
@@ -249,9 +252,11 @@ it("shows deterministic safe suggestions while personalization loads", () => {
   render(() => <V2ThreadEmptyState />)
 
   expect(
-    screen.getByRole("button", { name: "Plan my next step" })
+    screen.getByRole("button", { name: "Make a clear decision" })
   ).toBeVisible()
   expect(
-    screen.queryByRole("button", { name: "Move a project forward" })
+    screen.queryByRole("button", {
+      name: "Prioritize a project decision",
+    })
   ).not.toBeInTheDocument()
 })

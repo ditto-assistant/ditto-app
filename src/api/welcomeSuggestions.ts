@@ -13,16 +13,18 @@ export type WelcomeSuggestion = z.infer<typeof WelcomeSuggestionSchema>
 
 export const WELCOME_SUGGESTION_FALLBACKS: readonly WelcomeSuggestion[] = [
   {
-    label: "Plan my next step",
-    prompt: "Help me choose one meaningful next step and make a short plan.",
-  },
-  {
-    label: "Turn ideas into action",
-    prompt: "Help me turn what's on my mind into a clear, actionable outline.",
-  },
-  {
-    label: "Explore a useful idea",
+    label: "Make a clear decision",
     prompt:
-      "Ask me a few focused questions, then help me develop the most useful idea.",
+      "Help me compare my options, surface the tradeoffs, and recommend the best next decision.",
+  },
+  {
+    label: "Build a short action plan",
+    prompt:
+      "Help me choose one priority and turn it into three concrete next actions.",
+  },
+  {
+    label: "Pressure-test my thinking",
+    prompt:
+      "Review what I am working through for gaps and risks, then suggest one useful improvement.",
   },
 ]

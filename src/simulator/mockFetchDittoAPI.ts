@@ -5901,18 +5901,19 @@ const handleSimulatorRequest = (
       body: {
         suggestions: [
           {
-            label: "Move a project forward",
-            prompt: "Help me make meaningful progress on product planning.",
+            label: "Prioritize a project decision",
+            prompt:
+              "Compare options for product planning and recommend the best next decision.",
           },
           {
-            label: "Plan a learning step",
+            label: "Make a focused learning plan",
             prompt:
-              "Help me choose the next step for language learning and turn it into a short plan.",
+              "Turn language learning into a three-action plan and flag the likeliest blocker.",
           },
           {
-            label: "Explore a team angle",
+            label: "Unblock a team priority",
             prompt:
-              "Help me explore team workflows and identify what matters most.",
+              "Review team workflows for gaps and risks, then suggest one specific improvement.",
           },
         ],
       },
