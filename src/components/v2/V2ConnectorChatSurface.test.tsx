@@ -1605,6 +1605,92 @@ describe("V2ConnectorChatSurface message actions", () => {
     }
   )
 
+  it.each([
+    ["slack", "channel", undefined, "channel"],
+    ["telegram", "group", undefined, "channel"],
+    ["telegram", "supergroup", undefined, "channel"],
+    ["discord", "group-dm", undefined, "channel"],
+    ["custom", " CHANNEL ", undefined, "channel"],
+    ["slack", "dm", "channel", "bubble"],
+    ["telegram", undefined, "group", "channel"],
+    ["slack", undefined, undefined, "bubble"],
+    ["custom", "unknown", undefined, "bubble"],
+  ])(
+    "uses declared conversation kind for %s (%s / %s)",
+    (provider, connectorThreadKind, threadKind, layout) => {
+      mocks.messages = [theirMessage]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            metadata: { provider, connectorThreadKind, threadKind },
+          })}
+        />
+      ))
+      expect(screen.getByTestId("v2-connector-chat")).toHaveAttribute(
+        "data-conversation-layout",
+        layout
+      )
+      expect(
+        document.querySelector(".v2-connector-author-line time") !== null
+      ).toBe(layout === "channel")
+    }
+  )
+
+  it("groups channel authors and times without replacing rows or losing reply actions", () => {
+    mocks.connection = { ...mocks.connection, provider: "slack" }
+    mocks.messages = [
+      theirMessage,
+      {
+        ...theirMessage,
+        id: "m-continuation",
+        messageId: "502",
+        text: "Anyone?",
+      },
+      myMessage,
+    ]
+    const initial = session({
+      metadata: { provider: "slack", threadKind: "channel" },
+    })
+    const [current, setCurrent] = createSignal(initial)
+    const { container } = render(() => (
+      <V2ConnectorChatSurface session={current()} />
+    ))
+    const rows = [...container.querySelectorAll(".connector-message")]
+    expect(rows).toHaveLength(3)
+    expect(
+      rows[0].querySelector(".v2-connector-author-line")?.textContent
+    ).toContain("Maya Chen")
+    expect(
+      rows[0].querySelector(".v2-connector-author-line time")
+    ).toHaveAttribute("datetime", theirMessage.sentAt)
+    expect(rows[1].querySelector(".v2-connector-author-line")).toBeNull()
+    expect(rows[1].querySelector("time")).toBeNull()
+    expect(
+      rows[2].querySelector(".v2-connector-author-line")?.textContent
+    ).toContain("You")
+    expect(rows[2].querySelector(".connector-avatar")).not.toBeNull()
+    fireEvent.click(rows[1].querySelector('[data-testid="action-reply"]')!)
+    type("My reply")
+    expect(field()).toHaveFocus()
+
+    setCurrent({
+      ...initial,
+      metadata: { provider: "slack", threadKind: "dm" },
+    })
+    container.querySelectorAll(".connector-message").forEach((row, index) => {
+      expect(row).toBe(rows[index])
+    })
+    expect(rows[0].querySelector("time")).toBeNull()
+    expect(rows[1].querySelector("time")).not.toBeNull()
+    expect(rows[2].querySelector(".connector-avatar")).toBeNull()
+    expect(field()).toHaveFocus()
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "My reply",
+      expect.objectContaining({ replyToMessageId: "502" })
+    )
+  })
+
   it("opens message actions at a right-click and replies to the selected provider message", async () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)

@@ -1,13 +1,12 @@
 /**
- * Native 1:1 connector chat view.
+ * Native connector conversation view.
  *
  * Renders a connector-backed external thread (Telegram / Slack / Discord) as
  * one continuous chronological stream of per-message rows — not the legacy
- * per-batch cards — with a platform-styled composer at the bottom. The bubble
- * rendering reuses the ConnectorTranscript primitives (the stream container
- * carries `connector-transcript` + data-platform, so the pill/tail, bordered
- * cards, and AAA accent palette all apply unchanged); V2ConnectorChat.css adds
- * the surface chrome, day separators, timestamps, Discord variant, composer.
+ * per-batch cards — with a provider composer at the bottom. Declared channels
+ * and groups use author-led rows; DMs and unknown conversation kinds retain
+ * the soft ConnectorTranscript bubbles. Sender grouping, actions and scroll
+ * preservation are shared between the two presentations.
  *
  * Scroll is deliberately self-contained (this is NOT ChatFeed): pinned to
  * bottom while the reader is at the bottom, position preserved when older
@@ -1443,6 +1442,7 @@ const MessageActions: Component<{
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
   platform: ConnectorPlatform
+  compact: boolean
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
@@ -1450,6 +1450,13 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const authorName = () =>
+    item().message.isFromSelf ? t(msg("You")) : senderName()
+  const showAuthor = () =>
+    !item().continuation &&
+    (props.compact
+      ? !!authorName()
+      : !!senderName() && !item().message.isFromSelf)
   const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
   const [lowResolutionAvatarUrl, setLowResolutionAvatarUrl] = createSignal<
     string | null
@@ -1978,19 +1985,15 @@ const PlatformMessageRow: Component<{
       }}
       data-message-id={item().message.messageId}
     >
-      <Show
-        when={
-          senderName() && !item().continuation && !item().message.isFromSelf
-        }
-      >
+      <Show when={showAuthor()}>
         <div
           class="connector-avatar"
-          data-accent={speakerAccent(senderName())}
+          data-accent={speakerAccent(authorName())}
           aria-hidden="true"
         >
           <Show
             when={avatarUrl() && avatarUrl() !== lowResolutionAvatarUrl()}
-            fallback={speakerInitials(senderName())}
+            fallback={speakerInitials(authorName())}
           >
             <img
               class="connector-avatar-photo"
@@ -2016,17 +2019,20 @@ const PlatformMessageRow: Component<{
         </div>
       </Show>
       <div class="connector-bubble-column">
-        <Show
-          when={
-            senderName() && !item().continuation && !item().message.isFromSelf
-          }
-        >
-          <span
-            class="connector-speaker"
-            data-accent={speakerAccent(senderName())}
-          >
-            {senderName()}
-          </span>
+        <Show when={showAuthor()}>
+          <div class="v2-connector-author-line">
+            <span
+              class="connector-speaker"
+              data-accent={speakerAccent(authorName())}
+            >
+              {authorName()}
+            </span>
+            <Show when={props.compact}>
+              <time class="v2-connector-time" datetime={item().message.sentAt}>
+                {connectorTimeLabel(item().sentAt)}
+              </time>
+            </Show>
+          </div>
         </Show>
         <Show when={item().message.replyToMessageId}>
           <ReplyQuote
@@ -2103,7 +2109,7 @@ const PlatformMessageRow: Component<{
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
         </Show>
-        <Show when={item().endOfRun}>
+        <Show when={item().endOfRun && (!props.compact || !authorName())}>
           <time
             class="v2-connector-time"
             classList={{ "is-own": item().message.isFromSelf }}
@@ -2141,6 +2147,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
+  const compactConversation = () => {
+    const metadata = props.session.metadata
+    const kind = (
+      metadata?.connectorThreadKind?.trim() ||
+      metadata?.threadKind?.trim() ||
+      ""
+    ).toLowerCase()
+    // Only declared multi-person kinds use channel rows. Provider identity
+    // cannot distinguish a channel from a DM; unknown kinds keep bubbles.
+    return ["group", "supergroup", "channel", "group-dm"].includes(kind)
+  }
   const chatLabel = () =>
     withConnectorTitleQualifier(
       props.session.metadata?.chat || props.session.title,
@@ -3432,6 +3449,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       class="v2-connector-chat"
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="v2-connector-chat"
+      data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
       <div
         ref={setScrollRef}
@@ -3552,6 +3570,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                       <PlatformMessageRow
                         item={item()}
                         platform={platform()}
+                        compact={compactConversation()}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId
