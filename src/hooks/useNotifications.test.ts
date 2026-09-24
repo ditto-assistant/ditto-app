@@ -8,7 +8,8 @@ import {
   resetForegroundNotificationsForTest,
   setNativeNotificationAppActive,
 } from "@/lib/foregroundNotifications"
-import { handleNotificationEvent } from "./useNotifications"
+import { fileNotifications, handleNotificationEvent } from "./useNotifications"
+import { setVisibleNotificationThread } from "@/lib/notificationPresence"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), {
@@ -31,11 +32,20 @@ vi.mock("@/lib/queryClient", () => ({
   },
 }))
 
+const notificationsApi = vi.hoisted(() => ({ markNotificationRead: vi.fn() }))
+
+vi.mock("@/api/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/notifications")>()),
+  markNotificationRead: notificationsApi.markNotificationRead,
+}))
+
 beforeEach(() => {
   vi.clearAllMocks()
+  notificationsApi.markNotificationRead.mockResolvedValue({})
   resetActivityIslandNotificationsForTests()
   resetForegroundNotificationsForTest()
   setNativeNotificationAppActive(true)
+  setVisibleNotificationThread("", "")
 })
 
 describe("friend request notifications", () => {
@@ -109,5 +119,108 @@ describe("workflow notifications", () => {
         duration: 15_000,
       })
     )
+  })
+})
+
+function turnCompleted(id: string, sessionId: string) {
+  return {
+    data: {
+      notificationId: id,
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "summarize this thread",
+      agentId: sessionId,
+    },
+  } as ChatSocketEvent
+}
+
+function stored(id: string) {
+  return fileNotifications().find((n) => n.notificationId === id)
+}
+
+describe("turn-completed notifications", () => {
+  it("keeps a completion unread when its graph comes from the socket envelope", () => {
+    setVisibleNotificationThread("", "session-a")
+    handleNotificationEvent({
+      ...turnCompleted("turn-other-envelope-graph", "session-a"),
+      graphID: "company-graph",
+    })
+    expect(stored("turn-other-envelope-graph")?.kgId).toBe("company-graph")
+    expect(stored("turn-other-envelope-graph")?.read).toBe(false)
+    expect(notificationsApi.markNotificationRead).not.toHaveBeenCalled()
+  })
+
+  it("does not surface a completion for the chat the user is watching", () => {
+    setVisibleNotificationThread("", "session-a")
+    handleNotificationEvent(
+      turnCompleted("turn-active", "session-a"),
+      "session-a"
+    )
+
+    expect(toast).not.toHaveBeenCalled()
+    expect(activityIslandNotifications()).toHaveLength(0)
+    // Kept in the inbox for history, but already read.
+    expect(stored("turn-active")?.read).toBe(true)
+    // The server counted it unread when it wrote the row, so tell it.
+    expect(notificationsApi.markNotificationRead).toHaveBeenCalledWith(
+      "turn-active"
+    )
+  })
+
+  it("still notifies when the completion belongs to another chat", () => {
+    setVisibleNotificationThread("", "session-a")
+    handleNotificationEvent(
+      turnCompleted("turn-other", "session-b"),
+      "session-a"
+    )
+
+    // V2 owns completion badges; the legacy Files badge must stay unchanged.
+    expect(stored("turn-other")?.read).toBe(false)
+    expect(notificationsApi.markNotificationRead).not.toHaveBeenCalled()
+  })
+
+  it("still notifies for the active chat when the tab is hidden", () => {
+    setVisibleNotificationThread("", "session-a")
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      handleNotificationEvent(
+        turnCompleted("turn-hidden", "session-a"),
+        "session-a"
+      )
+    } finally {
+      visibility.mockRestore()
+    }
+
+    // V2 owns completion badges; the legacy Files badge must stay unchanged.
+    expect(stored("turn-hidden")?.read).toBe(false)
+  })
+
+  it("notifies when no active session is known", () => {
+    handleNotificationEvent(turnCompleted("turn-no-session", "session-a"))
+
+    // V2 owns completion badges; the legacy Files badge must stay unchanged.
+    expect(stored("turn-no-session")?.read).toBe(false)
+  })
+
+  it("does not suppress a file share for the active chat", () => {
+    handleNotificationEvent(
+      {
+        data: {
+          notificationId: "file-active",
+          type: "file_shared",
+          title: "budget.csv",
+          actorName: "Ada",
+          agentId: "session-a",
+          artifactId: "artifact-1",
+        },
+      } as ChatSocketEvent,
+      "session-a"
+    )
+
+    // V2 owns completion badges; the legacy Files badge must stay unchanged.
+    expect(stored("file-active")?.read).toBe(false)
+    expect(activityIslandNotifications()).toHaveLength(1)
   })
 })

@@ -22,7 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
 import { ArrowLeft, ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
-import { NotificationSchema } from "@/api/notifications"
+import { notificationEventData, NotificationSchema } from "@/api/notifications"
 import {
   cancelChatMessageREST,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
@@ -181,9 +181,9 @@ import {
   ingestV2SocketNotification,
   removeV2Notification,
   setV2NotificationScope,
-  setV2VisibleThread,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
+import { useChatNotificationPresence } from "@/lib/notificationPresence"
 import {
   refreshNotificationInbox,
   useNotificationInbox,
@@ -561,7 +561,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // written) can't resolve without it and wipe it back out.
       if (event.type === "notification") {
         refreshNotificationInbox()
-        const parsed = NotificationSchema.safeParse(event.data)
+        const parsed = NotificationSchema.safeParse(
+          notificationEventData(event)
+        )
         if (
           parsed.success &&
           parsed.data.type !== "file_shared" &&
@@ -570,6 +572,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           presentForegroundNotification({
             id: parsed.data.notificationId,
             kind: parsed.data.kind || parsed.data.type,
+            graphId: parsed.data.kgId,
+            sessionId: parsed.data.agentId,
             title: parsed.data.title || "Ditto update",
             body: parsed.data.body || "Something changed.",
             severity: parsed.data.severity,
@@ -591,28 +595,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // reply that lands on the thread you are reading arrives already-read
   // instead of lighting the bell. Anything but an open conversation clears it,
   // so a reply that finishes while you are in Files or Settings still counts.
-  createEffect(() => {
-    // TWO conditions, both load-bearing:
-    //
-    // 1. `activeAgentID()`, not `activeThreadId() ?? ""`. The main
-    //    conversation has a null threadId but the server stamps its turns
-    //    with session id "main", so the raw accessor produced the visible key
-    //    ":" against a notification keyed ":main" — suppression silently
-    //    failed on the DEFAULT conversation, the most common case of all.
-    //    `activeAgentID` already normalizes null → MAIN_SESSION_ID.
-    //
-    // 2. The notifications surface (`v2CardSurfaceView() === "cards"`) covers
-    //    the transcript and renders it inert + aria-hidden. mainSurface() is
-    //    still "chat" there, but the user is demonstrably not reading the
-    //    thread, so a completion must stay unread rather than being silently
-    //    consumed by the screen that is hiding it.
-    const onAConversation =
-      mainSurface() === "chat" && v2CardSurfaceView() !== "cards"
-    setV2VisibleThread(
-      onAConversation ? (activeKgID() ?? "") : "",
-      onAConversation ? activeAgentID() : ""
-    )
-  })
+  useChatNotificationPresence(() => ({
+    // undefined means the selected graph is still resolving, not Personal Main.
+    graphId: activeKgID(),
+    // null threadId is the default conversation, whose server id is "main".
+    sessionId: activeAgentID(),
+    surface: mainSurface(),
+    cardsOpen: v2CardSurfaceView() === "cards",
+    // Connector transcripts (and their loading skeleton) hide Ditto replies.
+    // Only private mode on a resolved connector actually displays those rows.
+    transcriptVisible:
+      !connectorChatSession() ||
+      (connectorDecision() === "native" && !!connectorDittoSession()),
+  }))
 
   const returnToRegularConversation = (): void => {
     const target = showV2Chat()

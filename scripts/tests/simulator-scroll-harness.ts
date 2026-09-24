@@ -1552,6 +1552,83 @@ async function main() {
         run: () => runNavigationSpaceHierarchy(page, viewport.id),
       },
       {
+        id: "visible-chat-completion-stays-quiet",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const emit = async (
+            id: string,
+            sessionId: string,
+            kind = "turn_completed",
+            envelopeGraph?: string
+          ) => {
+            const emitted = await page.evaluate(
+              ({ id, sessionId, kind, envelopeGraph }) =>
+                window.__dittoSimulator!.emitChatFrame({
+                  type: "notification",
+                  topic: "user:simulator-user",
+                  eventID: id,
+                  graphID: envelopeGraph,
+                  data: {
+                    notificationId: id,
+                    type: kind,
+                    kind,
+                    ...(envelopeGraph === undefined ? { kgId: "" } : {}),
+                    agentId: sessionId,
+                    title: id,
+                    body: "QA completion",
+                    createdAt: new Date().toISOString(),
+                  },
+                }),
+              { id, sessionId, kind, envelopeGraph }
+            )
+            if (!emitted) throw new Error("Notification socket was not ready")
+          }
+          await emit("qa-visible-completion", "sim-history-long")
+          // A positive control on the same transport establishes delivery before
+          // checking the absent alert; do not pass on an unconnected socket.
+          await emit("qa-other-completion", "unattended-thread")
+          await emit(
+            "qa-other-graph-completion",
+            "sim-history-long",
+            "turn_completed",
+            "company-graph"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-graph-completion" })
+            .waitFor()
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-completion" })
+            .waitFor()
+          if (
+            await page
+              .locator("[data-sonner-toast]")
+              .filter({ hasText: "qa-visible-completion" })
+              .count()
+          ) {
+            throw new Error("Visible chat completion raised a toast")
+          }
+          await emit(
+            "qa-background-task",
+            "sim-history-long",
+            "agent_job_completed"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-background-task" })
+            .waitFor()
+          assertAnchorPreserved(before, await readScroll(page))
+          return {
+            visibleChatQuiet: true,
+            otherChatNotifies: true,
+            otherGraphNotifies: true,
+            backgroundTaskNotifies: true,
+            anchorPreserved: true,
+          }
+        },
+      },
+      {
         id: "v2-android-keyboard-keeps-composer-visible",
         android: true,
         run: async () => {
@@ -1721,6 +1798,12 @@ async function main() {
       {
         id: "v2-contact-detail-linked-agents-layout",
         run: async () => {
+          // Exercise measurement during a slow sidebar close: the detail is
+          // visible before its ancestor stage has finished scaling back to 1.
+          await page.addStyleTag({
+            content:
+              ".v2-shell-stage { transition-duration: 1500ms !important; }",
+          })
           await page.evaluate(() => {
             const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
               (id, index) => ({
@@ -1782,6 +1865,21 @@ async function main() {
             await detail
               .getByRole("tablist", { name: `${name} resources`, exact: true })
               .waitFor()
+            // Visibility alone permits a 44px control to measure below 44px
+            // while the mobile shell's closing transform is still running.
+            // Keep the actual size assertion strict and wait for settled layout.
+            await page.waitForFunction(
+              () =>
+                !document
+                  .querySelector(".v2-shell-stage")
+                  ?.getAnimations()
+                  .some(
+                    (animation) =>
+                      animation.playState === "running" || animation.pending
+                  ),
+              undefined,
+              { timeout: 15_000 }
+            )
             const geometry = await detail.evaluate((element) => {
               const tabs = element.querySelector<HTMLElement>(
                 ".v2-chat-contact-tabs"

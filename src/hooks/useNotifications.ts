@@ -4,6 +4,7 @@ import {
   type FileNotification,
   markAllRead,
   markNotificationRead,
+  notificationEventData,
   NotificationSchema,
   UnreadCountSchema,
 } from "@/api/notifications"
@@ -11,6 +12,7 @@ import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles, requestFriends } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { presentForegroundNotification } from "@/lib/foregroundNotifications"
+import { isViewedTurnCompletion } from "@/lib/notificationPresence"
 import { queryClient } from "@/lib/queryClient"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -120,12 +122,66 @@ export async function markAllFileNotificationsRead() {
 }
 
 /**
+ * Server notification kind for "a queued turn finished". Unlike a file share,
+ * this one is a COME-BACK-TO-THIS reminder, so it is only worth surfacing when
+ * the user isn't already looking at the conversation it belongs to.
+ */
+const TURN_COMPLETED = "turn_completed"
+
+/**
+ * Is the user currently watching the thread this notification is about?
+ *
+ * The backend deliberately does NOT answer this (see
+ * `notifyAgentChatTurnFinished` in the backend's agent_chat_queue_worker.go):
+ * its subscriber registry is per-replica, so a server-side presence check would
+ * be wrong, and wrong inconsistently. It always writes the durable row and
+ * leaves the presence call to the client, which is the only side that knows
+ * which thread is on screen.
+ *
+ * `agentId` on the payload is the notification's session id (backend
+ * `AgentID: msg.SessionID`). The shared presence scope also checks the graph,
+ * visible surface, document visibility and Capacitor foreground state. A
+ * selected session alone is insufficient while Files/Settings covers it.
+ */
+function isWatchingNotifiedThread(
+  notification: FileNotification,
+  activeSessionId: string | null | undefined
+) {
+  if (activeSessionId && notification.agentId !== activeSessionId) return false
+  return isViewedTurnCompletion(
+    notification.kind || notification.type,
+    notification.kgId,
+    notification.agentId
+  )
+}
+
+/**
+ * Insert a notification into the store, skipping redelivered frames.
+ *
+ * The `user:<uid>` topic replays frames on reconnect/resync, so the same
+ * notification can arrive more than once. Solid runs the updater synchronously,
+ * so `isNew` is settled by the time we return it.
+ */
+function storeNotification(notification: FileNotification, read: boolean) {
+  let isNew = false
+  setFileNotifications((prev) => {
+    if (prev.some((n) => n.notificationId === notification.notificationId)) {
+      return prev
+    }
+    isNew = true
+    return [{ ...notification, read }, ...prev]
+  })
+  return isNew
+}
+
+/**
  * Publish one validated notification from either realtime or native push.
  * The notification id deduplicates a foreground FCM delivery against the same
  * websocket frame before the badge or visible alert is updated twice.
  */
 export function handleIncomingNotification(
-  notification: FileNotification
+  notification: FileNotification,
+  activeSessionId?: string | null
 ): boolean {
   // Workflow alerts are self-scoped operational notices, not shared files.
   // Toast them immediately but keep them out of the Files store/unread badge;
@@ -144,20 +200,15 @@ export function handleIncomingNotification(
     })
     return true
   }
-  // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
-  // same notification can be redelivered. Track whether THIS frame is new inside
-  // the store updater (Solid runs the updater synchronously, so `isNew` is set
-  // before we read it below). A replayed frame must NOT re-bump the count or
-  // re-fire a stale toast — only the list de-dupe should run.
-  let isNew = false
-  setFileNotifications((prev) => {
-    if (prev.some((n) => n.notificationId === notification.notificationId)) {
-      return prev
-    }
-    isNew = true
-    return [notification, ...prev]
-  })
-  if (!isNew) return false
+  const watching =
+    (notification.kind || notification.type) === TURN_COMPLETED &&
+    isWatchingNotifiedThread(notification, activeSessionId)
+  if (!storeNotification(notification, notification.read || watching))
+    return false
+  if (watching) {
+    void markFileNotificationRead(notification.notificationId)
+    return true
+  }
 
   if (notification.type === "file_shared") {
     bumpUnreadCount(1)
@@ -190,15 +241,18 @@ export function handleIncomingNotification(
   return true
 }
 
-export function handleNotificationEvent(event: ChatSocketEvent) {
-  const parsed = NotificationSchema.safeParse(event.data)
+export function handleNotificationEvent(
+  event: ChatSocketEvent,
+  activeSessionId?: string | null
+) {
+  const parsed = NotificationSchema.safeParse(notificationEventData(event))
   if (!parsed.success) {
     if (import.meta.env.DEV) {
       console.warn("[notifications] Dropped malformed notification", event.data)
     }
     return
   }
-  handleIncomingNotification(parsed.data)
+  handleIncomingNotification(parsed.data, activeSessionId)
 }
 
 /**
