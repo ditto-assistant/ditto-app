@@ -184,7 +184,7 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarAgents: () => mocks.agents,
     sidebarCounts: () => mocks.counts(),
     activeThreadId: () => "pinned",
-    isThreadUnread: (row: Session) => row.id === "connected",
+    isThreadUnread: (row: Session) => row.id === "connected" || !!row.unread,
     isPending: () => mocks.pending,
     isError: () => mocks.error,
     refetchThreads: mocks.refetchThreads,
@@ -353,6 +353,63 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("region", { name: "Connected conversations" })
     ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+  })
+  it("keeps Slack rows in message order when opening a chat refreshes its shell", async () => {
+    const channel = session("slack-channel", {
+      title: "#team",
+      type: "external",
+      metadata: { provider: "slack" },
+      updatedAt: "2026-09-21T12:00:00Z",
+      lastActivityAt: "2026-09-21T12:00:00Z",
+    })
+    const dm = session("slack-dm", {
+      title: "Coworker",
+      type: "external",
+      metadata: { provider: "slack" },
+      updatedAt: "2026-09-21T11:00:00Z",
+      lastActivityAt: "2026-09-21T11:00:00Z",
+      unread: true,
+    })
+    const [rows, setRows] = createSignal([channel, dm])
+    mocks.rows = rows
+    render(() => <V2StudioSidebar />)
+    const slack = screen.getByRole("region", { name: "Slack" })
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    )
+    const order = () =>
+      [...slack.querySelectorAll("[data-chat-thread-id]")].map((element) =>
+        element.getAttribute("data-chat-thread-id")
+      )
+    expect(order()).toEqual(["slack-channel", "slack-dm"])
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Coworker on slack, unread" })
+    )
+    expect(mocks.openThread).toHaveBeenCalledWith("slack-dm")
+
+    setRows([channel, { ...dm, unread: false }])
+    expect(
+      within(slack).getByRole("button", { name: "Coworker on slack" })
+    ).toBeVisible()
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "#team on slack" })
+    )
+
+    setRows([
+      { ...dm, unread: false, updatedAt: "2026-09-21T13:00:00Z" },
+      channel,
+    ])
+    expect(order()).toEqual(["slack-channel", "slack-dm"])
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Coworker on slack" })
+    )
+    expect(mocks.openThread).toHaveBeenLastCalledWith("slack-dm")
+    expect(
+      within(slack).queryByRole("button", { name: "Coworker on slack, unread" })
+    ).toBeNull()
+
+    setRows([{ ...dm, lastActivityAt: "2026-09-21T14:00:00Z" }, channel])
+    expect(order()).toEqual(["slack-dm", "slack-channel"])
   })
   it("shows Telegram DM and group photos only after expanding their app", async () => {
     const nativeUrl = URL
