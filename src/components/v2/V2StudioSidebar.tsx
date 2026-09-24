@@ -6,8 +6,17 @@ import { usePinnedFolders } from "./usePinnedFolders"
 import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
-import { createMemo, createSignal, For, Show, Suspense } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  Suspense,
+} from "solid-js"
 import { dedupeSessions } from "@/api/chatSidebar"
+import { fetchConnectorAvatar } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -226,6 +235,55 @@ function V2StudioAccount(props: { onNavigate?: () => void }) {
       </span>
       <V2Icon name="down" />
     </button>
+  )
+}
+
+function TelegramConversationAvatar(props: {
+  threadId: string | undefined
+  logoKey: string | undefined
+  enabled: boolean
+}) {
+  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
+  createEffect(() => {
+    const threadId = props.threadId
+    setAvatarUrl(null)
+    if (!props.enabled || !threadId || !/^(user|chat|channel):/.test(threadId))
+      return
+
+    let cancelled = false
+    let current: string | null = null
+    void fetchConnectorAvatar(
+      (uid: string) =>
+        `/api/v5/users/${uid}/connectors/telegram/avatars/${threadId}`
+    )
+      .then((result) => {
+        if (result.err || cancelled) return
+        current = URL.createObjectURL(result.ok)
+        setAvatarUrl(current)
+      })
+      .catch(() => {
+        // A missing or unavailable photo keeps the conversation's brand mark.
+      })
+    onCleanup(() => {
+      cancelled = true
+      if (current) URL.revokeObjectURL(current)
+    })
+  })
+  return (
+    <Show
+      when={avatarUrl()}
+      fallback={
+        <ConnectorLogo provider="telegram" logoKey={props.logoKey} size={17} />
+      }
+    >
+      <img
+        src={avatarUrl() ?? undefined}
+        alt=""
+        width={17}
+        height={17}
+        style={{ "border-radius": "50%", "object-fit": "cover", flex: "none" }}
+      />
+    </Show>
   )
 }
 
@@ -509,11 +567,26 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                       when={session().metadata?.provider}
                       fallback={<V2Icon name="chat" size={15} />}
                     >
-                      <ConnectorLogo
-                        provider={session().metadata?.provider}
-                        logoKey={session().metadata?.logoKey}
-                        size={17}
-                      />
+                      <Show
+                        when={
+                          normalizeChatSidebarProvider(
+                            session().metadata?.provider
+                          ) === "telegram"
+                        }
+                        fallback={
+                          <ConnectorLogo
+                            provider={session().metadata?.provider}
+                            logoKey={session().metadata?.logoKey}
+                            size={17}
+                          />
+                        }
+                      >
+                        <TelegramConversationAvatar
+                          threadId={session().metadata?.threadId}
+                          logoKey={session().metadata?.logoKey}
+                          enabled={!isCollapsed()}
+                        />
+                      </Show>
                     </Show>
                     <span>
                       <V2ThreadTitle
