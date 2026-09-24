@@ -5891,6 +5891,35 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/welcome-suggestions(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        suggestions: [
+          {
+            label: "Prioritize a project decision",
+            prompt:
+              "Compare options for product planning and recommend the best next decision.",
+          },
+          {
+            label: "Make a focused learning plan",
+            prompt:
+              "Turn language learning into a three-action plan and flag the likeliest blocker.",
+          },
+          {
+            label: "Unblock a team priority",
+            prompt:
+              "Review team workflows for gaps and risks, then suggest one specific improvement.",
+          },
+        ],
+      },
+    }
+  }
+
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {

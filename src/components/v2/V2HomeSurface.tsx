@@ -1,4 +1,5 @@
-import { createEffect, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, For, Show, untrack } from "solid-js"
+import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -12,6 +13,7 @@ import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
@@ -77,23 +79,13 @@ function V2NarrowChatHome() {
 export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   const auth = useAuth()
   const compose = useComposeContext()
-  const starters = [
-    {
-      label: "Think it through",
-      icon: "memory-dropdown" as const,
-      prompt: "Help me think through ",
-    },
-    {
-      label: "Make a first draft",
-      icon: "doc" as const,
-      prompt: "Help me draft ",
-    },
-    {
-      label: "Find an answer",
-      icon: "search" as const,
-      prompt: "Help me find out ",
-    },
-  ]
+  const welcomeSuggestions = useWelcomeSuggestions()
+  const starters = createMemo(() =>
+    welcomeSuggestions.isPending
+      ? WELCOME_SUGGESTION_FALLBACKS
+      : (welcomeSuggestions.data?.suggestions ?? WELCOME_SUGGESTION_FALLBACKS)
+  )
+  const starterIcons = ["memory-dropdown", "doc", "search"] as const
 
   // Skipping a setup card should never be a one-way door. An account that put
   // setup off gets it back here — the one screen it is guaranteed to return to.
@@ -115,9 +107,13 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
         <div class="v2-thread-zero-copy">
           <h2>{props.heading ?? "What can I help with?"}</h2>
           <Show when={!compose.message().trim()}>
-            <div class="v2-chat-starters" aria-label="Start with a prompt">
-              <For each={starters}>
-                {(starter) => (
+            <div
+              class="v2-chat-starters"
+              role="group"
+              aria-label="Start with a prompt"
+            >
+              <For each={starters()}>
+                {(starter, index) => (
                   <button
                     type="button"
                     onClick={() => {
@@ -127,7 +123,10 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
                       compose.focusMainInput()
                     }}
                   >
-                    <V2Icon name={starter.icon} size={16} />
+                    <V2Icon
+                      name={starterIcons[index()] ?? "memory-dropdown"}
+                      size={16}
+                    />
                     <span>{starter.label}</span>
                   </button>
                 )}

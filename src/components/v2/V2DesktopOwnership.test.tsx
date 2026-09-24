@@ -103,6 +103,13 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+// Welcome suggestion fetching is outside these shell ownership contracts.
+// Keep the home surface on its safe loading fallback without mounting the
+// application's query provider in this broad layout test suite.
+vi.mock("@/hooks/useWelcomeSuggestions", () => ({
+  useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: { balance: 2_500_000_000, firstName: "Alan" },

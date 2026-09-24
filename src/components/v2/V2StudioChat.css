@@ -252,6 +252,21 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
   background: var(--v2-raised);
   color: var(--v2-ink);
 }
+@media (max-width: 767px) {
+  .v2-chat-starters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    max-width: 360px;
+    margin-inline: auto;
+  }
+  .v2-chat-starters button {
+    justify-content: flex-start;
+    width: 100%;
+    text-align: left;
+    line-height: 1.3;
+  }
+}
 @media (max-width: 1279px) {
   .v2-chat-starters button {
     min-height: 44px;
