@@ -47,6 +47,15 @@ body.platform-android .v2-product-shell {
   height: calc(var(--vh, 1vh) * 100);
 }
 
+/* The fixed iOS shell is sized against the layout viewport, while the soft
+   keyboard only shrinks the visual viewport. Keep chat and composer together
+   inside the measured visible area when an input has keyboard focus. */
+body.platform-ios.ios-keyboard-open .v2-product-shell {
+  top: var(--ios-visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--ios-visual-viewport-height, 100dvh);
+}
+
 .v2-product-shell *,
 .v2-product-shell *::before,
 .v2-product-shell *::after,
