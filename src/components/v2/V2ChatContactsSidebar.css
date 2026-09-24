@@ -80,7 +80,6 @@
   background: transparent;
 }
 
-.v2-chat-contacts__icon-button:hover,
 .v2-chat-contacts__icon-button:active,
 .v2-chat-contacts__icon-button[data-expanded] {
   color: var(--v2-ink);
@@ -183,7 +182,7 @@
   background: transparent;
 }
 
-.v2-chat-contacts__search button:hover {
+.v2-chat-contacts__search button:active {
   color: var(--v2-ink);
   background: var(--v2-control-hover);
 }
@@ -207,7 +206,7 @@
   font-weight: 600;
 }
 
-.v2-chat-contacts__sentinel button:hover {
+.v2-chat-contacts__sentinel button:active {
   color: var(--v2-ink);
   background: var(--v2-control-hover);
 }
@@ -232,10 +231,45 @@
   text-align: left;
 }
 
-.v2-chat-contact-row:hover,
+.v2-chat-contact-row:active,
 .v2-chat-contact-row:focus-visible,
 .v2-chat-contact-row.is-active {
   background: var(--v2-control-hover);
+}
+
+/* Touch browsers may retain :hover after a long press/drag ends. Only real
+   hover-capable pointers get hover feedback; :active above/below handles a
+   held press, while .is-active and :focus-visible retain their own meaning. */
+@media (hover: hover) {
+  .v2-chat-contacts__icon-button:hover,
+  .v2-chat-contacts__search button:hover,
+  .v2-chat-contacts__sentinel button:hover,
+  .v2-chat-contact-tabs button:hover {
+    color: var(--v2-ink);
+    background: var(--v2-control-hover);
+  }
+
+  .v2-chat-contact-row:hover,
+  .v2-chat-contact-conversations
+    .v2-chat-conversation-row
+    > button:not(.v2-thread-row-menu):hover,
+  .v2-chat-contact-group__list
+    .v2-chat-conversation-row
+    > button:not(.v2-thread-row-menu):hover,
+  .v2-chat-contact-artifacts > button:hover,
+  .v2-chat-contact-group__toggle:hover,
+  .v2-chat-contact-linked-agents > button:hover {
+    background: var(--v2-control-hover);
+  }
+
+  .v2-chat-contact-group__new:hover {
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+  }
+
+  .v2-chat-contacts__first-chat button:hover {
+    opacity: 0.88;
+  }
 }
 
 .v2-chat-contact-row:focus-visible,
@@ -453,7 +487,7 @@
   font-size: 9px;
 }
 
-.v2-chat-contact-tabs button:hover,
+.v2-chat-contact-tabs button:active,
 .v2-chat-contact-tabs button.is-active {
   color: var(--v2-ink);
   background: var(--v2-control-hover);
@@ -489,11 +523,11 @@
 
 .v2-chat-contact-conversations
   .v2-chat-conversation-row
-  > button:not(.v2-thread-row-menu):hover,
+  > button:not(.v2-thread-row-menu):active,
 .v2-chat-contact-conversations
   .v2-chat-conversation-row
   > button:not(.v2-thread-row-menu).is-active,
-.v2-chat-contact-artifacts > button:hover {
+.v2-chat-contact-artifacts > button:active {
   background: var(--v2-control-hover);
 }
 
@@ -638,7 +672,7 @@
   cursor: pointer;
 }
 
-.v2-chat-contacts__first-chat button:hover {
+.v2-chat-contacts__first-chat button:active {
   opacity: 0.88;
 }
 
@@ -689,7 +723,7 @@
   height: 13px;
 }
 
-.v2-chat-contact-group__new:hover,
+.v2-chat-contact-group__new:active,
 .v2-chat-contact-group__new:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-ink);
@@ -725,7 +759,7 @@
   transform: rotate(90deg);
 }
 
-.v2-chat-contact-group__toggle:hover,
+.v2-chat-contact-group__toggle:active,
 .v2-chat-contact-group__toggle:focus-visible {
   background: var(--v2-control-hover);
 }
@@ -766,7 +800,7 @@
 
 .v2-chat-contact-group__list
   .v2-chat-conversation-row
-  > button:not(.v2-thread-row-menu):hover,
+  > button:not(.v2-thread-row-menu):active,
 .v2-chat-contact-group__list
   .v2-chat-conversation-row
   > button:not(.v2-thread-row-menu):focus-visible,
@@ -976,7 +1010,7 @@
   flex: 1;
 }
 
-.v2-chat-contact-linked-agents > button:hover {
+.v2-chat-contact-linked-agents > button:active {
   background: var(--v2-control-hover);
 }
 
@@ -1047,8 +1081,15 @@
 }
 .v2-chat-contact-detail.is-embedded
   .v2-chat-contact-profile__actions
-  button:hover {
+  button:active {
   background: var(--v2-control-hover);
+}
+@media (hover: hover) {
+  .v2-chat-contact-detail.is-embedded
+    .v2-chat-contact-profile__actions
+    button:hover {
+    background: var(--v2-control-hover);
+  }
 }
 .v2-chat-contact-detail.is-embedded .v2-chat-contact-tabs {
   grid-template-columns: repeat(3, minmax(0, 1fr));
