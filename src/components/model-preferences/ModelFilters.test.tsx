@@ -1,0 +1,117 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { FilterValues, ModelFilterOptions } from "@/hooks/useAllServices"
+import { ModelFilters } from "./ModelFilters"
+
+vi.mock("@/lib/haptics", () => ({
+  HapticPattern: { Light: 10 },
+  triggerHaptic: vi.fn(),
+}))
+vi.mock("@/lib/vendor-utils", () => ({
+  getModelIcon: () => null,
+}))
+
+afterEach(cleanup)
+
+const options: ModelFilterOptions = {
+  providers: [
+    { id: "meta", label: "Meta", count: 2 },
+    { id: "meta-llama", label: "meta-llama", count: 8 },
+  ],
+  capabilities: [
+    { id: "free", label: "Free", count: 2 },
+    { id: "image", label: "Image input", count: 4 },
+    { id: "audio", label: "Audio input", count: 3 },
+    { id: "zero_data_retention", label: "Zero data retention", count: 5 },
+    { id: "recommended", label: "Ditto picks", count: 2 },
+    { id: "reasoning", label: "Reasoning", count: 6 },
+    { id: "tools", label: "Tool calling", count: 4 },
+  ],
+  inputModalities: [
+    { id: "image", label: "Image", count: 4 },
+    { id: "audio", label: "Audio", count: 3 },
+  ],
+}
+
+function renderFilters(orientation: "vertical" | "horizontal") {
+  const [filters, setFilters] = createSignal<FilterValues>({
+    search: "",
+    speed: null,
+    pricing: null,
+    imageSupport: false,
+    audioSupport: false,
+    zdrOnly: false,
+    minContextLength: null,
+    inputModality: null,
+    releaseSort: "release_desc",
+    catalogProvider: "openrouter",
+    vendor: null,
+    modelFamily: null,
+    capability: null,
+  })
+  render(() => (
+    <ModelFilters
+      activeFilters={filters()}
+      setActiveFilters={setFilters}
+      filterType="prompt"
+      groupedModels={{}}
+      filterOptions={options}
+      orientation={orientation}
+    />
+  ))
+  return filters
+}
+
+describe("model filter controls", () => {
+  it("combines canonical constraints without duplicated capability controls", () => {
+    const filters = renderFilters("vertical")
+
+    fireEvent.click(screen.getByRole("button", { name: "Free" }))
+    fireEvent.click(screen.getByRole("button", { name: "Image, 4 models" }))
+    fireEvent.click(screen.getByRole("button", { name: "Zero data retention" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tool calling, 4 models" })
+    )
+
+    expect(filters()).toMatchObject({
+      pricing: "free",
+      inputModality: "image",
+      zdrOnly: true,
+      capability: "tools",
+      releaseSort: "release_desc",
+    })
+    expect(screen.getByRole("button", { name: "Free" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(
+      screen.queryByRole("button", {
+        name: /Image input|Audio input|Ditto picks/,
+      })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /Newest|Oldest/ })).toBeNull()
+  })
+
+  it("keeps mobile provider controls distinct and preserves their server-side values", () => {
+    const filters = renderFilters("horizontal")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show more model filters" })
+    )
+
+    const llama = screen.getByRole("button", { name: "Meta Llama, 8 models" })
+    fireEvent.click(llama)
+    expect(filters().vendor).toBe("meta-llama")
+    expect(llama).toHaveAttribute("aria-pressed", "true")
+
+    fireEvent.click(screen.getByRole("button", { name: "Meta, 2 models" }))
+    expect(filters().vendor).toBe("meta")
+    expect(llama).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.click(screen.getByRole("button", { name: "Meta, 2 models" }))
+    expect(filters().vendor).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Sort by newest|Sort by oldest/ })
+    ).toBeNull()
+  })
+})

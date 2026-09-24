@@ -164,17 +164,22 @@ describe("ModelFamilyRow", () => {
     )
   })
 
-  it("compares the displayed variant and permits removing it when comparison is full", () => {
+  it("compares any variant without selecting it and permits removing it when comparison is full", async () => {
     const selected = {
       ...model("GPT-5.6 Luna", 1, 6),
       contextLength: 128000,
       attachableImageCount: 2,
     }
-    const [compared, setCompared] = createSignal(false)
+    const [compared, setCompared] = createSignal<string[]>([])
     const [full, setFull] = createSignal(true)
     const compare = vi.fn((value: LLMModel) =>
-      setCompared(value.name === selected.name)
+      setCompared((items) =>
+        items.includes(value.name)
+          ? items.filter((name) => name !== value.name)
+          : [...items, value.name]
+      )
     )
+    const onSelectPill = vi.fn()
     const details = vi.fn()
     const { container } = render(() => (
       <ModelFamilyRow
@@ -182,19 +187,47 @@ describe("ModelFamilyRow", () => {
         family={groupIntoFamilies([selected, model("GPT-5.6 Sol", 3, 18)])[0]}
         currentModelName={selected.name}
         onToggleCompare={compare}
-        isCompared={compared}
+        isCompared={(value) => compared().includes(value.name)}
         comparisonFull={full()}
         onShowDetails={details}
+        onSelectPill={onSelectPill}
       />
     ))
-    const button = screen.getByRole("button", { name: "Compare GPT-5.6 Luna" })
-    expect(button).toBeDisabled()
+    const button = screen.getByRole("button", {
+      name: "Compare variants of GPT-5.6",
+    })
+    const openMenu = () => {
+      if (button.getAttribute("aria-expanded") === "true") return
+      fireEvent.pointerDown(button, { button: 0, pointerType: "mouse" })
+      fireEvent.pointerUp(button, { button: 0, pointerType: "mouse" })
+      fireEvent.click(button)
+    }
+    const choose = (name: string) => {
+      const item = screen.getByRole("menuitem", { name })
+      fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+      fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+      fireEvent.click(item)
+    }
+    openMenu()
+    expect(
+      screen.getByRole("menuitem", { name: "GPT-5.6 Sol" })
+    ).toHaveAttribute("data-disabled")
+    fireEvent.keyDown(button, { key: "Escape" })
     setFull(false)
-    fireEvent.click(button)
-    expect(compare).toHaveBeenCalledWith(selected)
+    openMenu()
+    choose("GPT-5.6 Sol")
+    expect(compare).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "GPT-5.6 Sol" })
+    )
+    expect(onSelectPill).not.toHaveBeenCalled()
     setFull(true)
-    expect(button).toBeEnabled()
-    expect(button).toHaveAttribute("aria-pressed", "true")
+    openMenu()
+    expect(
+      screen.getByRole("menuitem", { name: "GPT-5.6 Luna" })
+    ).toHaveAttribute("data-disabled")
+    choose("GPT-5.6 Sol")
+    expect(compared()).toEqual([])
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     const info = screen.getByRole("button", {
       name: "View details for GPT-5.6 Luna",
     })

@@ -147,9 +147,10 @@ describe("FamilyCard", () => {
     )
     expect(handlers.onSelectModel).toHaveBeenLastCalledWith(pro.name)
     setCurrent(pro.name)
-    expect(screen.getByText("openai").parentElement).toHaveTextContent(
-      "openaiLuna Pro"
-    )
+    expect(
+      screen.getAllByText("OpenAI").find((node) => node.tagName === "SPAN")
+        ?.parentElement
+    ).toHaveTextContent("OpenAILuna Pro")
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Terra Pro" }))
     expect(handlers.onSelectModel).toHaveBeenLastCalledWith(terraPro.name)
     expect(
