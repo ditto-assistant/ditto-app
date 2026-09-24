@@ -275,6 +275,52 @@
 .v2-studio-app-group-toggle .v2-icon.is-collapsed {
   transform: rotate(-90deg);
 }
+.v2-studio-agents {
+  padding-left: 8px;
+}
+.v2-studio-agent-group {
+  min-width: 0;
+}
+.v2-studio-agent-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.v2-studio-agent-toggle:hover,
+.v2-studio-agent-toggle:focus-visible {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-agent-toggle .v2-icon {
+  flex: none;
+  transition: transform 140ms ease;
+}
+.v2-studio-agent-toggle .v2-icon.is-collapsed {
+  transform: rotate(-90deg);
+}
+.v2-studio-agent-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-agent-threads {
+  padding-left: 12px;
+}
+.v2-studio-agent-threads[hidden] {
+  display: none;
+}
+.v2-studio-agent-main-chat {
+  width: 100%;
+}
 .v2-studio-recent-row {
   display: flex;
   align-items: center;
