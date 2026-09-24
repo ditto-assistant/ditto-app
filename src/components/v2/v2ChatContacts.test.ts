@@ -555,6 +555,43 @@ describe("buildV2ChatContacts agent grouping", () => {
     ])
   })
 
+  it("keeps MCP data sessions out of the ordinary chat rail", () => {
+    const contacts = buildV2ChatContacts(
+      [
+        session("research-main", {
+          title: "Research",
+          agentId: "research",
+          threadKind: "main",
+        }),
+        session("research-chat", {
+          title: "Human conversation",
+          agentId: "research",
+          threadKind: "normal",
+        }),
+        session("research-mcp", {
+          title: "Repository investigation",
+          agentId: "research",
+          threadKind: "mcp_session",
+        }),
+      ],
+      [],
+      undefined,
+      [agent("research", { mainThreadId: "research-main" })]
+    )
+
+    const research = contacts[1]
+    expect(research.threads?.map((chat) => chat.id)).toEqual([
+      "research-main",
+      "research-chat",
+    ])
+    expect(research.conversations.map((chat) => chat.id)).toEqual([
+      "research-main",
+      "research-chat",
+      "research-mcp",
+    ])
+    expect(research.conversations[2]?.detail).toBe("MCP session")
+  })
+
   it("folds a thread whose agent the API never returned back under Main Ditto", () => {
     const contacts = buildV2ChatContacts(
       [

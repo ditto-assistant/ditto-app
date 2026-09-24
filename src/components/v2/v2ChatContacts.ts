@@ -4,6 +4,7 @@ import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   inferenceHarnessLabel,
   isInferenceSession,
+  isMCPSession,
   isSearchCardSession,
   type Session,
 } from "@/api/sessions"
@@ -147,6 +148,7 @@ const toConversation = (
   status: session.status,
   updatedAt: activityAt?.(session.id) || session.updatedAt,
   threadId: session.metadata?.threadId,
+  detail: isMCPSession(session) ? "MCP session" : undefined,
 })
 
 const connectionForSession = (
@@ -455,7 +457,13 @@ export function buildV2ChatContacts(
       folderKey: `agent:${mainIdentity.agentId}`,
       status: "active",
       updatedAt: now,
-      threads: [mainConversation, ...ordinary],
+      threads: [
+        mainConversation,
+        ...ordinary.filter(
+          (conversation) =>
+            !conversation.session || !isMCPSession(conversation.session)
+        ),
+      ],
       conversations: [mainConversation, ...ordinary],
     },
   ]
@@ -464,6 +472,10 @@ export function buildV2ChatContacts(
     const threads = folder.threads
       .map((session) => toConversation(session, activityAt))
       .sort(newestFirst)
+    const visibleChatThreads = threads.filter(
+      (conversation) =>
+        !conversation.session || !isMCPSession(conversation.session)
+    )
     const mainThread = toConversation(folder.mainThread, activityAt)
     const agent = chatAgents?.find((agent) => agent.id === folder.agentId)
     const connectorLabel =
@@ -496,7 +508,7 @@ export function buildV2ChatContacts(
       pinned: !!folder.mainThread.pinned,
       status: folder.mainThread.status,
       updatedAt: latestValue([mainThread, ...threads]),
-      threads: [{ ...mainThread, title: "Main chat" }, ...threads],
+      threads: [{ ...mainThread, title: "Main chat" }, ...visibleChatThreads],
       conversations: [{ ...mainThread, title: "Main chat" }, ...threads],
     })
   }

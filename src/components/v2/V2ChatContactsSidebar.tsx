@@ -31,7 +31,7 @@ import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { SessionSchema } from "@/api/sessions"
+import { isMCPSession, SessionSchema } from "@/api/sessions"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -217,11 +217,16 @@ export default function V2ChatContactsSidebar(props: {
     groupedByDitto() ? "" : normalizedSearchQuery()
   )
   const displaySessions = createMemo(() => {
-    const rows = isSearching()
+    const loadedRows = isSearching()
       ? groupedByDitto()
         ? []
         : serverThreadSearch.sessions()
       : sessions()
+    // MCP data sessions remain available inside their owning Ditto's detail
+    // screen, but do not masquerade as ordinary chats in flat Recents/search.
+    const rows = grouped()
+      ? loadedRows
+      : loadedRows.filter((session) => !isMCPSession(session))
     if (grouped() || isSearching()) return rows
     const ids = new Set(rows.map((row) => row.id))
     // Only chat agents fold into Main Ditto here, matching By agent. Connector
@@ -1663,8 +1668,22 @@ function ScopedChatsPanel(props: {
       status: session.status,
       updatedAt: session.lastActivityAt || session.updatedAt,
       threadId: session.metadata?.threadId,
+      detail: isMCPSession(session) ? "MCP session" : undefined,
     }))
   })
+
+  const chatConversations = createMemo(() =>
+    conversations().filter(
+      (conversation) =>
+        !conversation.session || !isMCPSession(conversation.session)
+    )
+  )
+  const mcpConversations = createMemo(() =>
+    conversations().filter(
+      (conversation) =>
+        !!conversation.session && isMCPSession(conversation.session)
+    )
+  )
 
   const emptyMessage = () =>
     searching()
@@ -1751,7 +1770,7 @@ function ScopedChatsPanel(props: {
         containerClass={
           props.compact ? "v2-chat-contact-group__list" : undefined
         }
-        conversations={conversations()}
+        conversations={chatConversations()}
         activeThreadId={props.activeThreadId}
         isStreaming={props.isStreaming}
         onOpen={(id) => {
@@ -1762,6 +1781,27 @@ function ScopedChatsPanel(props: {
           props.onOpen(id)
         }}
       />
+
+      <Show when={!props.compact && mcpConversations().length > 0}>
+        <section class="v2-chat-contact-section" aria-label="MCP sessions">
+          <p class="v2-chat-contact-panel__eyebrow">MCP sessions</p>
+          <p class="mb-2 text-xs text-muted-foreground">
+            Data sessions created by this Ditto&apos;s MCP connections.
+          </p>
+          <ConversationList
+            conversations={mcpConversations()}
+            activeThreadId={props.activeThreadId}
+            isStreaming={props.isStreaming}
+            onOpen={(id) => {
+              const session = lane
+                .sessions()
+                .find((session) => session.id === (id ?? "main"))
+              if (session) registerThreadMetadata(session)
+              props.onOpen(id)
+            }}
+          />
+        </section>
+      </Show>
 
       <InfiniteListSentinel
         class="v2-chat-contacts__sentinel"
