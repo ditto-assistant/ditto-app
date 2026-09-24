@@ -5,28 +5,90 @@ import { useAuth } from "@/hooks/useAuth"
 
 type AvatarEntry = {
   src: string | null
-  promise: Promise<string | null>
+  fingerprint: string | null
   users: number
   retryAt: number
+  unusedUntil: number
+  fetching: boolean
+  timer: ReturnType<typeof setTimeout> | null
+  listeners: Set<(src: string | null) => void>
 }
 
-// Keep authenticated blobs across row remounts and duplicate sender rows. A
-// list refresh can replace every row even when the photo version is unchanged.
+// A thread row and its matching sender rows share one authenticated fetch.
+// Revalidation stays active only while at least one visible row uses the photo.
 const avatarCache = new Map<string, AvatarEntry>()
 const MAX_CACHED_AVATARS = 256
+const REVALIDATE_MS = 65_000 // past the backend's 60-second HTTP cache lifetime
+const IDLE_CACHE_MS = 5 * 60_000
+
+async function fingerprint(blob: Blob): Promise<string> {
+  const bytes = await blob.arrayBuffer()
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
+    ""
+  )
+}
+
+function clearRefresh(entry: AvatarEntry): void {
+  if (entry.timer !== null) clearTimeout(entry.timer)
+  entry.timer = null
+}
+
+function scheduleRefresh(url: string, entry: AvatarEntry): void {
+  clearRefresh(entry)
+  if (
+    entry.users === 0 ||
+    entry.fetching ||
+    (typeof document !== "undefined" && document.visibilityState === "hidden")
+  )
+    return
+  entry.timer = setTimeout(
+    () => {
+      entry.timer = null
+      void refreshAvatar(url, entry)
+    },
+    Math.max(0, entry.retryAt - Date.now())
+  )
+}
+
+async function refreshAvatar(url: string, entry: AvatarEntry): Promise<void> {
+  if (entry.fetching || avatarCache.get(url) !== entry) return
+  entry.fetching = true
+  try {
+    const result = await fetchConnectorAvatar(url)
+    if (avatarCache.get(url) !== entry || result.err) return
+    const nextFingerprint = await fingerprint(result.ok)
+    if (avatarCache.get(url) !== entry || nextFingerprint === entry.fingerprint)
+      return
+    const oldSrc = entry.src
+    entry.src = URL.createObjectURL(result.ok)
+    entry.fingerprint = nextFingerprint
+    for (const listener of entry.listeners) listener(entry.src)
+    if (oldSrc) URL.revokeObjectURL(oldSrc)
+  } catch {
+    // A missing or temporarily unavailable avatar keeps its old photo (if
+    // any). The next visible retry can recover without remounting a row.
+  } finally {
+    entry.fetching = false
+    entry.retryAt = Date.now() + REVALIDATE_MS
+    scheduleRefresh(url, entry)
+  }
+}
 
 function evictUnusedAvatars(): void {
   for (const [key, entry] of avatarCache) {
     if (avatarCache.size <= MAX_CACHED_AVATARS) break
     if (entry.users > 0) continue
+    clearRefresh(entry)
     if (entry.src) URL.revokeObjectURL(entry.src)
     avatarCache.delete(key)
   }
 }
 
-function acquireAvatar(url: string): AvatarEntry {
+function acquireAvatar(url: string, listener: (src: string | null) => void) {
   let entry = avatarCache.get(url)
-  if (entry && entry.users === 0 && entry.retryAt <= Date.now()) {
+  if (entry && entry.users === 0 && entry.unusedUntil <= Date.now()) {
+    clearRefresh(entry)
     if (entry.src) URL.revokeObjectURL(entry.src)
     avatarCache.delete(url)
     entry = undefined
@@ -34,45 +96,46 @@ function acquireAvatar(url: string): AvatarEntry {
   if (!entry) {
     entry = {
       src: null,
-      promise: Promise.resolve(null),
+      fingerprint: null,
       users: 0,
-      retryAt: Infinity,
+      retryAt: 0,
+      unusedUntil: Infinity,
+      fetching: false,
+      timer: null,
+      listeners: new Set(),
     }
-    const pending = entry
-    entry.promise = fetchConnectorAvatar(url).then((result) => {
-      if (avatarCache.get(url) !== pending) return null
-      if (result.err) {
-        pending.retryAt = Date.now() + 60_000
-        return null
-      }
-      pending.src = URL.createObjectURL(result.ok)
-      pending.retryAt = Date.now() + 5 * 60_000
-      return pending.src
-    })
     avatarCache.set(url, entry)
   }
   entry.users++
+  entry.listeners.add(listener)
+  listener(entry.src)
   // Refresh insertion order so old, unmounted photos leave first.
   avatarCache.delete(url)
   avatarCache.set(url, entry)
+  if (entry.retryAt <= Date.now()) void refreshAvatar(url, entry)
+  else scheduleRefresh(url, entry)
   evictUnusedAvatars()
-  return entry
+  return () => {
+    entry.listeners.delete(listener)
+    entry.users--
+    if (entry.users === 0) {
+      entry.unusedUntil = Date.now() + IDLE_CACHE_MS
+      clearRefresh(entry)
+    }
+    evictUnusedAvatars()
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    for (const [url, entry] of avatarCache) scheduleRefresh(url, entry)
+  })
 }
 
 /**
- * Resolves one avatar URL into an object URL. The backend avatar route is
- * authenticated, so the photo must be fetched with the user's bearer token
- * and rendered from a blob: URL - a plain <img src="/api/..."> cannot attach
- * the Authorization header.
- *
- * Deliberately NOT a createResource: a pending resource read inside a
- * <Suspense> boundary suspends the whole boundary, which once swapped an
- * entire chat surface to its skeleton while one avatar loaded. A plain
- * signal keeps the feed interactive; only the avatar slot is empty until
- * the blob arrives, then it fills in place.
- *
- * Returns null while loading or when the URL is absent/unfetchable; callers
- * fall back to the initials block in that case.
+ * Resolves an owner-scoped avatar URL to a blob URL without suspending the
+ * chat. A failed fetch retries while the row remains mounted; an unchanged
+ * image keeps its blob URL so revalidation never makes avatars blink.
  */
 export function useConnectorAvatar(
   url: () => string | ((uid: string) => string) | undefined
@@ -89,17 +152,8 @@ export function useConnectorAvatar(
       setBlob(null)
       return
     }
-    let cancelled = false
-    const entry = acquireAvatar(avatarUrl)
-    setBlob(entry.src)
-    void entry.promise.then((src) => {
-      if (!cancelled) setBlob(src)
-    })
-    onCleanup(() => {
-      cancelled = true
-      entry.users--
-      evictUnusedAvatars()
-    })
+    const release = acquireAvatar(avatarUrl, setBlob)
+    onCleanup(release)
   })
 
   return blob

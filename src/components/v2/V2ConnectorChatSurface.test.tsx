@@ -431,7 +431,7 @@ describe("V2ConnectorChatSurface initial scroll", () => {
 })
 
 describe("V2ConnectorChatSurface attachments", () => {
-  it("does not leave a URL-less Telegram MP4 in a loading state", () => {
+  it("shows a status instead of an inert retry button for URL-less MP4", () => {
     render(() => (
       <ConnectorAttachmentView
         attachment={{ type: "video", name: "demo.mp4", url: "" }}
@@ -440,7 +440,11 @@ describe("V2ConnectorChatSurface attachments", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "demo.mp4 · Attachment unavailable"
     )
-    expect(screen.queryByLabelText("Loading attachment")).toBeNull()
+    expect(
+      screen.queryByRole("button", {
+        name: "Attachment unavailable · Try again",
+      })
+    ).toBeNull()
     expect(mocks.attachmentFetch).not.toHaveBeenCalled()
   })
 
