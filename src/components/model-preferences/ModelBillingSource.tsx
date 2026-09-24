@@ -2,6 +2,7 @@ import { Check } from "lucide-solid"
 import { Component, createSignal, createUniqueId, Show } from "solid-js"
 import { useUpdateUserKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useUser } from "@/hooks/useUser"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import {
@@ -16,6 +17,8 @@ interface ModelBillingSourceProps {
   provider: ProviderCatalogID
   /** Keep payment choices inline on dense model settings surfaces. */
   compact?: boolean
+  /** Close a containing picker before navigating to provider key settings. */
+  onConfigureKey?: () => void
   class?: string
 }
 
@@ -190,9 +193,17 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         <button
           type="button"
           class={buttonClass("key")}
-          aria-pressed={selectedSource() === "key"}
-          disabled={disabled() || !status()?.configured}
-          onClick={() => void select("key")}
+          aria-pressed={
+            status()?.configured ? selectedSource() === "key" : undefined
+          }
+          disabled={disabled()}
+          onClick={() => {
+            if (status()?.configured) void select("key")
+            else {
+              props.onConfigureKey?.()
+              requestSettings("usage")
+            }
+          }}
         >
           <span
             class={cn(
@@ -209,7 +220,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
             {ready()
               ? status()?.configured
                 ? t(msg("Billed by provider"))
-                : t(msg("No key saved"))
+                : t(msg("Add key in Usage"))
               : "—"}
           </span>
         </button>

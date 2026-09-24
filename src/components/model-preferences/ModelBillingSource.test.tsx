@@ -13,8 +13,12 @@ const mocks = vi.hoisted(() => ({
   }),
   readUser: () => ({ balance: 60_000_000_000, pending: false, error: false }),
   mutate: vi.fn(),
+  requestSettings: vi.fn(),
   refetchKeys: vi.fn(),
   refetchUser: vi.fn(),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({
@@ -96,10 +100,28 @@ describe("ModelBillingSource", () => {
     ).toBeInTheDocument()
     expect(dittoButton()).toHaveTextContent("$60.00")
     expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
-    expect(keyButton()).toBeDisabled()
-    expect(keyButton()).toHaveTextContent("No key saved")
+    expect(keyButton()).toBeEnabled()
+    expect(keyButton()).toHaveTextContent("Add key in Usage")
+    expect(keyButton()).not.toHaveAttribute("aria-pressed")
     fireEvent.click(dittoButton())
     expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
+  it("opens provider key setup in Usage and closes a containing picker without changing billing", () => {
+    setup()
+    const onConfigureKey = vi.fn()
+    render(() => (
+      <ModelBillingSource
+        provider="openrouter"
+        compact
+        onConfigureKey={onConfigureKey}
+      />
+    ))
+    fireEvent.click(keyButton())
+    expect(onConfigureKey).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    expect(mocks.mutate).not.toHaveBeenCalled()
+    expect(mocks.refetchKeys).not.toHaveBeenCalled()
   })
 
   it("shows saved enabled keys and disabled keys without changing either", () => {
@@ -210,7 +232,7 @@ describe("ModelBillingSource", () => {
         })
       state.mount()
       expect(dittoButton()).toHaveAttribute("aria-pressed", "false")
-      expect(keyButton()).toHaveAttribute("aria-pressed", "false")
+      expect(keyButton()).not.toHaveAttribute("aria-pressed", "true")
       expect(dittoButton()).toBeDisabled()
       expect(screen.getByRole("status")).toHaveTextContent("Loading billing")
     }
