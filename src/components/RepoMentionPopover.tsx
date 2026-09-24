@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { FileText, Lock, Search, Server, X } from "lucide-solid"
 import { Portal } from "solid-js/web"
 import type { PromptContextMention } from "@/api/LLM"
@@ -50,6 +50,39 @@ const groupLabel = (kind: MentionOptionKind) => {
  */
 export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
+  const [sheetViewport, setSheetViewport] = createSignal({
+    bottom: 0,
+    height: 0,
+    keyboardOpen: false,
+  })
+
+  createEffect(() => {
+    if (!props.visible || props.mode !== "sheet") return
+    const viewport = window.visualViewport
+    const update = () => {
+      const height = viewport?.height ?? window.innerHeight
+      const bottom = Math.max(
+        0,
+        window.innerHeight - (viewport?.offsetTop ?? 0) - height
+      )
+      setSheetViewport({
+        bottom,
+        height,
+        keyboardOpen:
+          bottom > 100 ||
+          (height < 500 && height < window.screen.height * 0.65),
+      })
+    }
+    update()
+    viewport?.addEventListener("resize", update)
+    viewport?.addEventListener("scroll", update)
+    window.addEventListener("resize", update)
+    onCleanup(() => {
+      viewport?.removeEventListener("resize", update)
+      viewport?.removeEventListener("scroll", update)
+      window.removeEventListener("resize", update)
+    })
+  })
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
@@ -223,7 +256,16 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="mobile-mention-title"
-            class="fixed inset-x-0 bottom-0 z-50 flex max-h-[min(72dvh,34rem)] flex-col rounded-t-2xl border-t border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-xl"
+            class="fixed inset-x-0 z-50 flex flex-col rounded-t-2xl border-t border-border bg-popover shadow-xl"
+            style={{
+              bottom: `${sheetViewport().bottom}px`,
+              "max-height": sheetViewport().keyboardOpen
+                ? `${Math.max(0, sheetViewport().height - 12)}px`
+                : "min(72dvh, 34rem)",
+              "padding-bottom": sheetViewport().keyboardOpen
+                ? "0px"
+                : "env(safe-area-inset-bottom)",
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") props.onClose?.()
             }}
