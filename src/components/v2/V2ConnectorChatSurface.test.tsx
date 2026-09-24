@@ -352,6 +352,39 @@ beforeEach(() => {
   mocks.threadOnSendError = undefined
 })
 
+describe("V2ConnectorChatSurface title ownership", () => {
+  it.each(["slack", "discord"])(
+    "leaves the %s title to the shared shell while retaining conversation controls",
+    (provider) => {
+      const label = provider === "slack" ? "#launch-week" : "#general"
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            title: label,
+            metadata: {
+              source: provider,
+              provider,
+              logoKey: provider,
+              connector: provider,
+              chat: label,
+            },
+          })}
+        />
+      ))
+
+      expect(screen.queryByRole("heading", { name: label })).toBeNull()
+      expect(
+        screen.getByRole("textbox", { name: `Message ${label}` })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("log", {
+          name: `${provider} conversation in ${label}`,
+        })
+      ).toBeInTheDocument()
+    }
+  )
+})
+
 describe("V2ConnectorChatSurface attachments", () => {
   it("keeps an undecodable optimistic attachment downloadable", async () => {
     const click = vi
@@ -994,7 +1027,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByText("Slack")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
@@ -1007,7 +1040,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     })
   })
 
-  it("routes Discord sends without transport status in the chat header", () => {
+  it("routes Discord sends with transport status by the composer", () => {
     mocks.connection.provider = "discord"
     mocks.connection.capabilities = {
       canSend: true,
@@ -1028,7 +1061,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByText("Discord")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
       "Posts via a bot webhook"

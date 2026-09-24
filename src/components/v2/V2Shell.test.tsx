@@ -72,6 +72,7 @@ const mocks = vi.hoisted(() => ({
   createHotkey: vi.fn(),
   isDesktop: true,
   mainSurface: "new-chat",
+  settingsTab: "general",
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
   agents: [] as ChatAgent[],
@@ -450,7 +451,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
     mainSurfaceTick()
     return mocks.mainSurface
   },
-  settingsSurfaceTab: () => "general",
+  settingsSurfaceTab: () => mocks.settingsTab,
   settingsReturnSurface: () => "new-chat",
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
@@ -576,6 +577,7 @@ describe("V2Shell desktop sidebar", () => {
     window.localStorage.removeItem("ditto.v2.desktopSidebarWidth")
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
+    mocks.settingsTab = "general"
     mocks.activeThreadID = null
     mocks.agents = []
     mocks.sessions = []
@@ -2908,6 +2910,21 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("button", { name: "Exit settings" })
     ).not.toHaveAttribute("aria-current")
+  })
+
+  it("owns the desktop Settings detail title and route back to Account", async () => {
+    mocks.mainSurface = "settings"
+    mocks.settingsTab = "preferences"
+    render(() => <V2Shell chatFeed={<div>Appearance controls</div>} />)
+
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+    expect(
+      within(header).getByRole("heading", { name: "Appearance" })
+    ).toBeVisible()
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Back to Account" })
+    )
+    expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
 
   it("keeps the shared mobile header on every surface", () => {

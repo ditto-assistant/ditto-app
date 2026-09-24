@@ -190,7 +190,7 @@ function V2SettingsDetail(props: {
       aria-label={t(msg("{{title}} settings"), { title: title() })}
       data-main-surface="settings"
     >
-      <Show when={isDesktop() || props.showBackOnMobile}>
+      <Show when={props.showBackOnMobile}>
         <header class="v2-depth-header v2-settings-depth-header">
           <button
             type="button"
