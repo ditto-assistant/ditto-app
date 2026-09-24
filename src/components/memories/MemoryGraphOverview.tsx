@@ -1,5 +1,6 @@
 import {
   type Component,
+  createEffect,
   createMemo,
   createResource,
   createSignal,
@@ -82,8 +83,16 @@ const MemoryGraphOverview: Component<{
   const refreshAfterStale = () => {
     setStaleGraph(activeKgID() ?? null)
     refreshOverview()
-    queueMicrotask(() => topicsHeading?.focus())
   }
+  createEffect(() => {
+    if (
+      staleGraph() === activeKgID() &&
+      overview.state === "ready" &&
+      !currentSelection()
+    ) {
+      queueMicrotask(() => topicsHeading?.focus())
+    }
+  })
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
