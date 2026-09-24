@@ -1093,7 +1093,9 @@ describe("V2ChatContactsSidebar", () => {
     const research = screen.getByRole("button", {
       name: "Open Research agent details",
     })
-    const main = screen.getByRole("button", { name: "Open Main Ditto details" })
+    const main = screen.getByRole("button", {
+      name: "Open Main Ditto details",
+    })
     const researchToggle = screen.getByRole("button", {
       name: "Research agent chats",
     })
@@ -1373,6 +1375,107 @@ describe("V2ChatContactsSidebar", () => {
     expect(
       within(profile).getByRole("button", { name: "Configure" })
     ).toBeInTheDocument()
+  })
+
+  it("separates MCP data sessions from ordinary chats in Ditto details", () => {
+    mocks.scopedSessions = [
+      {
+        id: "main",
+        type: "chat",
+        title: "Main Ditto",
+        status: "active",
+        pinned: false,
+        agentId: "main",
+        threadKind: "main",
+        metadata: null,
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T12:00:00.000Z",
+      },
+      {
+        id: "mcp-memory-session",
+        type: "chat",
+        title: "MCP memory session",
+        status: "active",
+        pinned: false,
+        agentId: "main",
+        threadKind: "mcp_session",
+        metadata: null,
+        createdAt: "2026-08-28T13:00:00.000Z",
+        updatedAt: "2026-08-28T13:00:00.000Z",
+      },
+    ]
+
+    render(() => <V2ChatContactsSidebar detailContactId="ditto:main" />)
+
+    expect(screen.getByRole("button", { name: "Main chat" })).toBeVisible()
+    const mcpSessions = screen.getByRole("region", { name: "MCP sessions" })
+    expect(
+      within(mcpSessions).getByRole("button", {
+        name: /MCP memory session.*MCP session/,
+      })
+    ).toBeVisible()
+  })
+
+  it("keeps MCP data sessions out of the compact ordinary-chat list", () => {
+    mocks.scopedSessions = [
+      {
+        id: "main",
+        type: "chat",
+        title: "Main Ditto",
+        status: "active",
+        pinned: false,
+        agentId: "main",
+        threadKind: "main",
+        metadata: null,
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T12:00:00.000Z",
+      },
+      {
+        id: "mcp-memory-session",
+        type: "chat",
+        title: "MCP memory session",
+        status: "active",
+        pinned: false,
+        agentId: "main",
+        threadKind: "mcp_session",
+        metadata: null,
+        createdAt: "2026-08-28T13:00:00.000Z",
+        updatedAt: "2026-08-28T13:00:00.000Z",
+      },
+    ]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.getByRole("button", { name: "Main Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Main chat" })).toBeVisible()
+    expect(screen.queryByText("MCP memory session")).toBeNull()
+    expect(screen.queryByRole("region", { name: "MCP sessions" })).toBeNull()
+  })
+
+  it("keeps MCP data sessions out of flat Recents", () => {
+    mocks.organize = "one-list"
+    mocks.sessionRows = () => [
+      ...sessions,
+      {
+        id: "mcp-recent-session",
+        type: "chat",
+        title: "MCP recent session",
+        status: "active",
+        pinned: false,
+        agentId: "main",
+        threadKind: "mcp_session",
+        metadata: null,
+        createdAt: "2026-08-28T13:00:00.000Z",
+        updatedAt: "2026-08-28T13:00:00.000Z",
+      },
+    ]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(screen.queryByText("MCP recent session")).toBeNull()
+    expect(screen.getByText("Roadmap")).toBeVisible()
   })
 
   it("places the context footer after assistant files and Images", async () => {

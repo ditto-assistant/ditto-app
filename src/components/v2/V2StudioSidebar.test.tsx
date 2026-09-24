@@ -286,6 +286,7 @@ describe("Studio sidebar live navigation", () => {
     mocks.rows = () => [
       session("pinned", { pinned: true }),
       session("recent"),
+      session("mcp-recent", { threadKind: "mcp_session" }),
       session("slack-one", {
         type: "external",
         metadata: { provider: "slack" },
@@ -349,6 +350,7 @@ describe("Studio sidebar live navigation", () => {
     })
     await fireEvent.click(recentsView)
     expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
     expect(
       screen.getByRole("region", { name: "Connected conversations" })
     ).toBeVisible()
@@ -645,12 +647,22 @@ describe("Studio sidebar live navigation", () => {
         agentId: "research",
         threadKind: "normal",
       }),
+      session("research-mcp-recent", {
+        title: "Research MCP recent",
+        agentId: "research",
+        threadKind: "mcp_session",
+      }),
     ]
     mocks.scopedRows.research = [
       session("research-old", {
         title: "Research old",
         agentId: "research",
         threadKind: "normal",
+      }),
+      session("research-mcp-scoped", {
+        title: "Research MCP scoped",
+        agentId: "research",
+        threadKind: "mcp_session",
       }),
     ]
     render(() => <V2StudioSidebar />)
@@ -695,6 +707,12 @@ describe("Studio sidebar live navigation", () => {
     expect(
       within(research).getByRole("button", { name: "Research old" })
     ).toBeVisible()
+    expect(
+      within(research).queryByRole("button", { name: "Research MCP recent" })
+    ).toBeNull()
+    expect(
+      within(research).queryByRole("button", { name: "Research MCP scoped" })
+    ).toBeNull()
     expect(mocks.scopedCalls).toContain("research")
     expect(
       within(mainAgent).queryByRole("button", { name: "Research old" })
