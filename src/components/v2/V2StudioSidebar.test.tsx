@@ -41,6 +41,14 @@ vi.mock("./usePinnedFolders", () => ({
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))
+vi.mock("./V2ChatContactsSidebar", () => ({
+  default: () => (
+    <nav aria-label="Dittos and chats">
+      <button>Main Ditto</button>
+      <button>Research agent</button>
+    </nav>
+  ),
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -358,6 +366,12 @@ describe("Studio sidebar live navigation", () => {
 
     expect(mocks.showAllChats).toHaveBeenCalledOnce()
     expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(
+      screen.getByRole("navigation", { name: "Dittos and chats" })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Main Ditto" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Research agent" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)

@@ -12,6 +12,7 @@ import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
+import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
@@ -232,7 +233,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps">("apps")
+  const [view, setView] = createSignal<"recent" | "apps" | "all">("apps")
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -354,6 +355,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             // "All chats" must undo an app-only directory view; otherwise
             // Main Ditto and the user's agents disappear from the directory.
             showAllV2Chats()
+            setView("all")
             surfaces.openChatDirectory()
             props.onNavigate?.()
           }}
@@ -579,45 +581,61 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         />
       </Show>
       <Show
-        when={view() === "apps"}
+        when={view() === "all"}
         fallback={
-          <>
-            <Group
-              label="Recent chats"
-              rows={recent()}
-              options={!pinned().length}
-            />
-            <Group
-              label="Connected conversations"
-              rows={connected()}
-              options={!pinned().length && !recent().length}
-            />
-          </>
+          <Show
+            when={view() === "apps"}
+            fallback={
+              <>
+                <Group
+                  label="Recent chats"
+                  rows={recent()}
+                  options={!pinned().length}
+                />
+                <Group
+                  label="Connected conversations"
+                  rows={connected()}
+                  options={!pinned().length && !recent().length}
+                />
+              </>
+            }
+          >
+            <Key each={appGroups()} by="id">
+              {(group) => (
+                <Group
+                  label={group().label}
+                  rows={group().rows}
+                  provider={group().provider}
+                  id={group().id}
+                  collapsible
+                  scoped
+                  total={group().total}
+                  options={
+                    !pinned().length && group().id === appGroups()[0]?.id
+                  }
+                />
+              )}
+            </Key>
+          </Show>
         }
       >
-        <Key each={appGroups()} by="id">
-          {(group) => (
-            <Group
-              label={group().label}
-              rows={group().rows}
-              provider={group().provider}
-              id={group().id}
-              collapsible
-              scoped
-              total={group().total}
-              options={!pinned().length && group().id === appGroups()[0]?.id}
-            />
-          )}
-        </Key>
+        <Show when={!pinned().length && rows().length}>
+          <div class="v2-studio-chats-tools">
+            <ChatOptions />
+          </div>
+        </Show>
+        <V2ChatContactsSidebar onNavigate={props.onNavigate} />
       </Show>
-      <InfiniteListSentinel
-        hasMore={threads.hasNextPage}
-        isFetching={threads.isFetchingNextPage}
-        isError={threads.isError}
-        fetchNext={() => void threads.fetchNextPage()}
-        label="older chats"
-        quiet
-      />
+      <Show when={view() !== "all"}>
+        <InfiniteListSentinel
+          hasMore={threads.hasNextPage}
+          isFetching={threads.isFetchingNextPage}
+          isError={threads.isError}
+          fetchNext={() => void threads.fetchNextPage()}
+          label="older chats"
+          quiet
+        />
+      </Show>
     </>
   )
 }
