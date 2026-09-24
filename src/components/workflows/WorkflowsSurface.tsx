@@ -283,7 +283,7 @@ const WorkflowsSurface: Component = () => {
       name?: string
       autoApproveTools?: string[]
       allowedTools?: string[]
-      // Carried so a simple-editor save keeps the step's data threading intact.
+      model?: string
       outputKey?: string
       inputMapping?: unknown
     }[]
@@ -426,8 +426,9 @@ const WorkflowsSurface: Component = () => {
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
-        outputKey: s.outputKey || undefined,
-        inputMapping: s.inputMapping ?? undefined,
+        model: s.model,
+        outputKey: s.outputKey,
+        inputMapping: s.inputMapping,
       })),
       schedule: el.schedule,
       existing: {

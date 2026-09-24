@@ -19,6 +19,7 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
+import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
@@ -48,7 +49,6 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
-import { toRecipeSteps } from "./workflowSteps"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -62,15 +62,16 @@ interface WFStep {
   // this editor does not expose. Without backendId a save replaces the step,
   // which mints a new id and breaks any run suspended on it; without
   // autoApproveTools a save silently disarms the pre-authorization that keeps a
-  // scheduled workflow from parking on its first gated tool call.
+  // scheduled workflow from parking on its first gated tool call; without model
+  // a save quietly moves a step the author pinned to a model back onto the
+  // default one; without outputKey a save renames the variable later steps read
+  // this step's result by; without inputMapping the step forgets which earlier
+  // results it reads.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
-  // outputKey names this step's result for later steps; inputMapping says which
-  // earlier results this step reads. Neither is editable here, so both are
-  // carried through verbatim — rewriting or dropping them breaks every workflow
-  // that threads data between steps.
+  model?: string
   outputKey?: string
   inputMapping?: unknown
 }
@@ -125,6 +126,7 @@ export const WorkflowEditor: Component<{
     name?: string
     autoApproveTools?: string[]
     allowedTools?: string[]
+    model?: string
     outputKey?: string
     inputMapping?: unknown
   }[]
@@ -159,6 +161,7 @@ export const WorkflowEditor: Component<{
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
+        model: s.model,
         outputKey: s.outputKey,
         inputMapping: s.inputMapping,
       }))
@@ -309,11 +312,13 @@ export const WorkflowEditor: Component<{
         "steps",
         d.steps.map((s) => ({
           id: nextStepId++,
-          type: s.kind === "script" ? "script" : ("agentic" as const),
+          type: s.kind === "script" ? "script" : "agentic",
           goal: s.goal ?? "",
           script: s.script ?? "",
-          // A drafted flow can thread data between steps; keep the keys it chose.
-          outputKey: s.outputKey || undefined,
+          // A drafted linear flow threads data through these, so keep them.
+          name: s.name,
+          allowedTools: s.allowedTools,
+          outputKey: s.outputKey,
           inputMapping: s.inputMapping ?? undefined,
         }))
       )
@@ -348,7 +353,11 @@ export const WorkflowEditor: Component<{
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
     status: "active",
-    steps: toRecipeSteps(f.steps),
+    // Identity and the settings this editor does not expose are carried
+    // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
+    // strip its pre-authorized tools, reset its pinned model, or rename its
+    // outputKey or drop its inputMapping.
+    steps: simpleStepsToSpec(f.steps),
     edges: [],
     inputSchema: [],
   })
