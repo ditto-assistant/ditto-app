@@ -431,6 +431,49 @@ describe("V2ConnectorChatSurface initial scroll", () => {
 })
 
 describe("V2ConnectorChatSurface attachments", () => {
+  it("shows a status instead of an inert retry button for URL-less MP4", () => {
+    render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "video", name: "demo.mp4", url: "" }}
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "demo.mp4 · Attachment unavailable"
+    )
+    expect(
+      screen.queryByRole("button", {
+        name: "Attachment unavailable · Try again",
+      })
+    ).toBeNull()
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+  })
+
+  it("plays an authenticated Telegram MP4 when the backend supplies its media URL", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:telegram-mp4")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    mocks.attachmentFetch.mockResolvedValue({
+      ok: new Blob(["video"], { type: "video/mp4" }),
+    })
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{
+          type: "video",
+          name: "demo.mp4",
+          url: "/api/telegram-mp4",
+        }}
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByLabelText("demo.mp4")).toHaveAttribute(
+        "src",
+        "blob:telegram-mp4"
+      )
+    )
+    expect(screen.getByLabelText("demo.mp4").tagName).toBe("VIDEO")
+    view.unmount()
+    vi.restoreAllMocks()
+  })
+
   it("groups a message's images into a stable collage and opens the selected gallery image", async () => {
     const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
       {

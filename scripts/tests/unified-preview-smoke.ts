@@ -67,6 +67,7 @@ const email = previewTestEmail(scope, account)
 const uid = previewTestUID(scope, account)
 const api = `https://pr-${pr}-api.heyditto.ai`
 const origin = (name: string) => `https://pr-${pr}-${name}.heyditto.ai`
+const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
 const output = "test-results/unified-preview"
 mkdirSync(output, { recursive: true })
 const checks: Array<{ service: string; status: string; detail?: string }> = []
@@ -100,6 +101,25 @@ await context.route("**/*", async (route) => {
   return route.continue()
 })
 try {
+  stage = "firebase preview redirect"
+  if (!firebasePreviewURL)
+    throw new Error("Raw Firebase preview URL was not passed to QA")
+  const rawPage = await context.newPage()
+  const rawLogin = new URL(
+    "/login?redirect=%2Fsettings%2Fapps",
+    firebasePreviewURL
+  )
+  await rawPage.goto(rawLogin.href)
+  await rawPage.waitForURL(origin("app") + "/login?redirect=%2Fsettings%2Fapps")
+  await rawPage.getByRole("heading", { name: "Sign in to Ditto" }).waitFor()
+  await rawPage.close()
+  checks.push({
+    service: "firebase preview redirect",
+    status: "pass",
+    detail:
+      "Raw Firebase PR link reaches the matching first-party sign-in origin",
+  })
+  stage = "app"
   await page.goto(origin("app") + "/login?redirect=%2Fsettings%2Fapps")
   await page.locator('input[type="email"]').fill(email)
   await page

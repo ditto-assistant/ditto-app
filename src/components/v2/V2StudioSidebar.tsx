@@ -8,16 +8,13 @@ import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
-  createEffect,
   createMemo,
   createSignal,
   For,
-  onCleanup,
   Show,
   Suspense,
 } from "solid-js"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
-import { fetchConnectorAvatar } from "@/api/connectors"
 import { isMCPSession, type Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -32,6 +29,7 @@ import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
 import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import {
   DropdownMenu,
@@ -289,31 +287,12 @@ function TelegramConversationAvatar(props: {
   logoKey: string | undefined
   enabled: boolean
 }) {
-  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
-  createEffect(() => {
+  const avatarUrl = useConnectorAvatar(() => {
     const threadId = props.threadId
-    setAvatarUrl(null)
     if (!props.enabled || !threadId || !/^(user|chat|channel):/.test(threadId))
-      return
-
-    let cancelled = false
-    let current: string | null = null
-    void fetchConnectorAvatar(
-      (uid: string) =>
-        `/api/v5/users/${uid}/connectors/telegram/avatars/${threadId}`
-    )
-      .then((result) => {
-        if (result.err || cancelled) return
-        current = URL.createObjectURL(result.ok)
-        setAvatarUrl(current)
-      })
-      .catch(() => {
-        // A missing or unavailable photo keeps the conversation's brand mark.
-      })
-    onCleanup(() => {
-      cancelled = true
-      if (current) URL.revokeObjectURL(current)
-    })
+      return undefined
+    return (uid: string) =>
+      `/api/v5/users/${uid}/connectors/telegram/avatars/${threadId}?cache=avatar-v2`
   })
   return (
     <Show
@@ -323,11 +302,11 @@ function TelegramConversationAvatar(props: {
       }
     >
       <img
+        class="v2-studio-telegram-avatar"
         src={avatarUrl() ?? undefined}
         alt=""
-        width={17}
-        height={17}
-        style={{ "border-radius": "50%", "object-fit": "cover", flex: "none" }}
+        width={28}
+        height={28}
       />
     </Show>
   )

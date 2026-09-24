@@ -11475,6 +11475,13 @@ button.v2-search-result {
   background: var(--v2-raised);
 }
 
+.v2-thread-avatar-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .v2-thread-mark .v2-icon,
 .v2-thread-mark .v2-glyph {
   width: 18px;

@@ -95,8 +95,8 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 vi.mock("@/api/connectors", () => ({
-  fetchConnectorAvatar: (path: (uid: string) => string) => {
-    mocks.avatarPaths.push(path("viewer"))
+  fetchConnectorAvatar: (path: string | ((uid: string) => string)) => {
+    mocks.avatarPaths.push(typeof path === "string" ? path : path("viewer"))
     return Promise.resolve({ ok: new Blob(["photo"], { type: "image/png" }) })
   },
 }))
@@ -455,28 +455,40 @@ describe("Studio sidebar live navigation", () => {
       )
       await waitFor(() =>
         expect(mocks.avatarPaths).toEqual([
-          "/api/v5/users/viewer/connectors/telegram/avatars/user:42",
-          "/api/v5/users/viewer/connectors/telegram/avatars/chat:84",
+          "/api/v5/users/sidebar-user/connectors/telegram/avatars/user:42?cache=avatar-v2",
+          "/api/v5/users/sidebar-user/connectors/telegram/avatars/chat:84?cache=avatar-v2",
         ])
       )
-      expect(
-        within(telegram)
-          .getByRole("button", { name: "Alex on telegram" })
-          .querySelector("img")
-      ).toHaveAttribute("src", "blob:telegram-dm")
-      expect(
-        within(telegram)
-          .getByRole("button", { name: "Project group on telegram" })
-          .querySelector("img")
-      ).toHaveAttribute("src", "blob:telegram-group")
+      await waitFor(() => {
+        expect(
+          within(telegram)
+            .getByRole("button", { name: "Alex on telegram" })
+            .querySelector("img")
+        ).toHaveAttribute("src", "blob:telegram-dm")
+        expect(
+          within(telegram)
+            .getByRole("button", { name: "Project group on telegram" })
+            .querySelector("img")
+        ).toHaveAttribute("src", "blob:telegram-group")
+      })
 
       await fireEvent.click(
         within(telegram).getByRole("button", {
           name: "Collapse Telegram chats",
         })
       )
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-dm")
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-group")
+      await fireEvent.click(
+        within(telegram).getByRole("button", {
+          name: "Expand Telegram chats",
+        })
+      )
+      expect(mocks.avatarPaths).toHaveLength(2)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+      expect(
+        within(telegram)
+          .getByRole("button", { name: "Alex on telegram" })
+          .querySelector("img")
+      ).toHaveAttribute("src", "blob:telegram-dm")
     } finally {
       vi.unstubAllGlobals()
     }
