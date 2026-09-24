@@ -49,11 +49,13 @@ export function receiptsPath(args: {
   app?: string
   days?: number
   limit?: number
+  offset?: number
 }): string {
   const params = new URLSearchParams()
   if (args.leg) params.set("leg", args.leg)
   if (args.app) params.set("app", args.app)
   params.set("days", String(args.days ?? 30))
   params.set("limit", String(args.limit ?? 100))
+  if (args.offset) params.set("offset", String(args.offset))
   return `/api/v5/me/receipts?${params.toString()}`
 }

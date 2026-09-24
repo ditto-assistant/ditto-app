@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { Route, Router } from "@solidjs/router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import UsageTabContent from "./UsageTabContent"
 
@@ -38,6 +39,13 @@ vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
 }))
 
 describe("UsageTabContent", () => {
+  const renderUsage = () =>
+    render(() => (
+      <Router>
+        <Route path="*" component={UsageTabContent} />
+      </Router>
+    ))
+
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.userQuery.data = { balance: 2_500_000_000 }
@@ -46,26 +54,38 @@ describe("UsageTabContent", () => {
     mocks.userQuery.fetchStatus = "idle"
   })
 
-  it("shows usage controls and billing content", () => {
-    render(() => <UsageTabContent />)
+  it("keeps each task in a separate keyboard accessible tab", async () => {
+    renderUsage()
 
-    expect(screen.getByText("API keys content")).toBeInTheDocument()
-    expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Plan & credits" })).toHaveAttribute(
+      "data-selected"
+    )
     expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toHaveAttribute(
       "data-show-balance",
       "false"
     )
-    expect(screen.getByText("Org usage content")).toBeInTheDocument()
-    const disclosure = screen.getByText("Your provider keys").closest("details")
-    expect(disclosure).not.toHaveAttribute("open")
-    expect(disclosure).toContainElement(screen.getByText("API keys content"))
     expect(
-      screen
-        .getByText("Billing checkout content")
-        .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+      screen.getByText("Org usage content").closest("[role=tabpanel]")
+    ).not.toHaveAttribute("data-selected")
+    fireEvent.click(screen.getByRole("tab", { name: "Organizations" }))
+    await waitFor(() =>
+      expect(
+        screen.getByText("Org usage content").closest("[role=tabpanel]")
+      ).toHaveAttribute("data-selected")
+    )
+    fireEvent.click(screen.getByRole("tab", { name: "Receipts" }))
+    await waitFor(() =>
+      expect(
+        screen.getByText("Receipts content").closest("[role=tabpanel]")
+      ).toHaveAttribute("data-selected")
+    )
+    fireEvent.click(screen.getByRole("tab", { name: "Provider keys" }))
+    await waitFor(() =>
+      expect(
+        screen.getByText("API keys content").closest("[role=tabpanel]")
+      ).toHaveAttribute("data-selected")
+    )
     expect(
       screen.getByText(/available fallbacks.*standard 15% service markup/i)
     ).toBeInTheDocument()
@@ -73,7 +93,7 @@ describe("UsageTabContent", () => {
 
   it("does not present an unavailable balance as zero", () => {
     mocks.userQuery.data = undefined
-    render(() => <UsageTabContent />)
+    renderUsage()
 
     expect(screen.getByText("—")).toBeInTheDocument()
     expect(screen.queryByText("$0.00")).toBeNull()
@@ -82,7 +102,7 @@ describe("UsageTabContent", () => {
   it("shows a settled fallback when the user query is idle and pending", () => {
     mocks.userQuery.data = undefined
     mocks.userQuery.isPending = true
-    render(() => <UsageTabContent />)
+    renderUsage()
 
     expect(screen.getByText("—")).toBeInTheDocument()
     expect(screen.queryByText("$0.00")).toBeNull()

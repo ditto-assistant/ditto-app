@@ -1639,12 +1639,12 @@ async function runSettingsFriendsQueryStability(page: Page) {
 
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  // Usage nests the whole settings surface inside its own `.v2-usage-page`
-  // scroller, which leaves `.settings-surface-scroll` inert at full content
-  // height. The page element is an ancestor, so it still holds every control
-  // this scenario drives — it is just the one that actually scrolls.
+  // Usage keeps visited panels mounted so drafts survive tab changes. The
+  // page element is the scrolling ancestor for every panel.
   const panel = page.locator(".v2-usage-page")
-  await panel.locator(".v2-usage-provider-disclosure > summary").click()
+  const providerTab = panel.getByRole("tab", { name: "Provider keys" })
+  const orgTab = panel.getByRole("tab", { name: "Organizations" })
+  await providerTab.click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -1655,6 +1655,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   await keyInput.fill(`sk-${"u".repeat(48)}`)
   const baseURLInput = panel.getByRole("textbox", { name: "Base URL" })
   await baseURLInput.fill("https://example.invalid/v1")
+  await orgTab.click()
   const orgInput = panel.getByRole("textbox", {
     name: "Tokens to transfer to Omni Aura",
   })
@@ -1736,10 +1737,7 @@ async function runSettingsUsageQueryStability(page: Page) {
       max: element.scrollHeight - element.clientHeight,
     }
   })
-  if (before.top < 100)
-    throw new Error(
-      `Usage scroll baseline too small: ${JSON.stringify(before)}`
-    )
+  let expectedTop = before.top
 
   const snapshot = async () =>
     panel.evaluate((element) => {
@@ -1774,7 +1772,7 @@ async function runSettingsUsageQueryStability(page: Page) {
     phase: string
   ) => {
     if (
-      Math.abs(state.top - before.top) > 2 ||
+      Math.abs(state.top - expectedTop) > 2 ||
       !state.samePanel ||
       !state.sameRoot ||
       !state.sameKeyInput ||
@@ -1802,9 +1800,11 @@ async function runSettingsUsageQueryStability(page: Page) {
   ] as const
   const subcases: Array<Record<string, unknown>> = []
   for (const item of cases) {
+    await (item.focus === "key" ? providerTab : orgTab).click()
     await (item.focus === "key" ? keyInput : orgInput).evaluate((el) =>
       el.focus({ preventScroll: true })
     )
+    expectedTop = await panel.evaluate((element) => element.scrollTop)
     await page.evaluate(
       ({ source, companyId }) =>
         void window.__dittoSimulator!.resetUsageQuery(source, companyId, 800),
@@ -1818,7 +1818,9 @@ async function runSettingsUsageQueryStability(page: Page) {
     assertStable(settled, item.focus, `after ${item.source} settled`)
     subcases.push({ source: item.source, pending, settled })
   }
+  await orgTab.click()
   await orgInput.evaluate((el) => el.focus({ preventScroll: true }))
+  expectedTop = await panel.evaluate((element) => element.scrollTop)
   await page.evaluate(() => window.__dittoSimulator!.refetchUsage())
   const refetched = await snapshot()
   assertStable(refetched, "org", "after normal refetch")
