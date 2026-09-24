@@ -1,5 +1,47 @@
 /* Presentation only: ChatFeed continues to own stable rows, scroll anchors,
    streaming, tools, attachments and the original composer. */
+html .v2-product-shell.v2-studio-shell {
+  --v2-chat-gutter: 24px;
+}
+
+/* One reading rail for messages and the composer. Preserve the list's block
+   padding: it contains the live streaming buffer and bottom clearance. */
+html .v2-product-shell.v2-studio-shell .messages-list {
+  width: min(
+    100%,
+    calc(var(--v2-message-rail-max) + 2 * var(--v2-chat-gutter))
+  );
+  padding-inline: var(--v2-chat-gutter);
+}
+html .v2-product-shell.v2-studio-shell .message-pair {
+  padding-inline: 0;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-primary-compose-shell
+  .composer-form-body {
+  max-width: var(--v2-message-rail-max);
+}
+@media (min-width: 1024px) {
+  html
+    .v2-product-shell.v2-studio-shell
+    .v2-primary-compose-shell
+    .composer-form-body {
+    width: min(
+      calc(100% - 2 * var(--v2-chat-gutter)),
+      var(--v2-message-rail-max)
+    ) !important;
+  }
+}
+@media (max-width: 1023px) {
+  html .v2-product-shell.v2-studio-shell {
+    --v2-chat-gutter: 16px;
+  }
+  html .v2-product-shell.v2-studio-shell .v2-mobile-command-region {
+    /* The dock's 1px border is part of the shared inset. */
+    padding-inline: calc(var(--v2-chat-gutter) - 1px);
+  }
+}
 /* The transcript canvas continues behind the composer. Only the rounded
    command card paints a raised surface, never its full-width layout wrapper. */
 html .v2-product-shell.v2-studio-shell .chat-feed-container,
@@ -23,7 +65,7 @@ html
 html
   .v2-product-shell.v2-studio-shell
   .chat-message-row.is-assistant:not(.is-agent-memory) {
-  margin-bottom: 36px;
+  margin-bottom: 20px;
 }
 html
   .v2-product-shell.v2-studio-shell
@@ -75,6 +117,68 @@ html
   .markdown-content
   :is(p, li) {
   line-height: inherit;
+}
+/* Limit ordinary answer prose, leaving code, tables, media and tool cards on
+   the full rail. Direct children keep nested previews and details untouched. */
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(p, ul, ol, blockquote) {
+  max-inline-size: 70ch;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.3;
+  font-weight: 600;
+  margin-block: 1.1em 0.5em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h1 {
+  font-size: 1.5em;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h2 {
+  font-size: 1.375em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > h3 {
+  font-size: 1.125em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h4, h5, h6) {
+  font-size: 1em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-assistant:not(.is-agent-memory)
+  :is(.chat-text-agent, .chat-text-agent > .chat-message-parts)
+  > .markdown-content
+  > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
 }
 html .v2-product-shell.v2-studio-shell .chat-message-row .markdown-content h2 {
   font-size: 1.4em;

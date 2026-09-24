@@ -4320,13 +4320,10 @@ async function main() {
         // Search used to live in the composer beside Send; #2472 repurposed it
         // into Temporary Chats, so the composer no longer owns a search
         // control and there is no "search" surface to land on. What still
-        // matters is shared card styling with the global header, while the
-        // composer width and center follow the readable conversation column.
-        id: "v2-desktop-composer-aligns-with-conversation",
+        // matters on desktop is shared card styling with the global header.
+        // On every viewport, the composer follows the visible message edges.
+        id: "v2-composer-aligns-with-conversation",
         run: async () => {
-          if (viewport.id !== "desktop") {
-            return { skipped: "desktop composer ownership" }
-          }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only composer ownership" }
           }
@@ -4343,14 +4340,16 @@ async function main() {
               ".v2-studio-sidebar:not(.is-mobile)"
             )
             if (!form || !header || !sendSlot) {
-              throw new Error("desktop composer card is incomplete")
+              throw new Error("composer card is incomplete")
             }
 
             const formBox = form.getBoundingClientRect()
             const headerBox = header.getBoundingClientRect()
-            const listBox = document
-              .querySelector(".messages-list")
+            // The list includes gutters; compare the visible message rail.
+            const messageBox = document
+              .querySelector(".chat-message-row")
               ?.getBoundingClientRect()
+            if (!messageBox) throw new Error("conversation has no message row")
             const sendBox = sendSlot.getBoundingClientRect()
             const formStyle = getComputedStyle(form)
             const headerStyle = getComputedStyle(header)
@@ -4358,10 +4357,8 @@ async function main() {
               studio: Boolean(header.closest(".v2-studio-shell")),
               formWidth: formBox.width,
               formCenter: formBox.left + formBox.width / 2,
-              conversationWidth: listBox?.width ?? null,
-              conversationCenter: listBox
-                ? listBox.left + listBox.width / 2
-                : null,
+              conversationWidth: messageBox.width,
+              conversationCenter: messageBox.left + messageBox.width / 2,
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
@@ -4395,9 +4392,13 @@ async function main() {
               Math.abs(metrics.formCenter - metrics.conversationCenter) > 1)
           ) {
             throw new Error(
-              `desktop composer does not align with the conversation: ${JSON.stringify(metrics)}`
+              `composer does not align with the conversation: ${JSON.stringify(metrics)}`
             )
           }
+          if (metrics.sendHeight < 44) {
+            throw new Error(`Send target is too small: ${metrics.sendHeight}`)
+          }
+          if (viewport.id !== "desktop") return metrics
           if (
             (metrics.studio
               ? metrics.headerBackground !== metrics.formBackground ||
