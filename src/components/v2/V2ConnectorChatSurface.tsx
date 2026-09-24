@@ -31,7 +31,6 @@ import {
 } from "solid-js"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Dynamic, Portal } from "solid-js/web"
-import { useQueryClient } from "@tanstack/solid-query"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   backfillWhatsAppThread,
@@ -2364,7 +2363,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const threadAvatarBlob = useConnectorAvatar(threadAvatarUrl)
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
-  const queryClient = useQueryClient()
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
@@ -2385,9 +2383,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return
     }
     setWhatsAppBackfill("available")
-    void queryClient.invalidateQueries({
-      queryKey: ["connector-messages", user()?.uid, sessionID],
-    })
+    void thread.refresh()
   }
   createEffect(() => {
     const key = `${user()?.uid ?? ""}:${props.session.id}`

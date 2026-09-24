@@ -116,6 +116,8 @@ export function connectorSendErrorMessage(error: unknown): string {
 export interface UseConnectorMessagesResult {
   /** Flat oldest→newest list, deduped. [] until the first page resolves. */
   messages: Accessor<ConnectorMessage[]>
+  /** Refresh after an out-of-band history import. */
+  refresh: () => Promise<unknown>
   /** Older history exists — show the "load older" affordance. */
   hasMore: Accessor<boolean>
   fetchOlder: () => Promise<unknown>
@@ -680,6 +682,7 @@ export function useConnectorMessages(
 
   return {
     messages,
+    refresh: () => query.refetch(),
     hasMore: () => (query.isPending ? false : !!query.hasNextPage),
     fetchOlder: () => query.fetchNextPage(),
     isFetchingOlder: () => query.isFetchingNextPage,
