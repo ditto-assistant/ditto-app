@@ -256,6 +256,7 @@
 .v2-image-collage .v2-connector-attachment-image {
   border-radius: 0;
   margin: 0;
+  object-fit: cover;
 }
 .v2-image-collage .v2-connector-attachment-state {
   width: 100%;
