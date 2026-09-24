@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { AgentJobEvent } from "@/api/agentJobs"
-import { collapseAdjacentDuplicateActions } from "./AgentEventLog"
+import {
+  collapseAdjacentDuplicateActions,
+  startupStepIndex,
+} from "./AgentEventLog"
 
 function event(
   id: number,
@@ -49,5 +52,24 @@ describe("collapseAdjacentDuplicateActions", () => {
     ]
 
     expect(collapseAdjacentDuplicateActions(events)).toEqual(events)
+  })
+})
+
+describe("startupStepIndex", () => {
+  it("does not invent container or workspace progress while Cloud Run is pending", () => {
+    expect(startupStepIndex("PENDING", null, [])).toBe(1)
+  })
+
+  it("advances only on provider and runner signals", () => {
+    expect(startupStepIndex("RUNNING", null, [])).toBe(2)
+    expect(
+      startupStepIndex("PENDING", null, [
+        {
+          ...event(4, "startup_phase", "", ""),
+          payload: { phase: "preparing_workspace" },
+        },
+      ])
+    ).toBe(3)
+    expect(startupStepIndex("PENDING", "2026-09-24T22:44:48Z", [])).toBe(5)
   })
 })

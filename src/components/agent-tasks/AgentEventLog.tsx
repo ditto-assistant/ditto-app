@@ -483,9 +483,9 @@ function EventCard(props: {
 // scheduling + image pull) which happens *before* the runner executes, so the
 // only signals across the whole window are: the job's cloudRunStatus
 // (PENDING → RUNNING), the runner's `startup_phase` events once the container
-// is live, firstEventAt (agent actually working), and elapsed time as a
-// conservative fallback. An aurora background drawn from the active theme's
-// colors makes the wait feel alive.
+// is live, and firstEventAt (agent actually working). Elapsed time is shown
+// separately but never used to claim a startup milestone. An aurora background
+// drawn from the active theme's colors makes the wait feel alive.
 // ---------------------------------------------------------------------------
 
 type StartupStepId =
@@ -520,18 +520,33 @@ const PHASE_TO_STEP: Record<string, StartupStepId> = {
   ready: "ready",
 }
 
-// Elapsed-seconds fallback → furthest step claimed from time alone. Capped
-// below "ready": readiness is only ever shown from a real signal (firstEventAt
-// or a `ready` event), never guessed from the clock.
-const TIME_FALLBACK: { after: number; step: StartupStepId }[] = [
-  { after: 0, step: "provisioning" },
-  { after: 150, step: "container" },
-  { after: 170, step: "workspace" },
-  { after: 188, step: "runtime" },
-]
-
 function stepIndex(id: StartupStepId): number {
   return STARTUP_STEPS.findIndex((s) => s.id === id)
+}
+
+export function startupStepIndex(
+  cloudRunStatus: string | null | undefined,
+  firstEventAt: string | null | undefined,
+  events: AgentJobEvent[]
+): number {
+  let idx = stepIndex("queued")
+
+  // RUNNING is the first authoritative signal that the container is live.
+  const crs = (cloudRunStatus ?? "").toUpperCase()
+  idx = Math.max(
+    idx,
+    stepIndex(crs === "RUNNING" ? "container" : "provisioning")
+  )
+
+  for (const ev of events) {
+    if (ev.eventType !== "startup_phase") continue
+    const phase = (ev.payload as Record<string, unknown>)?.phase
+    const step = typeof phase === "string" ? PHASE_TO_STEP[phase] : undefined
+    if (step) idx = Math.max(idx, stepIndex(step))
+  }
+
+  if (firstEventAt) idx = stepIndex("ready")
+  return idx
 }
 
 interface StartupProgressProps {
@@ -558,41 +573,18 @@ function StartupProgress(props: StartupProgressProps) {
   }, 1000)
   onCleanup(() => clearInterval(interval))
 
-  // Furthest step reached, taking the max over every available signal.
-  const reached = createMemo(() => {
-    let idx = stepIndex("queued") // a pending/running job is at least queued
-
-    // Cloud Run status: RUNNING means the container is live (past provisioning).
-    const crs = (props.cloudRunStatus ?? "").toUpperCase()
-    idx = Math.max(
-      idx,
-      stepIndex(crs === "RUNNING" ? "container" : "provisioning")
-    )
-
-    // Runner startup_phase events (authoritative once the container is up).
-    for (const ev of props.events) {
-      if (ev.eventType !== "startup_phase") continue
-      const phase = (ev.payload as Record<string, unknown>)?.phase
-      const step = typeof phase === "string" ? PHASE_TO_STEP[phase] : undefined
-      if (step) idx = Math.max(idx, stepIndex(step))
-    }
-
-    // Time-based forward motion so the stepper never looks frozen during the
-    // long pre-container window where there are no events at all.
-    const s = elapsed()
-    for (const t of TIME_FALLBACK) {
-      if (s >= t.after) idx = Math.max(idx, stepIndex(t.step))
-    }
-
-    // Real readiness signal wins outright.
-    if (props.firstEventAt) idx = stepIndex("ready")
-    return idx
-  })
+  const reached = createMemo(() =>
+    startupStepIndex(props.cloudRunStatus, props.firstEventAt, props.events)
+  )
 
   const headline = createMemo(
     () => STARTUP_STEPS[reached()]?.label ?? msg("Loading")
   )
-  const hint = createMemo(() => STARTUP_STEPS[reached()]?.hint)
+  const hint = createMemo(() =>
+    reached() === stepIndex("provisioning") && elapsed() >= 90
+      ? msg("Agent is still starting up")
+      : STARTUP_STEPS[reached()]?.hint
+  )
 
   return (
     <div class="relative w-full overflow-hidden rounded-xl border border-border">
