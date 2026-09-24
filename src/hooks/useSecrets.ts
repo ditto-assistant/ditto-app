@@ -32,6 +32,7 @@ import { toast } from "sonner-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { getErrorStatus } from "@/types/errors"
 import { z } from "zod"
 
 /**
@@ -217,6 +218,20 @@ export function useDestroyVault() {
 
 // --- Secret mutations -------------------------------------------------------
 
+/**
+ * A rejected secret write is the one vault failure that does NOT belong in a
+ * toast.
+ *
+ * Not because it says nothing — since backend #2843 a 400 from this endpoint
+ * names the rule it refused on — but because what it names is a FIELD. The form
+ * routes the code to the destinations or the surfaces it is about and renders
+ * it under the control the user has to change; a toast would repeat it floating
+ * away from that control, which is the vaguer of the two places.
+ */
+function isValidationRejection(error: Error): boolean {
+  return getErrorStatus(error) === 400
+}
+
 export function usePutSecret() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
@@ -230,8 +245,10 @@ export function usePutSecret() {
       invalidate()
       toast.success(t(msg("Secret saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that secret"))),
+    onError: (error: Error) => {
+      if (isValidationRejection(error)) return
+      toast.error(error.message || t(msg("Couldn't save that secret")))
+    },
   }))
 }
 
@@ -248,8 +265,10 @@ export function usePatchSecret() {
       invalidate()
       toast.success(t(msg("Secret updated")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't update that secret"))),
+    onError: (error: Error) => {
+      if (isValidationRejection(error)) return
+      toast.error(error.message || t(msg("Couldn't update that secret")))
+    },
   }))
 }
 

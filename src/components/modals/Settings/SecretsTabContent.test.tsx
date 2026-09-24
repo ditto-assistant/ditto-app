@@ -153,6 +153,29 @@ describe("SecretsTabContent", () => {
     expect(screen.queryByLabelText("Edit access for GITHUB_LOGIN")).toBeNull()
   })
 
+  it("says a secret written before the egress rule has no destination limit", () => {
+    // An empty allowlist is released anywhere by the backend, so a row that
+    // showed nothing would read as a restriction that is not there.
+    mocks.state.secrets = [secret({ allowedHosts: [] })]
+    render(() => <SecretsTabContent />)
+    expect(screen.getByText("No destination limit")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set a destination" })
+    ).toBeInTheDocument()
+  })
+
+  it("says an explicit wildcard is any destination, without prompting", () => {
+    // ["*"] has the same reach, but somebody chose it, so the row states it and
+    // stops there.
+    mocks.state.secrets = [secret({ allowedHosts: ["*"] })]
+    render(() => <SecretsTabContent />)
+    expect(screen.getByText(/any destination/)).toBeInTheDocument()
+    expect(screen.queryByText("No destination limit")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Set a destination" })
+    ).toBeNull()
+  })
+
   it("says the vault is sealed when unattended access is unavailable", () => {
     // The distinction matters: a sealed vault silently cannot run at 3am, and
     // the user needs to know that before they schedule something.

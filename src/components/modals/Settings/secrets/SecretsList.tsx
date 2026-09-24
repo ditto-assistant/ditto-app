@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Lock, Pencil, Trash2 } from "@/components/v2/V2AppIcons"
 import { V2SettingsEmpty } from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
+import { allowedHostsLabel, hasUnsetHostAllowlist } from "./hostAllowlist"
 import {
   accessModeLabel,
   formatTimestamp,
@@ -102,6 +103,20 @@ export default function SecretsList(props: SecretsListProps) {
                             {accessModeLabel(secret.accessMode)}
                           </Badge>
                         </Show>
+                        {/*
+                          A secret written before the allowlist was required.
+                          The backend keeps releasing it anywhere, so the row
+                          has to say that out loud rather than show an empty
+                          host list that reads as a restriction.
+                        */}
+                        <Show when={hasUnsetHostAllowlist(secret.allowedHosts)}>
+                          <Badge
+                            variant="outline"
+                            class="border-amber-500/40 text-amber-700 dark:text-amber-300"
+                          >
+                            <T>No destination limit</T>
+                          </Badge>
+                        </Show>
                       </span>
                       <span class="v2-settings-row-description">
                         <Show when={secret.description}>
@@ -116,10 +131,20 @@ export default function SecretsList(props: SecretsListProps) {
                               .join(", ")}
                           </span>
                         </Show>
-                        <Show when={secret.allowedHosts.length > 0}>
+                        <span>
+                          {" · "}
+                          {allowedHostsLabel(secret.allowedHosts)}
+                        </span>
+                        <Show when={hasUnsetHostAllowlist(secret.allowedHosts)}>
                           <span>
                             {" · "}
-                            {secret.allowedHosts.join(", ")}
+                            <button
+                              type="button"
+                              class="underline underline-offset-2"
+                              onClick={() => props.onEdit(secret)}
+                            >
+                              <T>Set a destination</T>
+                            </button>
                           </span>
                         </Show>
                         <Show

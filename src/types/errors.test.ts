@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   AuthRequiredError,
   DittoBackendError,
+  getBackendMessage,
   getErrorCode,
   isProviderKeyUndecryptableError,
   isUsageAccessError,
@@ -33,6 +34,41 @@ describe("getErrorCode", () => {
         })
       )
     ).toBe("revenuecat_ownership_conflict")
+  })
+})
+
+describe("getBackendMessage", () => {
+  it("returns the server's sentence without the HTTP prefix", () => {
+    // error.message is "HTTP 400: …", which is fine in a log and wrong under a
+    // form field. This is the part the endpoint wrote to be read.
+    const error = new DittoBackendError({
+      status: 400,
+      code: "wildcard_over_public_suffix",
+      message: '"*.com" would match every site under "com"; name a domain',
+    })
+    expect(error.message).toContain("HTTP 400")
+    expect(getBackendMessage(error)).toBe(
+      '"*.com" would match every site under "com"; name a domain'
+    )
+  })
+
+  it("reads an RFC problem detail", () => {
+    expect(
+      getBackendMessage(
+        new ProblemDetailError({
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          detail: "receipt belongs to another account",
+        })
+      )
+    ).toBe("receipt belongs to another account")
+  })
+
+  it("gives nothing for an error that carries no body", () => {
+    // So a caller falls back to its own wording instead of rendering a blank.
+    expect(getBackendMessage(new Error("network down"))).toBeUndefined()
+    expect(getBackendMessage(new AuthRequiredError())).toBeUndefined()
   })
 })
 

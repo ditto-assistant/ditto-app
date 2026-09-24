@@ -14,15 +14,24 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { getBackendMessage, getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   usePatchSecret,
   usePutSecret,
   useSecretsVocabulary,
 } from "@/hooks/useSecrets"
 import {
+  ANY_HOST,
+  hasUnsetHostAllowlist,
+  type HostAllowlistIssue,
+  type HostAllowlistMode,
+  hostAllowlistMode,
+  resolveHostAllowlist,
+  secretsRefusal,
+} from "./hostAllowlist"
+import {
   accessModeDescription,
   accessModeLabel,
-  parseList,
   surfaceLabel,
   tierDescription,
   tierLabel,
@@ -98,9 +107,14 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [description, setDescription] = createSignal("")
   const [tier, setTier] = createSignal("standard")
   const [accessMode, setAccessMode] = createSignal("ask")
+  const [hostMode, setHostMode] = createSignal<HostAllowlistMode>("named")
   const [hosts, setHosts] = createSignal("")
+  const [hostsError, setHostsError] = createSignal<string>()
   const [surfaces, setSurfaces] = createSignal<string[]>([])
+  const [surfacesError, setSurfacesError] = createSignal<string>()
   const [passphrase, setPassphrase] = createSignal("")
+
+  let hostsInput: HTMLInputElement | undefined
 
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
@@ -108,18 +122,36 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       () => [props.open, props.secret] as const,
       () => {
         const s = props.secret
+        const storedHosts = s?.allowedHosts ?? []
         setName(s?.name ?? "")
         setScope(s?.scope ?? "")
         setDescription(s?.description ?? "")
         setTier(s?.tier ?? "standard")
         setAccessMode(s?.accessMode ?? "ask")
-        setHosts((s?.allowedHosts ?? []).join(", "))
+        // A secret written before the allowlist was required opens on the named
+        // list with nothing in it, not on "any destination". It IS unrestricted
+        // today, and the banner above the field says so, but carrying that
+        // forward as a preselected choice would make the safe answer the one
+        // that takes a click.
+        setHostMode(
+          hasUnsetHostAllowlist(storedHosts)
+            ? "named"
+            : hostAllowlistMode(storedHosts)
+        )
+        setHosts(storedHosts.filter((host) => host !== ANY_HOST).join(", "))
+        setHostsError(undefined)
         setSurfaces(s?.allowedSurfaces ?? [])
+        setSurfacesError(undefined)
         setValue("")
         setPassphrase("")
       }
     )
   )
+
+  /** True for a stored secret that predates the required allowlist. */
+  const unsetAllowlist = () =>
+    props.secret !== undefined &&
+    hasUnsetHostAllowlist(props.secret.allowedHosts)
 
   const availableSurfaces = () => {
     if (vocabulary.isPending || !vocabulary.isSuccess) return []
@@ -136,6 +168,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     return vocabulary.data?.accessModes ?? ["ask", "session", "always"]
   }
 
+  /** The allowlist as the API takes it, or the reason it cannot be built. */
+  const allowlist = () => resolveHostAllowlist(hostMode(), hosts())
+
   /**
    * Whether this edit widens access, which is what the passphrase gates.
    * Mirrors the server's rule: a host set that is not a subset of the old one,
@@ -144,16 +179,115 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const widensAccess = () => {
     const before = props.secret
     if (!before) return false
+    const resolved = allowlist()
     return widensSecretAccess(before, {
       accessMode: accessMode(),
-      allowedHosts: parseList(hosts()),
+      // An allowlist that does not parse cannot be sent, so judge the widening
+      // against what is still stored rather than against nothing.
+      allowedHosts: resolved.ok ? resolved.hosts : before.allowedHosts,
       allowedSurfaces: surfaces(),
     })
+  }
+
+  /** The wording for a refused allowlist. The rules live in hostAllowlist.ts. */
+  const hostIssueMessage = (issue: HostAllowlistIssue): string => {
+    switch (issue.code) {
+      case "empty":
+        return t(
+          msg('Name a destination, or choose "Any destination" to allow all.')
+        )
+      case "wildcard_entry":
+        return t(
+          msg('To allow every host, choose "Any destination" above instead.')
+        )
+      case "public_suffix":
+        return t(
+          msg(
+            '"{{host}}" covers every site under {{suffix}}. Name a domain instead.'
+          ),
+          { host: issue.host, suffix: issue.suffix }
+        )
+      case "wildcard_over_ip":
+        return t(
+          msg(
+            '"{{host}}" is an address, not a domain. A wildcard needs a domain under it.'
+          ),
+          { host: issue.host }
+        )
+      case "invalid":
+        return t(msg('"{{host}}" is not a hostname Ditto can check.'), {
+          host: issue.host,
+        })
+    }
+  }
+
+  const focusHosts = () =>
+    queueMicrotask(() => {
+      if (hostMode() !== "named") return
+      hostsInput?.focus()
+    })
+
+  /**
+   * The sentence for a refusal the form cannot place: no code, or a code this
+   * client is older than. It names the destinations because they are the one
+   * part of this form the client cannot fully check — the server's
+   * public-suffix floor can grow past the copy mirrored here.
+   */
+  const unplacedRefusalMessage = () =>
+    t(
+      msg(
+        'Ditto refused these settings. Check the destinations: name the hosts this secret may reach, or choose "Any destination".'
+      )
+    )
+
+  /**
+   * A refusal from the server, shown against the control it is about.
+   *
+   * The vault's 400 now names the rule it refused on (`code`, backend #2843),
+   * so this routes on that rather than assuming every refusal is about the
+   * destinations. Where the code points at one of this form's own controls the
+   * form's copy answers it, so the pre-submit path and the server path say the
+   * same thing; where it points at an entry the server's sentence answers it,
+   * because the code alone does not carry WHICH destination was the problem.
+   *
+   * An unknown code falls back to the generic sentence rather than rendering
+   * blank: this client has to keep working against a backend that has learned a
+   * new rule since it shipped.
+   */
+  const reportSaveError = (error: Error) => {
+    if (getErrorStatus(error) !== 400) return
+    setHostsError(undefined)
+    setSurfacesError(undefined)
+
+    const refusal = secretsRefusal(getErrorCode(error))
+    if (!refusal) {
+      setHostsError(unplacedRefusalMessage())
+      focusHosts()
+      return
+    }
+    if (refusal.field === "surfaces") {
+      setSurfacesError(
+        getBackendMessage(error) ??
+          t(
+            msg(
+              "Ditto no longer offers one of these surfaces. Unpick it and save again."
+            )
+          )
+      )
+      return
+    }
+    setHostsError(
+      refusal.issue
+        ? hostIssueMessage(refusal.issue)
+        : (getBackendMessage(error) ?? unplacedRefusalMessage())
+    )
+    focusHosts()
   }
 
   const pending = () => putSecret.isPending || patchSecret.isPending
 
   const toggleSurface = (surface: string) => {
+    setSurfacesError(undefined)
     setSurfaces((prev) =>
       prev.includes(surface)
         ? prev.filter((s) => s !== surface)
@@ -167,6 +301,17 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       toast.error(t(msg("Give the secret a name")))
       return
     }
+    // The allowlist is resolved before anything else is sent. The server
+    // refuses a write that names no destination, and a request made only to
+    // come back as an unexplained 400 tells the user less than this does.
+    const resolved = allowlist()
+    if (!resolved.ok) {
+      setHostsError(hostIssueMessage(resolved.issue))
+      focusHosts()
+      return
+    }
+    setHostsError(undefined)
+    setSurfacesError(undefined)
     if (isEdit()) {
       patchSecret.mutate(
         {
@@ -174,11 +319,11 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           scope: scope().trim(),
           description: description().trim(),
           accessMode: accessMode(),
-          allowedHosts: parseList(hosts()),
+          allowedHosts: resolved.hosts,
           allowedSurfaces: surfaces(),
           passphrase: widensAccess() ? passphrase() : undefined,
         },
-        { onSuccess: () => props.onClose() }
+        { onSuccess: () => props.onClose(), onError: reportSaveError }
       )
       return
     }
@@ -199,10 +344,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         description: description().trim(),
         tier: tier(),
         accessMode: accessMode(),
-        allowedHosts: parseList(hosts()),
+        allowedHosts: resolved.hosts,
         allowedSurfaces: surfaces(),
       },
-      { onSuccess: () => props.onClose() }
+      { onSuccess: () => props.onClose(), onError: reportSaveError }
     )
   }
 
@@ -353,7 +498,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </div>
           </fieldset>
 
-          <fieldset class="space-y-2">
+          <fieldset
+            class="space-y-2"
+            aria-describedby={
+              surfacesError() ? "secret-surfaces-error" : undefined
+            }
+          >
             <legend class="text-sm font-medium">
               <T>Where Ditto may use it</T>
             </legend>
@@ -382,26 +532,120 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 )}
               </For>
             </div>
+            <Show when={surfacesError()}>
+              {(error) => (
+                <p
+                  id="secret-surfaces-error"
+                  role="alert"
+                  class="text-xs text-destructive"
+                >
+                  {error()}
+                </p>
+              )}
+            </Show>
           </fieldset>
 
-          <div class="space-y-1.5">
-            <label for="secret-hosts" class="text-sm font-medium">
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-medium">
               <T>Allowed destinations</T>
-            </label>
-            <Input
-              id="secret-hosts"
-              placeholder="api.stripe.com, *.example.com"
-              value={hosts()}
-              onInput={(e) => setHosts(e.currentTarget.value)}
-              disabled={pending()}
-            />
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Ditto refuses to send this secret anywhere else. Leave empty to
-                allow any destination.
-              </T>
-            </p>
-          </div>
+            </legend>
+            <Show when={unsetAllowlist()}>
+              <p class="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
+                <T>
+                  This secret has no destination limit yet, so Ditto can send it
+                  anywhere. Pick one now.
+                </T>
+              </p>
+            </Show>
+            <div class="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHostMode("named")
+                  setHostsError(undefined)
+                }}
+                aria-pressed={hostMode() === "named"}
+                class={cn(
+                  "flex-1 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                  hostMode() === "named"
+                    ? "border-primary bg-primary/5"
+                    : "hover:bg-accent"
+                )}
+              >
+                <span class="font-medium">
+                  <T>Only these destinations</T>
+                </span>
+                <span class="mt-0.5 block text-xs text-muted-foreground">
+                  <T>Ditto refuses to send it anywhere else.</T>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHostMode("any")
+                  setHostsError(undefined)
+                }}
+                aria-pressed={hostMode() === "any"}
+                class={cn(
+                  "flex-1 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                  hostMode() === "any"
+                    ? "border-primary bg-primary/5"
+                    : "hover:bg-accent"
+                )}
+              >
+                <span class="font-medium">
+                  <T>Any destination</T>
+                </span>
+                <span class="mt-0.5 block text-xs text-muted-foreground">
+                  <T>
+                    Ditto may send it to any host a tool names, including one a
+                    model chose.
+                  </T>
+                </span>
+              </button>
+            </div>
+            <Show when={hostMode() === "named"}>
+              <div class="space-y-1.5">
+                <label for="secret-hosts" class="sr-only">
+                  <T>Hostnames</T>
+                </label>
+                <Input
+                  ref={(element) => {
+                    hostsInput = element
+                  }}
+                  id="secret-hosts"
+                  placeholder="api.stripe.com, *.example.com"
+                  value={hosts()}
+                  onInput={(e) => {
+                    setHostsError(undefined)
+                    setHosts(e.currentTarget.value)
+                  }}
+                  aria-invalid={!!hostsError() || undefined}
+                  aria-describedby={
+                    hostsError() ? "secret-hosts-error" : undefined
+                  }
+                  disabled={pending()}
+                />
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    One host per entry, separated by commas. Write *.example.com
+                    to cover a domain and its subdomains.
+                  </T>
+                </p>
+              </div>
+            </Show>
+            <Show when={hostsError()}>
+              {(error) => (
+                <p
+                  id="secret-hosts-error"
+                  role="alert"
+                  class="text-xs text-destructive"
+                >
+                  {error()}
+                </p>
+              )}
+            </Show>
+          </fieldset>
 
           <Show when={!isEdit() || widensAccess()}>
             <div class="space-y-1.5">
