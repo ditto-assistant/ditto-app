@@ -77,8 +77,8 @@ import {
   restoreConnectorScrollAnchor,
 } from "@/components/v2/v2ConnectorScrollMemory"
 import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
+import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
@@ -355,7 +355,6 @@ interface V2ConnectorChatSurfaceProps {
   hasOlderPrivateMessages?: boolean
   isLoadingOlderPrivateMessages?: boolean
   onLoadOlderPrivateMessages?: () => Promise<unknown>
-  onCloseDittoChat?: () => void
   privateMessages?: Memory[]
   renderPrivateMessage?: (message: Memory) => JSX.Element
   /**
@@ -3388,33 +3387,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="v2-connector-chat"
     >
-      <Show when={props.privateMode}>
-        <div
-          class="flex shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground"
-          data-testid="connector-private-composer-mode"
-        >
-          <button
-            type="button"
-            class="min-h-11 px-3 rounded-full hover:bg-muted"
-            onClick={() => props.onCloseDittoChat?.()}
-            aria-label={t(msg("Message thread"))}
-          >
-            <ConnectorLogo
-              provider={props.session.metadata?.provider}
-              size={18}
-            />
-          </button>
-          <V2Glyph size={20} />
-          <span>
-            {t(
-              msg(
-                "Message Ditto privately · this thread is included as context"
-              )
-            )}
-          </span>
-        </div>
-      </Show>
-
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"
@@ -3850,7 +3822,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </>
           }
         >
-          <div class="v2-connector-composer-row">
+          <V2ComposerFrame class="v2-connector-composer-row">
             {/* The same attach control the main composer uses. */}
             <ComposerAttachMenu
               trigger="plus"
@@ -3973,7 +3945,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 <Loader2 size={18} class="animate-spin" aria-hidden="true" />
               </Show>
             </button>
-          </div>
+          </V2ComposerFrame>
         </Show>
       </div>
       <Show when={recoveryOpen()}>

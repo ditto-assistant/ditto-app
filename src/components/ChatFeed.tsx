@@ -1654,7 +1654,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
                   }
-                  onCloseDittoChat={closeConnectorDittoChat}
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
                   onLoadOlderPrivateMessages={fetchNextPage}
@@ -1894,6 +1893,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               onThread={closeConnectorDittoChat}
               onDitto={() => openConnectorDittoChat(session().id)}
             />
+            <Show when={connectorDittoSession()}>
+              <span class="connector-private-context-label">
+                {t(msg("Private · thread included as context"))}
+              </span>
+            </Show>
           </div>
         )}
       </Show>

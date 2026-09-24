@@ -2344,8 +2344,8 @@ export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
 
 // Opt-in browser QA fixture. Default simulator accounts stay unchanged, while
-// `?whatsappQA=1` can exercise an empty catalog-only DM and a populated group
-// in the actual V2 Apps hierarchy without linking a real WhatsApp account.
+// `?whatsappQA=1` can exercise an empty WhatsApp DM, a populated WhatsApp
+// group, and a Google Messages DM without linking real accounts.
 if (
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("whatsappQA") &&
@@ -2382,10 +2382,32 @@ if (
       metadata: metadata("123456789@g.us", "group"),
       createdAt: now,
       updatedAt: now,
+    },
+    {
+      id: "external:googlemessages-qa-dm",
+      type: "external",
+      title: "Google Messages DM",
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "googlemessages",
+        provider: "googlemessages",
+        logoKey: "googlemessages",
+        connector: "Google Messages",
+        chat: "Google Messages DM",
+      },
+      createdAt: now,
+      updatedAt: now,
     }
   )
   simulatorConnectorThreadMessages.set(
     "external:whatsapp-qa-group",
+    simulatorConnectorThreadMessages
+      .get("external:telegram-sim-1")
+      ?.slice(0, 2) ?? []
+  )
+  simulatorConnectorThreadMessages.set(
+    "external:googlemessages-qa-dm",
     simulatorConnectorThreadMessages
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
