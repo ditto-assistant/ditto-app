@@ -997,15 +997,36 @@ const MessageActions: Component<{
      * open, so one measurement serves every re-anchor.
      */
     let menuSize: { width: number; height: number } | undefined
+    let transcriptBounds: { top: number; bottom: number } | undefined
     /** Places the menu at a point, clamped to the usable viewport. */
     const place = (point: { x: number; y: number }): void => {
       const element = menu
       if (!element?.isConnected) return
+      const viewport = connectorMenuViewport()
       if (!menuSize) {
+        const history = moreButton
+          ?.closest(".v2-connector-chat")
+          ?.querySelector(".v2-connector-chat-scroll")
+          ?.getBoundingClientRect()
+        if (history && history.height > 0) transcriptBounds = history
+      }
+      // Keep the input and destination controls available for outside-tap
+      // dismissal. Long menus scroll within the transcript's visible area.
+      if (transcriptBounds) {
+        viewport.top = Math.max(
+          viewport.top,
+          transcriptBounds.top + MENU_EDGE_GAP_PX
+        )
+        viewport.bottom = Math.min(
+          viewport.bottom,
+          transcriptBounds.bottom - MENU_EDGE_GAP_PX
+        )
+      }
+      if (!menuSize) {
+        element.style.maxHeight = `${Math.max(1, viewport.bottom - viewport.top)}px`
         const rect = element.getBoundingClientRect()
         menuSize = { width: rect.width, height: rect.height }
       }
-      const viewport = connectorMenuViewport()
       element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
       element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
     }

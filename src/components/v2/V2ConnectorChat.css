@@ -687,6 +687,15 @@ button.v2-connector-attachment-state {
     border-radius: 10px;
     background: var(--popover, var(--card));
     box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+    pointer-events: none;
+  }
+
+  .v2-connector-chat-stream
+    .connector-message:is(:hover, :focus-within)
+    .v2-connector-message-actions,
+  .v2-connector-chat-stream
+    .v2-connector-message-actions:has([aria-expanded="true"]) {
+    pointer-events: auto;
   }
 
   .v2-connector-chat-stream .v2-connector-reaction-picker {

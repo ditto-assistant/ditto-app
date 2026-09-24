@@ -4571,9 +4571,9 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * Connected-chat phone layout, asserted as geometry rather than as CSS text.
  *
  * On touch the react / reply / more bar must take NO room beside a bubble (the
- * tap menu carries those actions), and one time follows each sender run without
- * overlapping its content. Every count is reported and required, so a renamed
- * selector reads as a failure instead of as "0 rows, 0 problems".
+ * tap menu carries those actions). A channel time joins its author at run start;
+ * a DM time follows the run, neither overlapping its content. Every count is
+ * reported and required, so renamed selectors cannot pass with no coverage.
  */
 async function assertV2ConnectorTouchLayout(page: Page) {
   const result = await page.evaluate(() => {
@@ -4640,23 +4640,34 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       if (bubble.querySelector("time")) {
         failures.push(`${id}: timestamp is still inside its bubble`)
       }
-      const times = column.querySelectorAll(":scope > .v2-connector-time")
-      const expectedTimes = row.classList.contains("is-run-end") ? 1 : 0
+      const authorTime =
+        row
+          .closest(".v2-connector-chat")
+          ?.getAttribute("data-conversation-layout") === "channel" &&
+        !row.classList.contains("is-unattributed")
+      const times = column.querySelectorAll(".v2-connector-time")
+      const expectedTimes = authorTime
+        ? Number(!row.classList.contains("is-continuation"))
+        : Number(row.classList.contains("is-run-end"))
       if (times.length !== expectedTimes) {
         failures.push(
-          `${id}: expected ${expectedTimes} run-end time, got ${times.length}`
+          `${id}: expected ${expectedTimes} ${authorTime ? "author" : "run-end"} time, got ${times.length}`
         )
       }
       for (const time of times) {
         const timeRect = time.getBoundingClientRect()
         if (!rendered(time) || !time.textContent?.trim()) {
-          failures.push(`${id}: run-end time is not visible`)
+          failures.push(`${id}: time is not visible`)
         } else if (
-          timeRect.top < bubbleRect.bottom - 1 ||
+          (authorTime
+            ? !time.closest(".v2-connector-author-line") ||
+              timeRect.bottom > bubbleRect.top + 1
+            : time.parentElement !== column ||
+              timeRect.top < bubbleRect.bottom - 1) ||
           timeRect.left < columnRect.left - 1 ||
           timeRect.right > columnRect.right + 1
         ) {
-          failures.push(`${id}: run-end time overlaps or escapes its column`)
+          failures.push(`${id}: time overlaps or escapes its column`)
         }
       }
       // Reactions remain inside the bubble without a timestamp competing for
@@ -4949,6 +4960,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // composer is the safe outside target — the top edge of a phone viewport
     // belongs to the shell header, and tapping it would navigate.
     phase = "dismiss menu via composer"
+    const composerBox = await page
+      .locator("[data-testid=v2-connector-composer] textarea")
+      .boundingBox()
+    if (!composerBox || menuBox.y + menuBox.height > composerBox.y) {
+      throw new Error("the message menu covers the composer dismissal target")
+    }
     await page.locator("[data-testid=v2-connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
@@ -5088,16 +5105,21 @@ async function runV2ConnectorTouchGestures(page: Page) {
     }
     // The menu follows its row: it opens at this tap's anchor, shifted by
     // however far the row travelled while the menu was still pending — and
-    // then CLAMPED to the usable viewport, exactly as `place()` does. Without
+    // then CLAMPED to the visible transcript, keeping the composer reachable. Without
     // the clamp this throws against working code whenever the shifted anchor
     // would put the menu off the bottom of a 390x844 screen.
     const MENU_EDGE_GAP = 8
+    const historyBox = await scroller.boundingBox()
+    if (!historyBox) throw new Error("the transcript has no visible bounds")
+    const minTop = Math.max(MENU_EDGE_GAP, historyBox.y + MENU_EDGE_GAP)
     const maxTop = Math.max(
-      MENU_EDGE_GAP,
-      viewport.height - MENU_EDGE_GAP - menuAfterScroll.height
+      minTop,
+      Math.min(viewport.height, historyBox.y + historyBox.height) -
+        MENU_EDGE_GAP -
+        menuAfterScroll.height
     )
     const expectedMenuY = Math.max(
-      MENU_EDGE_GAP,
+      minTop,
       Math.min(tapAnchorY + rowShift, maxTop)
     )
     const menuDrift = Math.abs(menuAfterScroll.y - expectedMenuY)
