@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   enqueueActivityIslandNotification,
@@ -343,10 +344,71 @@ describe("V2ActivityIsland", () => {
     expect(screen.queryByText("Ada sent a friend request")).toBeNull()
     expect(screen.queryByText("Tap to review")).toBeNull()
     expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
+    expect(container.querySelector(".v2-island-liquid-shoulders")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    ).toBeInTheDocument()
 
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect(notification).toHaveAttribute("data-island-phase", "preview")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    expect(screen.queryByText("Friend request")).toBeNull()
+  })
+
+  it("localizes dismissal in both preview and expanded notification states", async () => {
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-localized",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+    render(() => (
+      <TranslationProvider
+        translations={{
+          es: { "Dismiss notification": "Descartar notificación" },
+        }}
+        locale="es"
+        sourceLocale="en"
+      >
+        <V2ActivityIsland />
+      </TranslationProvider>
+    ))
+    expect(
+      screen.getByRole("button", { name: "Descartar notificación" })
+    ).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Descartar notificación" })
+    )
+    expect(screen.queryByText("Ada sent a friend request")).toBeNull()
+  })
+
+  it("expires software previews normally while the notification drawer is open", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    const { container } = render(() => <V2ActivityIsland />)
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    enqueueActivityIslandNotification({
+      id: "notification-drawer-open",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-notification-drawer"
+    )
+    expect(container.querySelector(".v2-island-notification")).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(container.querySelector(".v2-island-notification")).toBeNull()
+    expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
   it("keeps an opened notification until the user explicitly dismisses it", async () => {

@@ -970,19 +970,42 @@ body.platform-android .v2-product-shell {
   left: 50vw;
 }
 
-/* On phones without Apple's physical island, the compact Ditto capsule is the
-   top of the notification surface. Curved liquid shoulders keep every alert
-   phase connected to that capsule as one continuous ink silhouette. */
-.v2-island-anchor.has-liquid-notification.is-software
-  .v2-card-indicator-toggle {
-  z-index: 3;
-  border-color: transparent;
-  border-radius: 22px 22px 12px 12px;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+/* The software anchor is the right-edge notification bell, not a centered
+   island. Keep the alert detached, right-aligned, and inside the viewport. */
+.v2-island-notification[data-island-presentation="software"] {
+  --v2-island-notification-compact-width: 232px;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  transform: none;
+  transform-origin: 100% 0;
 }
 
-.v2-island-notification[data-island-presentation="software"] {
-  top: 36px;
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-preview {
+  justify-content: flex-start;
+  border-radius: 16px;
+  padding-right: 52px;
+  transform-origin: 100% 0;
+}
+
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-preview
+  .v2-island-summary {
+  max-width: none;
+}
+
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-detail {
+  border-radius: 16px;
+  transform-origin: 100% 0;
+}
+
+.v2-island-notification-preview-close {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
 }
 
 .v2-island-liquid-shoulders {
@@ -5297,6 +5320,14 @@ button.v2-search-result {
 
 .v2-shell-header .v2-island-anchor.has-notification-drawer {
   position: static;
+}
+
+/* The open inbox owns this space. Its static bell anchor is no longer the
+   software banner's containing block, so let the banner yield until it closes.
+   Keep the overlay mounted so its normal expiry still runs while hidden. */
+.v2-island-anchor.has-notification-drawer
+  .v2-island-notification[data-island-presentation="software"] {
+  display: none;
 }
 
 .v2-notifications-header {
