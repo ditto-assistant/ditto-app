@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { Marked } from "marked"
 import {
   normalizePlatformMarkup,
   parseConnectorSource,
@@ -81,7 +82,9 @@ describe("parseTranscript", () => {
     expect(messages[0].text).toBe(
       "@U0AV3JCSKGX do you have a link for the launch page?"
     )
-    expect(messages[1].text).toBe("https://aurora-launch--pr42.web.app/")
+    expect(messages[1].text).toBe(
+      "[https://aurora-launch--pr42.web.app/](<https://aurora-launch--pr42.web.app/>)"
+    )
   })
 
   it("keeps multi-line messages attached to their speaker", () => {
@@ -131,6 +134,23 @@ describe("parseTranscript", () => {
     expect(messages[1].speaker).toBe("Marcus")
   })
 
+  it("keeps speaker-like lines and provider markup inside a message's code fence", () => {
+    const messages = parseTranscript(
+      [
+        "Jordan: ```text",
+        "Marcus: <@U123> <https://x.dev|site>",
+        "```",
+        "Priya: <@U123>",
+      ].join("\n"),
+      "slack"
+    )
+    expect(messages).toHaveLength(2)
+    expect(messages[0].text).toBe(
+      "```text\nMarcus: <@U123> <https://x.dev|site>\n```"
+    )
+    expect(messages[1]).toMatchObject({ speaker: "Priya", text: "@U123" })
+  })
+
   it("returns an empty list for empty input", () => {
     expect(parseTranscript(undefined)).toEqual([])
     expect(parseTranscript("")).toEqual([])
@@ -144,24 +164,174 @@ describe("parseTranscript", () => {
 })
 
 describe("normalizePlatformMarkup", () => {
-  it("unwraps Slack links, mentions and channels", () => {
-    expect(normalizePlatformMarkup("<@U123ABC>", "slack")).toBe("@U123ABC")
-    expect(normalizePlatformMarkup("<@U123ABC|jordan>", "slack")).toBe(
-      "@jordan"
+  const markdown = new Marked()
+  const render = (text: string, platform: string): HTMLElement => {
+    const element = document.createElement("div")
+    element.innerHTML = markdown.parse(
+      normalizePlatformMarkup(text, platform),
+      { async: false }
     )
-    expect(normalizePlatformMarkup("<#C1|general>", "slack")).toBe("#general")
-    expect(normalizePlatformMarkup("<https://x.dev|site>", "slack")).toBe(
-      "site"
+    return element
+  }
+
+  it("preserves Slack link labels and destinations, including escaped query parameters", () => {
+    const html = render(
+      "<https://x.dev/a_(b)?a=1&amp;b=2|Launch site> <https://x.dev> <mailto:team@x.dev|Email team>",
+      "slack"
     )
-    expect(normalizePlatformMarkup("<https://x.dev>", "slack")).toBe(
-      "https://x.dev"
+    const links = [...html.querySelectorAll("a")]
+    expect(
+      links.map((link) => [link.textContent, link.getAttribute("href")])
+    ).toEqual([
+      ["Launch site", "https://x.dev/a_(b)?a=1&b=2"],
+      ["https://x.dev", "https://x.dev"],
+      ["Email team", "mailto:team@x.dev"],
+    ])
+  })
+
+  it("uses supplied Slack reference labels and keeps unresolved IDs", () => {
+    expect(
+      normalizePlatformMarkup(
+        "<@U123ABC> <@U123ABC|jordan> <#C1|general> <#C2> <!here> <!channel> <!everyone> <!subteam^S123|@support> <!subteam^S456>",
+        "slack"
+      )
+    ).toBe(
+      "@U123ABC @jordan #general #C2 @here @channel @everyone @support @S456"
     )
   })
 
-  it("is a no-op for non-Slack platforms", () => {
-    const raw = "<@U123ABC> <https://x.dev|site>"
-    expect(normalizePlatformMarkup(raw, "telegram")).toBe(raw)
-    expect(normalizePlatformMarkup(raw, "discord")).toBe(raw)
+  it("renders Discord users, roles, channels and custom emoji without inventing names or images", () => {
+    const html = render(
+      "<@123> <@!456> <@&789> <#987> <:party_parrot:654> <a:wave:321> 🙂",
+      "discord"
+    )
+    expect(html.textContent?.trim()).toBe(
+      "@123 @456 @role:789 #987 :party_parrot: :wave: 🙂"
+    )
+    expect(html.querySelector("img")).toBeNull()
+  })
+
+  it.each(["telegram", "unknown", "matrix"])(
+    "preserves %s text without inferring absent entity metadata",
+    (platform) => {
+      const raw =
+        "@nina **hello** [website](https://x.dev) https://t.me/example 🙂 :custom: <@U123> a < b"
+      expect(normalizePlatformMarkup(raw, platform)).toBe(raw)
+    }
+  )
+
+  it("does not apply one provider's entity syntax to another", () => {
+    expect(
+      normalizePlatformMarkup("<@U123> <https://x.dev|site>", "discord")
+    ).toBe("<@U123> <https://x.dev|site>")
+    expect(normalizePlatformMarkup("<@123> <@&456> <:wave:789>", "slack")).toBe(
+      "<@123> <@&456> <:wave:789>"
+    )
+  })
+
+  it.each(["slack", "discord"])(
+    "preserves %s inline code, escapes, links and image destinations",
+    (platform) => {
+      const raw =
+        "`<@U123> <@123>` ``a `<https://x.dev|site>` b`` \\<@U123> \\<@123> [label <@U123> <@123>](https://x.dev/a_(b)) ![image](https://x.dev/<@123>)"
+      expect(normalizePlatformMarkup(raw, platform)).toBe(raw)
+    }
+  )
+
+  it.each(["```", "~~~~"])(
+    "leaves %s fenced code untouched and resumes after its closing fence",
+    (fence) => {
+      const raw = `${fence}text\n<@U123> <https://x.dev|site>\n${fence}\n<@U123>`
+      expect(normalizePlatformMarkup(raw, "slack")).toBe(
+        `${fence}text\n<@U123> <https://x.dev|site>\n${fence}\n@U123`
+      )
+    }
+  )
+
+  it("preserves unclosed, quoted and indented code plus reference definitions", () => {
+    for (const raw of [
+      "```\n<@U123>",
+      "> ```\n> <@U123>\n> ```",
+      "    <@U123>\n\t<https://x.dev|site>",
+      "[ref]: <https://x.dev|site>\n[label][ref]",
+    ])
+      expect(normalizePlatformMarkup(raw, "slack")).toBe(raw)
+  })
+
+  it("normalizes entities inside emphasis without replacing ordinary Markdown", () => {
+    expect(
+      normalizePlatformMarkup(
+        "**Ask <@U123>** and _<#C1|general>_ ~~<@U456>~~ :custom: 🙂",
+        "slack"
+      )
+    ).toBe("**Ask @U123** and _#general_ ~~@U456~~ :custom: 🙂")
+  })
+
+  it("honors Slack native emphasis while preserving Discord Markdown semantics", () => {
+    const slack = render("*bold <@U123>* _italic_ ~strike <@U456>~", "slack")
+    expect(slack.querySelector("strong")?.textContent).toBe("bold @U123")
+    expect(slack.querySelector("em")?.textContent).toBe("italic")
+    expect(slack.querySelector("del")?.textContent).toBe("strike @U456")
+    const discord = render(
+      "*italic <@123>* **bold** ~~strike <@456>~~",
+      "discord"
+    )
+    expect(discord.querySelector("em")?.textContent).toBe("italic @123")
+    expect(discord.querySelector("strong")?.textContent).toBe("bold")
+    expect(discord.querySelector("del")?.textContent).toBe("strike @456")
+  })
+
+  it("treats labels as literal text rather than injected links, images, or HTML", () => {
+    const label =
+      "![steal](https://evil.test) **bold** &lt;img src=x onerror=alert(1)&gt;"
+    const html = render(`<https://safe.test|${label}>`, "slack")
+    expect(html.querySelectorAll("a")).toHaveLength(1)
+    expect(html.querySelector("a")?.getAttribute("href")).toBe(
+      "https://safe.test"
+    )
+    expect(html.querySelector("a")?.textContent).toBe(
+      "![steal](https://evil.test) **bold** <img src=x onerror=alert(1)>"
+    )
+    expect(html.querySelector("img, strong, script")).toBeNull()
+  })
+
+  it("decodes only Slack's documented entities and keeps other entity-like text literal", () => {
+    const html = render(
+      "<https://x.dev/?q=&amp;copy;|&amp;copy; &lt;b&gt;plain&lt;/b&gt;>",
+      "slack"
+    )
+    expect(html.querySelector("a")?.textContent).toBe("&copy; <b>plain</b>")
+    expect(html.querySelector("a")?.getAttribute("href")).toBe(
+      "https://x.dev/?q=&copy;"
+    )
+    expect(html.querySelector("b")).toBeNull()
+  })
+
+  it("can be called twice without changing already normalized content", () => {
+    for (const [platform, source] of [
+      ["slack", "<https://x.dev|Site> <@U123>"],
+      ["discord", "<@123> <:party_parrot:456>"],
+    ]) {
+      const normalized = normalizePlatformMarkup(source, platform)
+      expect(normalizePlatformMarkup(normalized, platform)).toBe(normalized)
+    }
+  })
+
+  it("does not create links from unsafe or malformed Slack destinations", () => {
+    for (const raw of [
+      "<javascript:alert(1)|click>",
+      "<data:text/html,bad|click>",
+      "<https://|click>",
+      "<https://x.dev/\u0001|click>",
+    ]) {
+      expect(normalizePlatformMarkup(raw, "slack")).toBe(raw)
+    }
+  })
+
+  it("does not decode ordinary Slack text into HTML or invent custom emoji artwork", () => {
+    const raw = "&lt;script&gt;alert(1)&lt;/script&gt; :custom_team_emoji: 🙂"
+    expect(normalizePlatformMarkup(raw, "slack")).toBe(raw)
+    expect(render(raw, "slack").querySelector("script, img")).toBeNull()
   })
 })
 
