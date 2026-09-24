@@ -474,49 +474,9 @@ button.v2-connector-attachment-state {
   color: var(--muted-foreground);
 }
 
-/* ------------------------------------------------------------ in-bubble meta
-   Wide screens: the meta is just the "edited" marker, as before; the time
-   lives under the run (and on hover for mid-run bubbles). */
-.v2-connector-bubble-time {
-  display: none;
-}
-
-/* Phones use the Telegram arrangement: "edited 3:39 PM" sits inside the bubble
-   at the end of the last line, and nothing hangs underneath. The meta is
-   absolutely positioned in the bottom-right corner of the bubble and the last
-   paragraph ends with an invisible spacer of the same width, so short text
-   shares its line with the time and long text wraps before colliding. */
+/* A single timestamp follows each sender run on every screen size. Keep
+   Markdown edges compact without reserving space inside text or reactions. */
 @media (max-width: 1023px) {
-  .v2-connector-bubble-meta {
-    position: absolute;
-    right: 10px;
-    bottom: 6px;
-    display: inline-flex;
-    align-items: baseline;
-    gap: 4px;
-    font-size: 11px;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    color: inherit;
-    opacity: 0.62;
-    pointer-events: none;
-    user-select: none;
-  }
-
-  .v2-connector-bubble-meta .v2-connector-edited {
-    margin-left: 0;
-    color: inherit;
-  }
-
-  .v2-connector-bubble-time {
-    display: inline;
-  }
-
-  /* The transcript resets block margins with a zero-specificity `:where()`,
-     which the markdown stylesheet (`.markdown-content p`) out-ranks, so every
-     bubble carried 14px of dead space. Trim the outer edges here; without it
-     the time cannot sit on the last line, only under it. */
   .connector-bubble .markdown-content > :first-child {
     margin-top: 0;
   }
@@ -525,49 +485,6 @@ button.v2-connector-attachment-state {
     margin-bottom: 0;
   }
 
-  .connector-bubble .markdown-content > p:last-child::after {
-    content: "";
-    display: inline-block;
-    /* Sized in the meta font so `em` tracks the label it stands in for. */
-    font-size: 11px;
-    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 10px);
-    height: 1px;
-  }
-
-  /* A bubble ending in a list, code block or image has no last line to share:
-     give the meta its own strip instead of letting it overlap content. */
-  .connector-bubble:has(.markdown-content > :last-child:not(p)) {
-    padding-bottom: 22px;
-  }
-
-  /* With reactions the last row of the bubble is the pills, so the time
-     shares that row instead: the text gives up its spacer and the pill row
-     ends with one, wrapping onto a line of its own when the pills fill it. */
-  .connector-bubble:has(> .v2-connector-reactions)
-    .markdown-content
-    > p:last-child::after {
-    content: none;
-  }
-
-  /* Out-ranks the list/code strip above: the pill row is the last row now. */
-  .connector-message
-    .connector-bubble-column
-    > .connector-bubble:has(> .v2-connector-reactions) {
-    padding-bottom: 7px;
-  }
-
-  .connector-bubble > .v2-connector-reactions::after {
-    content: "";
-    flex: 0 0 auto;
-    align-self: flex-end;
-    font-size: 11px;
-    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 6px);
-    height: 14px;
-  }
-
-  /* The in-bubble time replaces both out-of-bubble ones. An attachment-only
-     message has no bubble, so it keeps the run time underneath. */
-  .connector-bubble-column:has(> .connector-bubble) > .v2-connector-time,
   .v2-connector-hover-time {
     display: none;
   }

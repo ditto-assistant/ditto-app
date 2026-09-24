@@ -1872,24 +1872,36 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(screen.getByTestId("edited-marker")).toBeTruthy()
   })
 
-  // Structure only — jsdom does no layout. The phone geometry (time inside the
-  // bubble, no action bar beside it) is asserted in a real browser by the
-  // stability harness scenario `v2-connector-touch-gestures`.
-  it("keeps the time and the edited marker together inside the bubble", () => {
-    mocks.messages = [{ ...theirMessage, editedAt: "2026-09-03T10:00:00Z" }]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    const meta = screen.getByTestId("bubble-meta")
-    expect(meta.closest(".connector-bubble")).toBeTruthy()
-    expect(meta.contains(screen.getByTestId("edited-marker"))).toBe(true)
-    const time = meta.querySelector("time")
-    expect(time?.getAttribute("datetime")).toBe(theirMessage.sentAt)
-    expect(time?.textContent?.trim()).not.toBe("")
-    const reserved = meta
-      .closest<HTMLElement>(".connector-bubble")
-      ?.style.getPropertyValue("--v2-connector-meta-ch")
-    expect(Number(reserved)).toBeGreaterThan(
-      (time?.textContent ?? "").trim().length
-    )
+  it("keeps one timestamp at each sender run end and preserves edited markers", () => {
+    const continuation = {
+      ...theirMessage,
+      id: "m-continuation",
+      messageId: "502",
+      text: "Can someone confirm?",
+    }
+    mocks.messages = [
+      { ...theirMessage, editedAt: "2026-09-03T10:00:00Z" },
+      continuation,
+      myMessage,
+    ]
+    const { container } = render(() => (
+      <V2ConnectorChatSurface session={session()} />
+    ))
+    const rows = container.querySelectorAll(".connector-message")
+    expect(rows).toHaveLength(3)
+    expect(rows[0].querySelector("time")).toBeNull()
+    expect(rows[1]).toHaveClass("is-continuation", "is-run-end")
+    expect(rows[2]).toHaveClass("is-run-end", "is-own")
+    expect(container.querySelectorAll(".connector-bubble time")).toHaveLength(0)
+    const times = container.querySelectorAll(".v2-connector-time")
+    expect(times).toHaveLength(2)
+    expect(times[0].closest("[data-message-id]")).toBe(rows[1])
+    expect(times[0]).toHaveAttribute("datetime", continuation.sentAt)
+    expect(times[0].textContent?.trim()).not.toBe("")
+    expect(times[1].closest("[data-message-id]")).toBe(rows[2])
+    expect(
+      screen.getByTestId("edited-marker").closest(".connector-bubble")
+    ).toBe(rows[0].querySelector(".connector-bubble"))
   })
 })
 

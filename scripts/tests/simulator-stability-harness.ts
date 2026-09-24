@@ -4568,11 +4568,11 @@ async function runV2ConnectorTypingIndicators(page: Page) {
 }
 
 /**
- * Telegram's phone layout, asserted as geometry rather than as CSS text.
+ * Connected-chat phone layout, asserted as geometry rather than as CSS text.
  *
  * On touch the react / reply / more bar must take NO room beside a bubble (the
- * tap menu carries those actions), and the time must sit INSIDE the bubble with
- * nothing hanging under it. Every count is reported and required, so a renamed
+ * tap menu carries those actions), and one time follows each sender run without
+ * overlapping its content. Every count is reported and required, so a renamed
  * selector reads as a failure instead of as "0 rows, 0 problems".
  */
 async function assertV2ConnectorTouchLayout(page: Page) {
@@ -4637,60 +4637,36 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       if (!bubble) continue
       bubbles += 1
       const bubbleRect = bubble.getBoundingClientRect()
-      const time = bubble.querySelector(".v2-connector-bubble-time")
-      if (!time || !rendered(time)) {
-        failures.push(`${id}: no rendered in-bubble time`)
-        continue
+      if (bubble.querySelector("time")) {
+        failures.push(`${id}: timestamp is still inside its bubble`)
       }
-      const timeRect = time.getBoundingClientRect()
-      if (
-        timeRect.left < bubbleRect.left - 1 ||
-        timeRect.right > bubbleRect.right + 1 ||
-        timeRect.top < bubbleRect.top - 1 ||
-        timeRect.bottom > bubbleRect.bottom + 1
-      ) {
-        failures.push(`${id}: time is outside its bubble`)
+      const times = column.querySelectorAll(":scope > .v2-connector-time")
+      const expectedTimes = row.classList.contains("is-run-end") ? 1 : 0
+      if (times.length !== expectedTimes) {
+        failures.push(
+          `${id}: expected ${expectedTimes} run-end time, got ${times.length}`
+        )
       }
-      // The meta must not sit on the text: compare against the last line box
-      // of the last text node rather than the paragraph (whose rect includes
-      // the reserved spacer by design).
-      const meta = bubble.querySelector(".v2-connector-bubble-meta")
-      const content = bubble.querySelector(".markdown-content")
-      if (meta && content) {
-        const metaRect = meta.getBoundingClientRect()
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
-        let last: Text | null = null
-        while (walker.nextNode()) {
-          const node = walker.currentNode as Text
-          if (node.data.trim()) last = node
-        }
-        if (last) {
-          const range = document.createRange()
-          range.selectNodeContents(last)
-          const lines = [...range.getClientRects()]
-          const line = lines[lines.length - 1]
-          if (
-            line &&
-            line.right > metaRect.left + 1 &&
-            line.left < metaRect.right - 1 &&
-            line.bottom > metaRect.top + 1 &&
-            line.top < metaRect.bottom - 1
-          ) {
-            failures.push(`${id}: meta overlaps the last line of text`)
-          }
+      for (const time of times) {
+        const timeRect = time.getBoundingClientRect()
+        if (!rendered(time) || !time.textContent?.trim()) {
+          failures.push(`${id}: run-end time is not visible`)
+        } else if (
+          timeRect.top < bubbleRect.bottom - 1 ||
+          timeRect.left < columnRect.left - 1 ||
+          timeRect.right > columnRect.right + 1
+        ) {
+          failures.push(`${id}: run-end time overlaps or escapes its column`)
         }
       }
-      // Reactions belong to the bubble (Telegram), and the time that shares
-      // their row must not sit on a pill.
+      // Reactions remain inside the bubble without a timestamp competing for
+      // their last row.
       const pillRow = row.querySelector(".v2-connector-reactions")
       if (pillRow) {
         reacted += 1
         if (pillRow.parentElement !== bubble) {
           failures.push(`${id}: reactions are outside the bubble`)
         }
-        const metaBox = bubble
-          .querySelector(".v2-connector-bubble-meta")
-          ?.getBoundingClientRect()
         for (const pill of pillRow.querySelectorAll(".v2-connector-reaction")) {
           const pillRect = pill.getBoundingClientRect()
           if (
@@ -4700,22 +4676,11 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           ) {
             failures.push(`${id}: a reaction pill spills out of its bubble`)
           }
-          if (
-            metaBox &&
-            pillRect.right > metaBox.left + 1 &&
-            pillRect.left < metaBox.right - 1 &&
-            pillRect.bottom > metaBox.top + 1 &&
-            pillRect.top < metaBox.bottom - 1
-          ) {
-            failures.push(`${id}: the time overlaps a reaction pill`)
-          }
         }
       }
-      for (const stray of column.querySelectorAll(
-        ":scope > .v2-connector-time, .v2-connector-hover-time"
-      )) {
+      for (const stray of column.querySelectorAll(".v2-connector-hover-time")) {
         if (rendered(stray)) {
-          failures.push(`${id}: a time is still rendered outside the bubble`)
+          failures.push(`${id}: hover-only time is visible on mobile`)
         }
       }
     }
