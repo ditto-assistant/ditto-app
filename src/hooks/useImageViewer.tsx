@@ -22,6 +22,8 @@ export interface MediaMetadata {
 export interface MediaGalleryItem {
   url: string
   filename: string
+  error?: boolean
+  retry?: () => void
 }
 
 interface MediaViewerContextType {
@@ -35,7 +37,13 @@ interface MediaViewerContextType {
     items: MediaGalleryItem[],
     index: number
   ) => void
-  updateMediaGalleryItem: (id: string, index: number, url: string) => void
+  updateMediaGalleryItem: (
+    id: string,
+    index: number,
+    url: string,
+    error?: boolean
+  ) => void
+  retryMediaGalleryItem: () => void
   moveMediaGallery: (delta: number) => void
 }
 
@@ -76,14 +84,30 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     setMediaGalleryItems(items)
     selectGalleryItem(index)
   }
-  const updateMediaGalleryItem = (id: string, index: number, url: string) => {
+  const updateMediaGalleryItem = (
+    id: string,
+    index: number,
+    url: string,
+    error = false
+  ) => {
     if (galleryId !== id) return
     setMediaGalleryItems((items) =>
       items.map((item, position) =>
-        position === index ? { ...item, url } : item
+        position === index ? { ...item, url, error } : item
       )
     )
     if (mediaGalleryIndex() === index) setUrl(url)
+  }
+  const retryMediaGalleryItem = () => {
+    const index = mediaGalleryIndex()
+    const item = mediaGallery()[index]
+    if (!item?.retry) return
+    setMediaGalleryItems((items) =>
+      items.map((entry, position) =>
+        position === index ? { ...entry, error: false } : entry
+      )
+    )
+    item.retry()
   }
   const moveMediaGallery = (delta: number) => {
     const next = mediaGalleryIndex() + delta
@@ -99,6 +123,7 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
         mediaGalleryIndex,
         setMediaGallery,
         updateMediaGalleryItem,
+        retryMediaGalleryItem,
         moveMediaGallery,
       }}
     >

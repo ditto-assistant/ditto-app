@@ -409,7 +409,8 @@ describe("V2ConnectorChatSurface attachments", () => {
       },
     ])
     mocks.messagesSource = messages
-    render(() => <V2ConnectorChatSurface session={session()} />)
+    const currentSession = session()
+    render(() => <V2ConnectorChatSurface session={currentSession} />)
     const collage = await screen.findByRole("group", {
       name: "3 image attachments",
     })
@@ -420,6 +421,8 @@ describe("V2ConnectorChatSurface attachments", () => {
     expect(
       collage.querySelectorAll(".v2-connector-attachment.is-image")
     ).toHaveLength(3)
+    const originalRow = collage.closest("[data-message-id]")
+    const originalImages = [...collage.querySelectorAll("img")]
     fireEvent.click(
       collage.querySelectorAll<HTMLButtonElement>(
         ".v2-connector-attachment-image-link"
@@ -443,11 +446,89 @@ describe("V2ConnectorChatSurface attachments", () => {
         ].map((image) => ({ ...image })),
       },
     ])
+    const reconciled = screen.getByRole("group", {
+      name: "3 image attachments",
+    })
     expect(
-      screen
-        .getByRole("group", { name: "3 image attachments" })
-        .querySelectorAll(".v2-connector-attachment.is-image")
+      reconciled.querySelectorAll(".v2-connector-attachment.is-image")
     ).toHaveLength(3)
+    expect({
+      row: reconciled.closest("[data-message-id]") === originalRow,
+      collage: reconciled === collage,
+      images: [...reconciled.querySelectorAll("img")].map(
+        (image, index) => image === originalImages[index]
+      ),
+    }).toEqual({ row: true, collage: true, images: [true, true, true] })
+  })
+  it("fetches an offscreen authenticated gallery image and offers retry after failure", async () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const createURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:gallery-image")
+    const revokeURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    let finishFirst!: (result: unknown) => void
+    mocks.attachmentFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve
+          })
+      )
+      .mockResolvedValueOnce({ ok: new Blob(["image"]) })
+    mocks.messages = [
+      {
+        ...platformMessage,
+        attachments: [
+          { type: "image", name: "Ready", url: "data:image/png;base64,AA==" },
+          { type: "image", name: "Offscreen", url: "/api/offscreen-image" },
+        ],
+      },
+    ]
+    const view = render(() => <V2ConnectorChatSurface session={session()} />)
+    const firstImage = await screen.findByRole("button", {
+      name: "Open Ready, image 1 of 2",
+    })
+    fireEvent.click(firstImage)
+    fireEvent.click(firstImage)
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+    expect(mocks.attachmentFetch).toHaveBeenCalledWith(
+      "/api/offscreen-image",
+      expect.any(AbortSignal)
+    )
+    finishFirst({ err: new Error("temporary failure") })
+    await waitFor(() =>
+      expect(mocks.updateMediaGalleryItem).toHaveBeenCalledWith(
+        expect.stringContaining(platformMessage.id),
+        1,
+        "",
+        true
+      )
+    )
+    const galleryItems = mocks.setMediaGallery.mock.calls[0][1] as Array<{
+      retry?: () => void
+    }>
+    galleryItems[1].retry?.()
+    await waitFor(() =>
+      expect(mocks.updateMediaGalleryItem).toHaveBeenCalledWith(
+        expect.stringContaining(platformMessage.id),
+        1,
+        "blob:gallery-image"
+      )
+    )
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(2)
+    view.unmount()
+    expect(revokeURL).toHaveBeenCalledWith("blob:gallery-image")
+    createURL.mockRestore()
+    revokeURL.mockRestore()
+    vi.unstubAllGlobals()
   })
   it("keeps an undecodable optimistic attachment downloadable", async () => {
     const click = vi

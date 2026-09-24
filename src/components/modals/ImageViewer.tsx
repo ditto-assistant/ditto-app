@@ -40,7 +40,9 @@ interface MediaViewerProps {
   artifact?: MediaMetadata["artifact"]
   galleryCount: number
   galleryIndex: number
+  galleryError: boolean
   onGalleryMove: (delta: number) => void
+  onGalleryRetry: () => void
 }
 
 export default function ImageViewer() {
@@ -85,7 +87,9 @@ export default function ImageViewer() {
       artifact={mediaMetadata().artifact}
       galleryCount={viewer.mediaGallery().length}
       galleryIndex={viewer.mediaGalleryIndex()}
+      galleryError={!!viewer.mediaGallery()[viewer.mediaGalleryIndex()]?.error}
       onGalleryMove={viewer.moveMediaGallery}
+      onGalleryRetry={viewer.retryMediaGalleryItem}
     />
   )
 }
@@ -105,7 +109,14 @@ function MediaViewer(props: MediaViewerProps) {
   createEffect(() => {
     if (props.galleryCount < 2) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+      if (
+        (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.defaultPrevented
+      )
+        return
       event.preventDefault()
       props.onGalleryMove(event.key === "ArrowLeft" ? -1 : 1)
     }
@@ -492,9 +503,22 @@ function MediaViewer(props: MediaViewerProps) {
             <Show
               when={props.url}
               fallback={
-                <span role="status" class="media-gallery-loading">
-                  {t(msg("Loading attachment…"))}
-                </span>
+                <Show
+                  when={props.galleryError}
+                  fallback={
+                    <span role="status" class="media-gallery-loading">
+                      {t(msg("Loading attachment…"))}
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    class="media-gallery-loading"
+                    onClick={props.onGalleryRetry}
+                  >
+                    {t(msg("Attachment unavailable · Try again"))}
+                  </button>
+                </Show>
               }
             >
               <img
@@ -600,15 +624,17 @@ function MediaViewer(props: MediaViewerProps) {
         <Show when={props.type === "image" && props.galleryCount > 1}>
           <div
             class="media-gallery-navigation"
+            role="group"
             aria-label={t(msg("Image gallery"))}
           >
             <button
               type="button"
               class="media-control-button"
               aria-label={t(msg("Previous image"))}
-              disabled={props.galleryIndex === 0}
+              aria-disabled={props.galleryIndex === 0}
               onClick={(event) => {
                 event.stopPropagation()
+                if (props.galleryIndex === 0) return
                 props.onGalleryMove(-1)
               }}
             >
@@ -621,9 +647,10 @@ function MediaViewer(props: MediaViewerProps) {
               type="button"
               class="media-control-button"
               aria-label={t(msg("Next image"))}
-              disabled={props.galleryIndex === props.galleryCount - 1}
+              aria-disabled={props.galleryIndex === props.galleryCount - 1}
               onClick={(event) => {
                 event.stopPropagation()
+                if (props.galleryIndex === props.galleryCount - 1) return
                 props.onGalleryMove(1)
               }}
             >

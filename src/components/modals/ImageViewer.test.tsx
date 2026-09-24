@@ -4,6 +4,7 @@ import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
 import ImageViewer from "./ImageViewer"
 
 const authenticatedFetch = vi.hoisted(() => vi.fn())
+const retryGallery = vi.fn()
 vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://api.example.test",
 }))
@@ -76,6 +77,21 @@ function Controls() {
       >
         Open gallery
       </button>
+      <button
+        onClick={() => {
+          viewer.setMediaGallery(
+            "retry-gallery",
+            [
+              { url: "https://storage.example/wide.png", filename: "Wide" },
+              { url: "", filename: "Offscreen", retry: retryGallery },
+            ],
+            1
+          )
+          viewer.updateMediaGalleryItem("retry-gallery", 1, "", true)
+        }}
+      >
+        Open failing gallery
+      </button>
       <ImageViewer />
     </>
   )
@@ -91,6 +107,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  retryGallery.mockClear()
 })
 
 describe("URL-only document preview", () => {
@@ -102,12 +119,36 @@ describe("URL-only document preview", () => {
       "https://storage.example/wide.png"
     )
     expect(screen.getByText("1 / 2")).toBeInTheDocument()
+    expect(
+      screen.getByRole("group", { name: "Image gallery" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "Zoom in" })[0])
+    expect(
+      screen.getByAltText("Media preview").getAttribute("style")
+    ).toContain("scale(1.5)")
+    const browserBack = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      altKey: true,
+      cancelable: true,
+      bubbles: true,
+    })
+    document.dispatchEvent(browserBack)
+    expect(browserBack.defaultPrevented).toBe(false)
+    expect(screen.getByText("1 / 2")).toBeInTheDocument()
     fireEvent.keyDown(document, { key: "ArrowRight" })
     expect(screen.getByAltText("Media preview")).toHaveAttribute(
       "src",
       "https://storage.example/portrait.png"
     )
     expect(screen.getByText("2 / 2")).toBeInTheDocument()
+    expect(
+      screen.getByAltText("Media preview").getAttribute("style")
+    ).toContain("scale(1)")
+    const next = screen.getByRole("button", { name: "Next image" })
+    next.focus()
+    fireEvent.click(next)
+    expect(document.activeElement).toBe(next)
+    expect(next).toHaveAttribute("aria-disabled", "true")
     fireEvent.click(screen.getByRole("button", { name: "Previous image" }))
     expect(screen.getByAltText("Media preview")).toHaveAttribute(
       "src",
@@ -115,6 +156,17 @@ describe("URL-only document preview", () => {
     )
     fireEvent.click(screen.getByText("Open image"))
     expect(screen.queryByText("1 / 2")).toBeNull()
+  })
+  it("shows a retry control when an authenticated gallery image fails", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open failing gallery"))
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Attachment unavailable · Try again",
+      })
+    )
+    expect(retryGallery).toHaveBeenCalledOnce()
+    expect(screen.getByRole("status")).toHaveTextContent("Loading attachment…")
   })
   it("loads Markdown with MIME metadata and resets to an image on the next open", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("# Pasted document"))

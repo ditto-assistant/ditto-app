@@ -701,7 +701,7 @@ const ConnectorImageCollage: Component<{
   const viewer = useMediaViewer()
   const [urls, setUrls] = createSignal<string[]>([])
   const extraURLs: string[] = []
-  const extraRequests: AbortController[] = []
+  const extraRequests = new Map<number, AbortController>()
   let disposed = false
   const galleryId = `connector-${props.messageId}`
 
@@ -714,12 +714,42 @@ const ConnectorImageCollage: Component<{
     viewer.updateMediaGalleryItem(galleryId, index, url)
   }
 
+  const fetchGalleryImage = (image: ConnectorAttachment, position: number) => {
+    if (urls()[position] || !image.url || extraRequests.has(position)) return
+    if (!image.url.startsWith("/api/")) {
+      imageReady(position, image.url)
+      return
+    }
+    const controller = new AbortController()
+    extraRequests.set(position, controller)
+    void fetchConnectorAttachment(image.url, controller.signal)
+      .then((result) => {
+        if (disposed || controller.signal.aborted) return
+        if (result.err) {
+          if (result.err.name === "AbortError") return
+          viewer.updateMediaGalleryItem(galleryId, position, "", true)
+          return
+        }
+        const url = URL.createObjectURL(result.ok)
+        extraURLs.push(url)
+        imageReady(position, url)
+      })
+      .catch(() => {
+        if (!disposed && !controller.signal.aborted)
+          viewer.updateMediaGalleryItem(galleryId, position, "", true)
+      })
+      .finally(() => extraRequests.delete(position))
+  }
+
   const openGallery = (index: number) => {
     viewer.setMediaGallery(
       galleryId,
       props.images.map((image, position) => ({
         url: urls()[position] || "",
         filename: image.name || t(msg("Image attachment")),
+        ...(image.url.startsWith("/api/") && {
+          retry: () => fetchGalleryImage(props.images[position], position),
+        }),
       })),
       index
     )
@@ -727,23 +757,7 @@ const ConnectorImageCollage: Component<{
     modal.createOpenHandler(ModalId.imageViewer)()
     // Offscreen carousel tiles may not have intersected yet. Resolve them for
     // the open gallery so keyboard navigation can reach every original.
-    props.images.forEach((image, position) => {
-      if (urls()[position] || !image.url) return
-      if (!image.url.startsWith("/api/")) {
-        imageReady(position, image.url)
-        return
-      }
-      const controller = new AbortController()
-      extraRequests.push(controller)
-      void fetchConnectorAttachment(image.url, controller.signal).then(
-        (result) => {
-          if (result.err || disposed) return
-          const url = URL.createObjectURL(result.ok)
-          extraURLs.push(url)
-          imageReady(position, url)
-        }
-      )
-    })
+    props.images.forEach(fetchGalleryImage)
   }
   onCleanup(() => {
     disposed = true
@@ -772,25 +786,30 @@ const ConnectorImageCollage: Component<{
         />
       </div>
       <div class="v2-image-collage-strip">
-        <For each={props.images.slice(1)}>
-          {(image, index) => (
+        <Key
+          each={props.images.slice(1).map((_, index) => index + 1)}
+          by={(position) => position}
+        >
+          {(position) => (
             <div class="v2-image-collage-tile">
               <ConnectorAttachmentView
-                attachment={image}
-                onImageReady={(url) => imageReady(index() + 1, url)}
-                onImageClick={() => openGallery(index() + 1)}
+                attachment={props.images[position()]}
+                onImageReady={(url) => imageReady(position(), url)}
+                onImageClick={() => openGallery(position())}
                 imageLabel={t(
                   msg("Open {{name}}, image {{index}} of {{count}}"),
                   {
-                    name: image.name || t(msg("Image attachment")),
-                    index: index() + 2,
+                    name:
+                      props.images[position()].name ||
+                      t(msg("Image attachment")),
+                    index: position() + 1,
                     count: props.images.length,
                   }
                 )}
               />
             </div>
           )}
-        </For>
+        </Key>
       </div>
     </div>
   )

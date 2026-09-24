@@ -32,7 +32,7 @@
   border-radius: 50%;
 }
 
-.media-gallery-navigation .media-control-button:disabled {
+.media-gallery-navigation .media-control-button[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
 }
@@ -44,6 +44,13 @@
 }
 .media-gallery-loading {
   color: white;
+}
+button.media-gallery-loading {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  cursor: pointer;
 }
 
 /* Documents need ordinary selection and touch scrolling, without image gestures. */
