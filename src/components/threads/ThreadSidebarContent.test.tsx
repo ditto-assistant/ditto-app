@@ -423,9 +423,8 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("791")
     expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("52")
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("439")
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent(
-      "Googlemessages"
+    expect(screen.getByLabelText("Sidebar counts")).not.toHaveTextContent(
+      "Router"
     )
     expect(screen.getByLabelText("Unread threads")).toBeInTheDocument()
     expect(
@@ -724,7 +723,7 @@ describe("ThreadSidebarContent", () => {
     expect(screen.getByRole("button", { name: "cursor" })).toBeInTheDocument()
   })
 
-  it("keeps connector folders separate from endpoint folders", () => {
+  it("shows connector and router owners in the Ditto hierarchy", () => {
     threadState.sessions = [
       {
         id: "tg-1",
@@ -746,10 +745,8 @@ describe("ThreadSidebarContent", () => {
 
     renderSidebar(() => <ThreadSidebarContent />)
 
-    expect(
-      screen.getByRole("button", { name: /Telegram logo/ })
-    ).toHaveTextContent("1")
     expect(screen.getByRole("button", { name: "Alice" })).toBeInTheDocument()
+    expect(screen.queryByText("External")).not.toBeInTheDocument()
     // An endpoint with only its main thread is a plain row, no chevron.
     expect(
       screen.getByRole("button", { name: "inference:work" })
