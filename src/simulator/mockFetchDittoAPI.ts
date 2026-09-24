@@ -4591,6 +4591,7 @@ const handleSimulatorRequest = (
 
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -4630,6 +4631,44 @@ const handleSimulatorRequest = (
     ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    if (params.get("mode") === "overview") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: [],
+          edges: [],
+          clusters: clusters.map((cluster) => ({
+            ...cluster,
+            fingerprint: `simulator-${cluster.id}`,
+          })),
+          clusterEdges,
+          hasMoreClusters: false,
+        },
+      }
+    }
+    if (params.get("mode") === "cluster") {
+      const clusterId = Number(params.get("clusterId"))
+      if (params.get("fingerprint") !== `simulator-${clusterId}`) {
+        return { handled: true, status: 409, body: { error: "Stale cluster" } }
+      }
+      const matchingNodes = nodes.filter((node) => node.clusterId === clusterId)
+      const visibleNodes = matchingNodes.slice(0, 60)
+      const ids = new Set(visibleNodes.map((node) => node.id))
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: visibleNodes,
+          edges: edges
+            .filter((edge) => ids.has(edge.src) && ids.has(edge.dst))
+            .slice(0, 300),
+          clusters: clusters.filter((cluster) => cluster.id === clusterId),
+          clusterEdges: [],
+          hasMoreSubjects: matchingNodes.length > visibleNodes.length,
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,

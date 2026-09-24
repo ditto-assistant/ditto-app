@@ -29,6 +29,9 @@ import {
   getComprehensivePairDetails,
   getAtlasStatus,
   getKGGraph,
+  getKGGraphOverview,
+  getKGGraphCluster,
+  KGGraphOverviewSchema,
   AtlasStatusSchema,
 } from "./kg"
 
@@ -402,6 +405,37 @@ describe("getKGGraph", () => {
     expect(resolveUrlBuilder(mockFetchDittoAPI)).toContain(
       "kg=user_memories_owner-123"
     )
+  })
+})
+
+describe("progressive graph requests", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("requests only the overview for the resolved graph", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { clusters: [] } })
+    await getKGGraphOverview("app_team_owner")
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain("mode=overview")
+    expect(url).toContain("kg=app_team_owner")
+    expect(url).not.toContain("limit=2000")
+  })
+
+  it("guards cluster detail with the selected overview fingerprint", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
+    await getKGGraphCluster("app_team_owner", 17, "build:17/2")
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain("mode=cluster")
+    expect(url).toContain("clusterId=17")
+    expect(url).toContain("fingerprint=build%3A17%2F2")
+    expect(url).toContain("kg=app_team_owner")
+  })
+
+  it("requires fingerprints in the overview so a cluster can be opened safely", () => {
+    expect(
+      KGGraphOverviewSchema.safeParse({
+        clusters: [{ id: 1, label: "Work", size: 4 }],
+      }).success
+    ).toBe(false)
   })
 })
 
