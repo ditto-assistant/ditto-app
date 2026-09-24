@@ -86,6 +86,7 @@ import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialo
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -6615,7 +6616,7 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div
+        <V2ComposerFrame
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
@@ -8379,7 +8380,7 @@ export default function SendMessage(props: SendMessageProps) {
               </For>
             </div>
           </Show>
-        </div>
+        </V2ComposerFrame>
       </div>
 
       {/* Lazily mount the model catalog modal only while open. When mounted

@@ -20,17 +20,45 @@
 .connector-destination-shelf {
   position: absolute;
   z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 40px);
   left: 20px;
   bottom: var(--connector-toggle-space, 86px);
+  pointer-events: none;
+}
+
+.connector-private-context-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The context chips take this same row once the private composer is active.
+   Keep the shelf's width stable while removing the label from hit testing. */
+.has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
+  .connector-private-context-label {
+  visibility: hidden;
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
   order: 0;
+  pointer-events: auto;
 }
 
 @media (max-width: 1023px) {
   .v2-product-shell .has-inline-connector .v2-connector-composer {
     padding-bottom: 16px;
+  }
+
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    padding-inline: 13px;
   }
 }
 
@@ -39,7 +67,26 @@
   padding-left: 112px;
 }
 
+/* The destination switch sits in this row, including on read-only threads. */
+.v2-product-shell .has-inline-connector .v2-connector-composer-meta {
+  padding-left: calc(2 * var(--v2-composer-control, 48px) + 18px);
+}
+
 @media (min-width: 1024px) {
+  /* Match the native composer card's vertical footprint and command rail.
+     The private composer otherwise gives the transcript a different viewport
+     and grows 80px wider when the destination changes. */
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    margin-top: calc(8px + var(--v2-command-inset));
+  }
+
+  .v2-product-shell .has-inline-connector .composer-form-body,
+  html:not(.dark) .v2-product-shell .has-inline-connector .composer-form-body {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+  }
+
   .v2-product-shell .has-inline-connector .v2-composer-context-panel {
     padding-left: 168px;
   }
@@ -55,11 +102,23 @@
     padding-inline: 0;
   }
 
-  .v2-product-shell .has-inline-connector .v2-connector-composer-row {
-    border: 1px solid var(--v2-line);
+  .v2-product-shell .has-inline-connector .v2-composer-frame {
+    border: 1px solid var(--v2-line) !important;
     border-radius: 28px;
-    padding: 5px 7px;
-    background: var(--v2-surface);
+    padding: 5px 7px !important;
+    background: var(--v2-surface) !important;
+    box-shadow: none !important;
+  }
+
+  .v2-product-shell .has-inline-connector .v2-composer-frame:focus-within {
+    border-color: var(--v2-line) !important;
+  }
+
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
+    row-gap: 0;
+    margin-bottom: 5px;
   }
 }
 
