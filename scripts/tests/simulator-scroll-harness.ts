@@ -10882,6 +10882,16 @@ async function main() {
             ".v2-composer-context-panel:visible"
           )
           if (await contextPanel.count()) {
+            if (
+              await page.locator(".connector-private-context-label").isVisible()
+            )
+              throw new Error("Private context label covers the active chips")
+            await contextPanel
+              .locator(".v2-composer-recall-chip")
+              .click({ trial: true })
+            await contextPanel
+              .locator(".v2-composer-model-chip")
+              .click({ trial: true })
             const controls = await contextPanel.locator("button:visible").all()
             const toggleBox = await toggle.boundingBox()
             for (const control of controls) {

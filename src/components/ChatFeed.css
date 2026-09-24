@@ -26,6 +26,7 @@
   max-width: calc(100% - 40px);
   left: 20px;
   bottom: var(--connector-toggle-space, 86px);
+  pointer-events: none;
 }
 
 .connector-private-context-label {
@@ -37,8 +38,16 @@
   white-space: nowrap;
 }
 
+/* The context chips take this same row once the private composer is active.
+   Keep the shelf's width stable while removing the label from hit testing. */
+.has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
+  .connector-private-context-label {
+  visibility: hidden;
+}
+
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
   order: 0;
+  pointer-events: auto;
 }
 
 @media (max-width: 1023px) {
