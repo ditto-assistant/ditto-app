@@ -631,6 +631,35 @@ describe("Models settings controls", () => {
     )
   })
 
+  it.each([
+    { collection: "Favorites", stars: ["another-catalog/unloaded"] },
+    { collection: "Ditto picks", stars: [] },
+  ])(
+    "bounds background paging for $collection and offers manual continuation",
+    async ({ collection, stars }) => {
+      setCatalog({ models: [model("First page")], hasNext: true })
+      setCuration({ starredModelIds: stars })
+      mocks.fetchNext.mockImplementation(async () => {
+        const next = mocks.fetchNext.mock.calls.length
+        setCatalog({
+          models: [...mocks.readCatalog!().models, model(`Page ${next}`)],
+          hasNext: true,
+        })
+      })
+      render(() => <ModelPreferencesModal />)
+      fireEvent.click(screen.getByRole("button", { name: collection }))
+
+      await waitFor(() => expect(mocks.fetchNext).toHaveBeenCalledTimes(3))
+      expect(
+        screen.getByRole("button", { name: "Load more collection results" })
+      ).toBeVisible()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Load more collection results" })
+      )
+      expect(mocks.fetchNext).toHaveBeenCalledTimes(4)
+    }
+  )
+
   it("stops loading on a pagination failure and retries the selected collection", async () => {
     const favorite = model("Saved favorite")
     setCatalog({ models: [], hasNext: true })

@@ -70,6 +70,7 @@ const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   anthropic: SiAnthropic,
   "google-ai": SiGoogleColor,
 }
+const MAX_COLLECTION_AUTO_PAGES = 3
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
@@ -170,9 +171,10 @@ export const ModelPreferencesModal: Component = () => {
           ? [...items, model]
           : items
     )
-  // Favorites can live beyond the first page. Stop once every starred ID is
-  // loaded; Ditto picks still scan for server-recommended models on later pages.
+  // Favorites and picks can live beyond the first page. Bound background scans
+  // because a saved ID may belong to another catalog or be excluded by filters.
   const [favoriteLoadError, setFavoriteLoadError] = createSignal(false)
+  const [autoScannedPages, setAutoScannedPages] = createSignal(0)
   const missingFavorite = () => {
     const loaded = new Set(
       filteredPromptModels().map((model) => model.openrouterName || model.name)
@@ -180,10 +182,14 @@ export const ModelPreferencesModal: Component = () => {
     return [...favoriteIds()].some((id) => !loaded.has(id))
   }
   const shouldScanCollection = () =>
-    collection() === "recommended" ||
-    (collection() === "favorites" &&
-      favoriteIds().size > 0 &&
-      missingFavorite())
+    autoScannedPages() < MAX_COLLECTION_AUTO_PAGES &&
+    (collection() === "recommended" ||
+      (collection() === "favorites" &&
+        favoriteIds().size > 0 &&
+        missingFavorite()))
+  const hasMoreCollectionResults = () =>
+    hasNextPromptModels() &&
+    (collection() !== "favorites" || favoriteIds().size > 0)
   let lastScanRequest = ""
   // The request identity changes with user filters, never with result objects.
   const paginationKey = createMemo(() => {
@@ -202,6 +208,7 @@ export const ModelPreferencesModal: Component = () => {
       lastScanIdentity = identity
       lastScanRequest = ""
       setFavoriteLoadError(false)
+      setAutoScannedPages(0)
     }
     const scanKey = `${identity}:${filteredPromptModels().length}`
     if (
@@ -217,6 +224,7 @@ export const ModelPreferencesModal: Component = () => {
     )
       return
     lastScanRequest = scanKey
+    setAutoScannedPages((pages) => pages + 1)
     const count = filteredPromptModels().length
     void fetchNextPromptModels()
       .then(() => {
@@ -628,7 +636,7 @@ export const ModelPreferencesModal: Component = () => {
         >
           <span>
             {filteredModels().length} <T>matching variants loaded</T>
-            <Show when={hasNextPromptModels()}>
+            <Show when={hasMoreCollectionResults()}>
               {" "}
               · <T>More available</T>
             </Show>
@@ -648,10 +656,28 @@ export const ModelPreferencesModal: Component = () => {
               class="min-h-11 underline"
               onClick={() => {
                 lastScanRequest = ""
+                setAutoScannedPages(0)
                 setFavoriteLoadError(false)
               }}
             >
               <T>Retry loading models</T>
+            </button>
+          </Show>
+          <Show
+            when={
+              collection() !== "all" &&
+              hasMoreCollectionResults() &&
+              !shouldScanCollection() &&
+              (collection() === "recommended" || favoriteIds().size > 0)
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 underline underline-offset-4"
+              disabled={isFetchingNextPromptModels()}
+              onClick={() => void fetchNextPromptModels()}
+            >
+              <T>Load more collection results</T>
             </button>
           </Show>
         </div>
@@ -740,7 +766,7 @@ export const ModelPreferencesModal: Component = () => {
                   !filteredModels().length &&
                   !favoriteLoadError())
               }
-              hasMore={hasNextPromptModels()}
+              hasMore={hasMoreCollectionResults()}
               isFetchingMore={isFetchingNextPromptModels()}
               onLoadMore={fetchNextPromptModels}
               paginationKey={`${paginationKey()}:${collection()}`}

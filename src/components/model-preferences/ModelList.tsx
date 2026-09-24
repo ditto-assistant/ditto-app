@@ -297,20 +297,34 @@ export const ModelList = (props: ModelListProps) => {
                     </div>
                     <div>
                       <p class="text-sm font-medium text-foreground">
-                        <T>No models found</T>
+                        {props.hasMore ? (
+                          <T>No matching models loaded yet</T>
+                        ) : (
+                          <T>No models found</T>
+                        )}
                       </p>
                       <p class="text-xs text-muted-foreground mt-1">
-                        <T>Try adjusting your filters or search.</T>
+                        {props.hasMore ? (
+                          <T>More may be available on later pages.</T>
+                        ) : (
+                          <T>Try adjusting your filters or search.</T>
+                        )}
                       </p>
                     </div>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={
-                        props.onResetFilters || (() => window.location.reload())
-                      }
+                      onClick={() => {
+                        if (props.hasMore) props.onLoadMore?.()
+                        else if (props.onResetFilters) props.onResetFilters()
+                        else window.location.reload()
+                      }}
                     >
-                      <T>Reset filters</T>
+                      {props.hasMore ? (
+                        <T>Load more models</T>
+                      ) : (
+                        <T>Reset filters</T>
+                      )}
                     </Button>
                   </div>
                 }
