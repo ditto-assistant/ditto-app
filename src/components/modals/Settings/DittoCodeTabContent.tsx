@@ -170,7 +170,7 @@ function ModelRow(props: {
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "flex w-full flex-col items-stretch gap-1 rounded-md border px-3 py-2 text-left transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+        "flex w-full shrink-0 flex-col items-stretch gap-1 rounded-md border px-3 py-2 text-left transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3",
         props.selected
           ? "border-primary bg-primary/5 ring-1 ring-primary"
           : "border-border hover:border-border-strong hover:bg-muted/50"
