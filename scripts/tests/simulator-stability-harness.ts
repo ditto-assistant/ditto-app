@@ -3514,7 +3514,13 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
       exact: true,
     })
     if (await expandDittoChats.count()) await expandDittoChats.click()
-    await appMenu.locator(`[data-chat-thread-id="${threadId}"]`).click()
+    const owningAgent = appMenu.locator(`[data-chat-agent-id="${threadId}"]`)
+    const expandAgentThreads = owningAgent.getByRole("button", {
+      name: "Expand Launch threads",
+      exact: true,
+    })
+    if (await expandAgentThreads.count()) await expandAgentThreads.click()
+    await owningAgent.locator(`[data-chat-thread-id="${threadId}"]`).click()
   } else {
     await openAgentChatDirectory(page)
     const contacts = page.getByRole("region", {
