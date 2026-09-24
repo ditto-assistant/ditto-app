@@ -12,6 +12,47 @@
   user-select: none; /* Prevent text selection during drag */
 }
 
+.media-gallery-navigation {
+  position: absolute;
+  inset: auto 50% 5.5rem auto;
+  transform: translateX(50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  z-index: 11;
+}
+
+.media-gallery-navigation .media-control-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+}
+
+.media-gallery-navigation .media-control-button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.media-gallery-count {
+  min-width: 2.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.media-gallery-loading {
+  color: white;
+}
+button.media-gallery-loading {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+
 /* Documents need ordinary selection and touch scrolling, without image gestures. */
 .media-viewer-container.markdown,
 .media-viewer-container.csv {
