@@ -35,7 +35,6 @@ import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -49,8 +48,6 @@ import {
 } from "@/lib/chat-scroll"
 import { useThreads } from "@/hooks/useThreads"
 import { v2ChatHeaderTitle } from "./v2ChatHeaderTitle"
-import { v2ChatNeedsBack } from "./v2ChatNeedsBack"
-import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   closeV2ContextPane,
   toggleV2ContextPane,
@@ -261,9 +258,6 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarDragOffset(0)
     setSidebarClosing(false)
     setSidebarOpen(true)
-  }
-  const openChatNavigation = (returnFocusTo?: HTMLElement): void => {
-    openSidebar(returnFocusTo)
   }
   const closeSidebar = (): void => {
     if (!sidebarOpen()) return
@@ -782,7 +776,6 @@ export default function V2Shell(props: V2ShellProps) {
         >
           <V2ShellHeader
             isDesktop={isDesktop()}
-            onBackToChats={(trigger) => openChatNavigation(trigger)}
             showSidebarTrigger={!isDesktop()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
@@ -883,7 +876,6 @@ function V2HeaderWorkspaceBoundary(props: {
 }
 
 function V2ShellHeader(props: {
-  onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
@@ -1035,13 +1027,6 @@ function V2ShellHeader(props: {
     })
   )
   onCleanup(clearContextCloseTimer)
-  const showChatBack = () =>
-    v2ChatNeedsBack(
-      mainSurface(),
-      pendingAgentThread()?.agentId,
-      resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
-        .agentId
-    )
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1196,16 +1181,6 @@ function V2ShellHeader(props: {
             }
           >
             <V2Icon name="sidebar" />
-          </button>
-        </Show>
-        <Show when={!props.isDesktop && showChatBack()}>
-          <button
-            type="button"
-            class="v2-studio-icon-button v2-studio-back"
-            aria-label="Back to chats"
-            onClick={(event) => props.onBackToChats(event.currentTarget)}
-          >
-            <V2Icon name="back" />
           </button>
         </Show>
         <div class="v2-studio-breadcrumbs">

@@ -7615,7 +7615,7 @@ async function main() {
                 if (
                   !header ||
                   !appMenu ||
-                  !back ||
+                  back ||
                   !memory ||
                   !memoryLabel ||
                   !memoryCaret ||
@@ -7627,7 +7627,7 @@ async function main() {
                   throw new Error("mobile connector header is incomplete")
                 }
 
-                const controls = [appMenu, back, memory, notifications]
+                const controls = [appMenu, memory, notifications]
                 const controlRects = controls.map((control) => {
                   const box = control.getBoundingClientRect()
                   return {
@@ -7777,7 +7777,6 @@ async function main() {
                 .evaluate((header) => {
                   const selectors = [
                     '.v2-studio-header-leading button[aria-label="Open app menu"]',
-                    ".v2-studio-back",
                     ".v2-workspace-trigger",
                     ".v2-card-indicator-toggle",
                   ]
@@ -7851,7 +7850,9 @@ async function main() {
             }
           }
 
-          await page.locator(".v2-studio-back").click()
+          await page
+            .getByRole("button", { name: "Open app menu", exact: true })
+            .click()
           await page
             .getByRole("dialog", { name: "App menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
@@ -7860,7 +7861,7 @@ async function main() {
             0
           ) {
             throw new Error(
-              "mobile connector Back opened the retired agent contact surface"
+              "mobile connector menu opened the retired agent contact surface"
             )
           }
 
