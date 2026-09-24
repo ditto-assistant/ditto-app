@@ -480,6 +480,10 @@ async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
     waitUntil: "commit",
     timeout: 20_000,
   })
+  await page
+    .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
+    .first()
+    .click()
   await page.waitForFunction(
     () =>
       !!window.__dittoSimulator &&
