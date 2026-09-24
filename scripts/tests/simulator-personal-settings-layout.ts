@@ -9,7 +9,9 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
   const original = page.viewportSize()!
   const measurements: Record<string, unknown>[] = []
   try {
-    for (const width of viewport === "desktop" ? [1440, 1024] : [390, 320]) {
+    for (const width of viewport === "desktop"
+      ? [1440, 1024]
+      : [640, 390, 320]) {
       await page.setViewportSize({ width, height: original.height })
       await page.evaluate(() =>
         window.__dittoSimulator!.openSettingsTab("general")
@@ -48,6 +50,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             parseFloat(getComputedStyle(surface, "::before").left) || 0
           const root =
             tab === "general" ? node : node.querySelector(".v2-settings-route")!
+          const avatar = root.querySelector(".v2-profile-avatar")
           const visible = (element: Element) =>
             element.checkVisibility() &&
             element.getBoundingClientRect().width > 1 &&
@@ -136,6 +139,10 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           return {
             width: innerWidth,
             tab,
+            avatarGutter:
+              tab === "general" && avatar
+                ? avatar.getBoundingClientRect().left - painted.left
+                : null,
             contentWidth: right - left,
             leftGutter: left - painted.left - inset,
             rightGutter: painted.right - right,
@@ -163,7 +170,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             `${label} at ${width}px: ${reason}; ${JSON.stringify(metrics)}`
           )
         }
-        const gutter = width >= 1024 ? 32 : 16
+        const gutter = width >= 1024 ? 32 : 20
         if (
           !metrics.controls ||
           metrics.contentWidth <= 0 ||
@@ -172,6 +179,12 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           metrics.rightGutter < gutter - 1
         )
           fail("content rail or gutters are outside the layout contract")
+        if (
+          tab === "general" &&
+          width < 1024 &&
+          (metrics.avatarGutter ?? 0) < gutter - 1
+        )
+          fail("profile avatar sits too close to the settings edge")
         if (
           Object.values(metrics.overflow).some((value) => value > 1) ||
           metrics.escapedControls.length ||

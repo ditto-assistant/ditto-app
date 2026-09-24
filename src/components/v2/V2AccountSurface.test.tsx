@@ -948,7 +948,7 @@ describe("V2AccountSurface", () => {
     )
   })
 
-  it("keeps settings destinations in the section navigation without duplicate Account shortcuts", async () => {
+  it("leaves settings destinations to the shared sidebar without duplicate Account shortcuts", async () => {
     mocks.settingsTab = "general"
 
     render(() => (
@@ -983,8 +983,11 @@ describe("V2AccountSurface", () => {
       screen.getByRole("button", { name: "Account settings" })
     ).toBeInTheDocument()
     expect(screen.getByRole("textbox", { name: "First name" })).toBeVisible()
-    await fireEvent.click(screen.getByRole("tab", { name: "Appearance" }))
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open settings navigation" })
+    )
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
   })
 
   it("offers every app language on Account, labeled by its own endonym", () => {

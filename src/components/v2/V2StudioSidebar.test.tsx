@@ -13,6 +13,8 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { FLAG_APPS, FLAG_COMPANIES, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
 import {
   clearThreadTitlePending,
@@ -75,6 +77,12 @@ const mocks = vi.hoisted(() => ({
   agents: [] as ChatAgent[],
   rows: (() => []) as () => Session[],
   surface: "chat",
+  readSurface: undefined as (() => string) | undefined,
+  readTab: () => "general" as SettingsSurfaceTab,
+  featureVersion: (): number => 0,
+  featureFlags: {} as Record<string, boolean>,
+  cachedFeatures: vi.fn(),
+  devVisible: false,
   pending: false,
   error: false,
   counts: (() => null) as () => null | {
@@ -93,8 +101,30 @@ vi.mock("@/api/connectors", () => ({
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => mocks.surface,
+  mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
+  settingsSurfaceTab: () => mocks.readTab(),
   returnFromSettings: mocks.returnFromSettings,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    get dataUpdatedAt() {
+      return mocks.featureVersion()
+    },
+    get data() {
+      throw new Error("Settings navigation must use the feature cache")
+    },
+  }),
+}))
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({ getQueryData: mocks.cachedFeatures }),
+}))
+vi.mock("@/lib/apiBase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/apiBase")>()),
+  isDevSettingsTabVisible: () => mocks.devVisible,
 }))
 vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -188,8 +218,17 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
 })
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.openSettings.mockReset()
   clearThreadTitlePending()
   mocks.surface = "chat"
+  mocks.readSurface = undefined
+  mocks.readTab = () => "general"
+  mocks.featureVersion = () => 0
+  mocks.featureFlags = {}
+  mocks.cachedFeatures.mockImplementation(() => ({
+    features: mocks.featureFlags,
+  }))
+  mocks.devVisible = false
   resetTemporaryChatsForTests()
   mocks.pending = false
   mocks.error = false
@@ -650,7 +689,7 @@ describe("Studio sidebar live navigation", () => {
     )
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
-  it("keeps Settings on other surfaces and turns it into Back on Settings", async () => {
+  it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
     render(() => <V2StudioSidebar />)
     const settings = screen.getByRole("button", { name: "Settings" })
     expect(settings).toHaveAttribute("title", "Settings")
@@ -661,13 +700,13 @@ describe("Studio sidebar live navigation", () => {
     cleanup()
     mocks.surface = "settings"
     render(() => <V2StudioSidebar />)
-    const back = screen.getByRole("button", { name: /Back/ })
+    const back = screen.getByRole("button", { name: "Exit settings" })
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
     await fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
   })
-  it.each(["files", "ai", "connections", "friends", "settings"])(
+  it.each(["files", "ai", "connections", "friends"])(
     "keeps primary navigation available without unrelated chat history on %s",
     (surface) => {
       mocks.surface = surface
@@ -679,9 +718,147 @@ describe("Studio sidebar live navigation", () => {
       expect(
         screen.queryByRole("region", { name: "Connected conversations" })
       ).toBeNull()
+      expect(screen.queryByRole("region", { name: "Ditto" })).toBeNull()
+      expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
+  it("replaces desktop primary navigation with the gated Settings sections and routes tabs", async () => {
+    mocks.surface = "settings"
+    const navigate = vi.fn()
+    render(() => <V2StudioSidebar onNavigate={navigate} />)
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const account = within(navigation).getByRole("tab", { name: "Profile" })
+    expect(account).toHaveAttribute("id", "studio-settings-tab-general")
+    expect(account).toHaveAttribute("aria-selected", "true")
+    expect(account).toHaveAttribute("aria-controls", "studio-settings-content")
+    expect(account).toHaveAttribute("tabindex", "0")
+    expect(
+      screen.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
+    for (const name of [
+      "Companies",
+      "Notifications",
+      "App development",
+      "Dev",
+      "Agents",
+      "Apps & services",
+    ]) {
+      expect(within(navigation).queryByRole("tab", { name })).toBeNull()
+    }
+    expect(mocks.cachedFeatures).toHaveBeenCalledWith([
+      "features",
+      "sidebar-user",
+    ])
+    await fireEvent.click(
+      within(navigation).getByRole("tab", { name: "Keyboard" })
+    )
+    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+    ).toBeVisible()
+  })
+  it("updates gated tabs from the feature cache without replacing focused Settings rows", () => {
+    mocks.surface = "settings"
+    const [version, setVersion] = createSignal(0)
+    mocks.featureVersion = version
+    render(() => <V2StudioSidebar />)
+    const appearance = screen.getByRole("tab", { name: "Appearance" })
+    appearance.focus()
+    mocks.featureFlags = {
+      [FLAG_APPS]: true,
+      [FLAG_COMPANIES]: true,
+      [FLAG_NOTIFICATIONS]: true,
+    }
+    mocks.devVisible = true
+    setVersion(1)
+    expect(screen.getByRole("tab", { name: "Companies" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "App development" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
+    expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
+    expect(appearance).toHaveFocus()
+  })
+  it("retains the mounted primary navigation, history and footer when entering and leaving Settings", async () => {
+    const [surface, setSurface] = createSignal("chat")
+    mocks.readSurface = surface
+    render(() => <V2StudioSidebar />)
+    const primary = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    )
+    const expandedGroup = screen.getByRole("button", {
+      name: "Collapse Ditto chats",
+    })
+    const recent = screen.getByRole("button", { name: "recent" })
+    const profile = screen.getByRole("button", {
+      name: "Open Rowan Ellis account settings",
+    })
+    const context = recent.closest(".v2-studio-sidebar-scroll") as HTMLElement
+    context.scrollTop = 120
+    setSurface("settings")
+    expect(primary).not.toBeVisible()
+    expect(recent).not.toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+    ).toBe(profile)
+    setSurface("chat")
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
+      primary
+    )
+    expect(screen.getByRole("button", { name: "recent" })).toBe(recent)
+    expect(context.scrollTop).toBe(120)
+    expect(screen.getByRole("button", { name: "Collapse Ditto chats" })).toBe(
+      expandedGroup
+    )
+    expect(expandedGroup).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
+  })
+  it("keeps Settings tabs named and keyboard navigable when collapsed", async () => {
+    mocks.surface = "settings"
+    const [tab, setTab] = createSignal<SettingsSurfaceTab>("general")
+    mocks.readTab = tab
+    mocks.openSettings.mockImplementation(setTab)
+    render(() => <V2StudioSidebar collapsed />)
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const tabs = within(navigation).getAllByRole("tab")
+    for (const tab of tabs) {
+      expect(tab).toHaveAttribute("aria-label", tab.textContent)
+      expect(tab).toHaveAttribute("title", tab.textContent)
+    }
+    await fireEvent.keyDown(tabs[0], { key: "End" })
+    await waitFor(() => expect(tabs.at(-1)).toHaveFocus())
+    expect(tabs.at(-1)).toHaveAttribute("aria-selected", "true")
+    await fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowDown" })
+    await waitFor(() => expect(tabs[0]).toHaveFocus())
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeVisible()
+  })
+  it("leaves the mobile app menu unchanged while Settings is open", () => {
+    mocks.surface = "settings"
+    render(() => <V2StudioSidebar mobile />)
+    expect(
+      screen.getByRole("navigation", { name: "Primary navigation" })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
+    expect(mocks.cachedFeatures).not.toHaveBeenCalled()
+  })
   it("retains row nodes and focused actions when a background refresh replaces session objects", async () => {
     const [rows, setRows] = createSignal(mocks.rows())
     mocks.rows = rows
