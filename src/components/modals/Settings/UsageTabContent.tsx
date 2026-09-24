@@ -9,13 +9,31 @@ import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { isNativePlatform } from "@/lib/platform"
+import { harnessOption } from "@/lib/harness"
+import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { returnFromSettings } from "@/hooks/useHomeScreen"
+import {
+  completeHarnessSetup,
+  harnessSetupRequest,
+} from "@/lib/harnessSetupFlow"
 
 const UsageTabContent: Component = () => {
   const t = useT()
   const userQuery = useUser()
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const setup = () => {
+    const request = harnessSetupRequest()
+    return request &&
+      request.userId === user()?.uid &&
+      request.kgID === activeKgID()
+      ? request
+      : null
+  }
   // A tracked query.data read here can resuspend the entire Settings surface
   // during a balance refresh, so track the update timestamp instead.
   const balance = createMemo(() => {
@@ -50,17 +68,46 @@ const UsageTabContent: Component = () => {
       <BillingTabContent embedded showBalance={false} />
       <OrgUsageSection />
       <ReceiptsSection />
-      <details class="v2-usage-provider-disclosure">
+      <details class="v2-usage-provider-disclosure" open={!!setup()}>
         <summary class="cursor-pointer py-3 text-sm font-medium">
           <T>Your provider keys</T>
         </summary>
-        <p class="mb-3 text-sm text-muted-foreground">
-          <T>
-            Operations handled by Ditto, including available fallbacks, use your
-            balance at the listed price with the standard 15% service markup.
-          </T>
-        </p>
-        <APIKeysTabContent embedded />
+        <Show when={!setup()}>
+          <p class="mb-3 text-sm text-muted-foreground">
+            <T>
+              Operations handled by Ditto, including available fallbacks, use
+              your balance at the listed price with the standard 15% service
+              markup.
+            </T>
+          </p>
+        </Show>
+        <Show when={setup()}>
+          {(request) => (
+            <p class="mb-3 text-sm text-foreground" role="status">
+              <T>
+                Add the execution key for{" "}
+                <Var>{harnessOption(request().harness).label}</Var> here. Agent
+                integrations connect Ditto to your coding agent; this key lets
+                it run the pending task. After saving, you will return to that
+                task.
+              </T>
+            </p>
+          )}
+        </Show>
+        <APIKeysTabContent
+          embedded
+          focusProvider={setup()?.provider}
+          onProviderReady={(provider) => {
+            const uid = user()?.uid
+            const kgID = activeKgID()
+            if (
+              uid &&
+              kgID !== undefined &&
+              completeHarnessSetup(uid, kgID, provider)
+            )
+              returnFromSettings()
+          }}
+        />
       </details>
     </V2SettingsPage>
   )

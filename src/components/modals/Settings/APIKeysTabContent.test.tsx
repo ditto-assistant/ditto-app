@@ -143,6 +143,58 @@ describe("APIKeysTabContent", () => {
     )
   })
 
+  it("focuses a requested harness provider and returns only after an enabled key is saved", async () => {
+    const onProviderReady = vi.fn()
+    mocks.upsertMutateAsync.mockResolvedValue({
+      keys: [{ provider: "google", configured: true, enabled: true }],
+    })
+    render(() => (
+      <APIKeysTabContent
+        embedded
+        focusProvider="google"
+        onProviderReady={onProviderReady}
+      />
+    ))
+
+    expect(
+      await screen.findByRole("heading", { name: "Gemini" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Gemini" })).toBeInTheDocument()
+    const keyGroup = screen.getByRole("group", { name: "API Key" })
+    fireEvent.input(within(keyGroup).getByPlaceholderText("Paste API key"), {
+      target: { value: "example-key" },
+    })
+    fireEvent.click(within(keyGroup).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("google"))
+  })
+
+  it("does not return to a job when the saved key remains disabled", async () => {
+    const onProviderReady = vi.fn()
+    mocks.upsertMutateAsync.mockResolvedValue({
+      keys: [{ provider: "openai", configured: true, enabled: false }],
+    })
+    render(() => <APIKeysTabContent onProviderReady={onProviderReady} />)
+    const keyGroup = await screen.findByRole("group", { name: "API Key" })
+    fireEvent.input(within(keyGroup).getByPlaceholderText("Paste API key"), {
+      target: { value: "sk-test-key" },
+    })
+    fireEvent.click(within(keyGroup).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(mocks.upsertMutateAsync).toHaveBeenCalled())
+    expect(onProviderReady).not.toHaveBeenCalled()
+  })
+
+  it("returns to the pending job when an existing provider key is enabled", async () => {
+    const onProviderReady = vi.fn()
+    mocks.keys = [{ provider: "openai", configured: true, enabled: false }]
+    mocks.updateMutateAsync.mockResolvedValue({
+      keys: [{ provider: "openai", configured: true, enabled: true }],
+    })
+    render(() => <APIKeysTabContent onProviderReady={onProviderReady} />)
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Enabled" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("openai"))
+  })
+
   it("uses a flat Settings group when embedded in Usage", async () => {
     const { container } = render(() => <APIKeysTabContent embedded />)
 
