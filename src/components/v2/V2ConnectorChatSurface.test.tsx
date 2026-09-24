@@ -391,6 +391,45 @@ describe("V2ConnectorChatSurface title ownership", () => {
   )
 })
 
+describe("V2ConnectorChatSurface initial scroll", () => {
+  it("keeps the newest message in view through layout scrolls until the reader scrolls", async () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const scroller = document.querySelector<HTMLElement>(
+      ".v2-connector-chat-scroll"
+    )!
+    const state = { top: 30, height: 662, viewport: 500 }
+    Object.defineProperties(scroller, {
+      scrollTop: {
+        configurable: true,
+        get: () => state.top,
+        set: (value: number) => {
+          state.top = Math.max(
+            0,
+            Math.min(value, state.height - state.viewport)
+          )
+        },
+      },
+      scrollHeight: { configurable: true, get: () => state.height },
+      clientHeight: { configurable: true, get: () => state.viewport },
+    })
+
+    // A browser layout scroll can land away from the bottom before images and
+    // the mobile dock settle, without a wheel or touch gesture from the reader.
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(state.top).toBe(162)
+
+    // A stable-height programmatic scroll to an older row remains visible.
+    state.top = 120
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(state.top).toBe(120)
+
+    fireEvent.wheel(scroller)
+    state.top = 80
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(state.top).toBe(80)
+  })
+})
+
 describe("V2ConnectorChatSurface attachments", () => {
   it("groups a message's images into a stable collage and opens the selected gallery image", async () => {
     const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
