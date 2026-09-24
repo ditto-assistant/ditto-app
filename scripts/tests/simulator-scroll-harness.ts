@@ -10291,6 +10291,151 @@ async function main() {
         },
       },
       {
+        id: "v2-slack-image-collage-gallery",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          let releaseImages!: () => void
+          const gate = new Promise<void>((resolve) => {
+            releaseImages = resolve
+          })
+          const routePattern =
+            /\/assets\/simulator\/slow-(wide|portrait|square)\.svg\?gallery=/
+          await page.route(routePattern, async (route) => {
+            await gate
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            const collage = page.locator(".v2-image-collage")
+            try {
+              await collage.waitFor({ state: "visible", timeout: 5_000 })
+            } catch {
+              const diagnostic = await page
+                .locator(CONNECTOR_SCROLLER)
+                .innerText()
+              throw new Error(
+                `collage missing from Slack transcript: ${diagnostic.slice(-1200)}`
+              )
+            }
+            const before = await page.evaluate(() => {
+              const collage =
+                document.querySelector<HTMLElement>(".v2-image-collage")!
+              const scroller = document.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              return {
+                height: collage.getBoundingClientRect().height,
+                tiles: collage.querySelectorAll(
+                  ".v2-connector-attachment.is-image"
+                ).length,
+                loaded: [
+                  ...collage.querySelectorAll<HTMLImageElement>("img"),
+                ].filter((img) => img.complete && img.naturalWidth > 0).length,
+                distance:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              }
+            })
+            if (
+              before.tiles !== 3 ||
+              before.loaded !== 0 ||
+              before.height < 180 ||
+              before.distance > 48
+            ) {
+              throw new Error(
+                `collage lacks stable unloaded footprint: ${JSON.stringify(before)}`
+              )
+            }
+            releaseImages()
+            await page.waitForFunction(
+              () =>
+                [
+                  ...document.querySelectorAll<HTMLImageElement>(
+                    ".v2-image-collage img"
+                  ),
+                ].length === 3 &&
+                [
+                  ...document.querySelectorAll<HTMLImageElement>(
+                    ".v2-image-collage img"
+                  ),
+                ].every((img) => img.complete && img.naturalWidth > 0)
+            )
+            const after = await page.evaluate(() => {
+              const collage =
+                document.querySelector<HTMLElement>(".v2-image-collage")!
+              const scroller = document.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              return {
+                height: collage.getBoundingClientRect().height,
+                distance:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              }
+            })
+            if (
+              Math.abs(after.height - before.height) > 2 ||
+              after.distance > 48
+            ) {
+              throw new Error(
+                `collage shifted after decode: ${JSON.stringify({ before, after })}`
+              )
+            }
+            await collage
+              .locator(".v2-connector-attachment-image-link")
+              .first()
+              .click()
+            await page
+              .locator(".media-viewer-container .image-viewer-img")
+              .waitFor({ state: "visible" })
+            await page.keyboard.press("ArrowRight")
+            const counter = page.locator(".media-gallery-count")
+            if ((await counter.textContent())?.trim() !== "2 / 3")
+              throw new Error("gallery arrow key did not select image 2")
+            await page.getByRole("button", { name: "Next image" }).click()
+            if ((await counter.textContent())?.trim() !== "3 / 3")
+              throw new Error("gallery visible control did not select image 3")
+            const fullImage = await page
+              .locator(".media-viewer-container .image-viewer-img")
+              .evaluate((image) => ({
+                width: (image as HTMLImageElement).naturalWidth,
+                height: (image as HTMLImageElement).naturalHeight,
+                fit: getComputedStyle(image).objectFit,
+              }))
+            if (
+              fullImage.width < 1 ||
+              fullImage.height < 1 ||
+              fullImage.fit !== "contain"
+            ) {
+              throw new Error(
+                `gallery did not show the complete image: ${JSON.stringify(fullImage)}`
+              )
+            }
+            await page.keyboard.press("Escape")
+            await openConnectorThread(page, "external:discord-sim-general")
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            await collage.waitFor({ state: "visible" })
+            const afterSwitchHeight = await collage.evaluate(
+              (element) => element.getBoundingClientRect().height
+            )
+            if (Math.abs(afterSwitchHeight - before.height) > 2) {
+              throw new Error(
+                `collage resized after thread switch: ${before.height} -> ${afterSwitchHeight}`
+              )
+            }
+            return { before, after, fullImage, afterSwitchHeight }
+          } finally {
+            releaseImages()
+            await page.unroute(routePattern)
+          }
+        },
+      },
+      {
         id: "v2-slack-cold-image-keeps-bottom",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -10310,13 +10455,17 @@ async function main() {
           })
           try {
             await openConnectorThread(page, "external:slack-sim-frontend")
-            const frame = page.locator(".v2-connector-attachment.is-image")
+            const frame = page
+              .locator(".v2-connector-attachment.is-image")
+              .last()
             await frame.waitFor({ state: "visible" })
             const before = await page.evaluate((sel) => {
               const el = document.querySelector(sel) as HTMLElement
-              const frame = el.querySelector<HTMLElement>(
-                ".v2-connector-attachment.is-image"
-              )!
+              const frame = [
+                ...el.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment.is-image"
+                ),
+              ].at(-1)!
               const image = frame.querySelector("img")
               return {
                 frameHeight: frame.getBoundingClientRect().height,
@@ -10339,16 +10488,20 @@ async function main() {
             }
             releaseImage()
             await page.waitForFunction(() => {
-              const image = document.querySelector<HTMLImageElement>(
-                ".v2-connector-attachment.is-image img"
-              )
+              const image = [
+                ...document.querySelectorAll<HTMLImageElement>(
+                  ".v2-connector-attachment.is-image img"
+                ),
+              ].at(-1)
               return !!image && image.complete && image.naturalWidth > 0
             })
             const after = await page.evaluate((sel) => {
               const el = document.querySelector(sel) as HTMLElement
-              const frame = el.querySelector<HTMLElement>(
-                ".v2-connector-attachment.is-image"
-              )!
+              const frame = [
+                ...el.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment.is-image"
+                ),
+              ].at(-1)!
               const image = frame.querySelector<HTMLImageElement>("img")
               return {
                 frameHeight: frame.getBoundingClientRect().height,
