@@ -35,8 +35,22 @@ vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
 
 import {
   __resetSupersededProposals,
+  APPLY_STALL_MS,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+
+// A lookup having been called only means its query started. Wait for every
+// lookup to resolve and for the query cache to publish the results, so an
+// assertion about the settled card cannot pass on a still-pending one.
+async function settleLookups() {
+  await waitFor(() => expect(mocks.getAutomationByKey).toHaveBeenCalled())
+  await Promise.all(
+    [mocks.getRecipeByKey, mocks.getAutomationByKey].flatMap((m) =>
+      m.mock.results.map((r) => r.value)
+    )
+  )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
 
 const proposal = {
   kind: "recipe_proposal" as const,
@@ -189,10 +203,45 @@ describe("scheduled workflow proposal recovery", () => {
       recipeId: "different-recipe",
     })
     mount()
-    await waitFor(() => expect(mocks.getAutomationByKey).toHaveBeenCalled())
+    await settleLookups()
     expect(screen.queryByText("Workflow created")).toBeNull()
     expect(
       screen.getByRole("button", { name: /^create and schedule$/i })
     ).toBeEnabled()
+  })
+
+  it("offers Apply again when a request never settles, even after a remount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      mocks.createAutomation.mockImplementationOnce(() => new Promise(() => {}))
+      mount()
+      await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
+      fireEvent.click(
+        screen.getByRole("button", { name: /^create and schedule$/i })
+      )
+      await waitFor(() =>
+        expect(mocks.createAutomation).toHaveBeenCalledTimes(1)
+      )
+      // Navigating away and back keeps the shared progress.
+      cleanup()
+      mount()
+      expect(screen.getByRole("button", { name: /creating/i })).toBeDisabled()
+      vi.advanceTimersByTime(APPLY_STALL_MS)
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          /taking longer than expected/i
+        )
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: /^create and schedule$/i })
+      )
+      await waitFor(() =>
+        expect(screen.getByText("Workflow created")).toBeInTheDocument()
+      )
+      for (const [, spec] of mocks.createAutomation.mock.calls)
+        expect(spec.idempotencyKey).toBe("recovery-card:schedule")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

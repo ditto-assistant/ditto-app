@@ -203,10 +203,19 @@ function markSuperseded(id: string) {
 // copies share pending/errors and retire Apply only after both writes succeed.
 // After a reload, persisted decisions and entity lookups recover completion.
 type CardDecision = "applying" | "applied" | "dismissed" | "error"
-type CardProgress = { decision: CardDecision; error: string }
+// stalled marks an "applying" that outlived APPLY_STALL_MS; the card renders
+// its own (translated) message for it.
+type CardProgress = { decision: CardDecision; error: string; stalled?: boolean }
 const [cardDecisions, setCardDecisions] = createSignal<
   ReadonlyMap<string, CardProgress>
 >(new Map())
+
+// Progress outlives the card that started it, so a request that never settles
+// would leave every copy on a disabled "Creating..." until a reload. Past this
+// bound the card offers Apply again; the retry reuses the same idempotency
+// keys (and an update is a PATCH), so it cannot create a second workflow. A
+// late success or failure still lands and replaces the stalled state.
+export const APPLY_STALL_MS = 60_000
 
 function recordCardDecision(
   id: string | undefined,
@@ -216,7 +225,16 @@ function recordCardDecision(
   if (!id) return
   // Applied is terminal: a stale surface dismissing the card cannot undo it.
   if (cardDecisions().get(id)?.decision === "applied") return
-  setCardDecisions((prev) => new Map(prev).set(id, { decision, error }))
+  const progress: CardProgress = { decision, error }
+  setCardDecisions((prev) => new Map(prev).set(id, progress))
+  if (decision !== "applying") return
+  setTimeout(() => {
+    // Only this attempt: a newer decision (or a retry) has its own entry.
+    if (cardDecisions().get(id) !== progress) return
+    setCardDecisions((prev) =>
+      new Map(prev).set(id, { decision: "error", error: "", stalled: true })
+    )
+  }, APPLY_STALL_MS)
 }
 
 /** Exposed for tests: forget every recorded supersede and decision. */
@@ -281,7 +299,16 @@ export const RecipeApprovalCard: Component<{
   >(null)
   const [editing, setEditing] = createSignal(false)
   const [localError, setLocalError] = createSignal("")
-  const errorMsg = () => sessionDecision()?.error ?? localError()
+  const errorMsg = () => {
+    const decision = sessionDecision()
+    if (decision?.stalled)
+      return t(
+        msg(
+          "This is taking longer than expected. Try again; it will not create a second workflow."
+        )
+      )
+    return decision?.error ?? localError()
+  }
   const setErrorMsg = (error: string) => {
     setLocalError(error)
     recordCardDecision(progressKey(), "error", error)
