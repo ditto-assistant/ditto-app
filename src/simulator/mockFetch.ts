@@ -244,6 +244,26 @@ export async function fetchWithDittoHeadersForUser(
   ) {
     return simulatorRawResponse({ error: "not found" }, { status: 404 })
   }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/whatsapp\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    if (new URLSearchParams(window.location.search).has("whatsappQA")) {
+      const png = atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+      )
+      return new Response(
+        Uint8Array.from(png, (char) => char.charCodeAt(0)),
+        {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        }
+      )
+    }
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )

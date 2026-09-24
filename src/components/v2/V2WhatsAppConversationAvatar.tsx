@@ -52,16 +52,20 @@ export function V2WhatsAppConversationAvatar(props: {
     const abort = new AbortController()
     let cancelled = false
     let current: string | null = null
-    fetchConnectorAvatar(
+    void fetchConnectorAvatar(
       (uid) =>
         `/api/v5/users/${uid}/connectors/whatsapp/avatars/${encodeURIComponent(threadId)}`,
       abort.signal
-    ).then((result) => {
-      if (result.err) return
-      current = URL.createObjectURL(result.ok)
-      if (cancelled) URL.revokeObjectURL(current)
-      else setAvatarUrl(current)
-    })
+    )
+      .then((result) => {
+        if (result.err) return
+        current = URL.createObjectURL(result.ok)
+        if (cancelled) URL.revokeObjectURL(current)
+        else setAvatarUrl(current)
+      })
+      .catch(() => {
+        // A cancelled row or unavailable photo keeps the DM/group fallback.
+      })
     onCleanup(() => {
       cancelled = true
       abort.abort()

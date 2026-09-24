@@ -3947,6 +3947,16 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 404, body: { error: "not found" } }
   }
+  if (
+    method === "POST" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("whatsappQA") &&
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/[^/]+\/backfill-whatsapp$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { imported: 0 } }
+  }
   const connectorConnectMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
   )
