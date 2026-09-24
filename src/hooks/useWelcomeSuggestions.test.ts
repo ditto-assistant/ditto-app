@@ -48,7 +48,7 @@ describe("welcome suggestion time buckets", () => {
 
     expect(options.queryKey()).toEqual([
       "welcome-suggestions",
-      "useful-v2",
+      "useful-v3",
       240,
       "morning",
     ])
@@ -56,7 +56,7 @@ describe("welcome suggestion time buckets", () => {
     vi.advanceTimersByTime(500)
     expect(options.queryKey()).toEqual([
       "welcome-suggestions",
-      "useful-v2",
+      "useful-v3",
       300,
       "afternoon",
     ])

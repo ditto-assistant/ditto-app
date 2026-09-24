@@ -5,7 +5,7 @@ import { createSignal, onCleanup } from "solid-js"
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000
 const ONE_DAY = 24 * 60 * 60 * 1000
-const WELCOME_SUGGESTION_CONTRACT = "useful-v2"
+const WELCOME_SUGGESTION_CONTRACT = "useful-v3"
 
 export type WelcomePeriod = "morning" | "afternoon" | "evening" | "night"
 
