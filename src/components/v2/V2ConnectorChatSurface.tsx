@@ -2716,14 +2716,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * v2-connector-message-parity caught.
    */
   let lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+  // A cold open follows layout growth until the reader actually scrolls.
+  // Browser scroll events while rows or media settle are not user intent and
+  // can otherwise clear `pinned` before the newest row has finished landing.
+  let coldOpenFollow = true
+  let lastFollowHeight = 0
+  let lastFollowViewport = 0
+  let lastFollowTop = 0
   const noteUserScrollIntent = (): void => {
     lastUserScrollIntentAt = Date.now()
+    coldOpenFollow = false
     followingPrivateTurn = false
     followSendUntil = 0
   }
   /** Suppresses one restore after a scroll this surface performed on purpose. */
   const declareIntentionalScroll = (): void => {
     lastUserScrollIntentAt = Date.now()
+    coldOpenFollow = false
   }
   let lastUnconsentedRecoveryAt = 0
 
@@ -2784,6 +2793,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     rememberConnectorScrollAnchor(readerKey(), null)
     lastUnconsentedRecoveryAt = Date.now()
+    coldOpenFollow = true
     setPinned(true)
     scrollToBottom()
     return true
@@ -2849,6 +2859,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       ) {
         anchorRestorePending = false
         rememberConnectorScrollAnchor(readerKey(), null)
+        coldOpenFollow = true
         setPinned(true)
         scrollToBottom()
         return
@@ -2860,6 +2871,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // cold-open behaviour: the newest message, not a scroller left at 0
         // (or at the previous thread's clamped position).
         anchorRestorePending = false
+        coldOpenFollow = true
         if (pinned()) scrollToBottom()
         return
       }
@@ -2880,6 +2892,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const anchor = connectorScrollAnchor(readerKey())
     if (!anchor) return false
     if (!restoreConnectorScrollAnchor(scrollRef, anchor)) return false
+    coldOpenFollow = false
     setPinned(isAtBottom(scrollRef))
     return true
   }
@@ -2887,6 +2900,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const scrollToBottom = (): void => {
     if (!scrollRef) return
     scrollRef.scrollTop = scrollRef.scrollHeight
+    if (coldOpenFollow) {
+      lastFollowHeight = scrollRef.scrollHeight
+      lastFollowViewport = scrollRef.clientHeight
+      lastFollowTop = scrollRef.scrollTop
+    }
   }
 
   /**
@@ -2961,7 +2979,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
       if (anchorRestorePending) return
-      if (!pinned() && Date.now() > followSendUntil) return
+      if (!pinned() && !coldOpenFollow && Date.now() > followSendUntil) return
       setPinned(true)
       scrollToBottom()
     })
@@ -3032,11 +3050,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // Laid out, rows present, remembered row not among them: it is beyond
       // the loaded page or was deleted. Cold-open behaviour, right now.
       anchorRestorePending = false
+      coldOpenFollow = true
     }
-    if (!pinned()) return
+    if (!pinned() && !coldOpenFollow) return
     scrollToBottom()
     requestAnimationFrame(() => {
-      if (!pinned() || anchorRestorePending) return
+      if ((!pinned() && !coldOpenFollow) || anchorRestorePending) return
       scrollToBottom()
     })
   }
@@ -3059,6 +3078,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           anchorRestoreFramesLeft = 0
           anchorRestorePending =
             connectorScrollAnchor(readerKey()) !== undefined
+          coldOpenFollow = !anchorRestorePending
+          lastFollowHeight = 0
+          lastFollowViewport = 0
+          lastFollowTop = 0
         }
         // A remount and an uncached switch arrive with an empty transcript;
         // the rows land a moment later and this runs again for them.
@@ -3397,6 +3420,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         class="v2-connector-chat-scroll"
         onScroll={(event) => {
           const el = event.currentTarget
+          if (coldOpenFollow && !anchorRestorePending) {
+            // A stable-height move away from the bottom is a deliberate
+            // scrollIntoView/scrollTo target. It must remain visible even
+            // without a preceding pointer or wheel event.
+            if (
+              el.scrollTop > TOP_RESET_TOLERANCE_PX &&
+              el.scrollTop < lastFollowTop - 0.5 &&
+              el.scrollHeight === lastFollowHeight &&
+              el.clientHeight === lastFollowViewport
+            ) {
+              coldOpenFollow = false
+              setPinned(isAtBottom(el))
+              rememberReaderAnchor()
+              return
+            }
+            setPinned(true)
+            scrollToBottom()
+            return
+          }
           if (followingPrivateTurn || Date.now() < followSendUntil) {
             setPinned(true)
             requestAnimationFrame(scrollToBottom)
