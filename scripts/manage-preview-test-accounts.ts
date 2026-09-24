@@ -515,7 +515,7 @@ async function signIn(
   email: string,
   password: string,
   signal?: AbortSignal
-): Promise<string> {
+): Promise<{ idToken: string; uid: string }> {
   const response = await fetch(
     IDENTITY_TOOLKIT +
       "/accounts:signInWithPassword?key=" +
@@ -535,10 +535,10 @@ async function signIn(
     throw new Error(
       "sign-in failed for " + email + ": " + response.status + " " + text
     )
-  const json = JSON.parse(text) as { idToken?: string }
-  if (!json.idToken)
-    throw new Error("sign-in response for " + email + " had no idToken")
-  return json.idToken
+  const json = JSON.parse(text) as { idToken?: string; localId?: string }
+  if (!json.idToken || !json.localId)
+    throw new Error("sign-in response for " + email + " lacked identity")
+  return { idToken: json.idToken, uid: json.localId }
 }
 
 interface ProvisionResponse {
@@ -860,17 +860,20 @@ async function seed() {
       accounts,
       priorOutcomes,
       async (account, signal) => {
-        const uid = await ensureFirebaseUser(admin, account, signal)
-        if (uid !== account.uid) throw new Error("Firebase UID changed")
-        const idToken = await signIn(
+        // A ready account only needs a live login and backend grant check.
+        // Updating its Firebase password here revokes an active QA session on
+        // every workflow rerun, even when the deterministic password is unchanged.
+        // Failed logins become pending and are repaired by the provisioning path.
+        const session = await signIn(
           apiKey,
           account.email,
           account.password,
           signal
         )
+        if (session.uid !== account.uid) throw new Error("Firebase UID changed")
         await assertAppPreviewAccess(
           apiURL,
-          idToken,
+          session.idToken,
           account,
           requiredFeatures,
           signal
@@ -902,16 +905,17 @@ async function seed() {
       const uid = await ensureFirebaseUser(admin, account, signal)
       outcome.uid = uid
       activeSteps.set(account.handle, "Firebase sign-in")
-      const idToken = await signIn(
+      const session = await signIn(
         apiKey,
         account.email,
         account.password,
         signal
       )
+      if (session.uid !== uid) throw new Error("Firebase UID changed")
       activeSteps.set(account.handle, "Backend provisioning")
       const result = await provision(
         apiURL,
-        idToken,
+        session.idToken,
         uid,
         account,
         scope,
@@ -956,7 +960,7 @@ async function seed() {
         activeSteps.set(account.handle, "V2 access check")
         await assertAppPreviewAccess(
           apiURL,
-          idToken,
+          session.idToken,
           account,
           requiredFeatures,
           signal
