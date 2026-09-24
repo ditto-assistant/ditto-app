@@ -23,7 +23,7 @@ struct DittoJobLiveActivity: Widget {
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(context.state.title)
+                    Text(displayTitle(context.state.title, context.attributes.title))
                         .font(.headline)
                         .lineLimit(1)
                     Text(context.state.detail)
@@ -51,7 +51,7 @@ struct DittoJobLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(context.state.title)
+                        Text(displayTitle(context.state.title, context.attributes.title))
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                         Text(context.state.detail)
@@ -75,6 +75,13 @@ struct DittoJobLiveActivity: Widget {
             .widgetURL(jobURL(context.attributes))
             .keylineTint(.white.opacity(0.7))
         }
+    }
+
+    private func displayTitle(_ stateTitle: String, _ localTitle: String?) -> String {
+        if stateTitle == "Ditto task", let localTitle, !localTitle.isEmpty {
+            return localTitle
+        }
+        return stateTitle
     }
 
     private func symbol(for status: String) -> String {
