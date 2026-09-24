@@ -12,6 +12,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
+import type { ChatAgent } from "@/api/chatAgents"
 import V2StudioSidebar from "./V2StudioSidebar"
 import {
   clearThreadTitlePending,
@@ -53,6 +54,7 @@ vi.mock("./V2ChatContactsSidebar", () => ({
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
+  openMainAgent: vi.fn(),
   openSettings: vi.fn(),
   openNewChat: vi.fn(),
   openChatDirectory: vi.fn(),
@@ -65,6 +67,7 @@ const mocks = vi.hoisted(() => ({
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
   avatarPaths: [] as string[],
+  agents: [] as ChatAgent[],
   rows: (() => []) as () => Session[],
   surface: "chat",
   pending: false,
@@ -89,6 +92,20 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   returnFromSettings: mocks.returnFromSettings,
 }))
 vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => undefined,
+}))
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  useChatAgentDirectory: () => ({
+    agents: () => mocks.agents,
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => mocks,
 }))
@@ -98,13 +115,14 @@ vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: (options: {
     provider: () => string
+    agentId?: () => string
     enabled?: () => boolean
   }) => ({
     sessions: () => {
       if (!options.enabled?.()) return []
-      const provider = options.provider()
-      mocks.scopedCalls.push(provider)
-      return mocks.scopedRows[provider] ?? []
+      const scope = options.agentId?.() || options.provider()
+      mocks.scopedCalls.push(scope)
+      return mocks.scopedRows[scope] ?? []
     },
     isPending: () => false,
     isFetching: () => false,
@@ -128,6 +146,7 @@ vi.mock("./V2ProfileMenu", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sessions: () => mocks.rows(),
+    sidebarAgents: () => mocks.agents,
     sidebarCounts: () => mocks.counts(),
     activeThreadId: () => "pinned",
     isThreadUnread: (row: Session) => row.id === "connected",
@@ -173,6 +192,7 @@ beforeEach(() => {
   mocks.scopedCalls = []
   mocks.scopedRows = {}
   mocks.avatarPaths = []
+  mocks.agents = []
   mocks.rows = () => [
     session("pinned", { pinned: true }),
     session("recent"),
@@ -428,6 +448,90 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Older Ditto chat" })
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
+  })
+  it("nests native threads under their owning agents and loads older agent chats", async () => {
+    mocks.agents = [
+      {
+        id: "research",
+        kind: "chat",
+        name: "Research",
+        mainThreadId: "research-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 3,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    mocks.rows = () => [
+      session("main-note", {
+        title: "Main note",
+        agentId: "main",
+        threadKind: "normal",
+      }),
+      session("research-main", {
+        title: "Research main",
+        agentId: "research",
+        threadKind: "main",
+      }),
+      session("research-new", {
+        title: "Research new",
+        agentId: "research",
+        threadKind: "normal",
+      }),
+    ]
+    mocks.scopedRows.research = [
+      session("research-old", {
+        title: "Research old",
+        agentId: "research",
+        threadKind: "normal",
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+
+    const ditto = screen.getByRole("region", { name: "Ditto" })
+    await fireEvent.click(
+      within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+    )
+
+    const mainAgent = within(ditto).getByRole("region", {
+      name: "Main Ditto threads",
+    })
+    const research = within(ditto).getByRole("region", {
+      name: "Research threads",
+    })
+    expect(
+      within(mainAgent).getByRole("button", { name: "Main note" })
+    ).toBeVisible()
+    await fireEvent.click(
+      within(mainAgent).getByRole("button", { name: "Main chat" })
+    )
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(
+      within(mainAgent).queryByRole("button", { name: "Research new" })
+    ).toBeNull()
+    expect(
+      within(research).getByRole("button", { name: "Expand Research threads" })
+    ).toHaveAttribute("aria-expanded", "false")
+
+    await fireEvent.click(
+      within(research).getByRole("button", { name: "Expand Research threads" })
+    )
+    expect(
+      within(research).getByRole("button", { name: "Main chat" })
+    ).toBeVisible()
+    expect(
+      within(research).getByRole("button", { name: "Research new" })
+    ).toBeVisible()
+    expect(
+      within(research).getByRole("button", { name: "Research old" })
+    ).toBeVisible()
+    expect(mocks.scopedCalls).toContain("research")
+    expect(
+      within(mainAgent).queryByRole("button", { name: "Research old" })
+    ).toBeNull()
   })
   it("opens All chats in the agent-inclusive directory view", async () => {
     render(() => <V2StudioSidebar />)

@@ -7,6 +7,7 @@ import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -15,13 +16,15 @@ import {
   Show,
   Suspense,
 } from "solid-js"
-import { dedupeSessions } from "@/api/chatSidebar"
+import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { fetchConnectorAvatar } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
+import type { V2ChatContact } from "./v2ChatContacts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import { buildV2ChatContacts } from "./v2ChatContacts"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
@@ -39,6 +42,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -288,12 +293,16 @@ function TelegramConversationAvatar(props: {
 }
 
 function V2StudioRecentChats(props: { onNavigate?: () => void }) {
+  const onNavigate = props.onNavigate
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
   const [view, setView] = createSignal<"recent" | "apps" | "all">("apps")
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
+  )
+  const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
+    new Set(["ditto:main"])
   )
   const rows = createMemo(() =>
     threads
@@ -387,6 +396,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       return next
     })
   }
+  const toggleAgent = (id: string) => {
+    setExpandedAgents((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
   const ChatOptions = () => (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -439,6 +456,262 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </DropdownMenuContent>
     </DropdownMenu>
   )
+  const ThreadRow = (row: {
+    session: Accessor<Session>
+    displayTitle?: string
+    nested?: boolean
+    avatarEnabled?: boolean
+  }) => {
+    const displayTitle = () => row.displayTitle || title(row.session())
+    return (
+      <div
+        class="v2-studio-recent-row"
+        classList={{
+          "is-selected":
+            mainSurface() === "chat" &&
+            (threads.activeThreadId() ?? "main") === row.session().id,
+          "is-agent-thread": !!row.nested,
+        }}
+      >
+        <button
+          type="button"
+          class="v2-studio-recent"
+          data-chat-thread-id={row.session().id}
+          title={displayTitle()}
+          aria-label={`${displayTitle()}${row.session().metadata?.provider ? ` on ${row.session().metadata?.provider}` : ""}${threads.isThreadUnread(row.session()) ? ", unread" : ""}`}
+          aria-current={
+            mainSurface() === "chat" &&
+            (threads.activeThreadId() ?? "main") === row.session().id
+              ? "page"
+              : undefined
+          }
+          onClick={() => open(row.session())}
+        >
+          <Show
+            when={row.session().metadata?.provider}
+            fallback={<V2Icon name="chat" size={15} />}
+          >
+            <Show
+              when={
+                normalizeChatSidebarProvider(
+                  row.session().metadata?.provider
+                ) === "telegram"
+              }
+              fallback={
+                <ConnectorLogo
+                  provider={row.session().metadata?.provider}
+                  logoKey={row.session().metadata?.logoKey}
+                  size={17}
+                />
+              }
+            >
+              <TelegramConversationAvatar
+                threadId={row.session().metadata?.threadId}
+                logoKey={row.session().metadata?.logoKey}
+                enabled={!!row.avatarEnabled}
+              />
+            </Show>
+          </Show>
+          <span>
+            <V2ThreadTitle
+              threadId={row.session().id}
+              title={displayTitle()}
+              streaming={isThreadStreaming(row.session().id)}
+            />
+          </span>
+          <Show when={threads.isThreadUnread(row.session())}>
+            <i class="v2-studio-unread">
+              <span class="sr-only">Unread</span>
+            </i>
+          </Show>
+        </button>
+        <V2ThreadRowMenu session={row.session()} />
+      </div>
+    )
+  }
+  const DittoAgent = (props: { contact: Accessor<V2ChatContact> }) => {
+    const expanded = () => expandedAgents().has(props.contact().id)
+    const agentLane = useAppScopedThreads({
+      provider: () => "",
+      agentId: () => props.contact().agentId ?? "",
+      search: () => "",
+      enabled: () =>
+        view() === "apps" && expandedApps().has("ditto") && expanded(),
+    })
+    const threadsForAgent = createMemo(() => {
+      const contact = props.contact()
+      const loaded = (contact.threads ?? [])
+        .map((conversation) => conversation.session)
+        .filter((session): session is Session => !!session)
+      const mainThreadId = contact.threads?.[0]?.id
+      const sessions = dedupeSessions([
+        ...loaded,
+        ...agentLane.sessions(),
+      ]).filter(
+        (session) =>
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !(
+            contact.kind === "ditto" &&
+            mainThreadId === null &&
+            session.id === "main"
+          )
+      )
+      return sessions.sort(
+        (left, right) =>
+          Number(right.id === mainThreadId) -
+            Number(left.id === mainThreadId) ||
+          Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+      )
+    })
+    const listId = () =>
+      `v2-studio-agent-${props.contact().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    return (
+      <section
+        class="v2-studio-agent-group"
+        aria-label={`${props.contact().name} threads`}
+        data-chat-agent-id={props.contact().agentId}
+      >
+        <button
+          type="button"
+          class="v2-studio-agent-toggle"
+          aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
+          aria-expanded={expanded()}
+          aria-controls={listId()}
+          onClick={() => toggleAgent(props.contact().id)}
+        >
+          <V2Icon
+            name="down"
+            size={13}
+            class={expanded() ? "" : "is-collapsed"}
+          />
+          <span>{props.contact().name}</span>
+        </button>
+        <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
+          <Show
+            when={
+              props.contact().kind === "ditto" &&
+              props.contact().threads?.[0]?.id === null
+            }
+          >
+            <button
+              type="button"
+              class="v2-studio-recent v2-studio-agent-main-chat"
+              onClick={() => {
+                if (props.contact().virtualMain)
+                  surfaces.openNewChat({
+                    agentId: props.contact().agentId ?? "main",
+                    agentName: props.contact().name,
+                  })
+                else surfaces.openMainAgent()
+                onNavigate?.()
+              }}
+            >
+              <V2Icon name="chat" size={15} />
+              <span>Main chat</span>
+            </button>
+          </Show>
+          <Key each={threadsForAgent()} by="id">
+            {(session) => (
+              <ThreadRow
+                session={session}
+                displayTitle={
+                  props.contact().kind === "agent" &&
+                  session().id === props.contact().threads?.[0]?.id
+                    ? "Main chat"
+                    : undefined
+                }
+                nested
+              />
+            )}
+          </Key>
+          <Show when={agentLane.isPending() && !threadsForAgent().length}>
+            <p class="v2-studio-sidebar-status" role="status">
+              Loading chats…
+            </p>
+          </Show>
+          <Show when={agentLane.isError() && !threadsForAgent().length}>
+            <p class="v2-studio-sidebar-status" role="status">
+              Couldn’t load chats.
+            </p>
+            <button
+              type="button"
+              class="v2-studio-sidebar-retry"
+              onClick={() => void agentLane.refetch()}
+            >
+              Try again
+            </button>
+          </Show>
+          <InfiniteListSentinel
+            hasMore={agentLane.hasNextPage}
+            isFetching={agentLane.isFetching}
+            isError={agentLane.isError}
+            fetchNext={() => void agentLane.fetchNextPage()}
+            label={`older ${props.contact().name} chats`}
+            quiet
+          />
+        </div>
+      </section>
+    )
+  }
+  const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
+    const kgID = useActiveGraphKgID()
+    const directory = useChatAgentDirectory(
+      () => view() === "apps" && expandedApps().has("ditto"),
+      () => ""
+    )
+    const agents = createMemo(() =>
+      dedupeAgents([
+        ...directory.agents(),
+        ...(threads.sidebarAgents?.() ?? []),
+      ])
+    )
+    const contacts = createMemo(() =>
+      buildV2ChatContacts(
+        props.sessions(),
+        [],
+        undefined,
+        agents(),
+        kgID()
+      ).filter(
+        (contact) => contact.kind === "ditto" || contact.kind === "agent"
+      )
+    )
+    return (
+      <div class="v2-studio-agents" aria-label="Ditto agents and threads">
+        <Show when={directory.isPending() && !directory.agents().length}>
+          <p class="v2-studio-sidebar-status" role="status">
+            Loading Ditto agents…
+          </p>
+        </Show>
+        <Show when={!directory.isPending() || directory.agents().length}>
+          <Key each={contacts()} by="id">
+            {(contact) => <DittoAgent contact={contact} />}
+          </Key>
+        </Show>
+        <Show when={directory.isError()}>
+          <p class="v2-studio-sidebar-status" role="status">
+            Couldn’t load all agents.
+          </p>
+          <button
+            type="button"
+            class="v2-studio-sidebar-retry"
+            onClick={() => void directory.refetch()}
+          >
+            Try again
+          </button>
+        </Show>
+        <InfiniteListSentinel
+          hasMore={directory.hasNextPage}
+          isFetching={directory.isFetching}
+          isError={directory.isError}
+          fetchNext={() => void directory.fetchNextPage()}
+          label="more Ditto agents"
+          quiet
+        />
+      </div>
+    )
+  }
   const Group = (group: {
     label: string
     rows: Session[]
@@ -539,72 +812,21 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 Try again
               </button>
             </Show>
-            <Key each={visibleRows()} by="id">
-              {(session) => (
-                <div
-                  class="v2-studio-recent-row"
-                  classList={{
-                    "is-selected":
-                      mainSurface() === "chat" &&
-                      (threads.activeThreadId() ?? "main") === session().id,
-                  }}
-                >
-                  <button
-                    type="button"
-                    class="v2-studio-recent"
-                    data-chat-thread-id={session().id}
-                    title={title(session())}
-                    aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
-                    aria-current={
-                      mainSurface() === "chat" &&
-                      (threads.activeThreadId() ?? "main") === session().id
-                        ? "page"
-                        : undefined
-                    }
-                    onClick={() => open(session())}
-                  >
-                    <Show
-                      when={session().metadata?.provider}
-                      fallback={<V2Icon name="chat" size={15} />}
-                    >
-                      <Show
-                        when={
-                          normalizeChatSidebarProvider(
-                            session().metadata?.provider
-                          ) === "telegram"
-                        }
-                        fallback={
-                          <ConnectorLogo
-                            provider={session().metadata?.provider}
-                            logoKey={session().metadata?.logoKey}
-                            size={17}
-                          />
-                        }
-                      >
-                        <TelegramConversationAvatar
-                          threadId={session().metadata?.threadId}
-                          logoKey={session().metadata?.logoKey}
-                          enabled={!isCollapsed()}
-                        />
-                      </Show>
-                    </Show>
-                    <span>
-                      <V2ThreadTitle
-                        threadId={session().id}
-                        title={title(session())}
-                        streaming={isThreadStreaming(session().id)}
-                      />
-                    </span>
-                    <Show when={threads.isThreadUnread(session())}>
-                      <i class="v2-studio-unread">
-                        <span class="sr-only">Unread</span>
-                      </i>
-                    </Show>
-                  </button>
-                  <V2ThreadRowMenu session={session()} />
-                </div>
-              )}
-            </Key>
+            <Show
+              when={group.id === "ditto" && group.scoped}
+              fallback={
+                <Key each={visibleRows()} by="id">
+                  {(session) => (
+                    <ThreadRow
+                      session={session}
+                      avatarEnabled={!isCollapsed()}
+                    />
+                  )}
+                </Key>
+              }
+            >
+              <DittoAgents sessions={visibleRows} />
+            </Show>
             <Show when={group.scoped}>
               <InfiniteListSentinel
                 hasMore={lane.hasNextPage}
