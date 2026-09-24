@@ -19,6 +19,7 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
+import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
@@ -61,11 +62,18 @@ interface WFStep {
   // this editor does not expose. Without backendId a save replaces the step,
   // which mints a new id and breaks any run suspended on it; without
   // autoApproveTools a save silently disarms the pre-authorization that keeps a
-  // scheduled workflow from parking on its first gated tool call.
+  // scheduled workflow from parking on its first gated tool call; without model
+  // a save quietly moves a step the author pinned to a model back onto the
+  // default one; without outputKey a save renames the variable later steps read
+  // this step's result by; without inputMapping the step forgets which earlier
+  // results it reads.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
+  model?: string
+  outputKey?: string
+  inputMapping?: unknown
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -118,6 +126,9 @@ export const WorkflowEditor: Component<{
     name?: string
     autoApproveTools?: string[]
     allowedTools?: string[]
+    model?: string
+    outputKey?: string
+    inputMapping?: unknown
   }[]
   seedSchedule?: {
     runMode: RunMode
@@ -150,6 +161,9 @@ export const WorkflowEditor: Component<{
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
+        model: s.model,
+        outputKey: s.outputKey,
+        inputMapping: s.inputMapping,
       }))
     return [blankStep()]
   }
@@ -301,6 +315,11 @@ export const WorkflowEditor: Component<{
           type: s.kind === "script" ? "script" : "agentic",
           goal: s.goal ?? "",
           script: s.script ?? "",
+          // A drafted linear flow threads data through these, so keep them.
+          name: s.name,
+          allowedTools: s.allowedTools,
+          outputKey: s.outputKey,
+          inputMapping: s.inputMapping ?? undefined,
         }))
       )
     } catch {
@@ -334,19 +353,11 @@ export const WorkflowEditor: Component<{
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
     status: "active",
-    steps: f.steps.map((s, i) => ({
-      // Preserve identity and the settings this editor does not expose, so a
-      // simple edit cannot recreate the step or strip its pre-authorized tools.
-      id: s.backendId,
-      name: s.name ?? `Step ${i + 1}`,
-      kind: s.type,
-      goal: s.type === "agentic" ? s.goal.trim() : undefined,
-      script: s.type === "script" ? s.script : undefined,
-      outputKey: `step${i + 1}`,
-      onError: "stop" as const,
-      autoApproveTools: s.autoApproveTools,
-      allowedTools: s.allowedTools,
-    })),
+    // Identity and the settings this editor does not expose are carried
+    // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
+    // strip its pre-authorized tools, reset its pinned model, or rename its
+    // outputKey or drop its inputMapping.
+    steps: simpleStepsToSpec(f.steps),
     edges: [],
     inputSchema: [],
   })
