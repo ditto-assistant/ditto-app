@@ -29,6 +29,14 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => mocks.userQuery,
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "usage-test-user" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "main",
+}))
+
 vi.mock("@/components/modals/Settings/OrgUsageSection", () => ({
   default: () => <div>Org usage content</div>,
 }))
