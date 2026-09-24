@@ -1,5 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { ModelDetails } from "./ModelDetails"
 
@@ -86,16 +93,15 @@ describe("ModelDetails", () => {
     expect(
       screen.getByText("Provider may retain or train on prompts")
     ).toBeInTheDocument()
-    expect(screen.getByText("OpenRouter ID")).toBeInTheDocument()
+    expect(screen.getByText("Model ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
     expect(screen.getByText("Release Date")).toBeInTheDocument()
     expect(screen.getByText("Jan 15, 2027")).toBeInTheDocument()
   })
 
-  it("shows existing model information by default and keeps capabilities, privacy and pricing visible when collapsed", async () => {
+  it("shows model facts without generated character traits or ratings", async () => {
     renderDetails({
       ...baseModel,
-      characterClass: "Researcher",
       attachableImageCount: 3,
       attachableFileCount: 2,
       attachableAudioFiles: 1,
@@ -109,44 +115,142 @@ describe("ModelDetails", () => {
     )
     expect(screen.getByText("128,000 tokens")).toBeVisible()
     expect(screen.getByText("Supported")).toBeVisible()
-    expect(
-      screen.getByText("Provider may retain or train on prompts")
-    ).toBeVisible()
-    const pricing = screen.getByText("Pricing Details")
-    expect(pricing).toBeVisible()
-    const summary = screen.getByText("Additional model information")
-    expect(pricing.compareDocumentPosition(summary)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING
-    )
-    const metadataLabels = [
+    expect(screen.getByText("Pricing Details")).toBeVisible()
+    expect(screen.getByText("$0.039/M tokens")).toBeVisible()
+    expect(screen.getByText("$0.180/M tokens")).toBeVisible()
+    expect(screen.getByText("Jan 15, 2027")).toBeVisible()
+    expect(screen.getByText(baseModel.name)).toBeVisible()
+    for (const label of [
       "Stats",
       "Class",
       "Personality",
       "Special Ability",
-      "Version",
-      "Release Date",
       "Strengths",
       "Weaknesses",
-    ]
-    for (const label of metadataLabels) {
-      expect(screen.getByText(label)).toBeVisible()
+      baseModel.personality,
+      baseModel.specialAbility,
+      baseModel.strengths,
+      baseModel.weaknesses,
+    ]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
-    expect(screen.getByText(baseModel.strengths)).toBeVisible()
-    expect(screen.getByText(baseModel.weaknesses)).toBeVisible()
-    expect(screen.getByText("Jan 15, 2027")).toBeVisible()
-
-    fireEvent.click(summary)
-
-    for (const label of metadataLabels) {
-      expect(screen.getByText(label)).not.toBeVisible()
-    }
-    expect(pricing).toBeVisible()
-    fireEvent.click(summary)
-    for (const label of metadataLabels) {
-      expect(screen.getByText(label)).toBeVisible()
-    }
-    expect(screen.getByText("Pricing Details")).toBe(pricing)
   })
+
+  it("retains the full provider description", async () => {
+    const description =
+      "A provider description with detailed capabilities. ".repeat(6) +
+      "The final limitation remains visible."
+    renderDetails({ ...baseModel, description })
+    await Promise.resolve()
+    expect(screen.getByText(description.trim())).toBeVisible()
+  })
+
+  it("uses supplied modalities including video without adding unsupported input", async () => {
+    renderDetails({
+      ...baseModel,
+      inputModalities: ["text", "video"],
+      attachableImageCount: 3,
+    })
+    await Promise.resolve()
+
+    expect(screen.getByText("Input").nextElementSibling).toHaveTextContent(
+      /^Text, Video$/
+    )
+  })
+
+  it("shows known zero pricing and does not infer free pricing from absent catalog prices", async () => {
+    const [model, setModel] = createSignal<LLMModel>({
+      ...baseModel,
+      hasCatalogPricing: true,
+      costPerMillionInputTokens: 0,
+      costPerMillionOutputTokens: 0,
+    })
+    render(() => (
+      <ModelDetails model={model()} isOpen onClose={() => undefined} />
+    ))
+    await Promise.resolve()
+    expect(screen.getAllByText("$0.000/M tokens")).toHaveLength(2)
+    setModel({ ...model(), hasCatalogPricing: false })
+    expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
+    setModel({ ...model(), hasCatalogPricing: undefined })
+    expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
+  })
+
+  it.each(["Escape", "Close"])(
+    "closes with %s, preserves the containing route, and returns focus to the details trigger",
+    async (method) => {
+      const appRoot = document.createElement("div")
+      appRoot.id = "root"
+      document.body.appendChild(appRoot)
+      const modalRoot = document.createElement("div")
+      modalRoot.id = "modal-root"
+      document.body.appendChild(modalRoot)
+      const routeEscape = vi.fn()
+      window.addEventListener("keydown", routeEscape)
+      try {
+        const onClose = vi.fn()
+        render(
+          () => {
+            const [open, setOpen] = createSignal(false)
+            let trigger: HTMLButtonElement | undefined
+            return (
+              <>
+                <button
+                  ref={(element) => {
+                    trigger = element
+                  }}
+                  onClick={() => setOpen(true)}
+                >
+                  View model details
+                </button>
+                <ModelDetails
+                  model={baseModel}
+                  isOpen={open()}
+                  returnFocusTo={trigger}
+                  onClose={() => {
+                    onClose()
+                    setOpen(false)
+                  }}
+                />
+              </>
+            )
+          },
+          { container: appRoot }
+        )
+        const trigger = screen.getByRole("button", {
+          name: "View model details",
+        })
+        vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+          width: 100,
+          height: 40,
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 100,
+          bottom: 40,
+          toJSON: () => ({}),
+        })
+        trigger.focus()
+        fireEvent.click(trigger)
+        await screen.findByRole("dialog")
+        if (method === "Escape") {
+          fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+        }
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+        )
+        await waitFor(() => expect(trigger).toHaveFocus())
+        expect(onClose).toHaveBeenCalledTimes(1)
+        expect(routeEscape).not.toHaveBeenCalled()
+        expect(appRoot).not.toHaveAttribute("aria-hidden")
+      } finally {
+        window.removeEventListener("keydown", routeEscape)
+      }
+    }
+  )
 
   it("does not invent a context window or a privacy guarantee when metadata is absent", async () => {
     renderDetails({
@@ -164,7 +268,7 @@ describe("ModelDetails", () => {
     expect(screen.queryByText("Stats")).not.toBeInTheDocument()
   })
 
-  it("keeps image size, orientation and actual image pricing outside the disclosure", async () => {
+  it("keeps image size, orientation and actual image pricing", async () => {
     const imageModel: ImageModel = {
       name: baseModel.name,
       displayName: "Image model",
@@ -196,7 +300,7 @@ describe("ModelDetails", () => {
     expect(screen.getByText("1024 × 1024")).toBeVisible()
     expect(screen.getByText("Square")).toBeVisible()
     expect(screen.getByText("$0.040")).toBeVisible()
-    expect(screen.getByText("Artist")).toBeVisible()
+    expect(screen.queryByText("Artist")).not.toBeInTheDocument()
     expect(screen.queryByText("Data Policy")).not.toBeInTheDocument()
     expect(screen.queryByText("Context window")).not.toBeInTheDocument()
   })
