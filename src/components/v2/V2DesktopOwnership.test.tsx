@@ -132,6 +132,18 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
+vi.mock("@/hooks/useAppScopedThreads", () => ({
+  useAppScopedThreads: () => ({
+    sessions: () => [],
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    refetch: vi.fn(),
+    isSearchPending: () => false,
+  }),
+}))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
   useHippiusStorage: () => ({

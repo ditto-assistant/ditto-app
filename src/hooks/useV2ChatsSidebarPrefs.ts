@@ -43,6 +43,10 @@ const [serverPrefs, setServerPrefs] = createSignal<
 const [explicitView, setExplicitView] =
   createSignal<V2ChatsOrganize>("by-agent")
 export const v2ChatsExplicitView = explicitView
+/** Restore the complete directory before an explicit "All chats" navigation. */
+export const showAllV2Chats = (): void => {
+  setExplicitView("by-agent")
+}
 /**
  * A backend that has never heard of this preference rejects the PATCH. The
  * choice still applies locally, so stop asking rather than 400 on every click.
