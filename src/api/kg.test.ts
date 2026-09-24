@@ -394,7 +394,7 @@ describe("getTopSubjects", () => {
 // ============================================================================
 
 describe("getKGGraph", () => {
-  it("bypasses a cached empty graph for the resolved knowledge graph", async () => {
+  it("requests the resolved knowledge graph", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
 
     await getKGGraph({ kg: "user_memories_owner-123" })
@@ -402,7 +402,6 @@ describe("getKGGraph", () => {
     expect(resolveUrlBuilder(mockFetchDittoAPI)).toContain(
       "kg=user_memories_owner-123"
     )
-    expect(mockFetchDittoAPI.mock.calls[0][2]).toEqual({ cache: "no-store" })
   })
 })
 

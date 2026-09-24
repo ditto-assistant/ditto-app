@@ -253,6 +253,20 @@ const MemoryMapView: Component = () => {
         }
       )
   )
+  // Reading an errored resource throws into the nearest error boundary. Keep
+  // ordinary load and retry failures inside this view's own error state.
+  const graphData = (): KGGraph | undefined => {
+    if (
+      data.state === "unresolved" ||
+      data.state === "pending" ||
+      data.state === "errored"
+    ) {
+      return undefined
+    }
+    // `data()` registers an in-flight refresh with Solid Suspense even when it
+    // already has a value, which can unmount the Memories surface every poll.
+    return data.latest
+  }
   // Subject generation finishes in a background job, without changing the
   // active KG or sending an event to this mounted view. Recheck an empty atlas
   // while saved memories exist so its first subjects appear without navigation.
@@ -262,7 +276,7 @@ const MemoryMapView: Component = () => {
       memoryCount.count === 0 ||
       data.loading ||
       data.error ||
-      (data()?.nodes.length ?? 0) > 0
+      (graphData()?.nodes.length ?? 0) > 0
     ) {
       return
     }
@@ -338,7 +352,7 @@ const MemoryMapView: Component = () => {
 
   // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload || payload.nodes.length === 0) return null
     const graph = new Graph({ type: "undirected", multi: true })
     const count = payload.nodes.length
@@ -976,7 +990,7 @@ const MemoryMapView: Component = () => {
     })
 
     sigma.on("clickNode", ({ node }) => {
-      const subject = data()?.nodes.find((n) => n.id === node)
+      const subject = graphData()?.nodes.find((n) => n.id === node)
       if (subject) setSelected(subject)
     })
     sigma.on("enterNode", ({ node }) => {
@@ -1226,7 +1240,7 @@ const MemoryMapView: Component = () => {
   }
 
   const filteredNodes = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return [] as GraphNode[]
     const q = query().trim().toLowerCase()
     return payload.nodes
@@ -1235,14 +1249,14 @@ const MemoryMapView: Component = () => {
   })
 
   const renderedEdgeCount = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return 0
     return payload.edges.filter((e) => !isWeakSemanticEdge(e)).length
   })
 
   // Subjects present in the graph but still ingesting (edges not built yet).
   const pendingNodeCount = createMemo(
-    () => data()?.nodes.filter((n) => n.pending).length ?? 0
+    () => graphData()?.nodes.filter((n) => n.pending).length ?? 0
   )
 
   // Live search → refresh reducers.
@@ -1300,7 +1314,7 @@ const MemoryMapView: Component = () => {
   const selectedNeighbors = createMemo<NeighborLink[]>(() => {
     const model = graphModel()
     const sel = selected()
-    const payload = data()
+    const payload = graphData()
     if (!model || !sel || !payload || !model.graph.hasNode(sel.id)) return []
     const g = model.graph
     const byId = new Map(payload.nodes.map((n) => [n.id, n]))
@@ -1403,11 +1417,11 @@ const MemoryMapView: Component = () => {
           </Show>
         </div>
         <div class="flex-1" />
-        <Show when={(data()?.nodes.length ?? 0) > 0}>
+        <Show when={(graphData()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
               <T>
-                <Var>{data()!.nodes.length}</Var> subjects ·{" "}
+                <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
                 <Var>{renderedEdgeCount()}</Var> links
               </T>
             </span>
@@ -1435,27 +1449,34 @@ const MemoryMapView: Component = () => {
 
       <div class="relative min-h-0 flex-1">
         <Switch>
-          <Match when={data.loading}>
+          <Match when={data.state === "pending"}>
             <div class="flex h-full items-center justify-center text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
             </div>
           </Match>
 
           <Match when={data.error}>
-            <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+            <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
               <T>Couldn't load your memory atlas.</T>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                class="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+              >
+                <T>Try again</T>
+              </button>
             </div>
           </Match>
 
           <Match
-            when={memoryCount.loading && (data()?.nodes.length ?? 0) === 0}
+            when={memoryCount.loading && (graphData()?.nodes.length ?? 0) === 0}
           >
             <div class="flex h-full items-center justify-center text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
             </div>
           </Match>
 
-          <Match when={(data()?.nodes.length ?? 0) === 0}>
+          <Match when={(graphData()?.nodes.length ?? 0) === 0}>
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
@@ -1479,7 +1500,7 @@ const MemoryMapView: Component = () => {
           </Match>
 
           {/* Graph view */}
-          <Match when={(data()?.nodes.length ?? 0) > 0}>
+          <Match when={(graphData()?.nodes.length ?? 0) > 0}>
             <div class="flex h-full">
               <div class="relative h-full min-w-0 flex-1">
                 {/* Cluster blob-net overlay. Sits behind the Sigma canvas (both
@@ -1622,8 +1643,8 @@ const MemoryMapView: Component = () => {
                   >
                     <T>
                       Showing top <Var>{visibleNodes().toLocaleString()}</Var>{" "}
-                      of <Var>{data()!.nodes.length.toLocaleString()}</Var> ·
-                      zoom in for more
+                      of <Var>{graphData()!.nodes.length.toLocaleString()}</Var>{" "}
+                      · zoom in for more
                     </T>
                   </div>
                 </Show>
