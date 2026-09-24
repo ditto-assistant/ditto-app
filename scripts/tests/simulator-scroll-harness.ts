@@ -7610,6 +7610,223 @@ async function main() {
         },
       },
       {
+        id: "v2-connected-provider-layout",
+        run: async () => {
+          const providers = [
+            {
+              id: "external:telegram-sim-1",
+              provider: "telegram",
+              name: "Telegram",
+            },
+            {
+              id: "external:slack-sim-frontend",
+              provider: "slack",
+              name: "Slack",
+            },
+            {
+              id: "external:discord-sim-general",
+              provider: "discord",
+              name: "Discord",
+            },
+          ]
+          const results: Record<string, unknown> = {}
+          for (const fixture of providers) {
+            await page.evaluate(
+              (id) => window.__dittoSimulator!.openThread(id),
+              fixture.id
+            )
+            const surface = page.getByTestId("v2-connector-chat")
+            const stream = surface.locator(
+              `.v2-connector-chat-stream[data-platform="${fixture.provider}"]`
+            )
+            await stream.locator(".connector-message").first().waitFor({
+              state: "visible",
+              timeout: 45_000,
+            })
+            await page.waitForTimeout(250)
+            const layout = await surface.evaluate((element, providerName) => {
+              const rail = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-stream"
+              )!
+              const scroll = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              const railBox = rail.getBoundingClientRect()
+              const scrollBox = scroll.getBoundingClientRect()
+              const rows = [
+                ...rail.querySelectorAll<HTMLElement>(".connector-message"),
+              ]
+              const columns = rows.map((row) => ({
+                own: row.classList.contains("is-own"),
+                left: row
+                  .querySelector(".connector-bubble-column")!
+                  .getBoundingClientRect().left,
+              }))
+              const bodySizes = [
+                ...rail.querySelectorAll(".connector-bubble .markdown-content"),
+              ].map((body) => parseFloat(getComputedStyle(body).fontSize))
+              const labels = [
+                ["composer-mode-thread", `Reply in ${providerName}`],
+                ["composer-mode-ditto", "Ask Ditto privately"],
+              ].map(([testId, expected]) => {
+                const buttons = [
+                  ...document.querySelectorAll<HTMLButtonElement>(
+                    `[data-testid="${testId}"]`
+                  ),
+                ].filter((button) => button.getBoundingClientRect().width > 0)
+                if (buttons.length !== 1)
+                  throw new Error(
+                    `${testId}: expected one visible destination, got ${buttons.length}`
+                  )
+                const button = buttons[0]
+                const label = button.querySelector<HTMLElement>(
+                  ".v2-connector-mode-label"
+                )!
+                const box = button.getBoundingClientRect()
+                const labelBox = label.getBoundingClientRect()
+                const style = getComputedStyle(label)
+                if (
+                  label.textContent?.trim() !== expected ||
+                  button.getAttribute("aria-label") !== expected ||
+                  labelBox.width <= 0 ||
+                  labelBox.height <= 0 ||
+                  style.visibility !== "visible" ||
+                  Number(style.opacity) === 0 ||
+                  label.scrollWidth > label.clientWidth + 1 ||
+                  box.width < 43.5 ||
+                  box.height < 43.5 ||
+                  box.left < -1 ||
+                  box.right > innerWidth + 1 ||
+                  box.top < -1 ||
+                  box.bottom > innerHeight + 1 ||
+                  labelBox.left < box.left - 1 ||
+                  labelBox.right > box.right + 1
+                )
+                  throw new Error(
+                    `${testId}: destination is clipped, hidden, or too small (${box.width}x${box.height}, ${label.textContent})`
+                  )
+                return {
+                  label: expected,
+                  width: box.width,
+                  height: box.height,
+                  disabled: button.disabled,
+                }
+              })
+              const lefts = columns.map((column) => column.left)
+              const own = columns.filter((column) => column.own).length
+              const incoming = columns.length - own
+              if (
+                element.getAttribute("data-conversation-layout") !== "channel"
+              )
+                throw new Error(
+                  "Declared group/channel did not use author-led layout"
+                )
+              if (
+                !own ||
+                !incoming ||
+                Math.max(...lefts) - Math.min(...lefts) > 1
+              )
+                throw new Error(
+                  `Own/incoming message columns do not align: ${JSON.stringify(columns)}`
+                )
+              if (
+                !bodySizes.length ||
+                bodySizes.some((size) => !Number.isFinite(size) || size < 16)
+              )
+                throw new Error(
+                  `Default message type is below 16px: ${JSON.stringify(bodySizes)}`
+                )
+              if (
+                railBox.width <= 0 ||
+                railBox.left < scrollBox.left - 1 ||
+                railBox.right > scrollBox.right + 1 ||
+                railBox.left < -1 ||
+                railBox.right > innerWidth + 1 ||
+                document.documentElement.scrollWidth > innerWidth + 1
+              )
+                throw new Error(
+                  `Transcript rail or page overflows the viewport: ${railBox.left}..${railBox.right}/${innerWidth}`
+                )
+              return {
+                rows: rows.length,
+                own,
+                incoming,
+                bodyMin: Math.min(...bodySizes),
+                railWidth: railBox.width,
+                labels,
+              }
+            }, fixture.name)
+
+            const row = stream
+              .locator(
+                '.connector-message.is-own:has([data-testid="action-more"])'
+              )
+              .last()
+            let keyboardMenu = false
+            if (await row.count()) {
+              await page.mouse.move(0, 0)
+              await row.focus()
+              const more = row.getByTestId("action-more")
+              for (let step = 0; step < 16; step++) {
+                if (
+                  await more.evaluate(
+                    (button) => button === document.activeElement
+                  )
+                )
+                  break
+                await page.keyboard.press("Tab")
+              }
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: keyboard cannot reach More actions`
+                )
+              await page.waitForTimeout(150)
+              const visible = await more.evaluate((button) => {
+                const box = button.getBoundingClientRect()
+                const bar = button.closest(".v2-connector-message-actions")!
+                return (
+                  Number(getComputedStyle(bar).opacity) === 1 &&
+                  box.width > 1 &&
+                  box.height > 1 &&
+                  box.left >= 0 &&
+                  box.right <= innerWidth &&
+                  box.top >= 0 &&
+                  box.bottom <= innerHeight
+                )
+              })
+              if (!visible)
+                throw new Error(
+                  `${fixture.name}: focused toolbar is not visible`
+                )
+              await page.keyboard.press("Enter")
+              const menu = page.getByTestId("message-menu")
+              await menu.waitFor({ state: "visible" })
+              await page.keyboard.press("Escape")
+              await menu.waitFor({ state: "hidden" })
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: closing More did not restore focus`
+                )
+              keyboardMenu = true
+            } else if (fixture.provider !== "slack") {
+              throw new Error(
+                `${fixture.name}: own-message toolbar fixture is missing`
+              )
+            }
+            results[fixture.provider] = { ...layout, keyboardMenu }
+          }
+          return results
+        },
+      },
+      {
         id: "v2-mobile-connector-header-keeps-context-and-controls",
         run: async () => {
           if (viewport.id === "desktop") {
@@ -10941,13 +11158,13 @@ async function main() {
                 `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
               )
               .boundingBox()
-            if (!input || after.y + after.height > input.y)
+            if (!input || after.y < input.y + input.height)
               throw new Error(
-                "Destination toggle is not above the message input"
+                "Destination toggle is not below the message input"
               )
             if (
               compact &&
-              input.y - (after.y + after.height) >
+              after.y - (input.y + input.height) >
                 (viewport.id === "desktop" ? 40 : 20)
             )
               throw new Error(
@@ -11116,9 +11333,7 @@ async function main() {
               path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-inline-${viewport.id}.png`,
             })
           }
-          await page
-            .getByRole("button", { name: "Thread", exact: true })
-            .click()
+          await page.getByTestId("composer-mode-thread").click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           if (
             (await native.getAttribute("data-inline-identity")) !== "original"
@@ -11172,8 +11387,8 @@ async function main() {
                   return box.top + box.height / 2 - center
                 })
               return {
-                toggleAboveInput:
-                  toggle.getBoundingClientRect().bottom <= wrapperBox.top,
+                toggleBelowInput:
+                  toggle.getBoundingClientRect().top >= wrapperBox.bottom,
                 controlOffsets,
                 caretFontHeight:
                   fontMetrics.fontBoundingBoxAscent +
@@ -11225,7 +11440,7 @@ async function main() {
               geometry.caretFontHeight > 17 ||
               Math.abs(geometry.textCenterOffset) > 0.5 ||
               !geometry.bottomBorderVisible ||
-              !geometry.toggleAboveInput ||
+              !geometry.toggleBelowInput ||
               geometry.transform !== "none" ||
               geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
             ) {
@@ -11237,7 +11452,7 @@ async function main() {
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
-            !restingGeometry.toggleAboveInput ||
+            !restingGeometry.toggleBelowInput ||
             restingGeometry.controlOffsets.some(
               (offset) => Math.abs(offset) > 0.5
             ) ||
