@@ -10232,6 +10232,65 @@ async function main() {
         },
       },
       {
+        id: "v2-connector-programmatic-scroll-keeps-target",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, "external:telegram-sim-1")
+          const before = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              return {
+                top: el.scrollTop,
+                max: el.scrollHeight - el.clientHeight,
+              }
+            })
+          if (before.max < 300 || before.max - before.top > 48) {
+            throw new Error(
+              `connector did not start pinned with enough history: ${JSON.stringify(before)}`
+            )
+          }
+          await page.evaluate((sel) => {
+            const scroller = document.querySelector<HTMLElement>(sel)!
+            const rows = [
+              ...scroller.querySelectorAll<HTMLElement>("[data-message-id]"),
+            ]
+            rows[Math.floor(rows.length / 2)]?.scrollIntoView({
+              block: "center",
+              behavior: "smooth",
+            })
+          }, CONNECTOR_SCROLLER)
+          await page.waitForTimeout(1500)
+          const after = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              const rows = [
+                ...el.querySelectorAll<HTMLElement>("[data-message-id]"),
+              ]
+              const target = rows[Math.floor(rows.length / 2)]
+              const box = target?.getBoundingClientRect()
+              const viewport = el.getBoundingClientRect()
+              return {
+                top: el.scrollTop,
+                targetVisible:
+                  !!box &&
+                  box.top >= viewport.top &&
+                  box.bottom <= viewport.bottom,
+              }
+            })
+          if (!after.targetVisible || before.top - after.top < 100) {
+            throw new Error(
+              `programmatic scroll was overridden by bottom pin: ${JSON.stringify({ before, after })}`
+            )
+          }
+          return { before, after }
+        },
+      },
+      {
         id: "v2-slack-cold-image-keeps-bottom",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -10242,7 +10301,7 @@ async function main() {
           const imageGate = new Promise<void>((resolve) => {
             releaseImage = resolve
           })
-          const imageRoute = "**/assets/simulator/slow-wide.svg"
+          const imageRoute = "**/assets/simulator/slow-portrait.svg"
           await page.route(imageRoute, async (route) => {
             await imageGate
             // The scenario may fail and close its page while the request is
@@ -10290,13 +10349,21 @@ async function main() {
               const frame = el.querySelector<HTMLElement>(
                 ".v2-connector-attachment.is-image"
               )!
+              const image = frame.querySelector<HTMLImageElement>("img")
               return {
                 frameHeight: frame.getBoundingClientRect().height,
+                fit: image ? getComputedStyle(image).objectFit : null,
+                imageRatio: image
+                  ? image.naturalWidth / image.naturalHeight
+                  : null,
                 distance: el.scrollHeight - el.scrollTop - el.clientHeight,
               }
             }, CONNECTOR_SCROLLER)
             if (
               Math.abs(after.frameHeight - before.frameHeight) > 2 ||
+              after.fit !== "contain" ||
+              !after.imageRatio ||
+              after.imageRatio >= 1 ||
               after.distance > 48
             ) {
               throw new Error(

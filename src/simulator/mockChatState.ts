@@ -1835,7 +1835,7 @@ export const simulatorConnectorThreadMessages = new Map<
           {
             type: "image",
             name: "launch-preview.svg",
-            url: "/assets/simulator/slow-wide.svg",
+            url: "/assets/simulator/slow-portrait.svg",
           },
         ]
       ),

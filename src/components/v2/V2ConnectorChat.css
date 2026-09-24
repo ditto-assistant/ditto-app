@@ -183,7 +183,7 @@
   box-sizing: border-box;
   border-radius: 14px;
   border: 1px solid var(--border);
-  object-fit: cover;
+  object-fit: contain;
 }
 
 /* The backend does not provide source dimensions. Reserve a thumbnail before
