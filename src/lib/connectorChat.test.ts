@@ -356,6 +356,16 @@ describe("connectorSurfaceDecision (native vs legacy fallback)", () => {
       })
     ).toBe("legacy")
   })
+  it("empty WhatsApp messages → native history-recovery view", () => {
+    expect(
+      connectorSurfaceDecision({
+        isSuccess: true,
+        isError: false,
+        messageCount: 0,
+        nativeWhenEmpty: true,
+      })
+    ).toBe("native")
+  })
   it("rows present → native view", () => {
     expect(
       connectorSurfaceDecision({

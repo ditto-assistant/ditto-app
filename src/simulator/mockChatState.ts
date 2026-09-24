@@ -2302,3 +2302,52 @@ export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
 
 export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
+
+// Opt-in browser QA fixture. Default simulator accounts stay unchanged, while
+// `?whatsappQA=1` can exercise an empty catalog-only DM and a populated group
+// in the actual V2 Apps hierarchy without linking a real WhatsApp account.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("whatsappQA") &&
+  !simulatorSessions.some(
+    (session) => session.id === "external:whatsapp-qa-empty"
+  )
+) {
+  const now = new Date().toISOString()
+  const metadata = (threadId: string, threadKind: string) => ({
+    source: "whatsapp",
+    provider: "whatsapp",
+    logoKey: "whatsapp",
+    connector: "WhatsApp",
+    threadId,
+    threadKind,
+  })
+  simulatorSessions.unshift(
+    {
+      id: "external:whatsapp-qa-empty",
+      type: "external",
+      title: "Old WhatsApp DM",
+      status: "active",
+      pinned: false,
+      metadata: metadata("15551234567@s.whatsapp.net", "dm"),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "external:whatsapp-qa-group",
+      type: "external",
+      title: "Project WhatsApp Group",
+      status: "active",
+      pinned: false,
+      metadata: metadata("123456789@g.us", "group"),
+      createdAt: now,
+      updatedAt: now,
+    }
+  )
+  simulatorConnectorThreadMessages.set(
+    "external:whatsapp-qa-group",
+    simulatorConnectorThreadMessages
+      .get("external:telegram-sim-1")
+      ?.slice(0, 2) ?? []
+  )
+}

@@ -786,10 +786,12 @@ export function connectorSurfaceDecision(opts: {
   isSuccess: boolean
   isError: boolean
   messageCount: number
+  nativeWhenEmpty?: boolean
 }): ConnectorSurfaceDecision {
   if (opts.messageCount > 0) return "native"
   if (opts.isError) return "legacy"
   if (!opts.isSuccess) return "pending"
+  if (opts.nativeWhenEmpty) return "native"
   return "legacy"
 }
 

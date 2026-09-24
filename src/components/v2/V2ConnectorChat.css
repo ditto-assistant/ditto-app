@@ -163,6 +163,35 @@
   outline-offset: 2px;
 }
 
+.v2-connector-history-status {
+  max-width: 420px;
+  margin: 36px auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v2-connector-history-status button {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.v2-connector-history-status button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Run-boundary timestamp under the last bubble of a run. Subtle by default;
    individual bubbles reveal theirs on hover/focus for mid-run messages. */
 .v2-connector-time {

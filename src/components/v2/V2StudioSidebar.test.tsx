@@ -378,6 +378,69 @@ describe("Studio sidebar live navigation", () => {
       vi.unstubAllGlobals()
     }
   })
+  it("shows WhatsApp DM and group photos in their app rows", async () => {
+    const nativeUrl = URL
+    const createObjectURL = vi
+      .fn()
+      .mockReturnValueOnce("blob:whatsapp-dm")
+      .mockReturnValueOnce("blob:whatsapp-group")
+    vi.stubGlobal(
+      "URL",
+      class extends nativeUrl {
+        static createObjectURL = createObjectURL
+        static revokeObjectURL = vi.fn()
+      }
+    )
+    try {
+      mocks.rows = () => [
+        session("whatsapp-dm", {
+          title: "Alex",
+          type: "external",
+          metadata: {
+            provider: "whatsapp",
+            threadId: "15551234567@s.whatsapp.net",
+            threadKind: "dm",
+          },
+        }),
+        session("whatsapp-group", {
+          title: "Project group",
+          type: "external",
+          metadata: {
+            provider: "whatsapp",
+            threadId: "123456789@g.us",
+            threadKind: "group",
+          },
+        }),
+      ]
+      render(() => <V2StudioSidebar />)
+      expect(mocks.avatarPaths).toEqual([])
+
+      const whatsapp = screen.getByRole("region", { name: "WhatsApp" })
+      await fireEvent.click(
+        within(whatsapp).getByRole("button", {
+          name: "Expand WhatsApp chats",
+        })
+      )
+      await waitFor(() =>
+        expect(mocks.avatarPaths).toEqual([
+          "/api/v5/users/viewer/connectors/whatsapp/avatars/15551234567%40s.whatsapp.net",
+          "/api/v5/users/viewer/connectors/whatsapp/avatars/123456789%40g.us",
+        ])
+      )
+      expect(
+        within(whatsapp)
+          .getByRole("button", { name: "Alex on whatsapp" })
+          .querySelector("img")
+      ).toHaveAttribute("src", "blob:whatsapp-dm")
+      expect(
+        within(whatsapp)
+          .getByRole("button", { name: "Project group on whatsapp" })
+          .querySelector("img")
+      ).toHaveAttribute("src", "blob:whatsapp-group")
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it("loads chats for apps beyond the recent page when they are expanded", async () => {
     mocks.rows = () => [session("recent")]
     mocks.scopedRows = {
