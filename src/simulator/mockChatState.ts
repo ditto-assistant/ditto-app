@@ -1824,6 +1824,21 @@ export const simulatorConnectorThreadMessages = new Map<
         false,
         [{ type: "file", name: "launch-run-of-show.pdf" }]
       ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "Launch preview",
+        daysAgoAt(0, 9, 53),
+        false,
+        [
+          {
+            type: "image",
+            name: "launch-preview.svg",
+            url: "/assets/simulator/slow-wide.svg",
+          },
+        ]
+      ),
     ],
   ],
   [

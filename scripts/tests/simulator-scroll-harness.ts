@@ -10232,6 +10232,85 @@ async function main() {
         },
       },
       {
+        id: "v2-slack-cold-image-keeps-bottom",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          let releaseImage!: () => void
+          const imageGate = new Promise<void>((resolve) => {
+            releaseImage = resolve
+          })
+          const imageRoute = "**/assets/simulator/slow-wide.svg"
+          await page.route(imageRoute, async (route) => {
+            await imageGate
+            // The scenario may fail and close its page while the request is
+            // held. That cancellation is not a second test failure.
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            const frame = page.locator(".v2-connector-attachment.is-image")
+            await frame.waitFor({ state: "visible" })
+            const before = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = el.querySelector<HTMLElement>(
+                ".v2-connector-attachment.is-image"
+              )!
+              const image = frame.querySelector("img")
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                frameWidth: frame.getBoundingClientRect().width,
+                columnWidth: frame.parentElement?.getBoundingClientRect().width,
+                imageLoaded:
+                  !!image && image.complete && image.naturalWidth > 0,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              before.frameHeight < 120 ||
+              Math.abs(before.frameHeight / before.frameWidth - 0.75) > 0.02 ||
+              before.imageLoaded ||
+              before.distance > 48
+            ) {
+              throw new Error(
+                `cold Slack image lacked reserved space or bottom pin: ${JSON.stringify(before)}`
+              )
+            }
+            releaseImage()
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                ".v2-connector-attachment.is-image img"
+              )
+              return !!image && image.complete && image.naturalWidth > 0
+            })
+            const after = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = el.querySelector<HTMLElement>(
+                ".v2-connector-attachment.is-image"
+              )!
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              Math.abs(after.frameHeight - before.frameHeight) > 2 ||
+              after.distance > 48
+            ) {
+              throw new Error(
+                `Slack image decode shifted layout or lost bottom: ${JSON.stringify({ before, after })}`
+              )
+            }
+            return { before, after }
+          } finally {
+            releaseImage()
+            await page.unroute(imageRoute)
+          }
+        },
+      },
+      {
         /**
          * Each connected chat keeps ITS OWN reading position, and a first visit
          * lands on the newest message.

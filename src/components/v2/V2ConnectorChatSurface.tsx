@@ -575,7 +575,13 @@ export const ConnectorAttachmentView: Component<{
         root = element
       }}
       class="v2-connector-attachment"
-      classList={{ "is-file": props.attachment.type === "file" }}
+      classList={{
+        "is-file": props.attachment.type === "file",
+        "is-image":
+          props.attachment.type === "image" &&
+          !!props.attachment.url &&
+          state() !== "error",
+      }}
     >
       <Switch>
         <Match when={state() === "ready" && props.attachment.type === "image"}>
@@ -3205,6 +3211,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           }
           if (recoverFromUnconsentedReset(el)) {
             setPinned(isAtBottom(el))
+            return
+          }
+          // An uncached image can grow the transcript and fire a scroll event
+          // before ResizeObserver follows it. Keep the initial bottom choice
+          // unless a wheel, touch, pointer, or key gesture changed that choice.
+          if (
+            pinned() &&
+            Date.now() - lastUserScrollIntentAt > USER_SCROLL_GRACE_MS
+          ) {
+            scrollToBottom()
             return
           }
           setPinned(isAtBottom(el))
