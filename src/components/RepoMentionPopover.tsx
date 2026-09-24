@@ -246,7 +246,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
       >
         <Portal mount={document.getElementById("modal-root") ?? document.body}>
           <div
-            class="fixed inset-0 z-50 bg-background/75"
+            class="fixed inset-0 z-50 bg-background/50"
             aria-hidden="true"
             onClick={() => props.onClose?.()}
           />
