@@ -20,8 +20,21 @@
 .connector-destination-shelf {
   position: absolute;
   z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 40px);
   left: 20px;
   bottom: var(--connector-toggle-space, 86px);
+}
+
+.connector-private-context-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
@@ -32,6 +45,12 @@
   .v2-product-shell .has-inline-connector .v2-connector-composer {
     padding-bottom: 16px;
   }
+
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    padding-inline: 13px;
+  }
 }
 
 /* Keep the persistent destination control beside, not above, context tools. */
@@ -40,6 +59,20 @@
 }
 
 @media (min-width: 1024px) {
+  /* Match the native composer card's vertical footprint and command rail.
+     The private composer otherwise gives the transcript a different viewport
+     and grows 80px wider when the destination changes. */
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    margin-top: calc(8px + var(--v2-command-inset));
+  }
+
+  .v2-product-shell .has-inline-connector .composer-form-body,
+  html:not(.dark) .v2-product-shell .has-inline-connector .composer-form-body {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+  }
+
   .v2-product-shell .has-inline-connector .v2-composer-context-panel {
     padding-left: 168px;
   }

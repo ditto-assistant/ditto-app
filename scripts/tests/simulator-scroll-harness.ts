@@ -10666,6 +10666,67 @@ async function main() {
         },
       },
       {
+        id: "v2-connector-destination-geometry-across-providers",
+        run: async () => {
+          const baseUrl = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+          const qaUrl = new URL(baseUrl)
+          qaUrl.searchParams.set("whatsappQA", "1")
+          await page.goto(qaUrl.toString())
+          await page.waitForFunction(() => !!window.__dittoSimulator)
+          const providers = [
+            ["Telegram", "external:telegram-sim-1"],
+            ["Slack", "external:slack-sim-frontend"],
+            ["Discord", "external:discord-sim-general"],
+            ["WhatsApp", "external:whatsapp-qa-group"],
+            ["Google Messages", "external:googlemessages-qa-dm"],
+          ] as const
+          try {
+            for (const [provider, threadId] of providers) {
+              await openConnectorThread(page, threadId)
+              const transcript = page.locator(CONNECTOR_SCROLLER)
+              const before = await transcript.boundingBox()
+              const threadComposer = await page
+                .locator(".v2-connector-composer-row")
+                .boundingBox()
+              const toggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              await page.getByTestId("composer-mode-ditto").click()
+              await page
+                .getByTestId("chat-composer-textarea")
+                .waitFor({ state: "visible" })
+              const after = await transcript.boundingBox()
+              const privateComposer = await page
+                .locator(".v2-primary-compose-shell .composer-form-body")
+                .boundingBox()
+              const privateToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              if (
+                !before ||
+                !after ||
+                !threadComposer ||
+                !privateComposer ||
+                !toggle ||
+                !privateToggle ||
+                Math.abs(after.y - before.y) > 1 ||
+                Math.abs(after.height - before.height) > 1 ||
+                Math.abs(privateComposer.x - threadComposer.x) > 1 ||
+                Math.abs(privateComposer.width - threadComposer.width) > 1 ||
+                Math.abs(privateToggle.y - toggle.y) > 1
+              )
+                throw new Error(
+                  `${provider} moved on private toggle: transcript ${JSON.stringify(before)} -> ${JSON.stringify(after)}, composer ${JSON.stringify(threadComposer)} -> ${JSON.stringify(privateComposer)}, toggle ${JSON.stringify(toggle)} -> ${JSON.stringify(privateToggle)}`
+                )
+              await page.getByTestId("composer-mode-thread").click()
+            }
+          } finally {
+            await page.goto(baseUrl)
+          }
+          return { providers: providers.map(([name]) => name) }
+        },
+      },
+      {
         /**
          * Background query churn must not touch the composer or the scroller.
          *
@@ -10686,6 +10747,10 @@ async function main() {
             element.setAttribute("data-inline-identity", "original")
           )
           const rows = await native.locator("[data-message-id]").count()
+          const transcriptBefore = await native.boundingBox()
+          const threadComposerBefore = await page
+            .locator(".v2-connector-composer-row")
+            .boundingBox()
           const toggle = page.getByTestId("composer-mode-thread")
           let toggleBefore = await toggle.boundingBox()
           const assertTogglePosition = async (compact = true) => {
@@ -10722,6 +10787,29 @@ async function main() {
           await page
             .getByTestId("chat-composer-textarea")
             .waitFor({ state: "visible" })
+          const transcriptAfter = await native.boundingBox()
+          const privateComposerAfter = await page
+            .locator(".v2-primary-compose-shell .composer-form-body")
+            .boundingBox()
+          if (
+            !transcriptBefore ||
+            !transcriptAfter ||
+            Math.abs(transcriptAfter.y - transcriptBefore.y) > 1 ||
+            Math.abs(transcriptAfter.height - transcriptBefore.height) > 1
+          )
+            throw new Error(
+              `Destination toggle changed transcript geometry: ${JSON.stringify(transcriptBefore)} -> ${JSON.stringify(transcriptAfter)}`
+            )
+          if (
+            !threadComposerBefore ||
+            !privateComposerAfter ||
+            Math.abs(privateComposerAfter.x - threadComposerBefore.x) > 1 ||
+            Math.abs(privateComposerAfter.width - threadComposerBefore.width) >
+              1
+          )
+            throw new Error(
+              `Destination toggle changed composer rail: ${JSON.stringify(threadComposerBefore)} -> ${JSON.stringify(privateComposerAfter)}`
+            )
           await assertTogglePosition()
           if (
             (await native.getAttribute("data-inline-identity")) !== "original"

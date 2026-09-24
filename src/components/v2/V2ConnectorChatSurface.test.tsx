@@ -978,7 +978,6 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
         session={session()}
         privateMode={privateMode()}
         onOpenDittoChat={() => setPrivateMode(true)}
-        onCloseDittoChat={() => setPrivateMode(false)}
       />
     ))
     fireEvent.pointerDown(
@@ -1013,7 +1012,6 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
           session={session()}
           privateMode={privateMode()}
           onOpenDittoChat={() => setPrivateMode(true)}
-          onCloseDittoChat={() => setPrivateMode(false)}
           privateMessages={pairs()}
           renderPrivateMessage={(pair) => (
             <div data-testid="standard-pair">
@@ -1051,7 +1049,8 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       expect(screen.getByTestId("standard-pair")).toHaveTextContent(
         "Summarize this thread Here is the summary"
       )
-      fireEvent.click(screen.getByRole("button", { name: "Message thread" }))
+      // ChatFeed owns the persistent destination toggle outside this surface.
+      setPrivateMode(false)
       expect(field()).toHaveValue("unsent platform draft")
       expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
       expect(mocks.threadSend).not.toHaveBeenCalled()
