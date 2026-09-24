@@ -78,3 +78,33 @@ export async function provisionConcurrently<T, R>(
   )
   return results
 }
+
+/** A ready comment is reusable only after live credential/backend checks pass. */
+export async function revalidateReadyAccounts<T extends { handle: string }, R>(
+  accounts: readonly T[],
+  previous: ReadonlyMap<string, R>,
+  validate: (account: T, signal: AbortSignal) => Promise<void>,
+  timeoutMs = 20_000
+): Promise<{ reusable: Map<string, R>; pending: T[]; stale: string[] }> {
+  const reusable = new Map(previous)
+  const checks = await provisionConcurrently(
+    accounts.filter((account) => reusable.has(account.handle)),
+    async (account, signal) => {
+      await validate(account, signal)
+      return true
+    },
+    { concurrency: 3, attempts: 1, timeoutMs }
+  )
+  const stale: string[] = []
+  for (const check of checks) {
+    if (!check.value) {
+      reusable.delete(check.item.handle)
+      stale.push(check.item.handle)
+    }
+  }
+  return {
+    reusable,
+    pending: accounts.filter((account) => !reusable.has(account.handle)),
+    stale,
+  }
+}
