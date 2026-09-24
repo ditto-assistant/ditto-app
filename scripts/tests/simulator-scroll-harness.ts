@@ -10232,6 +10232,152 @@ async function main() {
         },
       },
       {
+        id: "v2-connector-programmatic-scroll-keeps-target",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, "external:telegram-sim-1")
+          const before = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              return {
+                top: el.scrollTop,
+                max: el.scrollHeight - el.clientHeight,
+              }
+            })
+          if (before.max < 300 || before.max - before.top > 48) {
+            throw new Error(
+              `connector did not start pinned with enough history: ${JSON.stringify(before)}`
+            )
+          }
+          await page.evaluate((sel) => {
+            const scroller = document.querySelector<HTMLElement>(sel)!
+            const rows = [
+              ...scroller.querySelectorAll<HTMLElement>("[data-message-id]"),
+            ]
+            rows[Math.floor(rows.length / 2)]?.scrollIntoView({
+              block: "center",
+              behavior: "smooth",
+            })
+          }, CONNECTOR_SCROLLER)
+          await page.waitForTimeout(1500)
+          const after = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              const rows = [
+                ...el.querySelectorAll<HTMLElement>("[data-message-id]"),
+              ]
+              const target = rows[Math.floor(rows.length / 2)]
+              const box = target?.getBoundingClientRect()
+              const viewport = el.getBoundingClientRect()
+              return {
+                top: el.scrollTop,
+                targetVisible:
+                  !!box &&
+                  box.top >= viewport.top &&
+                  box.bottom <= viewport.bottom,
+              }
+            })
+          if (!after.targetVisible || before.top - after.top < 100) {
+            throw new Error(
+              `programmatic scroll was overridden by bottom pin: ${JSON.stringify({ before, after })}`
+            )
+          }
+          return { before, after }
+        },
+      },
+      {
+        id: "v2-slack-cold-image-keeps-bottom",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          let releaseImage!: () => void
+          const imageGate = new Promise<void>((resolve) => {
+            releaseImage = resolve
+          })
+          const imageRoute = "**/assets/simulator/slow-portrait.svg"
+          await page.route(imageRoute, async (route) => {
+            await imageGate
+            // The scenario may fail and close its page while the request is
+            // held. That cancellation is not a second test failure.
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            const frame = page.locator(".v2-connector-attachment.is-image")
+            await frame.waitFor({ state: "visible" })
+            const before = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = el.querySelector<HTMLElement>(
+                ".v2-connector-attachment.is-image"
+              )!
+              const image = frame.querySelector("img")
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                frameWidth: frame.getBoundingClientRect().width,
+                columnWidth: frame.parentElement?.getBoundingClientRect().width,
+                imageLoaded:
+                  !!image && image.complete && image.naturalWidth > 0,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              before.frameHeight < 120 ||
+              Math.abs(before.frameHeight / before.frameWidth - 0.75) > 0.02 ||
+              before.imageLoaded ||
+              before.distance > 48
+            ) {
+              throw new Error(
+                `cold Slack image lacked reserved space or bottom pin: ${JSON.stringify(before)}`
+              )
+            }
+            releaseImage()
+            await page.waitForFunction(() => {
+              const image = document.querySelector<HTMLImageElement>(
+                ".v2-connector-attachment.is-image img"
+              )
+              return !!image && image.complete && image.naturalWidth > 0
+            })
+            const after = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = el.querySelector<HTMLElement>(
+                ".v2-connector-attachment.is-image"
+              )!
+              const image = frame.querySelector<HTMLImageElement>("img")
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                fit: image ? getComputedStyle(image).objectFit : null,
+                imageRatio: image
+                  ? image.naturalWidth / image.naturalHeight
+                  : null,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              Math.abs(after.frameHeight - before.frameHeight) > 2 ||
+              after.fit !== "contain" ||
+              !after.imageRatio ||
+              after.imageRatio >= 1 ||
+              after.distance > 48
+            ) {
+              throw new Error(
+                `Slack image decode shifted layout or lost bottom: ${JSON.stringify({ before, after })}`
+              )
+            }
+            return { before, after }
+          } finally {
+            releaseImage()
+            await page.unroute(imageRoute)
+          }
+        },
+      },
+      {
         /**
          * Each connected chat keeps ITS OWN reading position, and a first visit
          * lands on the newest message.
