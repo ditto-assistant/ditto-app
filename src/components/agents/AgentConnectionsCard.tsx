@@ -62,22 +62,41 @@ interface ConnectionRow {
   kind: "mcp_api_key" | "mcp_oauth"
   name: string
   agentId: string | null
-  createdAt: Date
-  lastUsedAt: Date | null
-  expiresAt: Date | null
+  // Query-cache hydration can restore Zod-coerced Dates as ISO strings.
+  createdAt: Date | string
+  lastUsedAt: Date | string | null
+  expiresAt: Date | string | null
   /** Rename / re-attach is only wired for OAuth grants today. */
   editable: boolean
   key?: MCPAPIKeyListItem
   grant?: OAuthGrant
 }
 
-function formatDate(d: Date | null | undefined, never: string): string {
-  if (!d) return never
-  return d.toLocaleDateString(undefined, {
+function validDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function formatDate(
+  d: Date | string | null | undefined,
+  never: string
+): string {
+  const date = validDate(d)
+  if (!date) return never
+  return date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
   })
+}
+
+function lastActivityTime(row: ConnectionRow): number {
+  return (
+    validDate(row.lastUsedAt)?.getTime() ??
+    validDate(row.createdAt)?.getTime() ??
+    0
+  )
 }
 
 export function agentLabelFor(
@@ -157,11 +176,7 @@ const AgentConnectionsCard: Component = () => {
     }
     setRows(
       reconcile(
-        out.sort(
-          (a, b) =>
-            (b.lastUsedAt?.getTime() ?? b.createdAt.getTime()) -
-            (a.lastUsedAt?.getTime() ?? a.createdAt.getTime())
-        ),
+        out.sort((a, b) => lastActivityTime(b) - lastActivityTime(a)),
         { key: "id" }
       )
     )
