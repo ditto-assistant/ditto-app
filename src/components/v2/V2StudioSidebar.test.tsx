@@ -242,6 +242,7 @@ describe("Studio sidebar live navigation", () => {
     mocks.rows = () => [
       session("pinned", { pinned: true }),
       session("recent"),
+      session("mcp-recent", { threadKind: "mcp_session" }),
       session("slack-one", {
         type: "external",
         metadata: { provider: "slack" },
@@ -305,6 +306,7 @@ describe("Studio sidebar live navigation", () => {
     })
     await fireEvent.click(recentsView)
     expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
     expect(
       screen.getByRole("region", { name: "Connected conversations" })
     ).toBeVisible()
