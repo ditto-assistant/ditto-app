@@ -1,0 +1,318 @@
+import { appendFileSync, readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { FirebasePreviews } from "./firebase-preview-channels"
+
+export type API = <T>(route: string, body?: unknown) => Promise<T>
+type PR = {
+  number: number
+  state: string
+  body: string | null
+  closed_at: string | null
+  head: { sha: string; repo: { full_name: string } | null }
+  labels: { name: string }[]
+}
+type Event = {
+  action?: string
+  ref?: string
+  before?: string
+  after?: string
+  pull_request?: PR
+  inputs?: { pr_number?: string }
+  repository: { full_name: string; default_branch: string }
+}
+const repository = "ditto-assistant/ditto-app"
+const root = `repos/${repository}`
+const marker = "<!-- depot-preview-cleanup-v2 -->"
+
+async function pages<T>(api: API, route: string): Promise<T[]> {
+  const all: T[] = []
+  for (let page = 1; page <= 20; page++) {
+    const batch = await api<T[]>(`${route}?per_page=100&page=${page}`)
+    all.push(...batch)
+    if (batch.length < 100) return all
+  }
+  throw new Error(
+    "Preview cleanup pagination limit exceeded; refusing a partial scan"
+  )
+}
+
+export async function discoverCleanupPRs(
+  eventName: string,
+  event: Event,
+  api: API
+): Promise<number[]> {
+  if (event.repository.full_name !== repository)
+    throw new Error("Unexpected repository")
+  const numbers = new Set<number>()
+  if (eventName === "push") {
+    if (event.ref !== `refs/heads/${event.repository.default_branch}`) return []
+    if (
+      ![event.before, event.after].every(
+        (sha) => /^[a-f0-9]{40}$/.test(sha ?? "") && !/^0+$/.test(sha!)
+      )
+    )
+      throw new Error("Cleanup requires a complete push commit range")
+    let complete = false
+    for (let page = 1; page <= 20; page++) {
+      const comparison = await api<{ commits: { sha: string }[] }>(
+        `${root}/compare/${event.before}...${event.after}?per_page=100&page=${page}`
+      )
+      for (const commit of comparison.commits) {
+        if (!/^[a-f0-9]{40}$/.test(commit.sha))
+          throw new Error("Invalid commit SHA")
+        const prs = await pages<PR>(api, `${root}/commits/${commit.sha}/pulls`)
+        for (const pr of prs) numbers.add(pr.number)
+      }
+      if (comparison.commits.length < 100) {
+        complete = true
+        break
+      }
+    }
+    if (!complete)
+      throw new Error("Cleanup push range exceeds pagination limit")
+  } else if (eventName === "pull_request_target" && event.action === "closed") {
+    if (event.pull_request?.head.repo?.full_name === repository)
+      numbers.add(event.pull_request.number)
+  } else if (eventName === "workflow_dispatch") {
+    if (!/^[1-9][0-9]*$/.test(event.inputs?.pr_number ?? ""))
+      throw new Error("A PR number is required")
+    numbers.add(Number(event.inputs!.pr_number))
+  } else throw new Error("Unsupported cleanup event")
+  if (
+    [...numbers].some((n) => !Number.isSafeInteger(n) || n <= 0) ||
+    numbers.size > 50
+  )
+    throw new Error("Invalid or oversized cleanup candidate set")
+  return [...numbers].sort((a, b) => a - b)
+}
+
+async function content(api: API, file: string, ref?: string): Promise<string> {
+  const data = await api<{ content: string }>(
+    `${root}/contents/${file}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`
+  )
+  return Buffer.from(data.content, "base64").toString("utf8")
+}
+
+export async function eligibleCleanupPR(
+  number: number,
+  api: API,
+  reconcile = false
+): Promise<PR | null> {
+  if (!Number.isSafeInteger(number) || number <= 0)
+    throw new Error("Invalid PR number")
+  const pr = await api<PR>(`${root}/pulls/${number}`)
+  // Re-read after waiting for the per-PR deployment lock. A reopened PR must
+  // never lose its accounts/backend because an earlier close was queued.
+  if (
+    pr.number !== number ||
+    pr.state !== "closed" ||
+    !pr.closed_at ||
+    pr.head.repo?.full_name !== repository
+  )
+    return null
+  const { provider } = JSON.parse(
+    await content(api, ".github/preview-deployer.json")
+  ) as { provider: string }
+  if (!["github", "depot", "paused"].includes(provider))
+    throw new Error("Invalid preview owner")
+  if (
+    provider === "paused" ||
+    (provider === "github" &&
+      !pr.labels.some((label) => label.name === "depot-preview"))
+  )
+    return null
+  // Older PR heads still carry their original GitHub deploy/cleanup workflow.
+  // During a GitHub-owned rollout, only routed heads can opt in. Once Depot
+  // owns cleanup globally, reconcile legacy heads as well.
+  if (provider === "github") {
+    let legacy: string
+    try {
+      legacy = await content(
+        api,
+        ".github/workflows/firebase-hosting-pull-request.yml",
+        pr.head.sha
+      )
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return null
+      throw error
+    }
+    if (!legacy.includes("needs.route.outputs.provider")) return null
+  }
+  if (reconcile) return pr
+  const comments = await pages<{
+    body: string
+    performed_via_github_app?: { id: number } | null
+  }>(api, `${root}/issues/${number}/comments`)
+  const receipt = `${marker}\n${pr.head.sha} ${pr.closed_at}`
+  if (
+    comments.some(
+      (comment) =>
+        comment.performed_via_github_app?.id === 219785 &&
+        comment.body.startsWith(receipt)
+    )
+  )
+    return null
+  return pr
+}
+
+export async function cleanupPreview(
+  number: number,
+  api: API,
+  execute: (
+    pr: PR,
+    stage: "accounts" | "channel" | "domain" | "backend"
+  ) => Promise<void>
+): Promise<boolean> {
+  const pr = await eligibleCleanupPR(number, api)
+  if (!pr) return false
+  const failures: string[] = []
+  // Accounts need the still-live backend roster; domain/backend teardown must
+  // still run after an account failure. A receipt requires ALL stages to pass.
+  for (const stage of ["accounts", "channel", "domain", "backend"] as const) {
+    try {
+      await execute(pr, stage)
+    } catch {
+      failures.push(stage)
+    }
+  }
+  if (failures.length)
+    throw new Error(`Preview cleanup failed: ${failures.join(", ")}`)
+  await api(`${root}/issues/${number}/comments`, {
+    body: `${marker}\n${pr.head.sha} ${pr.closed_at}\n\nDepot removed this closed PR's preview accounts, Firebase Hosting channels, Firebase Auth domain, and ephemeral backend.`,
+  })
+  return true
+}
+
+function accessToken(): string {
+  const result = spawnSync("bun", ["scripts/firebase-auth-access-token.ts"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  })
+  if (result.error || result.status !== 0 || !result.stdout.trim())
+    throw new Error("Firebase token exchange failed")
+  return result.stdout.trim()
+}
+function firebase(): FirebasePreviews {
+  return new FirebasePreviews(accessToken())
+}
+function removeDomain(number: number) {
+  const result = spawnSync(
+    "bash",
+    ["scripts/sync-firebase-auth-domains.sh", "--remove-pr", String(number)],
+    {
+      env: { ...process.env, FIREBASE_ACCESS_TOKEN: accessToken() },
+      stdio: "inherit",
+    }
+  )
+  if (result.error || result.status !== 0)
+    throw new Error("Auth domain cleanup failed")
+}
+
+async function main() {
+  if (process.env.GITHUB_REPOSITORY !== repository)
+    throw new Error("Unexpected repository")
+  const token = process.env.GITHUB_TOKEN
+  if (!token) throw new Error("GITHUB_TOKEN is required")
+  const api: API = async <T>(route: string, body?: unknown): Promise<T> => {
+    const response = await fetch(`https://api.github.com/${route}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    if (!response.ok)
+      throw Object.assign(
+        new Error(`GitHub API ${response.status} for ${route}`),
+        { status: response.status }
+      )
+    return (await response.json()) as T
+  }
+  if (process.argv[2] === "discover") {
+    const event = JSON.parse(
+      readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")
+    ) as Event
+    const candidates =
+      process.env.GITHUB_EVENT_NAME === "schedule"
+        ? await firebase().candidates()
+        : await discoverCleanupPRs(process.env.GITHUB_EVENT_NAME!, event, api)
+    const eligible: number[] = []
+    for (const n of candidates)
+      if (
+        await eligibleCleanupPR(
+          n,
+          api,
+          process.env.GITHUB_EVENT_NAME === "schedule"
+        )
+      )
+        eligible.push(n)
+    if (eligible.length > 50)
+      throw new Error("Cleanup backlog exceeds 50 PRs; inspect before retrying")
+    appendFileSync(
+      process.env.GITHUB_OUTPUT!,
+      `prs=${JSON.stringify(eligible)}\n`
+    )
+    console.log(
+      `Cleanup candidates=${candidates.length} eligible=${eligible.length}`
+    )
+  } else if (process.argv[2] === "cleanup") {
+    const number = Number(process.env.PR_NUMBER)
+    if (process.env.GITHUB_EVENT_NAME === "schedule") {
+      const pr = await eligibleCleanupPR(number, api, true)
+      if (!pr) return
+      await firebase().removeChannels(number)
+      removeDomain(number)
+      console.log(`PR ${number}: reconciled Firebase preview URLs`)
+      return
+    }
+    const cleaned = await cleanupPreview(number, api, async (pr, stage) => {
+      const env = {
+        ...process.env,
+        PR_NUMBER: String(pr.number),
+        PR_BODY: pr.body ?? "",
+      }
+      const run = (
+        args: string[],
+        extra: Record<string, string> = {},
+        capture = false
+      ) => {
+        const result = spawnSync(args[0], args.slice(1), {
+          env: { ...env, ...extra },
+          stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
+          encoding: "utf8",
+        })
+        if (result.error || result.status !== 0)
+          throw new Error(`${stage} command failed`)
+        return result.stdout?.trim() ?? ""
+      }
+      if (stage === "accounts")
+        run(["bun", "scripts/manage-preview-test-accounts.ts", "destroy"])
+      else if (stage === "channel") await firebase().removeChannels(pr.number)
+      else if (stage === "backend")
+        run(["bun", "scripts/manage-preview-backend.ts", "destroy"])
+      else {
+        const accessToken = run(
+          ["bun", "scripts/firebase-auth-access-token.ts"],
+          {},
+          true
+        )
+        if (!accessToken) throw new Error("No Firebase access token")
+        run(
+          [
+            "bash",
+            "scripts/sync-firebase-auth-domains.sh",
+            "--remove-pr",
+            String(pr.number),
+          ],
+          { FIREBASE_ACCESS_TOKEN: accessToken }
+        )
+      }
+    })
+    console.log(
+      `PR ${number}: ${cleaned ? "cleanup completed" : "skipped (open, other owner, paused, or already cleaned)"}`
+    )
+  } else throw new Error("Usage: preview-cleanup.ts discover|cleanup")
+}
+if (import.meta.main) await main()

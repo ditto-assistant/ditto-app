@@ -303,6 +303,33 @@ describe("UserSchema", () => {
     })
   })
 
+  describe("appearance themes saved by v2", () => {
+    it.each([
+      ["carbon-dark", "dark"],
+      ["parchment-light", "light"],
+    ])("loads a GPT-6 Luna profile with %s", (theme, expectedTheme) => {
+      const data = validUserData()
+      data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
+      ;(data.preferences as Record<string, unknown>).appearance = { theme }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.preferredModels.mainModel).toBe(
+        "openai/gpt-6-luna"
+      )
+      expect(result.preferences.appearance?.theme).toBe(expectedTheme)
+    })
+
+    it("uses the system theme for a future unknown preset", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).appearance = {
+        theme: "future-palette",
+      }
+      expect(UserSchema.parse(data).preferences.appearance?.theme).toBe(
+        "system"
+      )
+    })
+  })
+
   describe("preferences.enterKeyBehavior", () => {
     it("should accept 'send'", () => {
       const data = validUserData()

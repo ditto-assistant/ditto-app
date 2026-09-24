@@ -201,4 +201,78 @@ describe("buildChatTimeline compaction markers", () => {
       "memory:c",
     ])
   })
+
+  it("keeps only the nearest boundary above a paginated message window", () => {
+    const history = [
+      entry(3, "2026-09-06T10:02:00Z", "2026-09-06T10:02:30Z"),
+      entry(2, "2026-09-06T10:01:00Z", "2026-09-06T10:01:30Z"),
+      entry(1, "2026-09-06T10:00:00Z", "2026-09-06T10:00:30Z"),
+    ]
+    const recent = [pair("c", "2026-09-06T10:02:00Z")]
+    expect(buildChatTimeline(recent, [], history).map((e) => e.key)).toEqual([
+      "compaction:2",
+      "memory:c",
+      "compaction:3",
+    ])
+    // Loading older messages restores their markers at the original anchors.
+    expect(
+      buildChatTimeline(
+        [
+          pair("a", "2026-09-06T10:00:00Z"),
+          pair("b", "2026-09-06T10:01:00Z"),
+          ...recent,
+        ],
+        [],
+        history
+      ).map((e) => e.key)
+    ).toEqual([
+      "memory:a",
+      "compaction:1",
+      "memory:b",
+      "compaction:2",
+      "memory:c",
+      "compaction:3",
+    ])
+    expect(history.map((e) => e.id)).toEqual([3, 2, 1])
+  })
+
+  it("uses durable failures as part of the loaded window", () => {
+    expect(
+      buildChatTimeline(
+        [pair("c", "2026-09-06T10:03:00Z")],
+        [failed("b", "2026-09-06T10:01:00Z")],
+        [
+          entry(1, null, "2026-09-06T10:00:00Z"),
+          entry(2, null, "2026-09-06T10:02:00Z"),
+        ]
+      ).map((e) => e.key)
+    ).toEqual(["compaction:1", "failed:b", "compaction:2", "memory:c"])
+  })
+
+  it("shows one summary boundary when there are no loaded messages", () => {
+    expect(
+      buildChatTimeline(
+        [],
+        [],
+        [
+          entry(1, null, "2026-09-06T10:00:00Z"),
+          entry(2, null, "2026-09-06T10:01:00Z"),
+        ]
+      ).map((e) => e.key)
+    ).toEqual(["compaction:2"])
+    expect(buildChatTimeline([], [], [])).toEqual([])
+  })
+
+  it("preserves separate equal-count passes within the loaded window", () => {
+    expect(
+      buildChatTimeline(
+        [pair("a", "2026-09-06T10:00:00Z")],
+        [],
+        [
+          entry(1, null, "2026-09-06T10:01:00Z"),
+          entry(2, null, "2026-09-06T10:01:00Z"),
+        ]
+      ).map((e) => e.key)
+    ).toEqual(["memory:a", "compaction:1", "compaction:2"])
+  })
 })

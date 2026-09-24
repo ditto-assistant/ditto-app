@@ -21,6 +21,13 @@ const withQuery = (ui: () => JSX.Element) => {
 
 const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
+  profile: null as null | {
+    appID: string
+    name: string
+    enabled: boolean
+    rationale: Record<string, string>
+    endpoints: never[]
+  },
   params: {
     client_id: "example-app",
     redirect_uri: "https://example.com/callback",
@@ -46,7 +53,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
 }))
 vi.mock("@/api/oauth", () => ({
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
-  getConsentProfile: () => Promise.resolve(null),
+  getConsentProfile: () => Promise.resolve(mocks.profile),
 }))
 
 describe("OAuth spending consent UI", () => {
@@ -56,13 +63,15 @@ describe("OAuth spending consent UI", () => {
       err: new Error("Test stops before redirect"),
     })
     mocks.params.scope = "credits:spend"
+    mocks.profile = null
   })
   afterEach(cleanup)
-  it("starts unchecked and completes the sign-in request when spending is declined", async () => {
+  it("hides app permissions and spending consent for MCP connections", async () => {
     render(withQuery(() => <OAuthConsent />))
     expect(
-      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
-    ).not.toBeChecked()
+      screen.queryByRole("checkbox", { name: "Spend your Ditto credits" })
+    ).toBeNull()
+    expect(screen.queryByLabelText("Requested permissions")).toBeNull()
     expect(screen.queryByLabelText("Daily spending limit (USD)")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
@@ -77,9 +86,17 @@ describe("OAuth spending consent UI", () => {
       "spend_limit_tokens"
     )
   })
-  it("submits the cap selected after an explicit spending opt-in", async () => {
+  it("shows app permissions and submits an explicit app spending opt-in", async () => {
+    mocks.profile = {
+      appID: "example-app",
+      name: "Example App",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
     mocks.params.scope = "openid credits:spend"
     render(withQuery(() => <OAuthConsent />))
+    expect(await screen.findByLabelText("Requested permissions")).toBeVisible()
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
     )
