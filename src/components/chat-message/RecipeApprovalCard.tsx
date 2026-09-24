@@ -41,12 +41,15 @@ import {
 } from "@/hooks/useRecipes"
 import { formatCron } from "@/components/automations/cronFormat"
 import {
+  useAutomationByKey,
   useCreateAutomation,
   useDeleteAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
+import { useAuth } from "@/hooks/useAuth"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { msg, Plural, T, useT } from "@/i18n"
 
 /**
@@ -196,27 +199,48 @@ function markSuperseded(id: string) {
   setSupersededIds((prev) => new Set<string>(prev).add(id))
 }
 
-// Decisions made in this session, keyed by tool-call id. The same proposal can
-// render on two surfaces at once (the chat transcript and the attention deck),
-// each its own component; this registry is what makes Apply on one retire the
-// Create button on the other immediately. Across reloads the stored card's own
-// status (written server-side on Apply/Dismiss) takes over.
-type CardDecision = "applied" | "dismissed"
+// Save progress by account and tool-call id: transcript and attention-deck
+// copies share pending/errors and retire Apply only after both writes succeed.
+// After a reload, persisted decisions and entity lookups recover completion.
+type CardDecision = "applying" | "applied" | "dismissed" | "error"
+// stalled marks an "applying" that outlived APPLY_STALL_MS; the card renders
+// its own (translated) message for it.
+type CardProgress = { decision: CardDecision; error: string; stalled?: boolean }
 const [cardDecisions, setCardDecisions] = createSignal<
-  ReadonlyMap<string, CardDecision>
+  ReadonlyMap<string, CardProgress>
 >(new Map())
 
-function recordCardDecision(id: string | undefined, decision: CardDecision) {
+// Progress outlives the card that started it, so a request that never settles
+// would leave every copy on a disabled "Creating..." until a reload. Past this
+// bound the card offers Apply again; the retry reuses the same idempotency
+// keys (and an update is a PATCH), so it cannot create a second workflow. A
+// late success or failure still lands and replaces the stalled state.
+export const APPLY_STALL_MS = 60_000
+
+function recordCardDecision(
+  id: string | undefined,
+  decision: CardDecision,
+  error = ""
+) {
   if (!id) return
   // Applied is terminal: a stale surface dismissing the card cannot undo it.
-  if (cardDecisions().get(id) === "applied") return
-  setCardDecisions((prev) => new Map(prev).set(id, decision))
+  if (cardDecisions().get(id)?.decision === "applied") return
+  const progress: CardProgress = { decision, error }
+  setCardDecisions((prev) => new Map(prev).set(id, progress))
+  if (decision !== "applying") return
+  setTimeout(() => {
+    // Only this attempt: a newer decision (or a retry) has its own entry.
+    if (cardDecisions().get(id) !== progress) return
+    setCardDecisions((prev) =>
+      new Map(prev).set(id, { decision: "error", error: "", stalled: true })
+    )
+  }, APPLY_STALL_MS)
 }
 
 /** Exposed for tests: forget every recorded supersede and decision. */
 export function __resetSupersededProposals() {
   setSupersededIds(new Set<string>())
-  setCardDecisions(new Map<string, CardDecision>())
+  setCardDecisions(new Map<string, CardProgress>())
 }
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
@@ -236,6 +260,11 @@ export const RecipeApprovalCard: Component<{
   idempotencyKey?: string
 }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
+  const progressKey = () =>
+    props.idempotencyKey && user()?.uid
+      ? `${user()!.uid}:${props.idempotencyKey}`
+      : undefined
   const mutation = useCreateRecipe()
   const updateMutation = useUpdateRecipe()
   const createAutomation = useCreateAutomation()
@@ -255,14 +284,13 @@ export const RecipeApprovalCard: Component<{
     const own = props.idempotencyKey
     return !!own && supersededIds().has(own)
   }
-  // The proposal seed is inert on reload (the backend never persists an applied
-  // status), so treat it as one input and derive the real state below.
+  // Persisted decisions take precedence over recovery from entity lookups.
   const seededApplied = () =>
     APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
     !!props.proposal.appliedRecipeId
   const seededDismissed = () => props.proposal.status === "dismissed"
   const sessionDecision = () =>
-    props.idempotencyKey ? cardDecisions().get(props.idempotencyKey) : undefined
+    progressKey() ? cardDecisions().get(progressKey()!) : undefined
   const recordDecision = useRecordChatCardDecision()
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
@@ -270,12 +298,25 @@ export const RecipeApprovalCard: Component<{
     "applying" | "applied" | "cancelled" | "error" | null
   >(null)
   const [editing, setEditing] = createSignal(false)
-  const [errorMsg, setErrorMsg] = createSignal("")
+  const [localError, setLocalError] = createSignal("")
+  const errorMsg = () => {
+    const decision = sessionDecision()
+    if (decision?.stalled)
+      return t(
+        msg(
+          "This is taking longer than expected. Try again; it will not create a second workflow."
+        )
+      )
+    return decision?.error ?? localError()
+  }
+  const setErrorMsg = (error: string) => {
+    setLocalError(error)
+    recordCardDecision(progressKey(), "error", error)
+  }
 
-  // Self-heal: if this card would show pending but the recipe was already
-  // created under this key (e.g. Apply clicked before a chat reload), the
-  // by-key lookup returns it and we render terminal instead of a fresh Apply
-  // button. Gated so the fetch fires only when actually needed.
+  // Recover completed Apply after a reload. Recipe existence suffices for a
+  // manual proposal; scheduled proposals also require the matching automation.
+  // A partial save keeps Apply available to finish the idempotent writes.
   const healEnabled = () =>
     !!props.idempotencyKey &&
     !isUpdate() &&
@@ -284,22 +325,46 @@ export const RecipeApprovalCard: Component<{
     !sessionDecision() &&
     override() === null
   const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
+  // A scheduled proposal is complete only when BOTH writes exist. A recipe
+  // cache hit alone is also the expected state after a failed schedule request.
+  const healedSchedule = useAutomationByKey(
+    () =>
+      props.idempotencyKey ? `${props.idempotencyKey}:schedule` : undefined,
+    () => healEnabled() && !!props.proposal.schedule
+  )
+  const savedRecipe = () => untrackedQueryData(healed)
+  const savedSchedule = () => untrackedQueryData(healedSchedule)
 
   const state = createMemo<
     "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
   >(() => {
+    const decided = sessionDecision()?.decision
+    if (decided === "applied" || seededApplied()) return "applied"
+    if (decided === "dismissed" || seededDismissed()) return "cancelled"
+    if (decided === "applying" || decided === "error") return decided
     const o = override()
     if (o) return o
-    const decided = sessionDecision()
-    if (decided === "applied" || seededApplied()) return "applied"
-    if (!healed.isPending && healed.data) return "applied"
-    if (decided === "dismissed" || seededDismissed()) return "cancelled"
+    const recipe = savedRecipe()
+    if (
+      recipe &&
+      (!props.proposal.schedule || savedSchedule()?.recipeId === recipe.id)
+    )
+      return "applied"
     // Only a still-pending card can be superseded: one the user already applied
     // stays "applied", because the workflow it created really does exist.
     if (isSuperseded()) return "superseded"
     return "pending"
   })
-  const setState = setOverride
+  const setState = (next: "applying" | "applied" | "cancelled" | "error") => {
+    if (progressKey()) {
+      recordCardDecision(
+        progressKey(),
+        next === "cancelled" ? "dismissed" : next
+      )
+    } else {
+      setOverride(next)
+    }
+  }
 
   const spec = () => props.proposal.spec
   const steps = createMemo(() => spec().steps ?? [])
@@ -387,6 +452,8 @@ export const RecipeApprovalCard: Component<{
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
+    if (state() === "applying") return false
+    if (state() === "applied") return true
     setState("applying")
     try {
       const key = props.idempotencyKey
@@ -428,7 +495,6 @@ export const RecipeApprovalCard: Component<{
         return false
       }
       setState("applied")
-      recordCardDecision(key, "applied")
       void recordDecision(key, {
         status: "applied",
         recipeId: created.id,
@@ -449,8 +515,8 @@ export const RecipeApprovalCard: Component<{
   }
 
   const onDismiss = () => {
+    if (state() === "applying" || state() === "applied") return
     setState("cancelled")
-    recordCardDecision(props.idempotencyKey, "dismissed")
     void recordDecision(props.idempotencyKey, { status: "dismissed" })
   }
 

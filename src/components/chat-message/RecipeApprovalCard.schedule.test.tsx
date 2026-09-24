@@ -25,6 +25,7 @@ vi.mock("@/hooks/useRecipes", () => ({
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({
     isPending: false,
     mutateAsync: mocks.createAutomation,
@@ -292,11 +293,11 @@ describe("RecipeApprovalCard scheduling", () => {
     fireEvent.click(buttons[0])
 
     await waitFor(() =>
-      expect(
-        screen.queryAllByRole("button", { name: /create and schedule/i })
-      ).toHaveLength(0)
+      expect(screen.getAllByText("Workflow created")).toHaveLength(2)
     )
-    expect(screen.getAllByText("Workflow created")).toHaveLength(2)
+    expect(
+      screen.queryAllByRole("button", { name: /create and schedule/i })
+    ).toHaveLength(0)
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
   })
 
