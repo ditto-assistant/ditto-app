@@ -25,7 +25,7 @@ vi.mock("@/components/memories/InsightsView", () => ({
   default: () => <div>Insights view</div>,
 }))
 
-vi.mock("@/components/memories/MemoryMapView", () => ({
+vi.mock("@/components/memories/MemoryGraphOverview", () => ({
   default: () => <div>Memory map</div>,
 }))
 

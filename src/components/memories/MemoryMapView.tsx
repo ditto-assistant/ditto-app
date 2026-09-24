@@ -32,7 +32,13 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
-import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
+import {
+  getKGGraph,
+  getKGGraphCluster,
+  type GraphNode,
+  type KGGraph,
+} from "@/api/kg"
+import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
@@ -237,6 +243,8 @@ interface NeighborLink {
 interface MemoryMapViewProps {
   v2?: boolean
   compactSmallGraph?: boolean
+  cluster?: { id: number; fingerprint: string }
+  onStale?: () => void
 }
 
 const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
@@ -246,13 +254,28 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   // under the original owner's kg_id, so the alias would resolve to the caller's
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
-  const [data] = createResource<KGGraph, string>(activeKgID, (kg) =>
-    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-      (res) => {
-        if (res.err) throw res.err
-        return res.ok ?? { nodes: [], edges: [] }
+  const [data] = createResource(
+    () => {
+      const kg = activeKgID()
+      if (kg === undefined) return undefined
+      return { kg, cluster: props.cluster }
+    },
+    async ({ kg, cluster }): Promise<KGGraph> => {
+      const res = cluster
+        ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
+        : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
+      if (res.err) {
+        if (
+          cluster &&
+          res.err instanceof DittoHTTPError &&
+          res.err.status === 409
+        ) {
+          props.onStale?.()
+        }
+        throw res.err
       }
-    )
+      return res.ok ?? { nodes: [], edges: [] }
+    }
   )
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
@@ -1380,10 +1403,19 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
-              <T>
-                <Var>{data()!.nodes.length}</Var> subjects ·{" "}
-                <Var>{renderedEdgeCount()}</Var> links
-              </T>
+              <Show
+                when={data()?.hasMoreSubjects}
+                fallback={
+                  <T>
+                    <Var>{data()!.nodes.length}</Var> subjects ·{" "}
+                    <Var>{renderedEdgeCount()}</Var> links
+                  </T>
+                }
+              >
+                <T>
+                  Showing top <Var>{data()!.nodes.length}</Var> subjects
+                </T>
+              </Show>
             </span>
             <Show when={pendingNodeCount() > 0}>
               <span

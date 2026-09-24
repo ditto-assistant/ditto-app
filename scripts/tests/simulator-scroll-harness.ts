@@ -5439,6 +5439,10 @@ async function main() {
           await memoriesFolder.click()
           await page.getByRole("button", { name: "Open Main Memory" }).click()
           await page
+            .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
+            .first()
+            .click()
+          await page
             .getByRole("application", {
               name: /Interactive memory graph grouped into topic regions/,
             })

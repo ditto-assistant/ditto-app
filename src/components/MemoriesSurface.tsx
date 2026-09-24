@@ -18,7 +18,9 @@ import { cn } from "@/lib/utils"
 
 // The Sigma/graphology graph bundle is large; only load it when the Map tab is
 // actually viewed.
-const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
+const MemoryMapView = lazy(
+  () => import("@/components/memories/MemoryGraphOverview")
+)
 
 const V2MemoriesDirectory: Component<{
   totalSubjects: () => number
