@@ -7,7 +7,7 @@
  * optional PR_BODY (roster override). Never prints credentials.
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { type BrowserContext, chromium } from "playwright"
+import { type BrowserContext, chromium, type Page } from "playwright"
 import {
   backroomPreviewAPIURL,
   backroomPreviewLoginURL,
@@ -131,6 +131,23 @@ async function signIn(
   return page
 }
 
+// Use the same credentialed browser transport as the signed-in Backroom page.
+// Playwright's separate APIRequestContext can lose its socket on the self-hosted
+// preview runner after the browser has completed sign-in.
+async function previewGet(page: Page, url: string) {
+  return page.evaluate(async (target) => {
+    const response = await fetch(target, { credentials: "include" })
+    return {
+      ok: response.ok,
+      status: response.status,
+      body: (await response.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >,
+    }
+  }, url)
+}
+
 let stage = "staff sign-in"
 let lastPage: Awaited<ReturnType<BrowserContext["newPage"]>> | undefined
 try {
@@ -144,14 +161,14 @@ try {
     .getByRole("heading", { name: "Feature access", exact: true })
     .waitFor()
   // The cookie session, not a bearer token, must be what authenticates.
-  const session = await staffContext.request.get(api + "/api/v5/auth/session")
-  const body = (await session.json().catch(() => ({}))) as { userID?: string }
-  if (!session.ok() || body.userID !== staff.uid)
+  const session = await previewGet(staffPage, api + "/api/v5/auth/session")
+  if (!session.ok || session.body.userID !== staff.uid)
     throw new Error("Shared preview session did not identify the staff account")
-  const access = await staffContext.request.get(
+  const access = await previewGet(
+    staffPage,
     api + "/api/v5/admin/backroom-access"
   )
-  if (!access.ok())
+  if (!access.ok)
     throw new Error(
       "Staff account was denied Backroom access by the preview API"
     )
@@ -177,10 +194,11 @@ try {
       .waitFor()
     if (new URL(memberPage.url()).pathname !== "/login")
       throw new Error("Member account left the login page")
-    const access = await memberContext.request.get(
+    const access = await previewGet(
+      memberPage,
       api + "/api/v5/admin/backroom-access"
     )
-    if (access.status() !== 403)
+    if (access.status !== 403)
       throw new Error("Member account staff access was not denied")
     await memberPage.screenshot({
       path: `${output}/member.png`,
