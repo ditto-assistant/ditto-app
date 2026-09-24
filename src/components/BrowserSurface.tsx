@@ -428,15 +428,15 @@ export default function BrowserSurface() {
                 : undefined
             }
           >
-            {/* The ticket URL redirects from our API origin to Browserbase.
-                Include the redirected origin so the live view can use its
-                clipboard APIs for supported keyboard and menu actions. */}
+            {/* The ticket URL redirects from our API origin to Browserbase's
+                www origin. Use the exact origin: Chromium does not grant the
+                redirected frame clipboard access with the wildcard here. */}
             <iframe
               ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
               title="Remote browser control"
-              allow="autoplay; clipboard-read 'src' https://browserbase.com https://*.browserbase.com; clipboard-write 'src' https://browserbase.com https://*.browserbase.com; fullscreen"
+              allow="autoplay; clipboard-read https://www.browserbase.com; clipboard-write https://www.browserbase.com; fullscreen"
             />
           </div>
         )}
