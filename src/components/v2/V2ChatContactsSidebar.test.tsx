@@ -92,7 +92,6 @@ const mocks = vi.hoisted(() => ({
   // driven without an AuthProvider or a live query client; the SCOPE the panel
   // asks for is recorded, because that is the contract under test.
   scopedSessions: [] as Session[],
-  scopedSessionRows: undefined as (() => Session[]) | undefined,
   scopedHasNextPage: false,
   scopedIsPending: false,
   fetchNextScopedPage: vi.fn(),
@@ -277,12 +276,11 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     mocks.scopedSearch = options.search
     return {
       sessions: () =>
-        (mocks.scopedSessionRows?.() ?? mocks.scopedSessions).length
-          ? (mocks.scopedSessionRows?.() ?? mocks.scopedSessions).filter(
-              (session) =>
-                options.agentId?.()
-                  ? (session.agentId ?? "main") === options.agentId?.()
-                  : true
+        mocks.scopedSessions.length
+          ? mocks.scopedSessions.filter((session) =>
+              options.agentId?.()
+                ? (session.agentId ?? "main") === options.agentId?.()
+                : true
             )
           : options.agentId?.()
             ? sessions.filter(
@@ -385,7 +383,6 @@ describe("V2ChatContactsSidebar", () => {
     mocks.moveInManualOrder.mockReset()
     mocks.folderPrefs = {}
     mocks.scopedSessions = []
-    mocks.scopedSessionRows = undefined
     mocks.scopedAgentCalls = []
     mocks.scopedHasNextPage = false
     mocks.scopedIsPending = false
@@ -1318,69 +1315,6 @@ describe("V2ChatContactsSidebar", () => {
       ).toBeInTheDocument()
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
-    }
-  })
-
-  it("keeps Slack DMs and channels in activity order when a chat is opened", async () => {
-    const slackRow = (
-      id: string,
-      title: string,
-      activityHour: number
-    ): Session => ({
-      id,
-      type: "external",
-      title,
-      status: "active",
-      pinned: false,
-      metadata: { provider: "slack", connector: "Slack" },
-      createdAt: "2026-08-28T09:00:00.000Z",
-      updatedAt: `2026-08-28T${activityHour}:00:00.000Z`,
-      lastActivityAt: `2026-08-28T${activityHour}:00:00.000Z`,
-    })
-    const channel = slackRow("slack-channel", "#team", 12)
-    const dm = slackRow("slack-dm", "Coworker", 11)
-    const olderChannel = slackRow("slack-older", "#archive", 10)
-    const [scopedRows, setScopedRows] = createSignal([
-      channel,
-      dm,
-      olderChannel,
-    ])
-    mocks.scopedSessionRows = scopedRows
-    sessions.push(channel, dm, olderChannel)
-    try {
-      render(() => <V2ChatContactsSidebar />)
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open Slack details" })
-      )
-      const detail = screen.getByRole("tabpanel")
-      const order = () =>
-        [...detail.querySelectorAll("[data-chat-thread-id]")].map((element) =>
-          element.getAttribute("data-chat-thread-id")
-        )
-      expect(order()).toEqual(["slack-channel", "slack-dm", "slack-older"])
-
-      await fireEvent.click(
-        detail.querySelector('[data-chat-thread-id="slack-older"]')!
-      )
-      expect(mocks.openThread).toHaveBeenCalledWith("slack-older")
-      // The read acknowledgement advances the row timestamp and the server
-      // returns it first, although no message activity occurred.
-      setScopedRows([
-        { ...olderChannel, updatedAt: "2026-08-28T13:00:00.000Z" },
-        channel,
-        dm,
-      ])
-      expect(order()).toEqual(["slack-channel", "slack-dm", "slack-older"])
-
-      // A real new message still moves that conversation to the top.
-      setScopedRows([
-        { ...dm, lastActivityAt: "2026-08-28T14:00:00.000Z" },
-        { ...olderChannel, updatedAt: "2026-08-28T13:00:00.000Z" },
-        channel,
-      ])
-      expect(order()).toEqual(["slack-dm", "slack-channel", "slack-older"])
-    } finally {
-      sessions.splice(sessions.length - 3, 3)
     }
   })
 

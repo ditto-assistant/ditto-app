@@ -1653,28 +1653,17 @@ function ScopedChatsPanel(props: {
       (props.compact || lane.isPending() || lane.isError())
     )
       return props.contact.conversations
-    // A read acknowledgement updates the thread row's updatedAt on the server.
-    // Keep the app's pinned/recency order tied to message activity instead, so
-    // opening a DM or channel does not move it above its neighbours.
-    return [...rows]
-      .sort(
-        (left, right) =>
-          Number(right.pinned) - Number(left.pinned) ||
-          Date.parse(right.lastActivityAt || right.updatedAt) -
-            Date.parse(left.lastActivityAt || left.updatedAt) ||
-          left.id.localeCompare(right.id)
-      )
-      .map((session) => ({
-        session,
-        id: session.id === "main" ? null : session.id,
-        title:
-          session.threadKind === "main" && props.contact.agentId
-            ? "Main chat"
-            : session.title || "Untitled chat",
-        status: session.status,
-        updatedAt: session.lastActivityAt || session.updatedAt,
-        threadId: session.metadata?.threadId,
-      }))
+    return rows.map((session) => ({
+      session,
+      id: session.id === "main" ? null : session.id,
+      title:
+        session.threadKind === "main" && props.contact.agentId
+          ? "Main chat"
+          : session.title || "Untitled chat",
+      status: session.status,
+      updatedAt: session.lastActivityAt || session.updatedAt,
+      threadId: session.metadata?.threadId,
+    }))
   })
 
   const emptyMessage = () =>

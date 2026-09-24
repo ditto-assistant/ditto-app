@@ -749,11 +749,20 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       search: () => "",
       enabled: () => !!group.scoped && !isCollapsed(),
     })
-    const visibleRows = createMemo(() =>
-      group.scoped
-        ? dedupeSessions([...group.rows, ...lane.sessions()])
-        : group.rows
-    )
+    const visibleRows = createMemo(() => {
+      if (!group.scoped) return group.rows
+      const rows = dedupeSessions([...group.rows, ...lane.sessions()])
+      if (!group.provider) return rows
+      // Connector thread shells can refresh independently of messages. Keep
+      // the expanded app list in message-activity order when a selected row
+      // re-enters the recent lane with a newer shell timestamp.
+      return rows.sort(
+        (left, right) =>
+          Date.parse(right.lastActivityAt || right.updatedAt) -
+            Date.parse(left.lastActivityAt || left.updatedAt) ||
+          left.id.localeCompare(right.id)
+      )
+    })
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
