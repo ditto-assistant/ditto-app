@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
 } from "lucide-solid"
 import {
@@ -28,10 +29,13 @@ import {
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
-import { useFusionModels } from "@/hooks/useFusionModels"
+import { MAIN_AGENT_ID } from "@/api/modelPolicy"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelCuration } from "@/hooks/useModelCuration"
+import { useModelPolicy } from "@/hooks/useModelPolicy"
+import { useModelProviderQuotes } from "@/hooks/useModelProviderQuotes"
 import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
@@ -55,11 +59,13 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { FusionModeControl } from "./FusionModeControl"
+import { KeySelector } from "./KeySelector"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 import { ModelComparison } from "./ModelComparison"
+import { RoutingSpectrum } from "./RoutingSpectrum"
 
 const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   openrouter: SiOpenrouter,
@@ -87,9 +93,31 @@ export const ModelPreferencesModal: Component = () => {
   let optionsTrigger: HTMLButtonElement | undefined
   const [setupOpen, setSetupOpen] = createSignal(false)
   const [catalogOpen, setCatalogOpen] = createSignal(false)
+  const [selectedAgentId, setSelectedAgentId] = createSignal(MAIN_AGENT_ID)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
-  const fusion = useFusionModels()
+  const agents = useChatAgents()
+  const modelPolicy = useModelPolicy(selectedAgentId)
+  const fusion = {
+    enabled: () => modelPolicy.policy().mode === "fusion",
+    count: () => modelPolicy.policy().fusionModels.length,
+    isModelInFusion: (slug: string) =>
+      modelPolicy.policy().fusionModels.includes(slug),
+    setEnabled: (enabled: boolean) =>
+      modelPolicy.update({ mode: enabled ? "fusion" : "single" }),
+    toggleModel: (slug: string) => {
+      const current = modelPolicy.policy().fusionModels
+      if (current.includes(slug)) {
+        modelPolicy.update({
+          fusionModels: current.filter((id) => id !== slug),
+        })
+        return true
+      }
+      if (current.length >= 5) return false
+      modelPolicy.update({ fusionModels: [...current, slug] })
+      return true
+    },
+  }
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
@@ -107,6 +135,11 @@ export const ModelPreferencesModal: Component = () => {
     openRouterOnly: true,
     fallbackPromptCatalog: true,
   })
+  const providerQuotes = useModelProviderQuotes(() =>
+    filteredPromptModels().map(
+      (model) => model.index?.canonicalId || model.openrouterName || model.name
+    )
+  )
   const keyStorageQuery = useUserKeyStorage()
 
   const favoriteIds = createMemo(
@@ -336,9 +369,67 @@ export const ModelPreferencesModal: Component = () => {
         class="shrink-0 border-b px-4 py-2 md:px-6"
         aria-label={t(msg("Current model setup"))}
       >
+        <div class="mb-2 hidden min-w-0 flex-wrap items-center gap-2 lg:flex">
+          <span class="text-xs font-medium text-muted-foreground">
+            <T>Applies to</T>
+          </span>
+          <select
+            value={selectedAgentId()}
+            onChange={(event) => setSelectedAgentId(event.currentTarget.value)}
+            class="h-9 min-w-44 max-w-full rounded-lg border bg-background px-3 text-xs"
+            aria-label={t(msg("Agent whose models you are editing"))}
+          >
+            <option value={MAIN_AGENT_ID}>{t(msg("Main agent"))}</option>
+            <For
+              each={
+                agents.isSuccess
+                  ? (agents.data?.agents ?? []).filter(
+                      (agent) =>
+                        agent.id &&
+                        agent.id !== MAIN_AGENT_ID &&
+                        agent.status !== "archived" &&
+                        agent.status !== "deleted"
+                    )
+                  : []
+              }
+            >
+              {(agent) => (
+                <option value={agent.id}>
+                  {agent.name || t(msg("Untitled agent"))}
+                </option>
+              )}
+            </For>
+          </select>
+          <Show when={selectedAgentId() !== MAIN_AGENT_ID}>
+            <span class="text-xs text-muted-foreground">
+              {modelPolicy.inherited()
+                ? t(msg("Inherits the main agent setup"))
+                : t(msg("Custom setup for this agent"))}
+            </span>
+            <Show when={!modelPolicy.inherited()}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-9 gap-1 px-2 text-xs"
+                disabled={modelPolicy.isResetting()}
+                onClick={modelPolicy.reset}
+              >
+                <RotateCcw class="size-3.5" aria-hidden="true" />
+                <T>Use main setup</T>
+              </Button>
+            </Show>
+          </Show>
+        </div>
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel compact />
+            <SelectedModel
+              compact
+              model={modelPolicy.policy().model}
+              fusionEnabled={fusion.enabled()}
+              fusionCount={fusion.count()}
+              isPending={modelPolicy.isSaving()}
+            />
           </div>
           <Button
             type="button"
@@ -365,6 +456,60 @@ export const ModelPreferencesModal: Component = () => {
           style={{ display: !setupOpen() ? "none" : undefined }}
           class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
         >
+          <div class="flex w-full min-w-0 flex-wrap items-center gap-2 lg:hidden">
+            <span class="text-xs font-medium text-muted-foreground">
+              <T>Applies to</T>
+            </span>
+            <select
+              value={selectedAgentId()}
+              onChange={(event) =>
+                setSelectedAgentId(event.currentTarget.value)
+              }
+              class="h-9 min-w-44 max-w-full rounded-lg border bg-background px-3 text-xs"
+              aria-label={t(msg("Agent whose models you are editing"))}
+            >
+              <option value={MAIN_AGENT_ID}>{t(msg("Main agent"))}</option>
+              <For
+                each={
+                  agents.isSuccess
+                    ? (agents.data?.agents ?? []).filter(
+                        (agent) =>
+                          agent.id &&
+                          agent.id !== MAIN_AGENT_ID &&
+                          agent.status !== "archived" &&
+                          agent.status !== "deleted"
+                      )
+                    : []
+                }
+              >
+                {(agent) => (
+                  <option value={agent.id}>
+                    {agent.name || t(msg("Untitled agent"))}
+                  </option>
+                )}
+              </For>
+            </select>
+            <Show when={selectedAgentId() !== MAIN_AGENT_ID}>
+              <span class="text-xs text-muted-foreground">
+                {modelPolicy.inherited()
+                  ? t(msg("Inherits the main agent setup"))
+                  : t(msg("Custom setup for this agent"))}
+              </span>
+              <Show when={!modelPolicy.inherited()}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-9 gap-1 px-2 text-xs"
+                  disabled={modelPolicy.isResetting()}
+                  onClick={modelPolicy.reset}
+                >
+                  <RotateCcw class="size-3.5" aria-hidden="true" />
+                  <T>Use main setup</T>
+                </Button>
+              </Show>
+            </Show>
+          </div>
           <Show
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
@@ -376,6 +521,16 @@ export const ModelPreferencesModal: Component = () => {
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
+          <RoutingSpectrum
+            value={modelPolicy.policy().routingMode}
+            onChange={(routingMode) => modelPolicy.update({ routingMode })}
+            disabled={modelPolicy.isSaving()}
+          />
+          <KeySelector
+            value={modelPolicy.policy()}
+            onChange={(keys) => modelPolicy.update(keys)}
+            disabled={modelPolicy.isSaving()}
+          />
           <Button
             type="button"
             variant="ghost"
@@ -780,10 +935,18 @@ export const ModelPreferencesModal: Component = () => {
               onToggleCompare={toggleCompare}
               isCompared={isCompared}
               comparisonFull={comparison().length >= 3}
+              quotesFor={providerQuotes.quotesFor}
               onResetFilters={() => {
                 selectCollection("all")
                 resetFilters()
                 setFilters({ ...filters(), search: "" })
+              }}
+              selection={{
+                model: modelPolicy.policy().model,
+                reasoningEffort: modelPolicy.policy().reasoningEffort,
+                isPending: modelPolicy.isSaving(),
+                pendingModel: modelPolicy.pendingModel(),
+                update: modelPolicy.update,
               }}
             />
           </Show>

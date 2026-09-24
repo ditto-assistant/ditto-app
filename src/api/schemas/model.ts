@@ -7,6 +7,30 @@ import { z } from "zod"
 import { Model } from "@/types/llm"
 
 // ============================================================================
+// Model taxonomy
+// ============================================================================
+
+export const ModelIndexEntrySchema = z.object({
+  canonicalId: z.string(),
+  vendor: z.string(),
+  line: z.string(),
+  familyKey: z.string(),
+  familyLabel: z.string(),
+  generation: z.string().default(""),
+  tier: z.string().default(""),
+  tierLabel: z.string().default(""),
+  tierRank: z.number().default(0),
+  variants: z.array(z.string()).default([]),
+  size: z.string().default(""),
+  snapshot: z.string().default(""),
+  confidential: z.boolean().default(false),
+  openWeights: z.boolean().default(false),
+  displayName: z.string().default(""),
+})
+
+export type ModelIndexEntry = z.infer<typeof ModelIndexEntrySchema>
+
+// ============================================================================
 // Base Model Schema
 // ============================================================================
 
@@ -47,6 +71,7 @@ const BaseModelCapabilitiesSchema = z.object({
     ])
     .optional(),
   catalogLabel: z.string().optional(),
+  index: ModelIndexEntrySchema.optional(),
 })
 
 // ============================================================================

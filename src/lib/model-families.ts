@@ -9,6 +9,8 @@ export interface ModelFamily {
   flavors: LLMModel[]
   /** Automatically inferred labels for catalog models in this family. */
   inferredFlavorLabels?: Record<string, string>
+  /** Provider aliases folded into each canonical flavor. */
+  aliases?: Record<string, LLMModel[]>
 }
 
 export interface ModelFamilyProLayout {
@@ -32,7 +34,10 @@ export function groupIntoFamilies(models: LLMModel[]): ModelFamily[] {
   >()
 
   models.forEach((model, index) => {
-    const key = model.modelFamilyDisplayName || model.displayName
+    const key =
+      model.index?.familyKey ||
+      model.modelFamilyDisplayName ||
+      model.displayName
     const group = explicitGroups.get(key)
     if (group) {
       group.models.push(model)
@@ -53,6 +58,13 @@ export function groupIntoFamilies(models: LLMModel[]): ModelFamily[] {
   >()
 
   for (const [name, group] of explicitGroups) {
+    if (group.models.some((model) => model.index)) {
+      families.push({
+        ...createFamily(name, group.models),
+        firstIndex: group.firstIndex,
+      })
+      continue
+    }
     if (group.models.length > 1) {
       const openAIFamily = inferOpenAIVersionedFamily(name)
       const canExtendOpenAIFamily =
@@ -216,6 +228,26 @@ export function modelFamilyFlavorLabel(
   )
 }
 
+export function modelFamilyFlavorAliases(
+  family: ModelFamily,
+  flavor: LLMModel
+): readonly LLMModel[] {
+  return family.aliases?.[flavor.name] ?? [flavor]
+}
+
+export function modelFamilyFlavorMatches(
+  family: ModelFamily,
+  flavor: LLMModel,
+  name: string | undefined
+): boolean {
+  return (
+    !!name &&
+    modelFamilyFlavorAliases(family, flavor).some(
+      (alias) => alias.name === name || alias.openrouterName === name
+    )
+  )
+}
+
 /**
  * Detects families where Pro is a complete secondary axis rather than a
  * standalone variant. For example, Sol/Sol Pro, Terra/Terra Pro, and
@@ -300,23 +332,76 @@ function createFamily(
   flavors: LLMModel[],
   inferredFlavorLabels?: Record<string, string>
 ): ModelFamily {
-  const sortedFlavors = [...flavors].sort((a, b) => {
-    if (inferredFlavorLabels) {
+  const indexed = flavors.filter((model) => model.index)
+  const modelsByCanonical = flavors.reduce((groups, model) => {
+    const key = model.index?.canonicalId || model.name
+    const group = groups.get(key)
+    if (group) group.push(model)
+    else groups.set(key, [model])
+    return groups
+  }, new Map<string, LLMModel[]>())
+  const representatives = indexed.length
+    ? Array.from(modelsByCanonical.values(), (models) =>
+        models.reduce((current, model) =>
+          model.catalogProvider === "openrouter" &&
+          current.catalogProvider !== "openrouter"
+            ? model
+            : current
+        )
+      )
+    : flavors
+  const indexLabels = indexed.length
+    ? Object.fromEntries(
+        representatives.map((model) => [
+          model.name,
+          [
+            model.index?.tierLabel,
+            model.index?.size?.toUpperCase(),
+            ...(model.index?.variants ?? []).map(titleCase),
+          ]
+            .filter(Boolean)
+            .join(" ") || "Base",
+        ])
+      )
+    : undefined
+  const labels = indexLabels ?? inferredFlavorLabels
+  const sortedFlavors = [...representatives].sort((a, b) => {
+    const rankOrder = (a.index?.tierRank ?? 0) - (b.index?.tierRank ?? 0)
+    if (rankOrder !== 0) return rankOrder
+    if (labels) {
       const priceOrder = compareModelPrice(a, b)
       if (priceOrder !== 0) return priceOrder
-      return (inferredFlavorLabels[a.name] || a.displayName).localeCompare(
-        inferredFlavorLabels[b.name] || b.displayName
+      return (labels[a.name] || a.displayName).localeCompare(
+        labels[b.name] || b.displayName
       )
     }
     if (a.minimumTier !== b.minimumTier) return a.minimumTier - b.minimumTier
     return a.intelligenceLevel - b.intelligenceLevel
   })
   return {
-    name,
-    provider: flavors[0].provider.toLowerCase(),
+    name: flavors[0].index?.familyLabel || name,
+    provider: (flavors[0].index?.vendor || flavors[0].provider).toLowerCase(),
     flavors: sortedFlavors,
-    inferredFlavorLabels,
+    inferredFlavorLabels: labels,
+    aliases: indexed.length
+      ? Object.fromEntries(
+          representatives.map((model) => [
+            model.name,
+            modelsByCanonical.get(model.index?.canonicalId || model.name) ?? [
+              model,
+            ],
+          ])
+        )
+      : undefined,
   }
+}
+
+function titleCase(value: string) {
+  return value
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ")
 }
 
 function inferVersionedFamily(displayName: string) {

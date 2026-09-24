@@ -870,6 +870,27 @@ let simulatorFusionSelection = {
   enabled: false,
 }
 
+type SimulatorModelPolicy = {
+  mode: "single" | "fusion"
+  model: string
+  fusionModels: string[]
+  reasoningEffort: string
+  routingMode: "cheap" | "balanced" | "fast"
+  keyMode: "all" | "custom"
+  keyProviders: string[]
+}
+
+const simulatorMainModelPolicy: SimulatorModelPolicy = {
+  mode: "single",
+  model: "openai/gpt-6-luna",
+  fusionModels: [],
+  reasoningEffort: "medium",
+  routingMode: "balanced",
+  keyMode: "all",
+  keyProviders: [],
+}
+const simulatorAgentModelPolicies = new Map<string, SimulatorModelPolicy>()
+
 // --- Friends + user search (Settings → Friends, share visibility) ---
 
 type SimulatorFriendUser = {
@@ -1247,6 +1268,23 @@ const simulatorOpenRouterModels = [
     free: false,
     recommended: true,
     zeroDataRetentionSupported: true,
+    index: {
+      canonicalId: "openai/gpt-5.6-luna",
+      vendor: "openai",
+      line: "GPT",
+      familyKey: "openai/gpt-5.6",
+      familyLabel: "GPT-5.6",
+      generation: "5.6",
+      tier: "luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+      variants: [],
+      size: "",
+      snapshot: "",
+      confidential: false,
+      openWeights: false,
+      displayName: "GPT-5.6 Luna",
+    },
   },
   {
     id: "openai/gpt-5.5",
@@ -2238,6 +2276,60 @@ const handleSimulatorRequest = (
     }
     return { handled: true, status: 200, body: simulatorOnboardingJourney }
   }
+  const modelPolicyMatch = path.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/model-policy$/
+  )
+  if (modelPolicyMatch) {
+    const agentId = decodeURIComponent(modelPolicyMatch[1])
+    const inherited =
+      agentId !== "main" && !simulatorAgentModelPolicies.has(agentId)
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          agentId,
+          policy:
+            agentId === "main"
+              ? simulatorMainModelPolicy
+              : (simulatorAgentModelPolicies.get(agentId) ??
+                simulatorMainModelPolicy),
+          inherited,
+          source: inherited || agentId === "main" ? "main" : "agent",
+        },
+      }
+    }
+    if (method === "PUT") {
+      const policy = options.body as SimulatorModelPolicy
+      if (agentId === "main") Object.assign(simulatorMainModelPolicy, policy)
+      else simulatorAgentModelPolicies.set(agentId, policy)
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          agentId,
+          policy,
+          inherited: false,
+          source: agentId === "main" ? "main" : "agent",
+        },
+      }
+    }
+    if (method === "DELETE" && agentId !== "main") {
+      simulatorAgentModelPolicies.delete(agentId)
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          agentId,
+          policy: simulatorMainModelPolicy,
+          inherited: true,
+          source: "main",
+        },
+      }
+    }
+    return { handled: true, status: 400 }
+  }
+
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (
@@ -3044,6 +3136,47 @@ const handleSimulatorRequest = (
         nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
         prevPage: page > 1 ? page - 1 : 0,
         pageSize,
+      },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/providers?")) {
+    const slugs = new URLSearchParams(path.split("?")[1] ?? "").getAll("model")
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: Object.fromEntries(
+          slugs.map((slug) => [
+            slug,
+            [
+              {
+                provider: "openrouter",
+                providerModel: slug,
+                inputPerMillion: 0.8,
+                outputPerMillion: 4,
+                unpriced: false,
+                byok: true,
+                platform: true,
+                p50TtftMs: 420,
+                tokensPerSecond: 72,
+                errorRate: 0.01,
+              },
+              {
+                provider: "gm",
+                providerModel: slug,
+                inputPerMillion: 1,
+                outputPerMillion: 4.5,
+                unpriced: false,
+                byok: false,
+                platform: true,
+                p50TtftMs: 310,
+                tokensPerSecond: 88,
+                errorRate: 0.008,
+              },
+            ],
+          ])
+        ),
       },
     }
   }
@@ -4164,7 +4297,11 @@ const handleSimulatorRequest = (
     const body = (options.body ?? {}) as { text?: string }
     const text = (body.text ?? "").trim()
     if (!text) {
-      return { handled: true, status: 422, body: { error: "Message is empty" } }
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "Message is empty" },
+      }
     }
     const message = editSimulatorConnectorMessage(sessionId, messageId, text)
     if (!message) {
@@ -4243,7 +4380,11 @@ const handleSimulatorRequest = (
       ? String(form.get("replyToMessageId") ?? "")
       : (body.replyToMessageId ?? "")
     if (!text && uploads.length === 0) {
-      return { handled: true, status: 422, body: { error: "Message is empty" } }
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "Message is empty" },
+      }
     }
     // Mirror the backend's connector-level refusal: a provider whose
     // connection cannot send rejects with the user-facing 422 message.
@@ -7024,7 +7165,11 @@ const handleSimulatorRequest = (
       if (sub === "attachments") {
         if (method === "GET")
           return { handled: true, status: 200, body: report.attachments }
-        return { handled: true, status: 200, body: report.attachments[0] ?? {} }
+        return {
+          handled: true,
+          status: 200,
+          body: report.attachments[0] ?? {},
+        }
       }
       if (sub === "submit" && method === "POST") {
         return {

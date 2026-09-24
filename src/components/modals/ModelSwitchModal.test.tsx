@@ -56,6 +56,14 @@ vi.mock("@/components/model-preferences/FusionModeControl", () => ({
   FusionModeControl: () => <div data-testid="fusion-mode-control" />,
 }))
 
+vi.mock("@/components/model-preferences/KeySelector", () => ({
+  KeySelector: () => null,
+}))
+
+vi.mock("@/components/model-preferences/RoutingSpectrum", () => ({
+  RoutingSpectrum: () => null,
+}))
+
 vi.mock("@/components/model-preferences/ModelDetails", () => ({
   ModelDetails: () => null,
 }))
@@ -126,6 +134,36 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     isPending: false,
     pendingModel: undefined,
   }),
+}))
+
+vi.mock("@/hooks/useActiveThreadAgentId", () => ({
+  useActiveThreadAgentId: () => () => "main",
+}))
+
+vi.mock("@/hooks/useModelPolicy", () => ({
+  useModelPolicy: () => ({
+    policy: () => ({
+      mode: "single",
+      model: mocks.preferences.mainModel,
+      fusionModels: [],
+      reasoningEffort: mocks.preferences.reasoningEffort,
+      routingMode: "balanced",
+      keyMode: "all",
+      keyProviders: [],
+    }),
+    inherited: () => false,
+    isSaving: () => false,
+    pendingModel: () => undefined,
+    update: (next: { model?: string; reasoningEffort?: string }) =>
+      mocks.updatePreferences({
+        mainModel: next.model,
+        reasoningEffort: next.reasoningEffort,
+      }),
+  }),
+}))
+
+vi.mock("@/hooks/useModelProviderQuotes", () => ({
+  useModelProviderQuotes: () => ({ quotesFor: () => [] }),
 }))
 
 vi.mock("@/hooks/useFusionModels", () => ({

@@ -22,9 +22,14 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
+import type { ReasoningEffort } from "@/types/llm"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
-import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
+import {
+  isExpensiveModel,
+  ModelFamilyRow,
+  type ModelFamilyRowProps,
+} from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
@@ -45,6 +50,17 @@ interface ModelListProps {
   onToggleCompare?: (model: LLMModel) => void
   isCompared?: (model: LLMModel) => boolean
   comparisonFull?: boolean
+  quotesFor?: ModelFamilyRowProps["quotesFor"]
+  selection?: {
+    model: string
+    reasoningEffort: ReasoningEffort
+    isPending: boolean
+    pendingModel?: string
+    update: (next: {
+      model?: string
+      reasoningEffort?: ReasoningEffort
+    }) => void
+  }
 }
 
 // Solid's <For> keys object rows by reference. Catalog responses allocate fresh
@@ -71,6 +87,27 @@ export const ModelList = (props: ModelListProps) => {
     createSignal<HTMLElement | null>(null)
 
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
+  const currentModel = () =>
+    props.selection?.model ?? modelPrefs.preferences?.mainModel
+  const reasoningEffort = () =>
+    props.selection?.reasoningEffort ??
+    modelPrefs.preferences?.reasoningEffort ??
+    ""
+  const isSelectionPending = () =>
+    props.selection?.isPending ?? modelPrefs.isPending
+  const pendingModel = () =>
+    props.selection?.pendingModel ?? modelPrefs.pendingModel
+  const updateSelection = (next: {
+    model?: string
+    reasoningEffort?: ReasoningEffort
+  }) => {
+    if (props.selection) props.selection.update(next)
+    else
+      modelPrefs.updatePreferences({
+        mainModel: next.model,
+        reasoningEffort: next.reasoningEffort as any,
+      })
+  }
 
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
@@ -176,11 +213,11 @@ export const ModelList = (props: ModelListProps) => {
     })
     triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
-      modelPrefs.updatePreferences({
-        mainModel: model.name,
+      updateSelection({
+        model: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
           model,
-          modelPrefs.preferences?.reasoningEffort ?? ""
+          reasoningEffort()
         ),
       })
       setJustSelected(model.name)
@@ -273,7 +310,7 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   return (
-    <Show when={modelPrefs.preferences} fallback={null}>
+    <Show when={props.selection || modelPrefs.preferences} fallback={null}>
       <div class="flex h-full min-h-0 w-full flex-col">
         {/* Keep the nested scroller mounted while a cold catalog resets. */}
         <div
@@ -350,7 +387,7 @@ export const ModelList = (props: ModelListProps) => {
                     {(family) => (
                       <ModelFamilyRow
                         family={family}
-                        currentModelName={modelPrefs.preferences?.mainModel}
+                        currentModelName={currentModel()}
                         recommendedModelName={recommendedModelName()}
                         recommendationLabel={
                           modelCuration.isPending
@@ -365,21 +402,20 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         userTier={accessTier()}
                         isModelAccessible={isLLMModelAccessible}
-                        isPending={modelPrefs.isPending}
-                        pendingModel={modelPrefs.pendingModel}
+                        isPending={isSelectionPending()}
+                        pendingModel={pendingModel()}
                         justSelected={justSelected()}
                         fusionEnabled={props.fusionEnabled}
                         isInFusion={props.isInFusion}
-                        reasoningEffort={
-                          modelPrefs.preferences?.reasoningEffort ?? ""
-                        }
+                        reasoningEffort={reasoningEffort()}
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
                         onToggleCompare={props.onToggleCompare}
                         isCompared={props.isCompared}
                         comparisonFull={props.comparisonFull}
+                        quotesFor={props.quotesFor}
                         onReasoningChange={(effort) =>
-                          modelPrefs.updatePreferences({
+                          updateSelection({
                             reasoningEffort: effort as any,
                           })
                         }
@@ -396,8 +432,7 @@ export const ModelList = (props: ModelListProps) => {
                             toggleFusionModel(model)
                             return
                           }
-                          if (model.name === modelPrefs.preferences?.mainModel)
-                            return
+                          if (model.name === currentModel()) return
                           requestLLMModelSelection(model)
                         }}
                         onLongPress={(model, target) => {
@@ -430,12 +465,12 @@ export const ModelList = (props: ModelListProps) => {
                     {(family) => (
                       <FamilyCard
                         family={family}
-                        currentModelName={modelPrefs.preferences?.mainModel}
+                        currentModelName={currentModel()}
                         userTier={accessTier()}
-                        isPending={modelPrefs.isPending}
-                        pendingModel={modelPrefs.pendingModel}
+                        isPending={isSelectionPending()}
+                        pendingModel={pendingModel()}
                         onSelectModel={(name) => {
-                          if (name === modelPrefs.preferences?.mainModel) return
+                          if (name === currentModel()) return
                           const model = family.flavors.find(
                             (f) => f.name === name
                           )

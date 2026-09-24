@@ -3,7 +3,11 @@ import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelFamilyRow } from "@/components/model-preferences/ModelFamilyRow"
 import { msg, useT } from "@/i18n"
-import { getBestFlavor, ModelFamily } from "@/lib/model-families"
+import {
+  getBestFlavor,
+  ModelFamily,
+  modelFamilyFlavorMatches,
+} from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 
 interface FamilyCardProps {
@@ -30,8 +34,8 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
     null
   )
   const activeFlavor = () =>
-    props.family.flavors.find(
-      (flavor) => flavor.name === props.currentModelName
+    props.family.flavors.find((flavor) =>
+      modelFamilyFlavorMatches(props.family, flavor, props.currentModelName)
     )
   // Retain the gallery's established default choice rather than adopting the
   // directory's affordability preference as a side effect of visual reuse.

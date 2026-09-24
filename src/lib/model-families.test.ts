@@ -9,6 +9,7 @@ import {
   modelFamilyBaseFlavor,
   modelFamilyFlavorForProMode,
   modelFamilyFlavorLabel,
+  modelFamilyFlavorMatches,
 } from "@/lib/model-families"
 
 function model(
@@ -52,6 +53,45 @@ function model(
 }
 
 describe("groupIntoFamilies", () => {
+  it("uses maker taxonomy and preserves provider aliases for exact selection", () => {
+    const index = {
+      canonicalId: "openai/gpt-6-luna",
+      vendor: "openai",
+      line: "GPT",
+      familyKey: "openai/gpt-6",
+      familyLabel: "GPT-6",
+      generation: "6",
+      tier: "luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+      variants: [],
+      size: "",
+      snapshot: "",
+      confidential: false,
+      openWeights: false,
+      displayName: "GPT-6 Luna",
+    }
+    const direct = model("Direct alias", {
+      name: "openai-direct/gpt-6-luna",
+      openrouterName: undefined,
+      catalogProvider: "openai",
+      index,
+    })
+    const routed = model("Routed alias", {
+      name: "openai/gpt-6-luna",
+      openrouterName: "openai/gpt-6-luna",
+      catalogProvider: "openrouter",
+      index,
+    })
+    const family = groupIntoFamilies([direct, routed])[0]
+
+    expect(family.name).toBe("GPT-6")
+    expect(family.provider).toBe("openai")
+    expect(family.flavors).toEqual([routed])
+    expect(family.aliases?.[routed.name]).toEqual([direct, routed])
+    expect(modelFamilyFlavorMatches(family, routed, direct.name)).toBe(true)
+  })
+
   it("groups versioned models with similar names and derives variant labels", () => {
     const families = groupIntoFamilies([
       model("GPT-5.6 Terra", {

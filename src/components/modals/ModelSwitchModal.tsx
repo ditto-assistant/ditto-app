@@ -14,6 +14,8 @@ import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import { ModelBillingSource } from "@/components/model-preferences/ModelBillingSource"
 import { FusionModeControl } from "@/components/model-preferences/FusionModeControl"
+import { KeySelector } from "@/components/model-preferences/KeySelector"
+import { RoutingSpectrum } from "@/components/model-preferences/RoutingSpectrum"
 import {
   getBestAccessibleFlavor,
   isExpensiveModel,
@@ -37,9 +39,10 @@ import {
   useStarModel,
   useUnstarModel,
 } from "@/hooks/useModelCuration"
-import { useFusionModels } from "@/hooks/useFusionModels"
+import { useActiveThreadAgentId } from "@/hooks/useActiveThreadAgentId"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
-import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useModelPolicy } from "@/hooks/useModelPolicy"
+import { useModelProviderQuotes } from "@/hooks/useModelProviderQuotes"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -124,14 +127,39 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     isFetchingNextPromptModels,
     fetchNextPromptModels,
   } = useAllServices()
-  const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels()
+  const activeAgentId = useActiveThreadAgentId()
+  const modelPolicy = useModelPolicy(activeAgentId)
+  const fusion = {
+    enabled: () => modelPolicy.policy().mode === "fusion",
+    count: () => modelPolicy.policy().fusionModels.length,
+    isModelInFusion: (slug: string) =>
+      modelPolicy.policy().fusionModels.includes(slug),
+    setEnabled: (enabled: boolean) =>
+      modelPolicy.update({ mode: enabled ? "fusion" : "single" }),
+    toggleModel: (slug: string) => {
+      const current = modelPolicy.policy().fusionModels
+      if (current.includes(slug)) {
+        modelPolicy.update({
+          fusionModels: current.filter((id) => id !== slug),
+        })
+        return true
+      }
+      if (current.length >= MAX_FUSION_MODELS) return false
+      modelPolicy.update({ fusionModels: [...current, slug] })
+      return true
+    },
+  }
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const userQuery = useUser()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const providerQuotes = useModelProviderQuotes(() =>
+    promptModels().map(
+      (model) => model.index?.canonicalId || model.openrouterName || model.name
+    )
+  )
   const { isMobile, isTablet } = getPlatformInfo()
   const isDesktop = !isMobile && !isTablet
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -167,7 +195,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const userProfile = () => (userQuery.isPending ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
-  const currentModelName = () => modelPrefs.preferences?.mainModel
+  const currentModelName = () => modelPolicy.policy().model
   const pickerModels = createMemo(() => {
     const models = promptModels()
     if (!fusion.enabled()) return models
@@ -397,11 +425,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     if (model.name === currentModelName()) return
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
-    modelPrefs.updatePreferences({
-      mainModel: model.name,
+    modelPolicy.update({
+      model: model.name,
       reasoningEffort: normalizeReasoningEffortForModel(
         model,
-        modelPrefs.preferences?.reasoningEffort ?? ""
+        modelPolicy.policy().reasoningEffort
       ),
     })
 
@@ -692,6 +720,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               onToggle={() => fusion.setEnabled(!fusion.enabled())}
             />
           </Show>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <RoutingSpectrum
+              value={modelPolicy.policy().routingMode}
+              onChange={(routingMode) => modelPolicy.update({ routingMode })}
+              disabled={modelPolicy.isSaving()}
+            />
+            <KeySelector
+              value={modelPolicy.policy()}
+              onChange={(keys) => modelPolicy.update(keys)}
+              disabled={modelPolicy.isSaving()}
+            />
+            <Show when={modelPolicy.inherited()}>
+              <span class="text-[11px] text-muted-foreground">
+                <T>Using the main agent setup</T>
+              </span>
+            </Show>
+          </div>
           <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
             <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
               <Loader2 class="h-3 w-3 animate-spin" />
@@ -793,20 +838,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                               recommendedModelName={recommendedModelName()}
                               userTier={accessTier()}
                               isModelAccessible={isModelAccessible}
-                              isPending={modelPrefs.isPending}
-                              pendingModel={modelPrefs.pendingModel}
+                              isPending={modelPolicy.isSaving()}
+                              pendingModel={modelPolicy.pendingModel()}
                               justSelected={justSelected()}
                               fusionEnabled={fusion.enabled()}
                               isInFusion={(model) =>
                                 fusion.isModelInFusion(fusionSlug(model))
                               }
                               reasoningEffort={
-                                modelPrefs.preferences?.reasoningEffort ?? ""
+                                modelPolicy.policy().reasoningEffort
                               }
                               isStarred={isModelStarred}
                               onToggleStar={toggleStar}
                               onReasoningChange={(effort) => {
-                                modelPrefs.updatePreferences({
+                                modelPolicy.update({
                                   reasoningEffort: effort as any,
                                 })
                               }}
@@ -838,6 +883,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 setDetailReturnFocusTo(returnFocusTarget)
                                 setDetailModel(model)
                               }}
+                              quotesFor={providerQuotes.quotesFor}
                             />
                           )}
                         </For>
