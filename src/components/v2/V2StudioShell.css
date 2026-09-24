@@ -281,11 +281,17 @@
 .v2-studio-agent-group {
   min-width: 0;
 }
+.v2-studio-agent-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .v2-studio-agent-toggle {
   display: flex;
   align-items: center;
   gap: 7px;
-  width: 100%;
+  min-width: 0;
+  flex: 1;
   min-height: 36px;
   padding: 7px 8px;
   border: 0;
@@ -311,6 +317,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.v2-agent-row-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+.v2-agent-row-menu:hover,
+.v2-agent-row-menu:focus-visible,
+.v2-agent-row-menu[data-expanded] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-agent-row-menu .v2-icon {
+  width: 16px;
+  height: 16px;
 }
 .v2-studio-agent-threads {
   padding-left: 12px;

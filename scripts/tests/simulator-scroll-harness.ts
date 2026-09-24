@@ -7394,8 +7394,16 @@ async function main() {
 
           await page.locator(".v2-studio-back").click()
           await page
-            .getByRole("region", { name: "Dittos and chats", exact: true })
+            .getByRole("dialog", { name: "App menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
+          if (
+            (await page.locator('[data-main-surface="chat-contact"]').count()) >
+            0
+          ) {
+            throw new Error(
+              "mobile connector Back opened the retired agent contact surface"
+            )
+          }
 
           return results
         },
