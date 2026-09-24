@@ -20,10 +20,7 @@ import {
 } from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
-import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
-import V2ContactSheet from "@/components/v2/V2ContactSheet"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
@@ -144,7 +141,6 @@ interface V2ShellProps {
 }
 
 export default function V2Shell(props: V2ShellProps) {
-  const { activeThreadId } = useThreads()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
@@ -159,10 +155,6 @@ export default function V2Shell(props: V2ShellProps) {
   const [desktopSidebarResizing, setDesktopSidebarResizing] =
     createSignal(false)
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
-  const [contactSheetId, setContactSheetId] = createSignal<string | null>(null)
-  const [mobileContactSurfaceId, setMobileContactSurfaceId] = createSignal<
-    string | null
-  >(null)
   const [contactContext, setContactContext] = createSignal<{
     contactId: string
     threadId: string
@@ -172,21 +164,6 @@ export default function V2Shell(props: V2ShellProps) {
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
-  createEffect(
-    on([() => user()?.uid, activeKgID, isDesktop, mainSurface], () => {
-      setContactSheetId(null)
-    })
-  )
-  createEffect(
-    on([() => user()?.uid, activeKgID, isDesktop], () => {
-      setMobileContactSurfaceId(null)
-    })
-  )
-  createEffect(
-    on([mainSurface, activeThreadId], () => setMobileContactSurfaceId(null), {
-      defer: true,
-    })
-  )
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop], () =>
       setContactContext(null)
@@ -699,21 +676,10 @@ export default function V2Shell(props: V2ShellProps) {
         openSidebar,
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
-        openContactDetails: setContactSheetId,
-        openContactSurface: setMobileContactSurfaceId,
-        closeContactSurface: () => setMobileContactSurfaceId(null),
         contactContext,
         setContactContext,
       }}
     >
-      <Show when={!isDesktop() && contactSheetId()}>
-        {(contactId) => (
-          <V2ContactSheet
-            contactId={contactId()}
-            onClose={() => setContactSheetId(null)}
-          />
-        )}
-      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -795,8 +761,6 @@ export default function V2Shell(props: V2ShellProps) {
         >
           <V2ShellHeader
             isDesktop={isDesktop()}
-            contactSurfaceOpen={!!mobileContactSurfaceId()}
-            onBackToContact={setMobileContactSurfaceId}
             onBackToChats={(trigger) => openChatNavigation(trigger)}
             showSidebarTrigger={!isDesktop()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
@@ -805,9 +769,7 @@ export default function V2Shell(props: V2ShellProps) {
             onOpenQuickSearch={() => openQuickSearch("header")}
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
-            loadOlderMessagesControl={
-              mobileContactSurfaceId() ? null : props.loadOlderMessagesControl
-            }
+            loadOlderMessagesControl={props.loadOlderMessagesControl}
           />
           <main id="main-content" class="v2-main-content">
             {/* The boundary belongs INSIDE #main-content, not above it.
@@ -820,32 +782,11 @@ export default function V2Shell(props: V2ShellProps) {
                 suspension swaps the content instead of tearing down the shell.
                 The per-surface boundaries inside ChatFeed still handle their
                 own regions first; this only catches what escapes them. */}
-            <div
-              class="v2-shell-main-layer"
-              aria-hidden={mobileContactSurfaceId() ? "true" : undefined}
-              inert={mobileContactSurfaceId() ? true : undefined}
-            >
+            <div class="v2-shell-main-layer">
               <Suspense fallback={<V2SurfaceSkeleton />}>
                 {props.chatFeed}
               </Suspense>
             </div>
-            <Show when={!isDesktop() && mobileContactSurfaceId()}>
-              {(contactId) => (
-                <section
-                  class="v2-mobile-contact-surface"
-                  aria-label={t(msg("Chat contact"))}
-                  data-main-surface="chat-contact"
-                >
-                  <Suspense fallback={<V2SurfaceSkeleton />}>
-                    <V2ChatContactsSidebar
-                      detailContactId={contactId()}
-                      detailsPresentation="surface"
-                      onNavigate={() => setMobileContactSurfaceId(null)}
-                    />
-                  </Suspense>
-                </section>
-              )}
-            </Show>
           </main>
         </div>
 
@@ -923,8 +864,6 @@ function V2HeaderWorkspaceBoundary(props: {
 function V2ShellHeader(props: {
   onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
-  contactSurfaceOpen: boolean
-  onBackToContact: (contactId: string) => void
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
   quickSearchOpen: boolean
@@ -938,48 +877,6 @@ function V2ShellHeader(props: {
   const directory = useV2FilesDirectory()
   const shellNavigation = useV2ShellNavigation()
   const activeKgID = useActiveGraphKgID()
-  const activeContact = createMemo(() => {
-    const pendingAgentId = pendingAgentThread()?.agentId
-    if (
-      props.isDesktop ||
-      (mainSurface() !== "chat" &&
-        !(mainSurface() === "new-chat" && pendingAgentId))
-    )
-      return undefined
-    const id = activeThreadId() ?? "main"
-    const hierarchy = buildV2SidebarHierarchy(
-      sessions(),
-      [],
-      undefined,
-      sidebarAgents(),
-      activeKgID()
-    )
-    const contacts = [
-      hierarchy.main,
-      ...hierarchy.agentGroups,
-      ...hierarchy.connectionGroups,
-    ]
-    const context = shellNavigation.contactContext?.()
-    if (pendingAgentId) {
-      return contacts.find(
-        (contact) =>
-          (pendingAgentId === "main" && contact.kind === "ditto") ||
-          contact.agentId === pendingAgentId ||
-          contact.resourceAgentId === pendingAgentId
-      )
-    }
-    if (context?.threadId === id) {
-      const selected = contacts.find(
-        (contact) => contact.id === context.contactId
-      )
-      if (selected) return selected
-    }
-    return contacts.find(
-      (contact) =>
-        contact.mainThreadId === id ||
-        contact.conversations.some((thread) => (thread.id ?? "main") === id)
-    )
-  })
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
@@ -1261,22 +1158,12 @@ function V2ShellHeader(props: {
             <V2Icon name="sidebar" />
           </button>
         </Show>
-        <Show
-          when={!props.isDesktop && !props.contactSurfaceOpen && showChatBack()}
-        >
+        <Show when={!props.isDesktop && showChatBack()}>
           <button
             type="button"
             class="v2-studio-icon-button v2-studio-back"
-            aria-label={
-              activeContact()
-                ? `Back to ${activeContact()!.name} chats`
-                : "Back to chats"
-            }
-            onClick={(event) => {
-              const contact = activeContact()
-              if (contact) props.onBackToContact(contact.id)
-              else props.onBackToChats(event.currentTarget)
-            }}
+            aria-label="Back to chats"
+            onClick={(event) => props.onBackToChats(event.currentTarget)}
           >
             <V2Icon name="back" />
           </button>

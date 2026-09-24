@@ -263,7 +263,7 @@ function useSettingsContent(
       case "apps":
         return <AppsTabContent showTitle={showPageTitle()} />
       case "agents":
-        return <V2AgentsSurface showTitle={showPageTitle()} />
+        return <V2AgentsSurface />
       case "workflows":
         return <WorkflowsSurface />
       case "code-mode":

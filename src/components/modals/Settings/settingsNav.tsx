@@ -230,10 +230,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "agents",
-    label: msg("Agents"),
+    label: msg("Agent integrations"),
     icon: <AgentsSettings size={16} />,
     section: "Agents & AI",
-    aliases: ["bots", "assistants"],
+    aliases: ["agents", "bots", "assistants", "integrations"],
   },
   {
     id: "workflows",

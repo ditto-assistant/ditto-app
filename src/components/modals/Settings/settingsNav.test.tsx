@@ -29,7 +29,7 @@ describe("settingsNavTitleForTab", () => {
   it("uses the settings item label for section page titles", () => {
     expect(settingsNavTitleForTab("preferences")).toBe("Appearance")
     expect(settingsNavTitleForTab("apps")).toBe("Apps & services")
-    expect(settingsNavTitleForTab("agents")).toBe("Agents")
+    expect(settingsNavTitleForTab("agents")).toBe("Agent integrations")
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
