@@ -11,7 +11,11 @@ import {
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
-import { markNotificationRead } from "@/api/notifications"
+import {
+  listNotifications,
+  markNotificationRead,
+  normalizeInboxRow,
+} from "@/api/notifications"
 import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
@@ -148,13 +152,18 @@ function parseNotification(
   dataValue: unknown
 ) {
   const data = notificationData(dataValue)
+  const contentFree = dataString(data, "schemaVersion") === "2"
   return NotificationSchema.safeParse({
     notificationId: dataString(data, "notificationId", "notification_id") || id,
     type: dataString(data, "type", "notificationType"),
     actorUid: dataString(data, "actorUid", "actor_uid"),
-    actorName: dataString(data, "actorName", "actor_name") || title,
-    title: dataString(data, "title", "artifactTitle", "artifact_title") || body,
-    body: dataString(data, "body") || body,
+    actorName: contentFree
+      ? ""
+      : dataString(data, "actorName", "actor_name") || title,
+    title: contentFree
+      ? ""
+      : dataString(data, "title", "artifactTitle", "artifact_title") || body,
+    body: contentFree ? "" : dataString(data, "body") || body,
     kind: dataString(data, "kind"),
     href: dataString(data, "href"),
     severity: dataString(data, "severity") || "info",
@@ -166,6 +175,29 @@ function parseNotification(
     read: false,
     createdAt: dataString(data, "createdAt", "created_at"),
   })
+}
+
+async function loadPushContentFromInbox(
+  id: string
+): Promise<FileNotification | undefined> {
+  if (!id) return undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      listNotifications(50).then((inbox) => {
+        const row = inbox.items.find((item) => item.id === id)
+        return row ? normalizeInboxRow(row) : undefined
+      }),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 3_000)
+      }),
+    ])
+  } catch (error) {
+    console.warn("[notifications] Unable to load push content", error)
+    return undefined
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 function jobActivity(job: AgentJob, userID: string): DittoLiveActivityJob {
@@ -462,67 +494,85 @@ export default function NativeNotificationsController() {
       )
       retainListener(
         await FirebaseMessaging.addListener("notificationReceived", (event) => {
+          const data = notificationData(event.notification.data)
           const parsed = parseNotification(
             event.notification.id,
             event.notification.title,
             event.notification.body,
             event.notification.data
           )
-          const data = notificationData(event.notification.data)
-          if (parsed.success) {
-            ingestV2SocketNotification(
-              {
-                type: "notification",
-                data: parsed.data,
-                createdAt: parsed.data.createdAt,
-              },
-              { userId: auth.user()?.uid ?? "" }
-            )
-            refreshNotificationInbox()
-            if (
-              parsed.data.type === "file_shared" ||
-              parsed.data.type === "friend_request"
-            ) {
-              handleIncomingNotification(parsed.data)
-              return
+          const deliver = (resolved?: FileNotification) => {
+            if (resolved) {
+              ingestV2SocketNotification(
+                {
+                  type: "notification",
+                  data: resolved,
+                  createdAt: resolved.createdAt,
+                },
+                { userId: auth.user()?.uid ?? "" }
+              )
+              refreshNotificationInbox()
+              if (
+                resolved.type === "file_shared" ||
+                resolved.type === "friend_request"
+              ) {
+                handleIncomingNotification(resolved)
+                return
+              }
             }
+            const jobTarget = jobTargetFromData(event.notification.data)
+            const id =
+              dataString(data, "notificationId", "notification_id") ||
+              event.notification.id ||
+              `${Date.now()}`
+            const canOpen =
+              Boolean(jobTarget) ||
+              Boolean(dataString(data, "href")) ||
+              Boolean(dataString(data, "artifactId", "artifact_id")) ||
+              dataString(data, "type") === "friend_request" ||
+              dataString(data, "kind", "type", "notificationType") ===
+                "folder_merge_suggested" ||
+              (dataString(data, "kind", "type") === "turn_completed" &&
+                Boolean(dataString(data, "agentId", "agent_id")))
+            presentForegroundNotification({
+              id,
+              kind: dataString(data, "kind", "type") || "notification",
+              graphId: dataString(data, "kgId", "kg_id"),
+              sessionId: dataString(data, "agentId", "agent_id"),
+              eyebrow: dataString(data, "eyebrow") || "Ditto",
+              title:
+                resolved?.title || event.notification.title || "Ditto update",
+              body:
+                resolved?.body ||
+                event.notification.body ||
+                "Something changed.",
+              severity: resolved?.severity ?? "info",
+              actionLabel: canOpen
+                ? jobTarget
+                  ? "Open task"
+                  : "Open"
+                : undefined,
+              onAction: canOpen
+                ? () =>
+                    openNotificationFromData(
+                      event.notification.data,
+                      resolved ?? (parsed.success ? parsed.data : undefined)
+                    )
+                : undefined,
+            })
           }
-          const jobTarget = jobTargetFromData(event.notification.data)
-          const id =
-            dataString(data, "notificationId", "notification_id") ||
-            event.notification.id ||
-            `${Date.now()}`
-          const title = event.notification.title || "Ditto update"
-          const body = event.notification.body || "Something changed."
-          const canOpen =
-            Boolean(jobTarget) ||
-            Boolean(dataString(data, "href")) ||
-            dataString(data, "kind", "type", "notificationType") ===
-              "folder_merge_suggested" ||
-            (dataString(data, "kind", "type") === "turn_completed" &&
-              Boolean(dataString(data, "agentId", "agent_id")))
-          presentForegroundNotification({
-            id,
-            kind: dataString(data, "kind", "type") || "notification",
-            graphId: dataString(data, "kgId", "kg_id"),
-            sessionId: dataString(data, "agentId", "agent_id"),
-            eyebrow: dataString(data, "eyebrow") || "Ditto",
-            title,
-            body,
-            severity: parsed.success ? parsed.data.severity : "info",
-            actionLabel: canOpen
-              ? jobTarget
-                ? "Open task"
-                : "Open"
-              : undefined,
-            onAction: canOpen
-              ? () =>
-                  openNotificationFromData(
-                    event.notification.data,
-                    parsed.success ? parsed.data : undefined
-                  )
-              : undefined,
-          })
+
+          if (dataString(data, "schemaVersion") === "2") {
+            // Push text is deliberately generic. Only the authenticated inbox
+            // may supply names and content for the foreground presentation.
+            const id = dataString(data, "notificationId", "notification_id")
+            void loadPushContentFromInbox(id).then((resolved) => {
+              if (!resolved) refreshNotificationInbox()
+              deliver(resolved)
+            })
+            return
+          }
+          deliver(parsed.success ? parsed.data : undefined)
         })
       )
       retainListener(
@@ -541,7 +591,7 @@ export default function NativeNotificationsController() {
               dataString(data, "notificationId", "notification_id") ||
               event.notification.id ||
               ""
-            if (parsed.success) {
+            if (parsed.success && dataString(data, "schemaVersion") !== "2") {
               ingestV2SocketNotification(
                 {
                   type: "notification",

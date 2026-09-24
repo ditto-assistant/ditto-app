@@ -11,4 +11,5 @@ struct DittoJobActivityAttributes: ActivityAttributes {
     let jobID: String
     let userID: String
     let kgID: String
+    let title: String?
 }

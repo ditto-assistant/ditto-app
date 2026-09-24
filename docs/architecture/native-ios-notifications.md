@@ -128,21 +128,21 @@ sandbox endpoint.
 
 ## Regular notification payload
 
-The iOS data payload accepts camelCase and legacy snake_case fields. New senders
-should use camelCase:
+The redacted v2 payload uses generic notification copy. Its `data` contains
+identifiers and routing fields only; the foreground app loads names and titles
+from the authenticated notification inbox using `notificationId`:
 
 ```json
 {
   "notification": {
-    "title": "Ada shared a file",
-    "body": "Project notes"
+    "title": "A file was shared with you",
+    "body": "Open Ditto to see it."
   },
   "data": {
+    "schemaVersion": "2",
     "notificationId": "NOTIFICATION_ID",
     "type": "file_shared",
     "actorUid": "ACTOR_UID",
-    "actorName": "Ada",
-    "title": "Project notes",
     "artifactId": "ARTIFACT_ID",
     "agentId": "AGENT_ID",
     "kgId": "app_123_owner",
@@ -150,6 +150,14 @@ should use camelCase:
   }
 }
 ```
+
+The sender's v2 allowlist is `schemaVersion`, `notificationId`, `type`, `kind`,
+`actorUid`, `href`, `severity`, `resourceType`, `resourceId`, `artifactId`,
+`agentId`, `kgId`, `createdAt`, `unreadCount`, and `channel`. It excludes
+`actorName`, display titles, bodies, file names, and error messages. The
+`native_push_content` backend flag temporarily restores the old payload while
+older app builds are still installed; turn it off only after the client and
+widget changes have shipped.
 
 Use the same durable `notificationId` for websocket and FCM delivery. The app
 deduplicates those channels using that id. Invalid/unregistered FCM responses
@@ -179,12 +187,12 @@ Start event (iOS 17.2+ push-to-start token):
     },
     "content-state": {
       "status": "running",
-      "title": "Research suppliers",
+      "title": "Ditto task",
       "detail": "Working in the background"
     },
     "alert": {
       "title": "Ditto started working",
-      "body": "Research suppliers"
+      "body": "Open Ditto to follow along."
     }
   }
 }
@@ -199,13 +207,20 @@ Update events go to the per-activity update token and omit the attributes:
     "event": "update",
     "content-state": {
       "status": "awaiting_approval",
-      "title": "Research suppliers",
+      "title": "Ditto task",
       "detail": "Waiting for your approval"
     },
     "stale-date": 1786472160
   }
 }
 ```
+
+For a Live Activity started locally, the app places the real job title in the
+immutable ActivityKit attributes. The widget uses that local title when a
+redacted update's `content-state.title` is `"Ditto task"`. Remote
+push-to-start attributes omit the title, so those activities show the generic
+title until the app starts a local activity. Existing activities created by
+older app builds also lack the attribute.
 
 End events set `event` to `end`, include the final `content-state`, and may set
 `dismissal-date`. Supported status values are `awaiting_approval`, `pending`,

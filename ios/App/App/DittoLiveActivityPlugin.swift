@@ -80,7 +80,8 @@ public class DittoLiveActivityPlugin: CAPPlugin, CAPBridgedPlugin {
                 let attributes = DittoJobActivityAttributes(
                     jobID: job.jobID,
                     userID: job.userID,
-                    kgID: job.kgID
+                    kgID: job.kgID,
+                    title: job.title
                 )
                 let activity: Activity<DittoJobActivityAttributes>
                 if #available(iOS 16.2, *) {

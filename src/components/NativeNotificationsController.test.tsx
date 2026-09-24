@@ -1,5 +1,9 @@
 import { render, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  handleIncomingNotification,
+  openFileNotification,
+} from "@/hooks/useNotifications"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
   resetV2NotificationsForTest,
@@ -21,6 +25,13 @@ const mocks = vi.hoisted(() => ({
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
   }),
+  listNotifications: vi.fn(),
+  markNotificationRead: vi.fn(async () => ({})),
+}))
+vi.mock("@/api/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/notifications")>()),
+  listNotifications: mocks.listNotifications,
+  markNotificationRead: mocks.markNotificationRead,
 }))
 vi.mock("@capacitor/app", () => ({
   App: {
@@ -66,11 +77,35 @@ vi.mock("@/lib/dittoLiveActivity", () => ({
 }))
 
 beforeEach(() => {
+  vi.clearAllMocks()
   mocks.listeners.clear()
+  mocks.listNotifications.mockResolvedValue({ items: [] })
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
   resetActivityIslandNotificationsForTests()
 })
+
+function receiveRedacted(id: string, kind: string) {
+  mocks.listeners.get("notificationReceived")!({
+    notification: {
+      id,
+      title:
+        kind === "file_shared"
+          ? "A file was shared with you"
+          : "Your task finished",
+      body: "Open Ditto to see it.",
+      data: {
+        schemaVersion: "2",
+        notificationId: id,
+        type: kind,
+        kind,
+        actorUid: "ada",
+        artifactId: "artifact-1",
+        kgId: "main",
+      },
+    },
+  })
+}
 
 async function mount() {
   render(() => <NativeNotificationsController />)
@@ -149,5 +184,123 @@ describe("native foreground completion delivery", () => {
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
     expect(activityIslandNotifications()).toHaveLength(1)
+  })
+})
+
+describe("redacted native push delivery", () => {
+  it("waits for authenticated inbox content before showing a file sharer", async () => {
+    mocks.listNotifications.mockResolvedValue({
+      items: [
+        {
+          id: "share-1",
+          type: "file_shared",
+          actorUid: "ada",
+          title: "Project notes",
+          body: "Ada shared Project notes",
+          resourceType: "agent_artifact",
+          resourceId: "artifact-1",
+          agentId: "agent-1",
+          kgId: "main",
+          metadata: { actorName: "Ada" },
+        },
+      ],
+    })
+    await mount()
+
+    receiveRedacted("share-1", "file_shared")
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(handleIncomingNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorName: "Ada",
+          title: "Project notes",
+          artifactId: "artifact-1",
+        })
+      )
+    )
+  })
+
+  it("uses inbox text for a redacted foreground task alert", async () => {
+    mocks.listNotifications.mockResolvedValue({
+      items: [
+        {
+          id: "task-1",
+          type: "agent_job_completed",
+          title: "Research suppliers finished",
+          body: "The report is ready.",
+          metadata: {},
+        },
+      ],
+    })
+    await mount()
+
+    receiveRedacted("task-1", "agent_job_completed")
+    await waitFor(() =>
+      expect(activityIslandNotifications()[0]).toMatchObject({
+        title: "Research suppliers finished",
+        body: "The report is ready.",
+      })
+    )
+  })
+
+  it("keeps the generic push copy when inbox recovery fails", async () => {
+    mocks.listNotifications.mockRejectedValue(new Error("offline"))
+    await mount()
+
+    receiveRedacted("share-2", "file_shared")
+    await waitFor(() =>
+      expect(activityIslandNotifications()[0]).toMatchObject({
+        title: "A file was shared with you",
+        body: "Open Ditto to see it.",
+      })
+    )
+    expect(handleIncomingNotification).not.toHaveBeenCalled()
+  })
+
+  it("shows safe generic copy if the inbox request stalls", async () => {
+    await mount()
+    mocks.listNotifications.mockReturnValue(new Promise(() => {}))
+    vi.useFakeTimers()
+    try {
+      receiveRedacted("task-stalled", "agent_job_completed")
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(activityIslandNotifications()[0]).toMatchObject({
+        title: "Your task finished",
+        body: "Open Ditto to see it.",
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("opens a redacted file notification without caching generic text as content", async () => {
+    await mount()
+
+    mocks.listeners.get("notificationActionPerformed")!({
+      notification: {
+        id: "share-3",
+        title: "A file was shared with you",
+        body: "Open Ditto to see it.",
+        data: {
+          schemaVersion: "2",
+          notificationId: "share-3",
+          type: "file_shared",
+          artifactId: "artifact-3",
+          actorName: "Should not be used",
+          title: "Should not be used",
+          body: "Should not be used",
+        },
+      },
+    })
+
+    expect(openFileNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorName: "",
+        title: "",
+        body: "",
+        artifactId: "artifact-3",
+      })
+    )
+    expect(v2UnreadNotificationCount()).toBe(0)
   })
 })
