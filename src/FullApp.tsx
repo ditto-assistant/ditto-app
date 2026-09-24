@@ -81,6 +81,7 @@ const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
+const TemplateOnboarding = lazy(() => import("@/screens/TemplateOnboarding"))
 
 const PersonalitySkeletonModal = () => {
   const t = useT()
@@ -282,8 +283,11 @@ const FullApp = () => {
                                   </RouterErrorBoundary>
                                 )}
                               >
+                                {/* One route, two paths: /signup renders the
+                                    same component in create-account mode and
+                                    toggling modes never remounts the card. */}
                                 <Route
-                                  path="/login"
+                                  path={["/login", "/signup"]}
                                   component={() => (
                                     <Layout class="login-layout">
                                       <Suspense
@@ -295,10 +299,20 @@ const FullApp = () => {
                                   )}
                                 />
                                 <Route
+                                  path="/onboarding"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <AuthenticatedRoute signedOutPath="/signup">
+                                        <TemplateOnboarding />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
                                   path="/device"
                                   component={() => (
                                     <Suspense fallback={<FullScreenSpinner />}>
-                                      <AuthenticatedRoute>
+                                      <AuthenticatedRoute signedOutPath="/signup">
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
                                         </Layout>

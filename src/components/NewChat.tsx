@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bot, ChevronDown } from "lucide-solid"
+import { ArrowUpRight, Bot, ChevronDown, SquarePen, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -15,6 +15,10 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
@@ -140,7 +144,38 @@ const NewChat: Component = () => {
           </h1>
         </div>
 
-        <Show when={hasNamedThreads()}>
+        {/* A thread started from an agent's write icon: the composer is aimed
+            at that agent and the thread is created on the first send. */}
+        <Show when={pendingAgentThread()}>
+          {(pending) => (
+            <div class="new-chat-send-to-row flex justify-center">
+              <div
+                class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/40 bg-card px-2.5 py-1.5 shadow-paper"
+                data-testid="pending-agent-thread"
+              >
+                <SquarePen class="ml-2 h-3.5 w-3.5 text-primary" />
+                <span class="text-sm font-semibold text-foreground">
+                  <T>
+                    New thread in <Var>{pending().agentName}</Var>
+                  </T>
+                </span>
+                <button
+                  type="button"
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  onClick={() => {
+                    track("new_chat", { action: "cancel_agent_thread" })
+                    clearPendingAgentThread()
+                  }}
+                  aria-label={t(msg("Send to Main Agent instead"))}
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </Show>
+
+        <Show when={hasNamedThreads() && !pendingAgentThread()}>
           <div class="space-y-4">
             <div class="new-chat-send-to-row flex justify-center">
               <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">

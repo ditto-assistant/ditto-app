@@ -58,14 +58,11 @@ function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
 }
 
-function normalizeSubscriptionAmount(amount: number) {
-  return amount >= 100 ? amount / 100 : amount
-}
-
 function formatMonthlyPrice(tier?: SubscriptionTier) {
   const price = monthlyPriceForTier(tier)
   if (!price) return "Unavailable"
-  const amount = normalizeSubscriptionAmount(price.amount)
+  // The subscription API already returns major currency units, including $100+ tiers.
+  const amount = price.amount
 
   return `${new Intl.NumberFormat("en-US", {
     currency: price.currency.toUpperCase(),
@@ -280,10 +277,11 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                 <Show
                   when={!tiersQuery.isPending}
                   fallback={
-                    <div class="grid gap-3 md:grid-cols-3">
-                      <Skeleton class="h-36 rounded-lg" />
-                      <Skeleton class="h-36 rounded-lg" />
-                      <Skeleton class="h-36 rounded-lg" />
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <Skeleton class="h-56 rounded-lg" />
+                      <Skeleton class="h-56 rounded-lg" />
+                      <Skeleton class="h-56 rounded-lg" />
+                      <Skeleton class="h-56 rounded-lg" />
                     </div>
                   }
                 >
@@ -295,11 +293,13 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       </div>
                     }
                   >
-                    <div class="grid gap-3 md:grid-cols-3">
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       <For each={paidTiers()}>
                         {(tier) => {
                           const isSelected = () =>
                             selectedTier()?.planTier === tier.planTier
+                          const isCurrent = () =>
+                            currentPlanTier() === tier.planTier
                           return (
                             <button
                               type="button"
@@ -321,24 +321,40 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                     {formatMonthlyPrice(tier)}
                                   </div>
                                 </div>
-                                <Show when={tier.mostPopular}>
-                                  <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-                                    <Sparkles class="h-3 w-3" />
-                                    <T>Recommended</T>
-                                  </span>
-                                </Show>
+                                <div class="flex flex-col items-end gap-1">
+                                  <Show when={isCurrent()}>
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                                      <Check class="h-3 w-3" />
+                                      <T>Current plan</T>
+                                    </span>
+                                  </Show>
+                                  <Show when={tier.mostPopular}>
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                      <Sparkles class="h-3 w-3" />
+                                      <T>Recommended</T>
+                                    </span>
+                                  </Show>
+                                </div>
                               </div>
-                              <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
+                              <p class="mt-3 text-sm text-muted-foreground">
                                 {tier.description}
                               </p>
+                              <Show when={(tier.features?.length ?? 0) > 0}>
+                                <ul class="mt-3 space-y-1.5">
+                                  <For each={tier.features ?? []}>
+                                    {(feature) => (
+                                      <li class="flex items-start gap-2 text-sm text-foreground/80">
+                                        <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                                        <span>{feature}</span>
+                                      </li>
+                                    )}
+                                  </For>
+                                </ul>
+                              </Show>
                               <Show when={isSelected()}>
                                 <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
                                   <Check class="h-3.5 w-3.5" />
-                                  {currentPlanTier() === tier.planTier ? (
-                                    <T>Current plan</T>
-                                  ) : (
-                                    <T>Selected</T>
-                                  )}
+                                  <T>Selected</T>
                                 </span>
                               </Show>
                             </button>
@@ -346,6 +362,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                         }}
                       </For>
                     </div>
+                    <p class="mt-3 text-xs text-muted-foreground">
+                      <T>
+                        Every account starts free with pay-as-you-go credits and
+                        includes memory, threads, and subjects. Bring your own
+                        provider keys under BYOK to unlock higher limits without
+                        a subscription. Prices in USD per month.
+                      </T>
+                    </p>
                   </Show>
                 </Show>
 

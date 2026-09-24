@@ -12,6 +12,16 @@
   user-select: none; /* Prevent text selection during drag */
 }
 
+/* Documents need ordinary selection and touch scrolling, without image gestures. */
+.media-viewer-container.markdown,
+.media-viewer-container.csv {
+  background: var(--background);
+  color: var(--foreground);
+  touch-action: auto;
+  user-select: text;
+  align-items: stretch;
+}
+
 /* Legacy support */
 .image-viewer-container {
   display: flex;

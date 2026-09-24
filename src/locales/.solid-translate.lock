@@ -16645,6 +16645,3558 @@
     "@friend": {
       "hash": "f467cf8778207189",
       "source": "@friend"
+    },
+    "24 hours": {
+      "hash": "f0514e8df84107f4",
+      "source": "24 hours"
+    },
+    "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page.": {
+      "hash": "1d29f7377ee0fac1",
+      "source": "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page."
+    },
+    "Choose between 1 hour and 30 days.": {
+      "hash": "b10460a9741d216f",
+      "source": "Choose between 1 hour and 30 days."
+    },
+    "Choose New Connector, then Custom.": {
+      "hash": "9a8ac31f4c6c02d9",
+      "source": "Choose New Connector, then Custom."
+    },
+    "Cloud": {
+      "hash": "b977b950c1ae31e5",
+      "source": "Cloud"
+    },
+    "Complete the browser OAuth flow on first use.": {
+      "hash": "59a346b115e915dc",
+      "source": "Complete the browser OAuth flow on first use."
+    },
+    "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI.": {
+      "hash": "b8921b3e0622a4a2",
+      "source": "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI."
+    },
+    "Connect Claude, Grok, Cursor, Codex, OpenCode, and other MCP clients to your Ditto memories.": {
+      "hash": "02bf4f7a0eddb959",
+      "source": "Connect Claude, Grok, Cursor, Codex, OpenCode, and other MCP clients to your Ditto memories."
+    },
+    "Copy Grok CLI command": {
+      "hash": "04591aa7d2a0dc60",
+      "source": "Copy Grok CLI command"
+    },
+    "Copy Grok CLI token command": {
+      "hash": "158ac7cb5dba2af9",
+      "source": "Copy Grok CLI token command"
+    },
+    "Couldn't dismiss this message.": {
+      "hash": "f511d678ab496578",
+      "source": "Couldn't dismiss this message."
+    },
+    "Couldn't retry this message": {
+      "hash": "a9ddec1549d28feb",
+      "source": "Couldn't retry this message"
+    },
+    "Custom duration": {
+      "hash": "37421efc80dd02c1",
+      "source": "Custom duration"
+    },
+    "Custom duration unit": {
+      "hash": "591b1cd51521f234",
+      "source": "Custom duration unit"
+    },
+    "Days": {
+      "hash": "e08c0aa8f558f39f",
+      "source": "Days"
+    },
+    "Dismiss failed message": {
+      "hash": "c9fd41f3f549507f",
+      "source": "Dismiss failed message"
+    },
+    "Dismissing…": {
+      "hash": "fb6d39dff4c1018c",
+      "source": "Dismissing…"
+    },
+    "Ditto couldn't generate a response. Your message is saved and can be retried.": {
+      "hash": "ac75389fda2ac829",
+      "source": "Ditto couldn't generate a response. Your message is saved and can be retried."
+    },
+    "Ditto couldn't generate a response. Your message is saved below and can be retried.": {
+      "hash": "ea3fd13c64c6842b",
+      "source": "Ditto couldn't generate a response. Your message is saved below and can be retried."
+    },
+    "Ditto uses short-lived access tokens and can renew them during this period. You can revoke access at any time.": {
+      "hash": "64252307db6271da",
+      "source": "Ditto uses short-lived access tokens and can renew them during this period. You can revoke access at any time."
+    },
+    "Failed message": {
+      "hash": "a02f7d612b85afb8",
+      "source": "Failed message"
+    },
+    "Files this run created are saved in {0} and open in Files. Connected repositories remain on GitHub; unlinked repositories are stored in Ditto. Build outputs and ignored files are skipped.": {
+      "hash": "bdd2437a935ffa8c",
+      "source": "Files this run created are saved in {0} and open in Files. Connected repositories remain on GitHub; unlinked repositories are stored in Ditto. Build outputs and ignored files are skipped."
+    },
+    "Hours": {
+      "hash": "21e8492938abc179",
+      "source": "Hours"
+    },
+    "I couldn't start that Word edit. Please try sending it again.": {
+      "hash": "45a50634d174aba1",
+      "source": "I couldn't start that Word edit. Please try sending it again."
+    },
+    "Keep this connection authorized for": {
+      "hash": "c2d757651ca81e85",
+      "source": "Keep this connection authorized for"
+    },
+    "Manage Grok connectors": {
+      "hash": "6c77d309aa6d5692",
+      "source": "Manage Grok connectors"
+    },
+    "Message not sent": {
+      "hash": "6602ae42fdd5e352",
+      "source": "Message not sent"
+    },
+    "Message queued": {
+      "hash": "7e07674b6cc73300",
+      "source": "Message queued"
+    },
+    "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow.": {
+      "hash": "9e8129f102337a46",
+      "source": "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow."
+    },
+    "No conversations tagged with this subject — it came from your files.": {
+      "hash": "922cb083734dbde0",
+      "source": "No conversations tagged with this subject — it came from your files."
+    },
+    "Not sent": {
+      "hash": "cd5f943d586317a0",
+      "source": "Not sent"
+    },
+    "One day": {
+      "hash": "a8893946ca6cdb8b",
+      "source": "One day"
+    },
+    "Open Grok connectors": {
+      "hash": "09379fbbe4ad4593",
+      "source": "Open Grok connectors"
+    },
+    "Open grok.com/connectors — the same page Grok CLI opens from /mcps.": {
+      "hash": "3d7b06c589fbfbe6",
+      "source": "Open grok.com/connectors — the same page Grok CLI opens from /mcps."
+    },
+    "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally.": {
+      "hash": "031421b7f586d659",
+      "source": "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally."
+    },
+    "Retry failed message": {
+      "hash": "3eea030402bc8e85",
+      "source": "Retry failed message"
+    },
+    "Retry is available after chat reconnects.": {
+      "hash": "0063060fc3dad233",
+      "source": "Retry is available after chat reconnects."
+    },
+    "Retry unavailable": {
+      "hash": "13ec46e5edd159f1",
+      "source": "Retry unavailable"
+    },
+    "Retrying…": {
+      "hash": "a16c8b1c95956fba",
+      "source": "Retrying…"
+    },
+    "Run the command below in a terminal.": {
+      "hash": "48eb753e556195c5",
+      "source": "Run the command below in a terminal."
+    },
+    "This document revision is saved in {0} and opens in Files.": {
+      "hash": "714f67ae3012f1b3",
+      "source": "This document revision is saved in {0} and opens in Files."
+    },
+    "This saved message couldn't be identified.": {
+      "hash": "13fe25363c0412a5",
+      "source": "This saved message couldn't be identified."
+    },
+    "Try again in a moment.": {
+      "hash": "29cc3339fce99f05",
+      "source": "Try again in a moment."
+    },
+    "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag.": {
+      "hash": "86f55bb81c3d327a",
+      "source": "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag."
+    },
+    "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required.": {
+      "hash": "a592a0731ee039ba",
+      "source": "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required."
+    },
+    "\"{{name}}\" is not a supported document type.": {
+      "hash": "8ef164d566887d01",
+      "source": "\"{{name}}\" is not a supported document type."
+    },
+    "{{account}} disconnected.": {
+      "hash": "f402bcbd082d078e",
+      "source": "{{account}} disconnected."
+    },
+    "{{agent}} threads": {
+      "hash": "395ef50a280c76b7",
+      "source": "{{agent}} threads"
+    },
+    "{{app}} account": {
+      "hash": "359f5bbfaded3d62",
+      "source": "{{app}} account"
+    },
+    "{{app}} account {{number}}": {
+      "hash": "7441cf11a8882914",
+      "source": "{{app}} account {{number}}"
+    },
+    "{{count}} tools found": {
+      "hash": "232004f5824d5934",
+      "source": "{{count}} tools found"
+    },
+    "{0} apps": {
+      "hash": "f835cd9d009b5114",
+      "source": "{0} apps"
+    },
+    "{0} need you": {
+      "hash": "272c46f8b0118569",
+      "source": "{0} need you"
+    },
+    "{0} workflow actions are waiting for your approval": {
+      "hash": "8c9f3abc062de518",
+      "source": "{0} workflow actions are waiting for your approval"
+    },
+    "+{0} more": {
+      "hash": "3f1d2fb45e5790c8",
+      "source": "+{0} more"
+    },
+    "1 day": {
+      "hash": "fa665d95d29e83bc",
+      "source": "1 day"
+    },
+    "1 hour": {
+      "hash": "f8b8883f0c9d8d82",
+      "source": "1 hour"
+    },
+    "1 month": {
+      "hash": "cd8c117e6dd5be92",
+      "source": "1 month"
+    },
+    "1 tool found": {
+      "hash": "048b39e5ba1997c2",
+      "source": "1 tool found"
+    },
+    "1 week": {
+      "hash": "c8cc522340b984b5",
+      "source": "1 week"
+    },
+    "1 year": {
+      "hash": "91647badc37b9309",
+      "source": "1 year"
+    },
+    "10 minutes": {
+      "hash": "b075b6e113fcf02a",
+      "source": "10 minutes"
+    },
+    "12 hours": {
+      "hash": "ff627200d1a38af6",
+      "source": "12 hours"
+    },
+    "3 months": {
+      "hash": "bfd45132a8c6d634",
+      "source": "3 months"
+    },
+    "30 minutes": {
+      "hash": "f01a042bbfb3dad3",
+      "source": "30 minutes"
+    },
+    "4 hours": {
+      "hash": "e5bc99278849514d",
+      "source": "4 hours"
+    },
+    "5 minutes": {
+      "hash": "3170543ce47c2f0b",
+      "source": "5 minutes"
+    },
+    "6 months": {
+      "hash": "8ed94b4cf82d9548",
+      "source": "6 months"
+    },
+    "8 hours": {
+      "hash": "1ee36a42394f1743",
+      "source": "8 hours"
+    },
+    "A workflow is waiting for your approval": {
+      "hash": "76cb75b7cd4057ee",
+      "source": "A workflow is waiting for your approval"
+    },
+    "Access levels": {
+      "hash": "3608c39eae55fcbd",
+      "source": "Access levels"
+    },
+    "Access request sent to your company owners and admins": {
+      "hash": "3ee334b3222d7b9a",
+      "source": "Access request sent to your company owners and admins"
+    },
+    "Access was not approved": {
+      "hash": "eee8aec5ab350793",
+      "source": "Access was not approved"
+    },
+    "Account label saved for {{name}}.": {
+      "hash": "babc3f816a65c3d0",
+      "source": "Account label saved for {{name}}."
+    },
+    "Action completed": {
+      "hash": "30833cf2a854d3ce",
+      "source": "Action completed"
+    },
+    "Action failed and was not retried": {
+      "hash": "75a4c737e5237017",
+      "source": "Action failed and was not retried"
+    },
+    "actions enabled": {
+      "hash": "371b3efc3f679daf",
+      "source": "actions enabled"
+    },
+    "Add alias": {
+      "hash": "7fbbfdb34dec5f64",
+      "source": "Add alias"
+    },
+    "Add another account": {
+      "hash": "11802faf37075adb",
+      "source": "Add another account"
+    },
+    "Add connected source": {
+      "hash": "86746d2ab0091fa2",
+      "source": "Add connected source"
+    },
+    "Add label": {
+      "hash": "e3488b9096633f44",
+      "source": "Add label"
+    },
+    "Agent {{name}} created": {
+      "hash": "f9f821ee7a367676",
+      "source": "Agent {{name}} created"
+    },
+    "Alias name": {
+      "hash": "b137b45c4772014e",
+      "source": "Alias name"
+    },
+    "aliases {0}": {
+      "hash": "298a04112beceb30",
+      "source": "aliases {0}"
+    },
+    "Aliases are extra model names this endpoint answers to, each mapped to a provider model. They show up in the model list your client fetches.": {
+      "hash": "8195d8f5a90bd956",
+      "source": "Aliases are extra model names this endpoint answers to, each mapped to a provider model. They show up in the model list your client fetches."
+    },
+    "All available": {
+      "hash": "d103da50b4c4f7bd",
+      "source": "All available"
+    },
+    "All categories": {
+      "hash": "9d5097a837102a17",
+      "source": "All categories"
+    },
+    "All sign-up options": {
+      "hash": "2cc00378ada22156",
+      "source": "All sign-up options"
+    },
+    "Allow pop-ups to connect {{name}}.": {
+      "hash": "83ce7edf8127284a",
+      "source": "Allow pop-ups to connect {{name}}."
+    },
+    "Another manager must review": {
+      "hash": "6821344f4f8732ea",
+      "source": "Another manager must review"
+    },
+    "Any OpenAI chat-completions argument works, including OpenRouter extras like provider routing, and any OpenRouter model id can be passed as the model. Claude Code and Codex sessions are detected automatically and each one becomes its own thread under the endpoint; any other client can send {0} to keep a project or agent in its own memory thread and trace session.": {
+      "hash": "3bf693c8e7feb23e",
+      "source": "Any OpenAI chat-completions argument works, including OpenRouter extras like provider routing, and any OpenRouter model id can be passed as the model. Claude Code and Codex sessions are detected automatically and each one becomes its own thread under the endpoint; any other client can send {0} to keep a project or agent in its own memory thread and trace session."
+    },
+    "API keys and OAuth connections (Claude, Cursor, the Ditto CLI) and the agent each one writes into. Every burst of activity becomes a thread inside that agent.": {
+      "hash": "e547312a35ff9632",
+      "source": "API keys and OAuth connections (Claude, Cursor, the Ditto CLI) and the agent each one writes into. Every burst of activity becomes a thread inside that agent."
+    },
+    "App category": {
+      "hash": "f702fe6de6d64ed5",
+      "source": "App category"
+    },
+    "Approve a member's personal MCP connection for this company. Each agent's Limited access setting still controls its tools.": {
+      "hash": "205546556389fd44",
+      "source": "Approve a member's personal MCP connection for this company. Each agent's Limited access setting still controls its tools."
+    },
+    "Approved · another manager must remove access": {
+      "hash": "03af2dd88153b6f9",
+      "source": "Approved · another manager must remove access"
+    },
+    "Approved and completed": {
+      "hash": "b35625343eb0de27",
+      "source": "Approved and completed"
+    },
+    "As the company owner, your MCP connections are available by default. Limited access still controls this agent.": {
+      "hash": "cd10a0f0a8953ca3",
+      "source": "As the company owner, your MCP connections are available by default. Limited access still controls this agent."
+    },
+    "Attach a file or connected source": {
+      "hash": "6adedc77e94831ec",
+      "source": "Attach a file or connected source"
+    },
+    "Attachments not saved: {0}. Turn on Save attachments for this endpoint to see them here.": {
+      "hash": "deef3f8708725a0f",
+      "source": "Attachments not saved: {0}. Turn on Save attachments for this endpoint to see them here."
+    },
+    "auto": {
+      "hash": "929260ad9b9ea9fe",
+      "source": "auto"
+    },
+    "Automatic for large catalogs": {
+      "hash": "0d6eb0635ec5ba68",
+      "source": "Automatic for large catalogs"
+    },
+    "base URL": {
+      "hash": "fcabf74e7501f7a5",
+      "source": "base URL"
+    },
+    "Base URL": {
+      "hash": "70589413a3c97933",
+      "source": "Base URL"
+    },
+    "Best for connected apps: Ditto discovers only the tools it needs and can combine many calls in one sandboxed script. When off, it switches on automatically past {0} tools.": {
+      "hash": "2105eb8415ca163f",
+      "source": "Best for connected apps: Ditto discovers only the tools it needs and can combine many calls in one sandboxed script. When off, it switches on automatically past {0} tools."
+    },
+    "Built by Ditto and approved apps that use isolated memory.": {
+      "hash": "eb9ed74e28d4ad0d",
+      "source": "Built by Ditto and approved apps that use isolated memory."
+    },
+    "By source (legacy)": {
+      "hash": "a6b83a42744c78b1",
+      "source": "By source (legacy)"
+    },
+    "Cancelled — nothing changed": {
+      "hash": "e6dac2f08b3f1ec5",
+      "source": "Cancelled — nothing changed"
+    },
+    "Catalog view": {
+      "hash": "b9e6e8115de2659c",
+      "source": "Catalog view"
+    },
+    "Check your connection and try again.": {
+      "hash": "481859b689b0d0d9",
+      "source": "Check your connection and try again."
+    },
+    "Choose a file, app, or repository for this message.": {
+      "hash": "0a28c79e962f7087",
+      "source": "Choose a file, app, or repository for this message."
+    },
+    "Choose at least one tool, or use All available.": {
+      "hash": "cf8ce6ce37df468d",
+      "source": "Choose at least one tool, or use All available."
+    },
+    "Choose by source": {
+      "hash": "2fe9b10a131f3270",
+      "source": "Choose by source"
+    },
+    "Choose tools": {
+      "hash": "4e3af162a20b948f",
+      "source": "Choose tools"
+    },
+    "Choose what this agent can use.": {
+      "hash": "09bec37c0d77ad01",
+      "source": "Choose what this agent can use."
+    },
+    "Close connected sources": {
+      "hash": "c9d6e190984fe499",
+      "source": "Close connected sources"
+    },
+    "Company approval required": {
+      "hash": "2c6d9a263ac04b6b",
+      "source": "Company approval required"
+    },
+    "Confirm browser action": {
+      "hash": "58ef48edeefc1225",
+      "source": "Confirm browser action"
+    },
+    "Confirm removal": {
+      "hash": "bb0f9ad6dc335c9a",
+      "source": "Confirm removal"
+    },
+    "Confirmation required": {
+      "hash": "5529118b06374ea8",
+      "source": "Confirmation required"
+    },
+    "Connect another account": {
+      "hash": "261b28a3c6bf35b8",
+      "source": "Connect another account"
+    },
+    "Connect the services you use, then ask Ditto to work across them. The full catalog is available in Code Mode without filling every conversation with tool schemas.": {
+      "hash": "de260cc1bca62940",
+      "source": "Connect the services you use, then ask Ditto to work across them. The full catalog is available in Code Mode without filling every conversation with tool schemas."
+    },
+    "Connected accounts are identified automatically. Add another whenever you need one; labels are optional.": {
+      "hash": "1b45c626f2211684",
+      "source": "Connected accounts are identified automatically. Add another whenever you need one; labels are optional."
+    },
+    "Connection added": {
+      "hash": "6a3767f87d80c9ca",
+      "source": "Connection added"
+    },
+    "Connection name": {
+      "hash": "686d4d5d8ecd1a79",
+      "source": "Connection name"
+    },
+    "Connection revoked": {
+      "hash": "8f92cdf70a099473",
+      "source": "Connection revoked"
+    },
+    "Connection status": {
+      "hash": "c5612baad29591b5",
+      "source": "Connection status"
+    },
+    "Connection updated": {
+      "hash": "ff0eceab5fd627ca",
+      "source": "Connection updated"
+    },
+    "Control every connected app action by risk.": {
+      "hash": "dba21f219fafc4ad",
+      "source": "Control every connected app action by risk."
+    },
+    "Control what this agent can access.": {
+      "hash": "d96602ce2a3d24ab",
+      "source": "Control what this agent can access."
+    },
+    "Conversation": {
+      "hash": "ccca181757536587",
+      "source": "Conversation"
+    },
+    "Copy snippet": {
+      "hash": "968d0a9d24a6a69f",
+      "source": "Copy snippet"
+    },
+    "Could not get a download link": {
+      "hash": "5d1af45b2754dcea",
+      "source": "Could not get a download link"
+    },
+    "Could not load this trace.": {
+      "hash": "3ac0e3bdb55f986f",
+      "source": "Could not load this trace."
+    },
+    "Couldn't disconnect {{name}}.": {
+      "hash": "fd5a1c47abb30250",
+      "source": "Couldn't disconnect {{name}}."
+    },
+    "Couldn't disconnect your old Google Workspace connections": {
+      "hash": "8177bff92efb414e",
+      "source": "Couldn't disconnect your old Google Workspace connections"
+    },
+    "Couldn't load MCP requests": {
+      "hash": "19c989af9f6fcee8",
+      "source": "Couldn't load MCP requests"
+    },
+    "Couldn't save that account label.": {
+      "hash": "fe4c7aa5c3eb2617",
+      "source": "Couldn't save that account label."
+    },
+    "Couldn't start a new thread.": {
+      "hash": "84abe4bd8e97373b",
+      "source": "Couldn't start a new thread."
+    },
+    "Couldn't start the {{name}} connection.": {
+      "hash": "a63913e0c884e244",
+      "source": "Couldn't start the {{name}} connection."
+    },
+    "Create an account": {
+      "hash": "86033f75a4c0876a",
+      "source": "Create an account"
+    },
+    "Current and future connections": {
+      "hash": "0a96b20827424068",
+      "source": "Current and future connections"
+    },
+    "cursor laptop": {
+      "hash": "e75b11bcbb0904fb",
+      "source": "cursor laptop"
+    },
+    "Default model": {
+      "hash": "3840d9d29421c46c",
+      "source": "Default model"
+    },
+    "Delete \"{{slug}}\"? Its keys stop working and clients using it as their model will start getting errors. Recorded memories and traces are kept.": {
+      "hash": "3e6ed21f0e93a030",
+      "source": "Delete \"{{slug}}\"? Its keys stop working and clients using it as their model will start getting errors. Recorded memories and traces are kept."
+    },
+    "Delete endpoint": {
+      "hash": "6772d678942a3f79",
+      "source": "Delete endpoint"
+    },
+    "Delete endpoint {{slug}}": {
+      "hash": "76537156463625ba",
+      "source": "Delete endpoint {{slug}}"
+    },
+    "Destructive": {
+      "hash": "c3e58a73609d1094",
+      "source": "Destructive"
+    },
+    "Disconnect {{account}}": {
+      "hash": "a73a9e480f404884",
+      "source": "Disconnect {{account}}"
+    },
+    "Disconnect {{account}} from {{name}}?": {
+      "hash": "3fe4a89b894bb06b",
+      "source": "Disconnect {{account}} from {{name}}?"
+    },
+    "Disconnect old connection": {
+      "hash": "e29177991e684d0a",
+      "source": "Disconnect old connection"
+    },
+    "Disconnect old connections": {
+      "hash": "3c3549dd38a09b4c",
+      "source": "Disconnect old connections"
+    },
+    "Disconnect your old Google Workspace connection?": {
+      "hash": "0ee5a43cd2b0255d",
+      "source": "Disconnect your old Google Workspace connection?"
+    },
+    "Disconnect your old Google Workspace connections?": {
+      "hash": "7bd79f19e9193a49",
+      "source": "Disconnect your old Google Workspace connections?"
+    },
+    "Disconnected {{disconnected}} of {{total}} old Google Workspace connections. Try again for the remaining accounts.": {
+      "hash": "bc42d9a7c51a67b7",
+      "source": "Disconnected {{disconnected}} of {{total}} old Google Workspace connections. Try again for the remaining accounts."
+    },
+    "Ditto credits · lowest-cost provider": {
+      "hash": "9ebddb11dde5e0a6",
+      "source": "Ditto credits · lowest-cost provider"
+    },
+    "Ditto runs these on the server during a request: memory search, web search, link reading, settings, Google, and your connected MCP servers. Your client never sees them as tool calls.": {
+      "hash": "74e6d41e03c6a1ae",
+      "source": "Ditto runs these on the server during a request: memory search, web search, link reading, settings, Google, and your connected MCP servers. Your client never sees them as tool calls."
+    },
+    "Ditto uses short-lived access tokens and can renew them during this period. You can rename, move or revoke this connection any time from Settings → Agents.": {
+      "hash": "df9b792f5b800c36",
+      "source": "Ditto uses short-lived access tokens and can renew them during this period. You can rename, move or revoke this connection any time from Settings → Agents."
+    },
+    "Ditto will no longer be able to use this account. You can reconnect it at any time.": {
+      "hash": "b8d430b471a6add1",
+      "source": "Ditto will no longer be able to use this account. You can reconnect it at any time."
+    },
+    "Download trace": {
+      "hash": "ae949a3a9c3f99c5",
+      "source": "Download trace"
+    },
+    "e.g. Claude Desktop": {
+      "hash": "bbc3c604ed993975",
+      "source": "e.g. Claude Desktop"
+    },
+    "Each burst of activity becomes its own thread inside this agent.": {
+      "hash": "e4583d62534e4fb4",
+      "source": "Each burst of activity becomes its own thread inside this agent."
+    },
+    "Each tool call and result": {
+      "hash": "02236636b19bb1ff",
+      "source": "Each tool call and result"
+    },
+    "Easy integrations": {
+      "hash": "1d0d6fda561d5dc1",
+      "source": "Easy integrations"
+    },
+    "Edit {{name}}": {
+      "hash": "49618c23ec95c0d0",
+      "source": "Edit {{name}}"
+    },
+    "Edit label": {
+      "hash": "6756cc16dcfbe296",
+      "source": "Edit label"
+    },
+    "enabled": {
+      "hash": "fb9cf75606b4070d",
+      "source": "enabled"
+    },
+    "Encode a skill or persona this endpoint always carries…": {
+      "hash": "d0b753260da49184",
+      "source": "Encode a skill or persona this endpoint always carries…"
+    },
+    "Endpoint {{slug}} created": {
+      "hash": "5ccb74622d54c3fd",
+      "source": "Endpoint {{slug}} created"
+    },
+    "Endpoint {{slug}} deleted": {
+      "hash": "54b9cc311d3f1b51",
+      "source": "Endpoint {{slug}} deleted"
+    },
+    "Endpoint updated": {
+      "hash": "44914ac9a9fded71",
+      "source": "Endpoint updated"
+    },
+    "Endpoints": {
+      "hash": "fce7fec2a58c8b49",
+      "source": "Endpoints"
+    },
+    "Every model id your harness sent, with what Ditto ran. Map any of them to a different model, e.g. route the Haiku classifier calls to a cheaper model.": {
+      "hash": "98715e5663078b64",
+      "source": "Every model id your harness sent, with what Ditto ran. Map any of them to a different model, e.g. route the Haiku classifier calls to a cheaper model."
+    },
+    "Expired": {
+      "hash": "424a2551d356754c",
+      "source": "Expired"
+    },
+    "Expired — nothing was changed": {
+      "hash": "05d91ebb479a6253",
+      "source": "Expired — nothing was changed"
+    },
+    "Expires in": {
+      "hash": "de9967524f056889",
+      "source": "Expires in"
+    },
+    "Failed to create connection": {
+      "hash": "3ea2836b0854c402",
+      "source": "Failed to create connection"
+    },
+    "Failed to create endpoint": {
+      "hash": "1d6fa19ae3f059ec",
+      "source": "Failed to create endpoint"
+    },
+    "Failed to create key": {
+      "hash": "ac0faf623b6b6e81",
+      "source": "Failed to create key"
+    },
+    "Failed to create thread": {
+      "hash": "78a7c2f648bc60ff",
+      "source": "Failed to create thread"
+    },
+    "Failed to delete endpoint": {
+      "hash": "db7ebf84b8804f5d",
+      "source": "Failed to delete endpoint"
+    },
+    "Failed to load endpoints": {
+      "hash": "2547009b8c1ed853",
+      "source": "Failed to load endpoints"
+    },
+    "Failed to revoke connection": {
+      "hash": "62767ed8d65d20a1",
+      "source": "Failed to revoke connection"
+    },
+    "Failed to update connection": {
+      "hash": "8eeaae532a9b694e",
+      "source": "Failed to update connection"
+    },
+    "Failed to update endpoint": {
+      "hash": "3112caf03469349c",
+      "source": "Failed to update endpoint"
+    },
+    "Featured": {
+      "hash": "c533cafab69e4033",
+      "source": "Featured"
+    },
+    "File or folder": {
+      "hash": "bd9ccdf4a8e85d5a",
+      "source": "File or folder"
+    },
+    "Final answer only": {
+      "hash": "39bbc2af2c48dcea",
+      "source": "Final answer only"
+    },
+    "Find a tool": {
+      "hash": "582ef44bedb9d074",
+      "source": "Find a tool"
+    },
+    "Find a tool…": {
+      "hash": "ad02046d85e80ad0",
+      "source": "Find a tool…"
+    },
+    "Find an app or action": {
+      "hash": "bd055c5cf931d9cd",
+      "source": "Find an app or action"
+    },
+    "Find an app or action…": {
+      "hash": "04b169f1a8a1e02f",
+      "source": "Find an app or action…"
+    },
+    "First-party Ditto apps": {
+      "hash": "0d131405f1a36201",
+      "source": "First-party Ditto apps"
+    },
+    "Full: arguments and results": {
+      "hash": "2bd2c1d3c1b14d6b",
+      "source": "Full: arguments and results"
+    },
+    "GitHub": {
+      "hash": "f911e414cf6bdfc5",
+      "source": "GitHub"
+    },
+    "Hide account email": {
+      "hash": "860926d4d4e03ab7",
+      "source": "Hide account email"
+    },
+    "Hide activity ({0})": {
+      "hash": "61a9ff345443a35d",
+      "source": "Hide activity ({0})"
+    },
+    "How a request model that is not an alias or a provider slug (Claude Code sends its own ids) is resolved. Per-model mappings below always win.": {
+      "hash": "8e71b3cbec469c6d",
+      "source": "How a request model that is not an alias or a provider slug (Claude Code sends its own ids) is resolved. Per-model mappings below always win."
+    },
+    "Idle time after which the next tool call starts a new thread. The finished thread is named automatically.": {
+      "hash": "3937da288340a110",
+      "source": "Idle time after which the next tool call starts a new thread. The finished thread is named automatically."
+    },
+    "Imported memory": {
+      "hash": "c32f546959515b54",
+      "source": "Imported memory"
+    },
+    "Includes future connections": {
+      "hash": "c14c4d0e43ab80e3",
+      "source": "Includes future connections"
+    },
+    "Individual tools": {
+      "hash": "99d1d1910a730853",
+      "source": "Individual tools"
+    },
+    "Inference endpoints": {
+      "hash": "ddf25c2d9671bc02",
+      "source": "Inference endpoints"
+    },
+    "It won't affect the Google app account you just connected.": {
+      "hash": "4ce6f451f978b5d3",
+      "source": "It won't affect the Google app account you just connected."
+    },
+    "Keep a fixed allowlist": {
+      "hash": "4c1da0295dc1a96a",
+      "source": "Keep a fixed allowlist"
+    },
+    "Keep both": {
+      "hash": "93672212b4c25a89",
+      "source": "Keep both"
+    },
+    "Label for {0} account": {
+      "hash": "b4f35c63f14cdf95",
+      "source": "Label for {0} account"
+    },
+    "Last used": {
+      "hash": "830ec7f812f9d862",
+      "source": "Last used"
+    },
+    "Let it run these without asking each time": {
+      "hash": "1ec67228d8f68f98",
+      "source": "Let it run these without asking each time"
+    },
+    "lifetime": {
+      "hash": "6f6a6d94fb43a926",
+      "source": "lifetime"
+    },
+    "Limit resets": {
+      "hash": "45350b491f0686cb",
+      "source": "Limit resets"
+    },
+    "Limited access": {
+      "hash": "8d5940a394424053",
+      "source": "Limited access"
+    },
+    "Loading app catalog…": {
+      "hash": "b226ea102415820f",
+      "source": "Loading app catalog…"
+    },
+    "Loading endpoints…": {
+      "hash": "07ade09fb0560eef",
+      "source": "Loading endpoints…"
+    },
+    "Loading MCP requests…": {
+      "hash": "6e38a88729b8979e",
+      "source": "Loading MCP requests…"
+    },
+    "Loading more files and connected sources…": {
+      "hash": "337c848ebb4e6b45",
+      "source": "Loading more files and connected sources…"
+    },
+    "Loading sessions…": {
+      "hash": "c4141f554a0c3146",
+      "source": "Loading sessions…"
+    },
+    "Loading system prompt…": {
+      "hash": "03fe954f177c311e",
+      "source": "Loading system prompt…"
+    },
+    "Loading tools…": {
+      "hash": "ff20973001c13ece",
+      "source": "Loading tools…"
+    },
+    "Main thread": {
+      "hash": "096ea9b3665fb503",
+      "source": "Main thread"
+    },
+    "Manage": {
+      "hash": "5a23444828db654a",
+      "source": "Manage"
+    },
+    "Manage {0} accounts": {
+      "hash": "7010f1fcab09a3f3",
+      "source": "Manage {0} accounts"
+    },
+    "Manage API keys": {
+      "hash": "6b7c804d2cf73d9c",
+      "source": "Manage API keys"
+    },
+    "Manage the Google account used by Ditto's legacy Workspace tools.": {
+      "hash": "1fd2f08ea85a4847",
+      "source": "Manage the Google account used by Ditto's legacy Workspace tools."
+    },
+    "Max server tool rounds": {
+      "hash": "5ff6bec43059f897",
+      "source": "Max server tool rounds"
+    },
+    "MCP connection access": {
+      "hash": "da6aa83cccf0e6b6",
+      "source": "MCP connection access"
+    },
+    "MCP connection access removed": {
+      "hash": "3228fb20f5e17e10",
+      "source": "MCP connection access removed"
+    },
+    "MCP connection approved": {
+      "hash": "c2278765876a852f",
+      "source": "MCP connection approved"
+    },
+    "MCP connections": {
+      "hash": "f0a06c9b34e95ec6",
+      "source": "MCP connections"
+    },
+    "MCP servers": {
+      "hash": "22a7559f09bf8f82",
+      "source": "MCP servers"
+    },
+    "memory {0}": {
+      "hash": "1d6af2a7cde128b2",
+      "source": "memory {0}"
+    },
+    "Memory depth": {
+      "hash": "f79f62ed1243149b",
+      "source": "Memory depth"
+    },
+    "Model aliases": {
+      "hash": "149117d9db833273",
+      "source": "Model aliases"
+    },
+    "Models seen on this endpoint": {
+      "hash": "a9e18627bb825731",
+      "source": "Models seen on this endpoint"
+    },
+    "My own provider keys": {
+      "hash": "1df3e3951ad6f632",
+      "source": "My own provider keys"
+    },
+    "Needs you": {
+      "hash": "74b6abdf59690fdf",
+      "source": "Needs you"
+    },
+    "Never expires": {
+      "hash": "6a9894204cc74ce5",
+      "source": "Never expires"
+    },
+    "New agent name": {
+      "hash": "6b985e0b22691023",
+      "source": "New agent name"
+    },
+    "New agent…": {
+      "hash": "75d8a193614e136f",
+      "source": "New agent…"
+    },
+    "New endpoint": {
+      "hash": "b44e18123081a5a3",
+      "source": "New endpoint"
+    },
+    "New key": {
+      "hash": "eda5496b306f05bc",
+      "source": "New key"
+    },
+    "New thread": {
+      "hash": "73d023a30e4e7b50",
+      "source": "New thread"
+    },
+    "New thread in {{agent}}": {
+      "hash": "aac85c68064a83a7",
+      "source": "New thread in {{agent}}"
+    },
+    "New thread in {0}": {
+      "hash": "f0a3c366c7a950e0",
+      "source": "New thread in {0}"
+    },
+    "No apps match these filters.": {
+      "hash": "14ff2ec36463b0a0",
+      "source": "No apps match these filters."
+    },
+    "No connections yet. Create an MCP API key or authorize an MCP client to see it here.": {
+      "hash": "ef86d863d6d90ea1",
+      "source": "No connections yet. Create an MCP API key or authorize an MCP client to see it here."
+    },
+    "No endpoints yet. Click New endpoint: it starts on GPT Luna with memory on, then create a key and copy a snippet.": {
+      "hash": "f1fce8ac48f3d663",
+      "source": "No endpoints yet. Click New endpoint: it starts on GPT Luna with memory on, then create a key and copy a snippet."
+    },
+    "No keys yet. Keys are unlimited; create one per client.": {
+      "hash": "d66272f4d1e7e33a",
+      "source": "No keys yet. Keys are unlimited; create one per client."
+    },
+    "No matching apps or actions": {
+      "hash": "db33134b030f7863",
+      "source": "No matching apps or actions"
+    },
+    "No matching files or connected sources": {
+      "hash": "e34c66959c585d36",
+      "source": "No matching files or connected sources"
+    },
+    "No matching tools": {
+      "hash": "de99247050b22af0",
+      "source": "No matching tools"
+    },
+    "No MCP connection requests.": {
+      "hash": "e5c7f9a7eb18e762",
+      "source": "No MCP connection requests."
+    },
+    "No raw traces for this session. Turn on trace recording to keep them.": {
+      "hash": "748067db8ed88e77",
+      "source": "No raw traces for this session. Turn on trace recording to keep them."
+    },
+    "No requests yet.": {
+      "hash": "ea923f45a415c408",
+      "source": "No requests yet."
+    },
+    "No result": {
+      "hash": "c6008b5b55ecb54f",
+      "source": "No result"
+    },
+    "No result recorded": {
+      "hash": "cfa7823cb480eff0",
+      "source": "No result recorded"
+    },
+    "No sessions yet.": {
+      "hash": "0e25da739ad62e68",
+      "source": "No sessions yet."
+    },
+    "no spending limit": {
+      "hash": "2fa9e3aba549a240",
+      "source": "no spending limit"
+    },
+    "No spending limit": {
+      "hash": "4d67d94740c43459",
+      "source": "No spending limit"
+    },
+    "OAuth": {
+      "hash": "27f8943c6eba9818",
+      "source": "OAuth"
+    },
+    "Old Google Workspace connections disconnected": {
+      "hash": "30b334f2a01d8da9",
+      "source": "Old Google Workspace connections disconnected"
+    },
+    "On": {
+      "hash": "130011756125313c",
+      "source": "On"
+    },
+    "Open memory: {{title}}": {
+      "hash": "da1099c5a5ea2884",
+      "source": "Open memory: {{title}}"
+    },
+    "Open thread": {
+      "hash": "a901aa25b833cf33",
+      "source": "Open thread"
+    },
+    "Opening…": {
+      "hash": "c926c2c50e65d5a5",
+      "source": "Opening…"
+    },
+    "Optional label, e.g. Work": {
+      "hash": "62f6c0f9edcc7dd0",
+      "source": "Optional label, e.g. Work"
+    },
+    "or sign up with": {
+      "hash": "8dab7eb671a23999",
+      "source": "or sign up with"
+    },
+    "Pass through (claude-… → anthropic/…)": {
+      "hash": "0b0dd49a8705a4aa",
+      "source": "Pass through (claude-… → anthropic/…)"
+    },
+    "Past conversation": {
+      "hash": "be152904a306c1d2",
+      "source": "Past conversation"
+    },
+    "Personal connections stay off until a company admin allows them.": {
+      "hash": "382237728bfe9464",
+      "source": "Personal connections stay off until a company admin allows them."
+    },
+    "Personal Google, GitHub, app, and MCP connections are unavailable here until a company admin allows them.": {
+      "hash": "bf8ea0e98b390947",
+      "source": "Personal Google, GitHub, app, and MCP connections are unavailable here until a company admin allows them."
+    },
+    "Provider routing": {
+      "hash": "886d1fc9abafa8f0",
+      "source": "Provider routing"
+    },
+    "Ready to use": {
+      "hash": "996f87b386e1a749",
+      "source": "Ready to use"
+    },
+    "Recall memories": {
+      "hash": "b5fd774ef1a24d39",
+      "source": "Recall memories"
+    },
+    "Recall memories for {{slug}}": {
+      "hash": "cb164e0fd557176b",
+      "source": "Recall memories for {{slug}}"
+    },
+    "Record memories": {
+      "hash": "fce8babc37be7dfe",
+      "source": "Record memories"
+    },
+    "Record raw traces": {
+      "hash": "42a0ea25d7eda0d1",
+      "source": "Record raw traces"
+    },
+    "Record sessions for {{slug}}": {
+      "hash": "f75333899add2411",
+      "source": "Record sessions for {{slug}}"
+    },
+    "Record traces for {{slug}}": {
+      "hash": "836941b999fda950",
+      "source": "Record traces for {{slug}}"
+    },
+    "Rejected — nothing was changed": {
+      "hash": "5d15f839f718d315",
+      "source": "Rejected — nothing was changed"
+    },
+    "Remove access": {
+      "hash": "bb349bfe675073cc",
+      "source": "Remove access"
+    },
+    "Remove alias {{alias}}": {
+      "hash": "4c92765fc542b0f3",
+      "source": "Remove alias {{alias}}"
+    },
+    "Request access": {
+      "hash": "b06f1662da4a1336",
+      "source": "Request access"
+    },
+    "Request again": {
+      "hash": "23a3baf6231a9b5a",
+      "source": "Request again"
+    },
+    "Requesting…": {
+      "hash": "1db9285ae3d0c338",
+      "source": "Requesting…"
+    },
+    "resets daily": {
+      "hash": "d8c351adad615728",
+      "source": "resets daily"
+    },
+    "resets monthly": {
+      "hash": "3e14bfb2c3e5b321",
+      "source": "resets monthly"
+    },
+    "resets weekly": {
+      "hash": "6f9585f783990e06",
+      "source": "resets weekly"
+    },
+    "resets yearly": {
+      "hash": "c33dbd7f1d05f975",
+      "source": "resets yearly"
+    },
+    "Results for": {
+      "hash": "f6387643338c4f7d",
+      "source": "Results for"
+    },
+    "Reveal account email": {
+      "hash": "ca584a8f9679fd80",
+      "source": "Reveal account email"
+    },
+    "Review exact arguments": {
+      "hash": "ff54950b50d2f9ff",
+      "source": "Review exact arguments"
+    },
+    "Review this action before Ditto runs it in": {
+      "hash": "5b6549684b39f59c",
+      "source": "Review this action before Ditto runs it in"
+    },
+    "Revoke \"{{name}}\"? Any client using it loses access immediately.": {
+      "hash": "42d3251de51a9a5a",
+      "source": "Revoke \"{{name}}\"? Any client using it loses access immediately."
+    },
+    "Revoke \"{{name}}\"? Any client using it loses access immediately. Its threads stay in the agent.": {
+      "hash": "bf4db6e65c998d2d",
+      "source": "Revoke \"{{name}}\"? Any client using it loses access immediately. Its threads stay in the agent."
+    },
+    "Revoke {{name}}": {
+      "hash": "f716fc028c6fd929",
+      "source": "Revoke {{name}}"
+    },
+    "Revoke connection": {
+      "hash": "473c85193bdf211e",
+      "source": "Revoke connection"
+    },
+    "Run timeline": {
+      "hash": "87c059b1fd800819",
+      "source": "Run timeline"
+    },
+    "Running…": {
+      "hash": "46c541363b0253b1",
+      "source": "Running…"
+    },
+    "Save attachments": {
+      "hash": "f2a6a68c3657df4d",
+      "source": "Save attachments"
+    },
+    "Save attachments for {{slug}}": {
+      "hash": "734059a97a632106",
+      "source": "Save attachments for {{slug}}"
+    },
+    "Save endpoint": {
+      "hash": "052607ab043a4dc5",
+      "source": "Save endpoint"
+    },
+    "Save label": {
+      "hash": "f724b6de5acb2c6e",
+      "source": "Save label"
+    },
+    "Search apps": {
+      "hash": "a10a36fa109818be",
+      "source": "Search apps"
+    },
+    "Search connected sources": {
+      "hash": "ee6ab2d5d11e8777",
+      "source": "Search connected sources"
+    },
+    "Search files, apps, and repositories": {
+      "hash": "93f7c50581bfb006",
+      "source": "Search files, apps, and repositories"
+    },
+    "Search thousands of apps…": {
+      "hash": "af1345d614388610",
+      "source": "Search thousands of apps…"
+    },
+    "Search tools and connections…": {
+      "hash": "45e6b8f3475d147a",
+      "source": "Search tools and connections…"
+    },
+    "Select all": {
+      "hash": "1fc9a387654d410f",
+      "source": "Select all"
+    },
+    "selected": {
+      "hash": "d7cbbb688b2e506c",
+      "source": "selected"
+    },
+    "Send to Main Agent instead": {
+      "hash": "f3a5fd1b1cff3ac5",
+      "source": "Send to Main Agent instead"
+    },
+    "Server-side tools": {
+      "hash": "f32590d68e341075",
+      "source": "Server-side tools"
+    },
+    "Session ends after": {
+      "hash": "b399c17de02b6782",
+      "source": "Session ends after"
+    },
+    "Sessions are always listed. Turn on trace recording to also keep every request as a JSON object in your storage, grouped by session.": {
+      "hash": "2622977502abc4cb",
+      "source": "Sessions are always listed. Turn on trace recording to also keep every request as a JSON object in your storage, grouped by session."
+    },
+    "Show activity ({0})": {
+      "hash": "195a4380895a2ee5",
+      "source": "Show activity ({0})"
+    },
+    "Sign in again to review this action.": {
+      "hash": "3b391de96fd1bf0f",
+      "source": "Sign in again to review this action."
+    },
+    "Sign in first. You can add an optional label afterward.": {
+      "hash": "fe924db70e5da086",
+      "source": "Sign in first. You can add an optional label afterward."
+    },
+    "Sign in instead": {
+      "hash": "65da838eacef8495",
+      "source": "Sign in instead"
+    },
+    "Sign up with email": {
+      "hash": "0b82b8e08958ff7f",
+      "source": "Sign up with email"
+    },
+    "Some agent context could not be saved": {
+      "hash": "da015ef1827ca11b",
+      "source": "Some agent context could not be saved"
+    },
+    "Some files could not be loaded.": {
+      "hash": "db47fa4eb5196b81",
+      "source": "Some files could not be loaded."
+    },
+    "Sort apps": {
+      "hash": "6dfe7969708d8474",
+      "source": "Sort apps"
+    },
+    "Spending limit (credits, 0 = unlimited)": {
+      "hash": "a62e0fcecf3c6a27",
+      "source": "Spending limit (credits, 0 = unlimited)"
+    },
+    "Switch off a source, or open it for finer control.": {
+      "hash": "c12d57e52c489f5d",
+      "source": "Switch off a source, or open it for finer control."
+    },
+    "System prompt": {
+      "hash": "561257c019e5e351",
+      "source": "System prompt"
+    },
+    "Target": {
+      "hash": "978354db0c00fc78",
+      "source": "Target"
+    },
+    "The action will run only if you tap Approve.": {
+      "hash": "e48d5163e1bdace8",
+      "source": "The action will run only if you tap Approve."
+    },
+    "The approved action could not be completed.": {
+      "hash": "eea7088c48e0163f",
+      "source": "The approved action could not be completed."
+    },
+    "The Ditto CLI mints its own temporary keys. The other snippets use a placeholder because keys are only shown once; create a new key to get a copy-paste-ready snippet.": {
+      "hash": "e5f5d2f933ec7ed9",
+      "source": "The Ditto CLI mints its own temporary keys. The other snippets use a placeholder because keys are only shown once; create a new key to get a copy-paste-ready snippet."
+    },
+    "The tool reported a failure without details.": {
+      "hash": "1996459fa1f5002c",
+      "source": "The tool reported a failure without details."
+    },
+    "These runs are paused and will not continue until you approve or reject them.": {
+      "hash": "4045dd8adbd1dbe0",
+      "source": "These runs are paused and will not continue until you approve or reject them."
+    },
+    "This provider supports up to {0} connected accounts per app.": {
+      "hash": "04df67157973db2a",
+      "source": "This provider supports up to {0} connected accounts per app."
+    },
+    "This request carried no system prompt.": {
+      "hash": "16493eafa563a6bf",
+      "source": "This request carried no system prompt."
+    },
+    "This runs on a schedule, and its steps need your approval, so each run will pause until you review it in Settings → Workflows.": {
+      "hash": "42f609a216fdf09c",
+      "source": "This runs on a schedule, and its steps need your approval, so each run will pause until you review it in Settings → Workflows."
+    },
+    "This will disconnect all {n} legacy Google Workspace accounts.": {
+      "hash": "9c71f400c7c30491",
+      "source": "This will disconnect all {n} legacy Google Workspace accounts."
+    },
+    "This will disconnect your legacy Google Workspace account.": {
+      "hash": "b5676b4968b3fa36",
+      "source": "This will disconnect your legacy Google Workspace account."
+    },
+    "tokens": {
+      "hash": "c51e455b41df6c01",
+      "source": "tokens"
+    },
+    "Tool access": {
+      "hash": "af24830760baf7cb",
+      "source": "Tool access"
+    },
+    "Tool sources": {
+      "hash": "c4b27b013496d9c7",
+      "source": "Tool sources"
+    },
+    "Tool streaming": {
+      "hash": "d667e2c682a6e688",
+      "source": "Tool streaming"
+    },
+    "tools": {
+      "hash": "f9d35d43770d3909",
+      "source": "tools"
+    },
+    "Tools are not available in this space.": {
+      "hash": "f9ef0ef1561b2d4c",
+      "source": "Tools are not available in this space."
+    },
+    "Tools could not be loaded. Try again.": {
+      "hash": "1754f18f4b22d595",
+      "source": "Tools could not be loaded. Try again."
+    },
+    "Traces": {
+      "hash": "998741a58ed2b411",
+      "source": "Traces"
+    },
+    "Try a broader search to discover related actions.": {
+      "hash": "6a3f39060cae211d",
+      "source": "Try a broader search to discover related actions."
+    },
+    "Try a different search, status, or category.": {
+      "hash": "fae27e050a6f73f0",
+      "source": "Try a different search, status, or category."
+    },
+    "Turn on at least one source, or use All tools.": {
+      "hash": "39bb97c959ae2788",
+      "source": "Turn on at least one source, or use All tools."
+    },
+    "turns": {
+      "hash": "6976a029d065bf7d",
+      "source": "turns"
+    },
+    "Uncheck to approve each one by hand. A scheduled workflow will then pause and wait for you every run.": {
+      "hash": "4f097357fee955ca",
+      "source": "Uncheck to approve each one by hand. A scheduled workflow will then pause and wait for you every run."
+    },
+    "Unknown model ids": {
+      "hash": "fe7016659a2dd526",
+      "source": "Unknown model ids"
+    },
+    "Untitled agent": {
+      "hash": "422c4855feb56ae2",
+      "source": "Untitled agent"
+    },
+    "Use the default model": {
+      "hash": "73725b57fdc024c3",
+      "source": "Use the default model"
+    },
+    "Used when a request sends no model, the endpoint slug, or an unknown id. Requests may also pass any OpenRouter, gm/, chutes/ or engy/ model directly.": {
+      "hash": "bc71620f58be6981",
+      "source": "Used when a request sends no model, the endpoint slug, or an unknown id. Requests may also pass any OpenRouter, gm/, chutes/ or engy/ model directly."
+    },
+    "View reference": {
+      "hash": "017cff1b19cf0e92",
+      "source": "View reference"
+    },
+    "Waiting for an owner or admin": {
+      "hash": "fc3d825abc429288",
+      "source": "Waiting for an owner or admin"
+    },
+    "We couldn't load the app catalog.": {
+      "hash": "d6e7621c880c1cbc",
+      "source": "We couldn't load the app catalog."
+    },
+    "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": {
+      "hash": "da3343749fd67a53",
+      "source": "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models."
+    },
+    "Write": {
+      "hash": "3f00927a719345ed",
+      "source": "Write"
+    },
+    "Writes into": {
+      "hash": "383592b813c0d527",
+      "source": "Writes into"
+    },
+    "Writes into agent": {
+      "hash": "a9c0a13ea94b1899",
+      "source": "Writes into agent"
+    },
+    "Your approved MCP connections are available here. Request access below for another connection.": {
+      "hash": "5c01ebb7bd93d7e4",
+      "source": "Your approved MCP connections are available here. Request access below for another connection."
+    },
+    "Your Ditto account is an OpenAI- and Anthropic-compatible endpoint. Point Cursor, Claude Code, Cline, or any SDK at it with an endpoint key: Ditto injects your memories, runs the endpoint's server-side tools, and records each session. Endpoints are what you customize; keys are unlimited per endpoint.": {
+      "hash": "d2cf5245042fc8d2",
+      "source": "Your Ditto account is an OpenAI- and Anthropic-compatible endpoint. Point Cursor, Claude Code, Cline, or any SDK at it with an endpoint key: Ditto injects your memories, runs the endpoint's server-side tools, and records each session. Endpoints are what you customize; keys are unlimited per endpoint."
+    },
+    "Your Google app is now connected through Apps. To avoid duplicate tools and account confusion, we recommend removing the old connection.": {
+      "hash": "6f5317accdc359d0",
+      "source": "Your Google app is now connected through Apps. To avoid duplicate tools and account confusion, we recommend removing the old connection."
+    },
+    "Your new key is filled in below. Launch Claude Code or Codex through the Ditto CLI, or point Cline, Cursor, or your AI SDK at the Ditto gateway. One base URL. No rewrites.": {
+      "hash": "20849037840a8177",
+      "source": "Your new key is filled in below. Launch Claude Code or Codex through the Ditto CLI, or point Cline, Cursor, or your AI SDK at the Ditto gateway. One base URL. No rewrites."
+    },
+    "Your plan's endpoint slots are used. Upgrade to Hero for unlimited endpoints, or add keys to an existing endpoint.": {
+      "hash": "e28fd802c907cfe5",
+      "source": "Your plan's endpoint slots are used. Upgrade to Hero for unlimited endpoints, or add keys to an existing endpoint."
+    },
+    "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved.": {
+      "hash": "7610a8aa9d7731f1",
+      "source": "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+    },
+    "{0} is launching in your terminal. You can close this page.": {
+      "hash": "d0cdb6e6d999c892",
+      "source": "{0} is launching in your terminal. You can close this page."
+    },
+    "An endpoint is the Ditto agent your coding session runs through: it carries memory, tools and a spend limit.": {
+      "hash": "6c044fb73f8686da",
+      "source": "An endpoint is the Ditto agent your coding session runs through: it carries memory, tools and a spend limit."
+    },
+    "Authorize": {
+      "hash": "b6741b4ccf6d675a",
+      "source": "Authorize"
+    },
+    "Confirm the code from {0} and pick the endpoint {1} should run on.": {
+      "hash": "4975bce4bf34c666",
+      "source": "Confirm the code from {0} and pick the endpoint {1} should run on."
+    },
+    "Confirm the code from {0} to sign the CLI in to Ditto.": {
+      "hash": "10be055c6cd62127",
+      "source": "Confirm the code from {0} to sign the CLI in to Ditto."
+    },
+    "Confirm the code from your terminal and pick the endpoint {0} should run on.": {
+      "hash": "96a50dc4bb88e9b4",
+      "source": "Confirm the code from your terminal and pick the endpoint {0} should run on."
+    },
+    "Confirm the code shown in your terminal to sign the CLI in to Ditto.": {
+      "hash": "13557863e7cb9f89",
+      "source": "Confirm the code shown in your terminal to sign the CLI in to Ditto."
+    },
+    "Connect {0}": {
+      "hash": "b276c19c96386fb1",
+      "source": "Connect {0}"
+    },
+    "Connect Claude Code": {
+      "hash": "dad252a1ef19c315",
+      "source": "Connect Claude Code"
+    },
+    "Connect Codex": {
+      "hash": "dcec95b21584480e",
+      "source": "Connect Codex"
+    },
+    "Create an account to connect {0} to Ditto, then finish in your terminal.": {
+      "hash": "816e373aa40aed21",
+      "source": "Create an account to connect {0} to Ditto, then finish in your terminal."
+    },
+    "Endpoints now active": {
+      "hash": "acbcdcc595b7b4a2",
+      "source": "Endpoints now active"
+    },
+    "Future launches skip the picker and use this endpoint.": {
+      "hash": "108b21281e32ff3b",
+      "source": "Future launches skip the picker and use this endpoint."
+    },
+    "Inference endpoint": {
+      "hash": "ced77ef4ef9c52ee",
+      "source": "Inference endpoint"
+    },
+    "No endpoints yet. Create one now; it starts on GPT Luna with memory on and you can tune it later in Settings.": {
+      "hash": "64ca632ebc556bfe",
+      "source": "No endpoints yet. Create one now; it starts on GPT Luna with memory on and you can tune it later in Settings."
+    },
+    "Sign in the Ditto CLI": {
+      "hash": "0587276ce403c473",
+      "source": "Sign in the Ditto CLI"
+    },
+    "Sign in to connect {0} to Ditto, then finish in your terminal.": {
+      "hash": "e79a45269ba0e1b3",
+      "source": "Sign in to connect {0} to Ditto, then finish in your terminal."
+    },
+    "The Ditto CLI is signed in. Head back to your terminal; you can close this page.": {
+      "hash": "12b69a977adc6742",
+      "source": "The Ditto CLI is signed in. Head back to your terminal; you can close this page."
+    },
+    "This code expires in {0} min": {
+      "hash": "6b83cfd7c8edf394",
+      "source": "This code expires in {0} min"
+    },
+    "This code was already used or has expired. Run the command again for a fresh one.": {
+      "hash": "fb1f32abc0cad16d",
+      "source": "This code was already used or has expired. Run the command again for a fresh one."
+    },
+    "This endpoint was created by an agent and stays inactive until your plan includes it.": {
+      "hash": "d0012b793be840dc",
+      "source": "This endpoint was created by an agent and stays inactive until your plan includes it."
+    },
+    "Upgrade to {0} ({1})": {
+      "hash": "124597ec35d62514",
+      "source": "Upgrade to {0} ({1})"
+    },
+    "Upgrade to {0} ({1}) to activate": {
+      "hash": "5e58e10c79e2ce1b",
+      "source": "Upgrade to {0} ({1}) to activate"
+    },
+    "Upgrade to {0} to activate": {
+      "hash": "b260a717bfc18518",
+      "source": "Upgrade to {0} to activate"
+    },
+    "Use as the CLI default": {
+      "hash": "3ee90e76fe75a7b6",
+      "source": "Use as the CLI default"
+    },
+    "Waiting for {0}": {
+      "hash": "758c485c3d2c41e5",
+      "source": "Waiting for {0}"
+    },
+    "Your agent created {0} inference endpoint(s). They stay inactive until your plan includes {1}.": {
+      "hash": "a5019c76e9029ec0",
+      "source": "Your agent created {0} inference endpoint(s). They stay inactive until your plan includes {1}."
+    },
+    "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or add keys to an existing endpoint.": {
+      "hash": "a37105f34a2e7c9b",
+      "source": "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or add keys to an existing endpoint."
+    },
+    "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one.": {
+      "hash": "4f739ae7a5a779c6",
+      "source": "Your plan's endpoint slots are used. Upgrade to {0} for unlimited endpoints, or pick an existing one."
+    },
+    "Connecting as": {
+      "hash": "3fa56a023cae129d",
+      "source": "Connecting as"
+    },
+    "Switch account": {
+      "hash": "fedce010cffcb86e",
+      "source": "Switch account"
+    },
+    "(optional)": {
+      "hash": "0059798b7f7023e4",
+      "source": "(optional)"
+    },
+    "Activity on this endpoint": {
+      "hash": "2510f1aa0fce5a37",
+      "source": "Activity on this endpoint"
+    },
+    "Any host that speaks the OpenAI chat-completions API, including another Ditto endpoint.": {
+      "hash": "0ef72de5b9ed95fd",
+      "source": "Any host that speaks the OpenAI chat-completions API, including another Ditto endpoint."
+    },
+    "Balance: {0} tokens": {
+      "hash": "1b2ce9ccaec4c31d",
+      "source": "Balance: {0} tokens"
+    },
+    "Balanced · price and speed": {
+      "hash": "8e9f6a3b415acc24",
+      "source": "Balanced · price and speed"
+    },
+    "Calls": {
+      "hash": "b73a5e2ca6458665",
+      "source": "Calls"
+    },
+    "Cheap · lowest price first": {
+      "hash": "cf2587faebaafb44",
+      "source": "Cheap · lowest price first"
+    },
+    "Connection": {
+      "hash": "639a40e82b9a96f0",
+      "source": "Connection"
+    },
+    "Enter a whole number of tokens": {
+      "hash": "c444f39a39f95030",
+      "source": "Enter a whole number of tokens"
+    },
+    "Every model id your harness sent in the last 30 days, with what Ditto ran and how each request was shaped: a chat turn, a tool round, an aside (a short housekeeping prompt the harness sends under a smaller model such as titles or classifiers), structured output, or a probe. Map a model id, or pin an archetype to a model below.": {
+      "hash": "2cf876376dc7f90b",
+      "source": "Every model id your harness sent in the last 30 days, with what Ditto ran and how each request was shaped: a chat turn, a tool round, an aside (a short housekeeping prompt the harness sends under a smaller model such as titles or classifiers), structured output, or a probe. Map a model id, or pin an archetype to a model below."
+    },
+    "Fast · fastest observed first": {
+      "hash": "f4702275cafdb79d",
+      "source": "Fast · fastest observed first"
+    },
+    "Fill in {{fields}} first": {
+      "hash": "cdc75d4eaa4f61a6",
+      "source": "Fill in {{fields}} first"
+    },
+    "housekeeping prompts under a smaller model": {
+      "hash": "4888e8756e7184a9",
+      "source": "housekeeping prompts under a smaller model"
+    },
+    "JSON / forced-tool answers": {
+      "hash": "647d116b13f06ca2",
+      "source": "JSON / forced-tool answers"
+    },
+    "Key shared with {{name}}": {
+      "hash": "03913f6844862e53",
+      "source": "Key shared with {{name}}"
+    },
+    "keys: {0} · edit: {1}": {
+      "hash": "d8e644c4702ae8b5",
+      "source": "keys: {0} · edit: {1}"
+    },
+    "List price (tokens)": {
+      "hash": "7474cbb9c559e3a8",
+      "source": "List price (tokens)"
+    },
+    "Manage in the developer console": {
+      "hash": "8d07a3ba77a7f2b3",
+      "source": "Manage in the developer console"
+    },
+    "Managers spend without an allowance.": {
+      "hash": "49f5603ce2a6aa51",
+      "source": "Managers spend without an allowance."
+    },
+    "Moved {{tokens}} tokens to {{name}}": {
+      "hash": "d977e3273eedc837",
+      "source": "Moved {{tokens}} tokens to {{name}}"
+    },
+    "My keys first, Ditto credits as fallback": {
+      "hash": "e8c11504b86980f4",
+      "source": "My keys first, Ditto credits as fallback"
+    },
+    "No inference usage recorded for this organization yet.": {
+      "hash": "3e8e0186b3d052fc",
+      "source": "No inference usage recorded for this organization yet."
+    },
+    "Organization": {
+      "hash": "d764d42592fc9687",
+      "source": "Organization"
+    },
+    "Organization endpoints spend the organization's balance through member allowances. Ditto lists usage on shared keys for accounting but does not bill it.": {
+      "hash": "4f36df13b2d44279",
+      "source": "Organization endpoints spend the organization's balance through member allowances. Ditto lists usage on shared keys for accounting but does not bill it."
+    },
+    "Organizations": {
+      "hash": "2730183d6b776b40",
+      "source": "Organizations"
+    },
+    "Provider preference": {
+      "hash": "9b4e77a9c3379734",
+      "source": "Provider preference"
+    },
+    "quota and connectivity checks": {
+      "hash": "9e751836919499b1",
+      "source": "quota and connectivity checks"
+    },
+    "Ranks the providers that can serve a model using Ditto's live statistics (time to first token, throughput, error rate, price). Requests can override it with the X-Ditto-Routing header.": {
+      "hash": "ba7ce87a34d4ebc9",
+      "source": "Ranks the providers that can serve a model using Ditto's live statistics (time to first token, throughput, error rate, price). Requests can override it with the X-Ditto-Routing header."
+    },
+    "requested model": {
+      "hash": "399f041f34ab9047",
+      "source": "requested model"
+    },
+    "Route by request archetype": {
+      "hash": "06cd844e33efda73",
+      "source": "Route by request archetype"
+    },
+    "Share failed": {
+      "hash": "609fbf097c29767a",
+      "source": "Share failed"
+    },
+    "Share with {{name}} withdrawn": {
+      "hash": "b646bb44eddc9690",
+      "source": "Share with {{name}} withdrawn"
+    },
+    "Share with {0}": {
+      "hash": "acb1fef08573a30f",
+      "source": "Share with {0}"
+    },
+    "Shared with {0}": {
+      "hash": "9240022ec0ac597a",
+      "source": "Shared with {0}"
+    },
+    "Sharing gives an organization's endpoints a copy of this key. You can withdraw it at any time; the org never sees the key itself.": {
+      "hash": "c459b81b1062260e",
+      "source": "Sharing gives an organization's endpoints a copy of this key. You can withdraw it at any time; the org never sees the key itself."
+    },
+    "This endpoint belongs to an organization; owners and admins manage it in the developer console.": {
+      "hash": "8690fe16203ded6c",
+      "source": "This endpoint belongs to an organization; owners and admins manage it in the developer console."
+    },
+    "Tokens to move from your balance": {
+      "hash": "62e92b3c39899504",
+      "source": "Tokens to move from your balance"
+    },
+    "Tokens to transfer to {{name}}": {
+      "hash": "fc2adee8134c2c5b",
+      "source": "Tokens to transfer to {{name}}"
+    },
+    "tool results the harness feeds back": {
+      "hash": "234099e4482e0dc6",
+      "source": "tool results the harness feeds back"
+    },
+    "Transfer credits to org": {
+      "hash": "da0257b92f7b1a3f",
+      "source": "Transfer credits to org"
+    },
+    "Transfer failed": {
+      "hash": "efa06c28c406307e",
+      "source": "Transfer failed"
+    },
+    "Unshare failed": {
+      "hash": "d75a375a50e5bac1",
+      "source": "Unshare failed"
+    },
+    "Withdraw": {
+      "hash": "164546a9c5481480",
+      "source": "Withdraw"
+    },
+    "Withdraw share with {{name}}": {
+      "hash": "ae2ff1e04269b64e",
+      "source": "Withdraw share with {{name}}"
+    },
+    "You have no allowance on this organization yet.": {
+      "hash": "a48bce8cf04401d8",
+      "source": "You have no allowance on this organization yet."
+    },
+    "Your allowance: {0} of {1} tokens left this {2}": {
+      "hash": "8e0ee15ffc6ab8c4",
+      "source": "Your allowance: {0} of {1} tokens left this {2}"
+    },
+    "Your allowance: unlimited ({0})": {
+      "hash": "4a5b9daab1cd0f8f",
+      "source": "Your allowance: unlimited ({0})"
+    },
+    "Your keys · not billed by Ditto": {
+      "hash": "7a5f4f3ccf227c98",
+      "source": "Your keys · not billed by Ditto"
+    },
+    "your turns": {
+      "hash": "5a81ab87efe3fc68",
+      "source": "your turns"
+    },
+    "{{n}} artifacts": {
+      "hash": "716a6273dacdfedd",
+      "source": "{{n}} artifacts"
+    },
+    "{{n}} endpoints": {
+      "hash": "e104997d50eb61b8",
+      "source": "{{n}} endpoints"
+    },
+    "{{n}} jobs": {
+      "hash": "da55b858c002add6",
+      "source": "{{n}} jobs"
+    },
+    "{{n}} keys": {
+      "hash": "ceaf71dd5e283a67",
+      "source": "{{n}} keys"
+    },
+    "{{n}} memories": {
+      "hash": "85502a2bae9b45dc",
+      "source": "{{n}} memories"
+    },
+    "{{n}} threads": {
+      "hash": "f789683f9af47fd0",
+      "source": "{{n}} threads"
+    },
+    "{{name}} is now your agent": {
+      "hash": "5d74be2c1a258afb",
+      "source": "{{name}} is now your agent"
+    },
+    "Accept agent transfer": {
+      "hash": "76221cd7fdb05797",
+      "source": "Accept agent transfer"
+    },
+    "Accepting…": {
+      "hash": "a168fd64e986568e",
+      "source": "Accepting…"
+    },
+    "Agent actions": {
+      "hash": "a21eef047f65f596",
+      "source": "Agent actions"
+    },
+    "Agent moved": {
+      "hash": "ced538e626b4319a",
+      "source": "Agent moved"
+    },
+    "Agent moved: {{detail}}": {
+      "hash": "f893ef503aa046af",
+      "source": "Agent moved: {{detail}}"
+    },
+    "Agent transfers for you": {
+      "hash": "b15ea373c6db6101",
+      "source": "Agent transfers for you"
+    },
+    "Agents merged": {
+      "hash": "e2ab9ac149aba0f8",
+      "source": "Agents merged"
+    },
+    "Agents merged: {{detail}}": {
+      "hash": "92aef52f94000e22",
+      "source": "Agents merged: {{detail}}"
+    },
+    "Aggressive · results over 800 chars": {
+      "hash": "0b6c669b34f2b127",
+      "source": "Aggressive · results over 800 chars"
+    },
+    "Balanced · results over 2k chars": {
+      "hash": "f7bf53569c03346d",
+      "source": "Balanced · results over 2k chars"
+    },
+    "Better reasoning, precision, and visual understanding": {
+      "hash": "9d2364df43249ca5",
+      "source": "Better reasoning, precision, and visual understanding"
+    },
+    "Both agents are inference endpoints: the {0} endpoint keeps working and absorbs the {1} endpoint's keys (they keep working), sessions, traces, model sightings, tools, aliases and routes. The {2} endpoint is deleted.": {
+      "hash": "965aedab03e3065d",
+      "source": "Both agents are inference endpoints: the {0} endpoint keeps working and absorbs the {1} endpoint's keys (they keep working), sessions, traces, model sightings, tools, aliases and routes. The {2} endpoint is deleted."
+    },
+    "Both models have the same audio rate. Smart uses more tokens for text and reasoning.": {
+      "hash": "ac2dcf10560dc24a",
+      "source": "Both models have the same audio rate. Smart uses more tokens for text and reasoning."
+    },
+    "Cancel transfer": {
+      "hash": "f48e8dc778dc625b",
+      "source": "Cancel transfer"
+    },
+    "Cancelling…": {
+      "hash": "91b104db05da1b2d",
+      "source": "Cancelling…"
+    },
+    "Choose how Ditto sounds and responds in Live mode.": {
+      "hash": "2df1c626aac7d855",
+      "source": "Choose how Ditto sounds and responds in Live mode."
+    },
+    "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes.": {
+      "hash": "4ff8f9f4be18b005",
+      "source": "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes."
+    },
+    "Compress tool descriptions": {
+      "hash": "c7616cd55a147f76",
+      "source": "Compress tool descriptions"
+    },
+    "Compress tool descriptions for {{slug}}": {
+      "hash": "6841f00c5a91543f",
+      "source": "Compress tool descriptions for {{slug}}"
+    },
+    "Context compaction": {
+      "hash": "3820cab0b2463a99",
+      "source": "Context compaction"
+    },
+    "Couldn't check for incoming agent transfers.": {
+      "hash": "a6644abb19f1f155",
+      "source": "Couldn't check for incoming agent transfers."
+    },
+    "Couldn't save live model preference": {
+      "hash": "5dd4c8eb1686b4b8",
+      "source": "Couldn't save live model preference"
+    },
+    "Decline agent transfer": {
+      "hash": "e2ff4ba12dd5a30e",
+      "source": "Decline agent transfer"
+    },
+    "Earlier tool results compacted: {0}": {
+      "hash": "a696bf668e3e4e08",
+      "source": "Earlier tool results compacted: {0}"
+    },
+    "expires {0}": {
+      "hash": "13b6c057c8a9d29e",
+      "source": "expires {0}"
+    },
+    "Expires {0}": {
+      "hash": "e0813d6584682aba",
+      "source": "Expires {0}"
+    },
+    "Failed to merge agents": {
+      "hash": "3bedb424fa520466",
+      "source": "Failed to merge agents"
+    },
+    "Failed to move agent": {
+      "hash": "095075dd0aac7d6e",
+      "source": "Failed to move agent"
+    },
+    "Fast": {
+      "hash": "6c582b62e0e5aa05",
+      "source": "Fast"
+    },
+    "Its threads, memories, sessions and connections move with it. Endpoint and MCP keys keep working and become managed from the destination Ditto; the agent loses access to this Ditto.": {
+      "hash": "47113fa3cc844375",
+      "source": "Its threads, memories, sessions and connections move with it. Endpoint and MCP keys keep working and become managed from the destination Ditto; the agent loses access to this Ditto."
+    },
+    "Light · results over 6k chars": {
+      "hash": "d8c7bb3e738a14fb",
+      "source": "Light · results over 6k chars"
+    },
+    "Live mode model": {
+      "hash": "ad5b97a6e148cb0f",
+      "source": "Live mode model"
+    },
+    "Loading your Dittos…": {
+      "hash": "26b2df85df75f389",
+      "source": "Loading your Dittos…"
+    },
+    "Merge {0} into another agent": {
+      "hash": "758442850cb8e991",
+      "source": "Merge {0} into another agent"
+    },
+    "Merge agents": {
+      "hash": "f9443b68b51432d4",
+      "source": "Merge agents"
+    },
+    "Merge into": {
+      "hash": "6e699598661a8932",
+      "source": "Merge into"
+    },
+    "Merge into another agent…": {
+      "hash": "2aa43c5df510dfd1",
+      "source": "Merge into another agent…"
+    },
+    "Move {0} to another Ditto": {
+      "hash": "918cc5d251f345cc",
+      "source": "Move {0} to another Ditto"
+    },
+    "Move agent": {
+      "hash": "a5adaad16a8a6f47",
+      "source": "Move agent"
+    },
+    "Move to another Ditto…": {
+      "hash": "781574edbb862053",
+      "source": "Move to another Ditto…"
+    },
+    "Moving…": {
+      "hash": "d6b618622216993e",
+      "source": "Moving…"
+    },
+    "Once a turn is over, its large tool results are replaced by a short head-and-tail digest on every later request of the session. Lower cost per round on long sessions; the model can re-run a tool if it needs the full output again.": {
+      "hash": "3a0300bd5699a923",
+      "source": "Once a turn is over, its large tool results are replaced by a short head-and-tail digest on every later request of the session. Lower cost per round on long sessions; the model can re-run a tool if it needs the full output again."
+    },
+    "Owner: another account": {
+      "hash": "86b930ba05bc2df2",
+      "source": "Owner: another account"
+    },
+    "Owner: company member": {
+      "hash": "1f2bcc0d40648641",
+      "source": "Owner: company member"
+    },
+    "Quick, natural conversation with proactive audio": {
+      "hash": "cfb36b258ad14266",
+      "source": "Quick, natural conversation with proactive audio"
+    },
+    "Read aloud voice": {
+      "hash": "f732a1c9f6c72c9b",
+      "source": "Read aloud voice"
+    },
+    "Recipient": {
+      "hash": "51fac985e95345d9",
+      "source": "Recipient"
+    },
+    "Search by @handle": {
+      "hash": "50cc1162c2e187c8",
+      "source": "Search by @handle"
+    },
+    "Searched Facebook": {
+      "hash": "7d1e629aaa9ac9af",
+      "source": "Searched Facebook"
+    },
+    "Searched Instagram": {
+      "hash": "3c5e2564e00ebf59",
+      "source": "Searched Instagram"
+    },
+    "Searched TikTok": {
+      "hash": "515729011ccbbb8f",
+      "source": "Searched TikTok"
+    },
+    "Searched X": {
+      "hash": "d3015aa6eadf3385",
+      "source": "Searched X"
+    },
+    "Searching Facebook...": {
+      "hash": "dccae6724a045441",
+      "source": "Searching Facebook..."
+    },
+    "Searching Instagram...": {
+      "hash": "99c8df3645d12648",
+      "source": "Searching Instagram..."
+    },
+    "Searching TikTok...": {
+      "hash": "7de3dbaaf499288b",
+      "source": "Searching TikTok..."
+    },
+    "Searching X...": {
+      "hash": "b236ffdbad5b1af0",
+      "source": "Searching X..."
+    },
+    "Send one request through this endpoint first": {
+      "hash": "8e8f4076c6d2ba81",
+      "source": "Send one request through this endpoint first"
+    },
+    "Send transfer": {
+      "hash": "9002b7d6d4d224d0",
+      "source": "Send transfer"
+    },
+    "Shared with me": {
+      "hash": "0fd8abc26061bac7",
+      "source": "Shared with me"
+    },
+    "Smart": {
+      "hash": "9e6ad6db21dbc4cc",
+      "source": "Smart"
+    },
+    "Subscribed": {
+      "hash": "25c4797cdc7f6c54",
+      "source": "Subscribed"
+    },
+    "Switch to the Ditto this endpoint records into to manage it": {
+      "hash": "f1f58715ee2a10e3",
+      "source": "Switch to the Ditto this endpoint records into to manage it"
+    },
+    "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main memory. Its endpoint and MCP keys keep working and become yours to manage.": {
+      "hash": "f0c7fcfbe55bdccc",
+      "source": "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main memory. Its endpoint and MCP keys keep working and become yours to manage."
+    },
+    "The Ditto this endpoint records into follows its agent: use the agent menu's \"Move to another Ditto\" to change it.": {
+      "hash": "8388b05bc49fe4c5",
+      "source": "The Ditto this endpoint records into follows its agent: use the agent menu's \"Move to another Ditto\" to change it."
+    },
+    "the recipient": {
+      "hash": "a476a1a547010fa1",
+      "source": "the recipient"
+    },
+    "The recipient approves the transfer in their own Ditto; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their Main memory and you lose access to it.": {
+      "hash": "5f3a5c8838e787ed",
+      "source": "The recipient approves the transfer in their own Ditto; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their Main memory and you lose access to it."
+    },
+    "There is no other agent in this Ditto to merge into.": {
+      "hash": "4d95a0dbe5bef3cb",
+      "source": "There is no other agent in this Ditto to merge into."
+    },
+    "There is no other Ditto you can write to. Create one or ask for Editor access first.": {
+      "hash": "50f3d1298b10101b",
+      "source": "There is no other Ditto you can write to. Create one or ask for Editor access first."
+    },
+    "Threads, sessions, connections, artifacts and jobs join {0}. Agent settings and tool allowlists are combined.": {
+      "hash": "941da256e2f110ea",
+      "source": "Threads, sessions, connections, artifacts and jobs join {0}. Agent settings and tool allowlists are combined."
+    },
+    "Transfer {0} to another account": {
+      "hash": "7a1984cea6c667a0",
+      "source": "Transfer {0} to another account"
+    },
+    "Transfer to another account…": {
+      "hash": "a204bea3d1566fac",
+      "source": "Transfer to another account…"
+    },
+    "Waiting for @{0} to accept": {
+      "hash": "3a3fb587ad030bfd",
+      "source": "Waiting for @{0} to accept"
+    },
+    "Your choice applies when you start the next call.": {
+      "hash": "059aa93717cc25e2",
+      "source": "Your choice applies when you start the next call."
+    },
+    "Your Dittos": {
+      "hash": "216b9d3174098a37",
+      "source": "Your Dittos"
+    },
+    "Your other accounts": {
+      "hash": "540ff39c65c4d2c4",
+      "source": "Your other accounts"
+    },
+    "—": {
+      "hash": "bda050585a00f0f6",
+      "source": "—"
+    },
+    "— roughly {0} more turns of headroom": {
+      "hash": "a1d211834afdcdcf",
+      "source": "— roughly {0} more turns of headroom"
+    },
+    "· measured on your own turns (~{0}k tokens each)": {
+      "hash": "27fff75d098674a8",
+      "source": "· measured on your own turns (~{0}k tokens each)"
+    },
+    "{{count}} turns": {
+      "hash": "4eecf7a454d1224e",
+      "source": "{{count}} turns"
+    },
+    "{{count}} turns folded.": {
+      "hash": "9c6598edb6fa93d9",
+      "source": "{{count}} turns folded."
+    },
+    "{{harness}} could not run that here.": {
+      "hash": "6d23ecb7eace70bd",
+      "source": "{{harness}} could not run that here."
+    },
+    "{{harness}} is asking": {
+      "hash": "7f34abd24b7164fa",
+      "source": "{{harness}} is asking"
+    },
+    "{{harness}} is waiting for you": {
+      "hash": "128287e69cbc9f8a",
+      "source": "{{harness}} is waiting for you"
+    },
+    "{{host}} is offline.": {
+      "hash": "aa0b836319eb6d7a",
+      "source": "{{host}} is offline."
+    },
+    "{{n}} d ago": {
+      "hash": "4b5e1086ed973985",
+      "source": "{{n}} d ago"
+    },
+    "{{n}} h ago": {
+      "hash": "9b0a9f7a4e28ba33",
+      "source": "{{n}} h ago"
+    },
+    "{{n}} min ago": {
+      "hash": "f536241bdc901440",
+      "source": "{{n}} min ago"
+    },
+    "{0} of {1} attachments": {
+      "hash": "b014f98c7f27a256",
+      "source": "{0} of {1} attachments"
+    },
+    "{0} open · {1} drafts · {2} resolved": {
+      "hash": "23ffa1a6d94ef814",
+      "source": "{0} open · {1} drafts · {2} resolved"
+    },
+    "{0} requests · {1}k tokens removed or repriced": {
+      "hash": "1ac539f27ad82137",
+      "source": "{0} requests · {1}k tokens removed or repriced"
+    },
+    "/{{name}} needs the TUI; this session is headless": {
+      "hash": "dc2d19c3eeeb90bc",
+      "source": "/{{name}} needs the TUI; this session is headless"
+    },
+    "A final summary will be saved to this chat.": {
+      "hash": "f9ab1660579af530",
+      "source": "A final summary will be saved to this chat."
+    },
+    "Add a password so you can sign in with your email address as well as your existing provider.": {
+      "hash": "464fff361e6caaa2",
+      "source": "Add a password so you can sign in with your email address as well as your existing provider."
+    },
+    "Add an email address to this account first. A password needs one to sign in with.": {
+      "hash": "4af05d48ea4bae33",
+      "source": "Add an email address to this account first. A password needs one to sign in with."
+    },
+    "Add more detail or ask for an update…": {
+      "hash": "3f0c03be1a750788",
+      "source": "Add more detail or ask for an update…"
+    },
+    "added by you": {
+      "hash": "d61d856028f6371e",
+      "source": "added by you"
+    },
+    "Allow popups for this site so we can confirm it's you.": {
+      "hash": "7904478901ff19c2",
+      "source": "Allow popups for this site so we can confirm it's you."
+    },
+    "Answer": {
+      "hash": "b2a3aa602762a782",
+      "source": "Answer"
+    },
+    "Any S3-compatible endpoint works: AWS S3, Cloudflare R2, MinIO, Backblaze S3. Region defaults to {{region}}.": {
+      "hash": "bdea81ff2a26ad58",
+      "source": "Any S3-compatible endpoint works: AWS S3, Cloudflare R2, MinIO, Backblaze S3. Region defaults to {{region}}."
+    },
+    "Apps using your credits": {
+      "hash": "eb8cea3039d03cce",
+      "source": "Apps using your credits"
+    },
+    "Asked you {{count}} questions": {
+      "hash": "918aa3d3e20bbfa3",
+      "source": "Asked you {{count}} questions"
+    },
+    "Asked you a question": {
+      "hash": "60079c1edd5c946a",
+      "source": "Asked you a question"
+    },
+    "Asking you a question...": {
+      "hash": "3c5eab3d56dede2f",
+      "source": "Asking you a question..."
+    },
+    "At least 6 characters": {
+      "hash": "85347d171d7df470",
+      "source": "At least 6 characters"
+    },
+    "Attach a file": {
+      "hash": "21298c62c8e5e476",
+      "source": "Attach a file"
+    },
+    "Attachment": {
+      "hash": "040d2b3689dd1d4c",
+      "source": "Attachment"
+    },
+    "Attachments": {
+      "hash": "634de114775082f0",
+      "source": "Attachments"
+    },
+    "Attachments — switch off anything you don't want to share": {
+      "hash": "a554253edaff1075",
+      "source": "Attachments — switch off anything you don't want to share"
+    },
+    "Attachments failed to upload": {
+      "hash": "e3b2f1e89cb94e85",
+      "source": "Attachments failed to upload"
+    },
+    "behind": {
+      "hash": "b1b886ce5f5750a0",
+      "source": "behind"
+    },
+    "Being triaged": {
+      "hash": "4dd8644920e40944",
+      "source": "Being triaged"
+    },
+    "Browser": {
+      "hash": "d31de1a5c5c8ba2a",
+      "source": "Browser"
+    },
+    "Bucket removed from teleport mirrors": {
+      "hash": "004d1af5ada98722",
+      "source": "Bucket removed from teleport mirrors"
+    },
+    "Bucket will mirror your teleport capsules": {
+      "hash": "e7b511eef4a9f4ad",
+      "source": "Bucket will mirror your teleport capsules"
+    },
+    "by {0}": {
+      "hash": "0c7cdc3702542530",
+      "source": "by {0}"
+    },
+    "Capsule deleted": {
+      "hash": "fd82820508950517",
+      "source": "Capsule deleted"
+    },
+    "Capsule updated": {
+      "hash": "9b4906095e614c7c",
+      "source": "Capsule updated"
+    },
+    "Change email": {
+      "hash": "ff2ec2618b91b367",
+      "source": "Change email"
+    },
+    "Change password": {
+      "hash": "3f9c991f63a9a376",
+      "source": "Change password"
+    },
+    "Changing your password signs you out of other devices and browser sessions.": {
+      "hash": "9584d1c84032f36e",
+      "source": "Changing your password signs you out of other devices and browser sessions."
+    },
+    "chats": {
+      "hash": "e3c260f121aa8382",
+      "source": "chats"
+    },
+    "Check your inbox to verify your email address.": {
+      "hash": "d4c86355839ea6f5",
+      "source": "Check your inbox to verify your email address."
+    },
+    "Checking mirrors…": {
+      "hash": "dfb8ba7977cf0cc3",
+      "source": "Checking mirrors…"
+    },
+    "Choice": {
+      "hash": "efa0389ac6fce142",
+      "source": "Choice"
+    },
+    "Closed": {
+      "hash": "c21ead0614e7e1b7",
+      "source": "Closed"
+    },
+    "Closed without changes": {
+      "hash": "65ef79f58d033b6f",
+      "source": "Closed without changes"
+    },
+    "Cloud session starting": {
+      "hash": "b77ed8531688653c",
+      "source": "Cloud session starting"
+    },
+    "Commands": {
+      "hash": "b269dc4e81a528a4",
+      "source": "Commands"
+    },
+    "Compacted {{count}} turns into a summary.": {
+      "hash": "ebebc06b62185967",
+      "source": "Compacted {{count}} turns into a summary."
+    },
+    "Compaction {{n}}": {
+      "hash": "3de251d532bb7f22",
+      "source": "Compaction {{n}}"
+    },
+    "Compaction {{n}} of {{total}}": {
+      "hash": "d916d1936e6be5e4",
+      "source": "Compaction {{n}} of {{total}}"
+    },
+    "Compaction didn't finish this time. Ditto will try again later.": {
+      "hash": "b7f80ccf36b5222b",
+      "source": "Compaction didn't finish this time. Ditto will try again later."
+    },
+    "Compactions": {
+      "hash": "d424220c199e6843",
+      "source": "Compactions"
+    },
+    "Confirm it's you": {
+      "hash": "6176eec272e87e7f",
+      "source": "Confirm it's you"
+    },
+    "Confirm new password": {
+      "hash": "bf000421aeb39493",
+      "source": "Confirm new password"
+    },
+    "Confirm who you are (your Ditto account id)": {
+      "hash": "e76f96778291892a",
+      "source": "Confirm who you are (your Ditto account id)"
+    },
+    "Confirmation link sent. Check your new inbox.": {
+      "hash": "a3774cb6278c6b1b",
+      "source": "Confirmation link sent. Check your new inbox."
+    },
+    "Confirming with your sign-in provider isn't available on this build.": {
+      "hash": "3628d807fdc36509",
+      "source": "Confirming with your sign-in provider isn't available on this build."
+    },
+    "Connection expired": {
+      "hash": "76bbaf59527e1f84",
+      "source": "Connection expired"
+    },
+    "Conservative · lossless cleanup": {
+      "hash": "67030ea35e547d22",
+      "source": "Conservative · lossless cleanup"
+    },
+    "Constraints to respect": {
+      "hash": "6affdd4c3405c709",
+      "source": "Constraints to respect"
+    },
+    "context-window summaries the harness asks for": {
+      "hash": "e400d16919810caf",
+      "source": "context-window summaries the harness asks for"
+    },
+    "Continue in the cloud": {
+      "hash": "b4cb84ba158d1e9d",
+      "source": "Continue in the cloud"
+    },
+    "Continue where the local session left off.": {
+      "hash": "117f4ee94ad74d55",
+      "source": "Continue where the local session left off."
+    },
+    "Continue with {0}": {
+      "hash": "73f8ab4002058ec4",
+      "source": "Continue with {0}"
+    },
+    "Continuing in the cloud": {
+      "hash": "cd22e871602cdf98",
+      "source": "Continuing in the cloud"
+    },
+    "Controlling {{host}}": {
+      "hash": "99225c8eeb10b7d9",
+      "source": "Controlling {{host}}"
+    },
+    "Controlling Ditto Code": {
+      "hash": "4e5ae73d893e680b",
+      "source": "Controlling Ditto Code"
+    },
+    "Conversation above is summarized": {
+      "hash": "8eda26350421ed3a",
+      "source": "Conversation above is summarized"
+    },
+    "Conversation summary": {
+      "hash": "cdec06e052f82ffe",
+      "source": "Conversation summary"
+    },
+    "Conversation with the Ditto team": {
+      "hash": "e0d73c72966a9a4b",
+      "source": "Conversation with the Ditto team"
+    },
+    "copied, verifying": {
+      "hash": "f79b54b155d8ab7c",
+      "source": "copied, verifying"
+    },
+    "Copy commands": {
+      "hash": "e614ef1572da969a",
+      "source": "Copy commands"
+    },
+    "copying": {
+      "hash": "20a184a438e20d13",
+      "source": "copying"
+    },
+    "Could not answer": {
+      "hash": "8e85aa53bfd40d40",
+      "source": "Could not answer"
+    },
+    "Could not interrupt": {
+      "hash": "3ca66a39620b20e5",
+      "source": "Could not interrupt"
+    },
+    "Could not load app spending.": {
+      "hash": "7d604d166b9ba73b",
+      "source": "Could not load app spending."
+    },
+    "Could not load capsules.": {
+      "hash": "a9a0b02537710fa8",
+      "source": "Could not load capsules."
+    },
+    "Could not load devices.": {
+      "hash": "596453e193648e07",
+      "source": "Could not load devices."
+    },
+    "Could not load this file.": {
+      "hash": "238d6a2ecf7269ff",
+      "source": "Could not load this file."
+    },
+    "Could not name this file. Try again or rename it manually.": {
+      "hash": "3831e2d7bcb23f2a",
+      "source": "Could not name this file. Try again or rename it manually."
+    },
+    "Could not refresh endpoints. Showing the last result.": {
+      "hash": "744be5823114c4b1",
+      "source": "Could not refresh endpoints. Showing the last result."
+    },
+    "Could not send turn": {
+      "hash": "644da96c4d747c05",
+      "source": "Could not send turn"
+    },
+    "Could not start the cloud session": {
+      "hash": "35e7a0a10ecceb99",
+      "source": "Could not start the cloud session"
+    },
+    "Couldn't fold the working context; continuing with what fits.": {
+      "hash": "13c0d84499f4052c",
+      "source": "Couldn't fold the working context; continuing with what fits."
+    },
+    "Couldn't load receipts": {
+      "hash": "cb829c21bd7be786",
+      "source": "Couldn't load receipts"
+    },
+    "Couldn't load your feedback": {
+      "hash": "5c4c4b94c382b4f8",
+      "source": "Couldn't load your feedback"
+    },
+    "Covered": {
+      "hash": "da69bf500ed87251",
+      "source": "Covered"
+    },
+    "Covered by Ditto": {
+      "hash": "66b6ece19703fe74",
+      "source": "Covered by Ditto"
+    },
+    "Current objective": {
+      "hash": "154eb4ac3752f979",
+      "source": "Current objective"
+    },
+    "Current password": {
+      "hash": "72ed2bd767cef627",
+      "source": "Current password"
+    },
+    "daily limit": {
+      "hash": "a1c5fa565871fd16",
+      "source": "daily limit"
+    },
+    "Daily spending limit (USD)": {
+      "hash": "fdeb930eb8e60ac0",
+      "source": "Daily spending limit (USD)"
+    },
+    "Daily spending limits apply across all connections to the same app. Revoking a connection stops its access immediately.": {
+      "hash": "934068128dbcdbd5",
+      "source": "Daily spending limits apply across all connections to the same app. Revoking a connection stops its access immediately."
+    },
+    "Delete \"{{name}}\" from Ditto Cloud and every mirror? Local copies are not touched. This cannot be undone.": {
+      "hash": "d64281f92e7cb0e9",
+      "source": "Delete \"{{name}}\" from Ditto Cloud and every mirror? Local copies are not touched. This cannot be undone."
+    },
+    "Delete {{name}}": {
+      "hash": "b939ca9d78e65adc",
+      "source": "Delete {{name}}"
+    },
+    "Delete capsule": {
+      "hash": "791682f4fd38deaa",
+      "source": "Delete capsule"
+    },
+    "Delete memories": {
+      "hash": "630c66555f572429",
+      "source": "Delete memories"
+    },
+    "Devices": {
+      "hash": "4ba5121d4d1be174",
+      "source": "Devices"
+    },
+    "Ditto folded the earlier part of this conversation into this working summary so it can keep the recent turns in full.": {
+      "hash": "39a7c8f3fe56128f",
+      "source": "Ditto folded the earlier part of this conversation into this working summary so it can keep the recent turns in full."
+    },
+    "Ditto is compacting its working context to keep going…": {
+      "hash": "a088570e122c77a2",
+      "source": "Ditto is compacting its working context to keep going…"
+    },
+    "Ditto is compacting this conversation — folding {{count}} turns into a summary…": {
+      "hash": "8ae83e9539a6489c",
+      "source": "Ditto is compacting this conversation — folding {{count}} turns into a summary…"
+    },
+    "Ditto is compacting this conversation…": {
+      "hash": "f1e21ae254190ec1",
+      "source": "Ditto is compacting this conversation…"
+    },
+    "Ditto is listening quietly and taking notes.": {
+      "hash": "a06fe7a9e74a3c9f",
+      "source": "Ditto is listening quietly and taking notes."
+    },
+    "Ditto only (no app)": {
+      "hash": "f027b5bf45fce820",
+      "source": "Ditto only (no app)"
+    },
+    "Ditto optimizations saved {0} of {1} ({2}%) in the last {3} days": {
+      "hash": "c6fcbb98e8c2c820",
+      "source": "Ditto optimizations saved {0} of {1} ({2}%) in the last {3} days"
+    },
+    "Ditto Router makes your Ditto account an OpenAI- and Anthropic-compatible endpoint. Point Cursor, Claude Code, Cline, or any SDK at it with an endpoint key: Ditto injects your memories, runs the endpoint's server-side tools, and records each session. Endpoints are what you customize; keys are unlimited per endpoint.": {
+      "hash": "4cfdf9cfacace763",
+      "source": "Ditto Router makes your Ditto account an OpenAI- and Anthropic-compatible endpoint. Point Cursor, Claude Code, Cline, or any SDK at it with an endpoint key: Ditto injects your memories, runs the endpoint's server-side tools, and records each session. Endpoints are what you customize; keys are unlimited per endpoint."
+    },
+    "Ditto team": {
+      "hash": "4a4f2dd6d9c05d46",
+      "source": "Ditto team"
+    },
+    "Ditto-billed": {
+      "hash": "e48de1974f8f87c7",
+      "source": "Ditto-billed"
+    },
+    "Download": {
+      "hash": "d6eafe8235910042",
+      "source": "Download"
+    },
+    "draft": {
+      "hash": "7743ce348d9284d6",
+      "source": "draft"
+    },
+    "Draft — nothing has been sent to the Ditto team yet. Ask Ditto to change anything, or send it as is.": {
+      "hash": "8462d4f6dc8d9301",
+      "source": "Draft — nothing has been sent to the Ditto team yet. Ask Ditto to change anything, or send it as is."
+    },
+    "Drafts": {
+      "hash": "f592e6a4db3c6638",
+      "source": "Drafts"
+    },
+    "Earlier conversation compacted": {
+      "hash": "db8a52fafedd8528",
+      "source": "Earlier conversation compacted"
+    },
+    "Email me a reset link instead": {
+      "hash": "525dbb788eacecb4",
+      "source": "Email me a reset link instead"
+    },
+    "End meeting": {
+      "hash": "0d59fd0fca8dd887",
+      "source": "End meeting"
+    },
+    "Engineering is on it": {
+      "hash": "0f395516e43fe868",
+      "source": "Engineering is on it"
+    },
+    "Every account starts free with pay-as-you-go credits and includes memory, threads, and subjects. Bring your own provider keys under BYOK to unlock higher limits without a subscription. Prices in USD per month.": {
+      "hash": "eeb17fd32c41aa8c",
+      "source": "Every account starts free with pay-as-you-go credits and includes memory, threads, and subjects. Bring your own provider keys under BYOK to unlock higher limits without a subscription. Prices in USD per month."
+    },
+    "Every capsule lands in Ditto storage and Ditto's backup store. Buckets marked as teleport mirrors under Storage also receive a copy; the CLI's {0} flag narrows this per push.": {
+      "hash": "c66a1fd060d7642e",
+      "source": "Every capsule lands in Ditto storage and Ditto's backup store. Buckets marked as teleport mirrors under Storage also receive a copy; the CLI's {0} flag narrows this per push."
+    },
+    "Everything": {
+      "hash": "75304cf77db08b6e",
+      "source": "Everything"
+    },
+    "Everything you've sent the Ditto team, with its ticket number and where it stands. Ask Ditto in chat to file feedback, revise a draft, or check on a ticket (\"has the team looked at FB-3?\").": {
+      "hash": "1c71c8630a2ac613",
+      "source": "Everything you've sent the Ditto team, with its ticket number and where it stands. Ask Ditto in chat to file feedback, revise a draft, or check on a ticket (\"has the team looked at FB-3?\")."
+    },
+    "Failed to attach file": {
+      "hash": "65a17b2108483b62",
+      "source": "Failed to attach file"
+    },
+    "Failed to delete capsule": {
+      "hash": "b0bfaa6780042989",
+      "source": "Failed to delete capsule"
+    },
+    "Failed to discard draft": {
+      "hash": "dd40efa83e8d1155",
+      "source": "Failed to discard draft"
+    },
+    "Failed to download CSV": {
+      "hash": "5d95877aaa7b67cc",
+      "source": "Failed to download CSV"
+    },
+    "Failed to download file": {
+      "hash": "16fc9bff42ac4f8a",
+      "source": "Failed to download file"
+    },
+    "Failed to download Markdown": {
+      "hash": "88d22734cb2f9e23",
+      "source": "Failed to download Markdown"
+    },
+    "Failed to launch the cloud session": {
+      "hash": "e5e089f10089b654",
+      "source": "Failed to launch the cloud session"
+    },
+    "Failed to send follow-up": {
+      "hash": "57f4d0d63df3e65b",
+      "source": "Failed to send follow-up"
+    },
+    "Failed to start meeting mode": {
+      "hash": "bb5add1fb4d1517b",
+      "source": "Failed to start meeting mode"
+    },
+    "Failed to start verification": {
+      "hash": "08a77a1377f1d478",
+      "source": "Failed to start verification"
+    },
+    "Failed to update attachment": {
+      "hash": "2e022cb2caffdc36",
+      "source": "Failed to update attachment"
+    },
+    "Failed to update capsule": {
+      "hash": "a67d378d2f53ae28",
+      "source": "Failed to update capsule"
+    },
+    "File attached": {
+      "hash": "da033186bc5a05ad",
+      "source": "File attached"
+    },
+    "File renamed to {{name}}": {
+      "hash": "d8c414cea65d3ef7",
+      "source": "File renamed to {{name}}"
+    },
+    "Filter feedback": {
+      "hash": "284262b29acb426a",
+      "source": "Filter feedback"
+    },
+    "Filter receipts by app": {
+      "hash": "67fc5786403f496e",
+      "source": "Filter receipts by app"
+    },
+    "First message (optional)": {
+      "hash": "ee8e175e8f86b229",
+      "source": "First message (optional)"
+    },
+    "Folder of repos": {
+      "hash": "2e7f0af18fb99050",
+      "source": "Folder of repos"
+    },
+    "Follow-up message": {
+      "hash": "31595c4ce10f4b6e",
+      "source": "Follow-up message"
+    },
+    "Follow-up on {0}": {
+      "hash": "058a2f1712074406",
+      "source": "Follow-up on {0}"
+    },
+    "Follow-up sent to the Ditto team": {
+      "hash": "52f28099cfa4ffb7",
+      "source": "Follow-up sent to the Ditto team"
+    },
+    "For your security, sign in again with {0} to finish this change.": {
+      "hash": "fb9d2807fd8826eb",
+      "source": "For your security, sign in again with {0} to finish this change."
+    },
+    "from {0}": {
+      "hash": "b5a80585d202f05e",
+      "source": "from {0}"
+    },
+    "Generation {0} · {1} · {2} chunks": {
+      "hash": "4b962871d6fefda1",
+      "source": "Generation {0} · {1} · {2} chunks"
+    },
+    "Grouped · fold repetitive log lines with counts": {
+      "hash": "391e7fe53869c18b",
+      "source": "Grouped · fold repetitive log lines with counts"
+    },
+    "harness": {
+      "hash": "49f756463ad9dcfb",
+      "source": "harness"
+    },
+    "Harness": {
+      "hash": "e3b5b45953d79a15",
+      "source": "Harness"
+    },
+    "Hide the options offered": {
+      "hash": "939364c991d80a4a",
+      "source": "Hide the options offered"
+    },
+    "Hippius by default. Paste another S3-compatible endpoint to use your own bucket.": {
+      "hash": "9a4ecb07c3ff7add",
+      "source": "Hippius by default. Paste another S3-compatible endpoint to use your own bucket."
+    },
+    "How long recorded traces (and their stored payloads) are kept before a scheduled sweep deletes them. 0 keeps them permanently, which company-owned endpoints and the Legend plan may choose; a personal endpoint is capped at its plan's window, so a larger number is reduced to the maximum your plan allows when saved.": {
+      "hash": "5750bd654234aa3b",
+      "source": "How long recorded traces (and their stored payloads) are kept before a scheduled sweep deletes them. 0 keeps them permanently, which company-owned endpoints and the Legend plan may choose; a personal endpoint is capped at its plan's window, so a larger number is reduced to the maximum your plan allows when saved."
+    },
+    "In progress": {
+      "hash": "c1f88e9d6c4145cf",
+      "source": "In progress"
+    },
+    "Include this attachment": {
+      "hash": "9757c425f788b2eb",
+      "source": "Include this attachment"
+    },
+    "Interrupt": {
+      "hash": "b62523141249e0f2",
+      "source": "Interrupt"
+    },
+    "Last 30 days. Ditto-billed spend comes out of your balance; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. Apps you authorized to spend are listed by name.": {
+      "hash": "ef6afe22016ab2af",
+      "source": "Last 30 days. Ditto-billed spend comes out of your balance; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. Apps you authorized to spend are listed by name."
+    },
+    "Launch": {
+      "hash": "ccf56ef5db0b82a5",
+      "source": "Launch"
+    },
+    "Launch cloud session": {
+      "hash": "97df324318472496",
+      "source": "Launch cloud session"
+    },
+    "Live transcript": {
+      "hash": "20611c3780d1bae0",
+      "source": "Live transcript"
+    },
+    "Load more agents": {
+      "hash": "5fed17d2babcced9",
+      "source": "Load more agents"
+    },
+    "Load older": {
+      "hash": "2fd15b7349157f43",
+      "source": "Load older"
+    },
+    "Load older {{what}}": {
+      "hash": "5f4169fb7e2b36f7",
+      "source": "Load older {{what}}"
+    },
+    "Loading {{what}}": {
+      "hash": "030d4a0b42bbc739",
+      "source": "Loading {{what}}"
+    },
+    "Loading capsules…": {
+      "hash": "00f1dbbeefd9e405",
+      "source": "Loading capsules…"
+    },
+    "Loading file…": {
+      "hash": "e937adaa3f447cc9",
+      "source": "Loading file…"
+    },
+    "Loading trace…": {
+      "hash": "5edd83ba94412dcc",
+      "source": "Loading trace…"
+    },
+    "Machines signed in with this account. Sessions started with {0} or {1} and desktop threads appear here; open one to control it from any device.": {
+      "hash": "6d6b008699bc60f5",
+      "source": "Machines signed in with this account. Sessions started with {0} or {1} and desktop threads appear here; open one to control it from any device."
+    },
+    "Meeting mode": {
+      "hash": "85ad1dbd33fcc73a",
+      "source": "Meeting mode"
+    },
+    "Meeting Mode": {
+      "hash": "0ae2d07e6709600f",
+      "source": "Meeting Mode"
+    },
+    "Meeting mode will use your subscription balance": {
+      "hash": "7b428e7281397ad8",
+      "source": "Meeting mode will use your subscription balance"
+    },
+    "Meeting notes": {
+      "hash": "9e6c24f51918063b",
+      "source": "Meeting notes"
+    },
+    "Mirror targets": {
+      "hash": "c56c80e73d5b0a5d",
+      "source": "Mirror targets"
+    },
+    "Move a coding session and its repos between your machines and Ditto Cloud. Each push is an immutable generation of content-addressed chunks, mirrored to Ditto's backup store and to any bucket you connect under Storage. Verified mirrors are what make offloading a project from your disk safe.": {
+      "hash": "207977c8947f8068",
+      "source": "Move a coding session and its repos between your machines and Ditto Cloud. Each push is an immutable generation of content-addressed chunks, mirrored to Ditto's backup store and to any bucket you connect under Storage. Verified mirrors are what make offloading a project from your disk safe."
+    },
+    "Multiple choice": {
+      "hash": "79fefc32357d38fa",
+      "source": "Multiple choice"
+    },
+    "Name this file with GPT-5.6 Luna": {
+      "hash": "8f69460a53927ac5",
+      "source": "Name this file with GPT-5.6 Luna"
+    },
+    "Naming…": {
+      "hash": "6570061ecf4e09f5",
+      "source": "Naming…"
+    },
+    "Needs the TUI; this session is headless": {
+      "hash": "7a66c6bc43bb4eaa",
+      "source": "Needs the TUI; this session is headless"
+    },
+    "Network error. Check your connection and try again.": {
+      "hash": "8de5b4651e9c1ad1",
+      "source": "Network error. Check your connection and try again."
+    },
+    "New email address": {
+      "hash": "bb0d06f56708ee27",
+      "source": "New email address"
+    },
+    "New password": {
+      "hash": "3dd9df4441fb348f",
+      "source": "New password"
+    },
+    "Newer compaction": {
+      "hash": "53ffa1e2c0771a4e",
+      "source": "Newer compaction"
+    },
+    "No answer recorded": {
+      "hash": "f14060e2d31ff89e",
+      "source": "No answer recorded"
+    },
+    "No apps have permission to spend your credits.": {
+      "hash": "7c110647491342ce",
+      "source": "No apps have permission to spend your credits."
+    },
+    "No capsules yet": {
+      "hash": "4193f5b4f5fb23a2",
+      "source": "No capsules yet"
+    },
+    "No compactions yet": {
+      "hash": "56ec25231217094a",
+      "source": "No compactions yet"
+    },
+    "No devices yet. Run {0} on a machine to link it.": {
+      "hash": "a67c29040ba1f165",
+      "source": "No devices yet. Run {0} on a machine to link it."
+    },
+    "No email address": {
+      "hash": "f52f60b7d3e725f9",
+      "source": "No email address"
+    },
+    "No endpoints yet; one is created for you on launch.": {
+      "hash": "ec1cb7c5536c1b54",
+      "source": "No endpoints yet; one is created for you on launch."
+    },
+    "No feedback yet. Tell Ditto about a bug or an idea and it will draft a report for the team.": {
+      "hash": "f5ea307fea258560",
+      "source": "No feedback yet. Tell Ditto about a bug or an idea and it will draft a report for the team."
+    },
+    "No matching commands": {
+      "hash": "1b8aace2979838cb",
+      "source": "No matching commands"
+    },
+    "No messages yet. You'll see replies from the team here.": {
+      "hash": "1c93111c907f2ae5",
+      "source": "No messages yet. You'll see replies from the team here."
+    },
+    "No mirror targets reported.": {
+      "hash": "42d14e89508a6335",
+      "source": "No mirror targets reported."
+    },
+    "No mirrors recorded yet.": {
+      "hash": "dfc1c7136cd22b50",
+      "source": "No mirrors recorded yet."
+    },
+    "No receipts in this window.": {
+      "hash": "dd08f1dc128b84de",
+      "source": "No receipts in this window."
+    },
+    "Not now": {
+      "hash": "a0e63d7c7125d29a",
+      "source": "Not now"
+    },
+    "Not reachable right now": {
+      "hash": "84c176e426d4b901",
+      "source": "Not reachable right now"
+    },
+    "not shared": {
+      "hash": "9f40a20e35a19684",
+      "source": "not shared"
+    },
+    "Not yet tracked": {
+      "hash": "1f036578492ce86b",
+      "source": "Not yet tracked"
+    },
+    "Nothing has been compacted in this conversation yet.": {
+      "hash": "3f6080a89a0bf58c",
+      "source": "Nothing has been compacted in this conversation yet."
+    },
+    "Nothing here for this filter.": {
+      "hash": "e6c4c252ec618eff",
+      "source": "Nothing here for this filter."
+    },
+    "offline": {
+      "hash": "8e2c7ac508139a02",
+      "source": "offline"
+    },
+    "offline · seen {{when}}": {
+      "hash": "7c171f8edd610e7a",
+      "source": "offline · seen {{when}}"
+    },
+    "Offloaded": {
+      "hash": "330c7bc11bb7444a",
+      "source": "Offloaded"
+    },
+    "Older compaction": {
+      "hash": "b628ed26c1341a94",
+      "source": "Older compaction"
+    },
+    "Once a coding session's prompt reaches this many tokens, Ditto summarizes the transcript in the background with the harness's own compaction instruction. When the harness later asks to compact, the stored summary plus a short update for the latest rounds is returned in seconds instead of re-reading the whole context on the main model. 0 turns it off.": {
+      "hash": "2607ec9f5d72ea16",
+      "source": "Once a coding session's prompt reaches this many tokens, Ditto summarizes the transcript in the background with the harness's own compaction instruction. When the harness later asks to compact, the stored summary plus a short update for the latest rounds is returned in seconds instead of re-reading the whole context on the main model. 0 turns it off."
+    },
+    "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here.": {
+      "hash": "ba2936f7bb7de963",
+      "source": "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here."
+    },
+    "online": {
+      "hash": "f6fc84c9f21c2490",
+      "source": "online"
+    },
+    "Open {{name}} in Ditto Code": {
+      "hash": "c0afdc988c2a151c",
+      "source": "Open {{name}} in Ditto Code"
+    },
+    "Open in Ditto Code": {
+      "hash": "03f96735e3282068",
+      "source": "Open in Ditto Code"
+    },
+    "Optional. Let this app pay for AI requests using your balance. Leave this off to continue signing in without spending permission.": {
+      "hash": "5dcbf52912a89f37",
+      "source": "Optional. Let this app pay for AI requests using your balance. Leave this off to continue signing in without spending permission."
+    },
+    "Password reset link sent. Check your inbox.": {
+      "hash": "f2671de46280d3c5",
+      "source": "Password reset link sent. Check your inbox."
+    },
+    "Password set. You can now sign in with your email.": {
+      "hash": "654a6a2c7f163b35",
+      "source": "Password set. You can now sign in with your email."
+    },
+    "Password updated.": {
+      "hash": "df01ff0dd6edc5cb",
+      "source": "Password updated."
+    },
+    "Permission": {
+      "hash": "229efc8f526335f1",
+      "source": "Permission"
+    },
+    "Pick up where I left off and run the tests.": {
+      "hash": "e66a2dd9dddf1326",
+      "source": "Pick up where I left off and run the tests."
+    },
+    "pinned chats": {
+      "hash": "ddf30fe04f65746e",
+      "source": "pinned chats"
+    },
+    "Plan allowance: {0} GB of capsule storage.": {
+      "hash": "c309c57bee685e86",
+      "source": "Plan allowance: {0} GB of capsule storage."
+    },
+    "Planned": {
+      "hash": "fb6f7c93e6bf3dfa",
+      "source": "Planned"
+    },
+    "Please confirm it's you and try again.": {
+      "hash": "792203d36acd8b52",
+      "source": "Please confirm it's you and try again."
+    },
+    "Please enter your current password.": {
+      "hash": "0cf5c8c04fdcb004",
+      "source": "Please enter your current password."
+    },
+    "Please sign in to use meeting mode": {
+      "hash": "1e5ed5448450c61a",
+      "source": "Please sign in to use meeting mode"
+    },
+    "Please use at least 6 characters.": {
+      "hash": "562d6e1a3166b4d4",
+      "source": "Please use at least 6 characters."
+    },
+    "Proactive compaction (tokens)": {
+      "hash": "b1a55f7aa1a14907",
+      "source": "Proactive compaction (tokens)"
+    },
+    "Proactive compaction threshold in tokens": {
+      "hash": "58c6a2950cb8f657",
+      "source": "Proactive compaction threshold in tokens"
+    },
+    "Provider discount vs list price": {
+      "hash": "303f443afc290bb7",
+      "source": "Provider discount vs list price"
+    },
+    "Publish memories": {
+      "hash": "90d3742c80e09073",
+      "source": "Publish memories"
+    },
+    "Push your first one from the terminal. The CLI snapshots the repo (or every repo in a folder), your uncommitted work, and the Claude Code or Codex session, then it shows up here.": {
+      "hash": "5fe2c35dd46eda57",
+      "source": "Push your first one from the terminal. The CLI snapshots the repo (or every repo in a folder), your uncommitted work, and the Claude Code or Codex session, then it shows up here."
+    },
+    "pushed {0}": {
+      "hash": "bd0c19fac028d257",
+      "source": "pushed {0}"
+    },
+    "Question": {
+      "hash": "289aff12b04274cb",
+      "source": "Question"
+    },
+    "Question never reached you": {
+      "hash": "040c6155fdca1d36",
+      "source": "Question never reached you"
+    },
+    "Queued — it runs when the host is free": {
+      "hash": "38932193781c4673",
+      "source": "Queued — it runs when the host is free"
+    },
+    "Raw trace not recorded": {
+      "hash": "b113457c7dd2714e",
+      "source": "Raw trace not recorded"
+    },
+    "Re-enter your new password": {
+      "hash": "9b70313d37ede890",
+      "source": "Re-enter your new password"
+    },
+    "Read your memories": {
+      "hash": "106d201640ec358a",
+      "source": "Read your memories"
+    },
+    "Real time": {
+      "hash": "0f174bf10469d244",
+      "source": "Real time"
+    },
+    "Receipts": {
+      "hash": "60a627df404ab04f",
+      "source": "Receipts"
+    },
+    "Reclaimed context kept sessions going about {0} more turns": {
+      "hash": "cf3a169bf87df45f",
+      "source": "Reclaimed context kept sessions going about {0} more turns"
+    },
+    "Refreshed about every two minutes of conversation": {
+      "hash": "2948523e92b1992a",
+      "source": "Refreshed about every two minutes of conversation"
+    },
+    "Remote Control is part of the {{tier}} plan.": {
+      "hash": "6b0497658da40eaa",
+      "source": "Remote Control is part of the {{tier}} plan."
+    },
+    "Repo": {
+      "hash": "91dba14806ebf9d3",
+      "source": "Repo"
+    },
+    "Request transcript": {
+      "hash": "2070868cc6c15bc0",
+      "source": "Request transcript"
+    },
+    "Requested permissions": {
+      "hash": "416379fdb41e89c3",
+      "source": "Requested permissions"
+    },
+    "Resolved": {
+      "hash": "5be3c2c8354e1eb9",
+      "source": "Resolved"
+    },
+    "Restores the capsule inside a cloud job and resumes the coding session with Ditto inference. The session appears as a thread under the endpoint's agent, where you can steer it.": {
+      "hash": "f582f1c89c716d8c",
+      "source": "Restores the capsule inside a cloud job and resumes the coding session with Ditto inference. The session appears as a thread under the endpoint's agent, where you can steer it."
+    },
+    "Retry loading {{what}}": {
+      "hash": "b5e585afe396b0ec",
+      "source": "Retry loading {{what}}"
+    },
+    "Review": {
+      "hash": "aff0766a5290e117",
+      "source": "Review"
+    },
+    "Review feedback draft": {
+      "hash": "a50b44db5e0b0211",
+      "source": "Review feedback draft"
+    },
+    "Router": {
+      "hash": "065d8e6c0bf74a69",
+      "source": "Router"
+    },
+    "Safe to offload": {
+      "hash": "2491fea98ebbaeb0",
+      "source": "Safe to offload"
+    },
+    "Save and edit memories": {
+      "hash": "9d754631d69705f6",
+      "source": "Save and edit memories"
+    },
+    "Search agents": {
+      "hash": "212fd04a1d202b4f",
+      "source": "Search agents"
+    },
+    "Search agents, settings, and features": {
+      "hash": "3cf12d6ae5914bde",
+      "source": "Search agents, settings, and features"
+    },
+    "Search agents, settings, and features. Use Search memories for saved content.": {
+      "hash": "9046b5f7de4a32de",
+      "source": "Search agents, settings, and features. Use Search memories for saved content."
+    },
+    "Search agents, settings, and features…": {
+      "hash": "3dbfd74ec4ccfaac",
+      "source": "Search agents, settings, and features…"
+    },
+    "Search memories": {
+      "hash": "65b0f802f7f4f922",
+      "source": "Search memories"
+    },
+    "search results": {
+      "hash": "90e8d24ce5694470",
+      "source": "search results"
+    },
+    "Search saved memory content for this query": {
+      "hash": "f0cfe8004fa0a0e8",
+      "source": "Search saved memory content for this query"
+    },
+    "See your email address": {
+      "hash": "bc80c3420dcadd43",
+      "source": "See your email address"
+    },
+    "See your name and profile picture": {
+      "hash": "113462ce3d4f6641",
+      "source": "See your name and profile picture"
+    },
+    "Send confirmation link": {
+      "hash": "356b897bc8575a5e",
+      "source": "Send confirmation link"
+    },
+    "Send follow-up": {
+      "hash": "ff8bc017ccb91d41",
+      "source": "Send follow-up"
+    },
+    "Sent": {
+      "hash": "c16bc82bf1f04ede",
+      "source": "Sent"
+    },
+    "Sent {0}": {
+      "hash": "cc9b89e15752b92f",
+      "source": "Sent {0}"
+    },
+    "Session: {0} {1}": {
+      "hash": "9d6c35a67142c2c7",
+      "source": "Session: {0} {1}"
+    },
+    "Set a password": {
+      "hash": "1b10004d07d810b0",
+      "source": "Set a password"
+    },
+    "Set password": {
+      "hash": "4e4116871bf1515d",
+      "source": "Set password"
+    },
+    "Set up your Docs to Notion agent": {
+      "hash": "9278201ab830a892",
+      "source": "Set up your Docs to Notion agent"
+    },
+    "Shared across this app's connections. Review spending and revoke access in Settings → Apps.": {
+      "hash": "7205deb2fc7d09de",
+      "source": "Shared across this app's connections. Review spending and revoke access in Settings → Apps."
+    },
+    "Shipped": {
+      "hash": "d332dadf1646fb10",
+      "source": "Shipped"
+    },
+    "Show the {0} options offered": {
+      "hash": "cb113ea68aa76c22",
+      "source": "Show the {0} options offered"
+    },
+    "Sign in or create an account, then review the agent and connect the exact Google Docs and Notion accounts it may use.": {
+      "hash": "e0ce9e9e83b69ee4",
+      "source": "Sign in or create an account, then review the agent and connect the exact Google Docs and Notion accounts it may use."
+    },
+    "Sign in to {0} with Ditto": {
+      "hash": "1d0aeb67dc698960",
+      "source": "Sign in to {0} with Ditto"
+    },
+    "Sign-in & security": {
+      "hash": "7cd0c781e3b6357e",
+      "source": "Sign-in & security"
+    },
+    "Sign-in methods": {
+      "hash": "477be86784059605",
+      "source": "Sign-in methods"
+    },
+    "Smart name": {
+      "hash": "8e50a4d0f4b4fabb",
+      "source": "Smart name"
+    },
+    "Some attachments failed: {{names}}": {
+      "hash": "4e83b90b3a2d6ce8",
+      "source": "Some attachments failed: {{names}}"
+    },
+    "Something went wrong. Please try again.": {
+      "hash": "3ccd9d6586ef9143",
+      "source": "Something went wrong. Please try again."
+    },
+    "Spend your Ditto credits": {
+      "hash": "1ef26687aea48e39",
+      "source": "Spend your Ditto credits"
+    },
+    "Spend your Ditto credits (up to a daily limit you set)": {
+      "hash": "ff87e90cb23bc85d",
+      "source": "Spend your Ditto credits (up to a daily limit you set)"
+    },
+    "Spending details unavailable": {
+      "hash": "8938e25f3d522d8c",
+      "source": "Spending details unavailable"
+    },
+    "Spent today": {
+      "hash": "baddce6d8be50b28",
+      "source": "Spent today"
+    },
+    "sponsored": {
+      "hash": "6515b6d50ca38996",
+      "source": "sponsored"
+    },
+    "Start talking. The transcript will appear here.": {
+      "hash": "93da4dc67593a51c",
+      "source": "Start talking. The transcript will appear here."
+    },
+    "Stay connected while you're away": {
+      "hash": "0bc98f15c3b58249",
+      "source": "Stay connected while you're away"
+    },
+    "Steps to reproduce": {
+      "hash": "99dc3ff99df0e316",
+      "source": "Steps to reproduce"
+    },
+    "Streaming": {
+      "hash": "a951c5945635e2d3",
+      "source": "Streaming"
+    },
+    "Summary": {
+      "hash": "8e76a94ac8320d51",
+      "source": "Summary"
+    },
+    "System prompt & trace": {
+      "hash": "5af26cc2ee00bca8",
+      "source": "System prompt & trace"
+    },
+    "Team replied": {
+      "hash": "01aa7321c839eb86",
+      "source": "Team replied"
+    },
+    "Teleport": {
+      "hash": "e68b3b94586dd2cc",
+      "source": "Teleport"
+    },
+    "Teleport is included with the {0} plan. Upgrade to push capsules, launch cloud sessions and offload projects.": {
+      "hash": "a358629aca43729e",
+      "source": "Teleport is included with the {0} plan. Upgrade to push capsules, launch cloud sessions and offload projects."
+    },
+    "Teleport isn't available on this server yet.": {
+      "hash": "22c511485dcee045",
+      "source": "Teleport isn't available on this server yet."
+    },
+    "Teleport mirror": {
+      "hash": "89cdc733fd751795",
+      "source": "Teleport mirror"
+    },
+    "Teleport mirror for {{bucket}}": {
+      "hash": "cce52fd2eb13771d",
+      "source": "Teleport mirror for {{bucket}}"
+    },
+    "Teleport this session from the device first to continue it in the cloud.": {
+      "hash": "5e4ba7838a39aabe",
+      "source": "Teleport this session from the device first to continue it in the cloud."
+    },
+    "Teleported": {
+      "hash": "b8cd8d7406de9bf0",
+      "source": "Teleported"
+    },
+    "Tell {{harness}} what to do next, or / for commands…": {
+      "hash": "542b55a7643f5025",
+      "source": "Tell {{harness}} what to do next, or / for commands…"
+    },
+    "That doesn't look like a valid email address.": {
+      "hash": "58e7acba54007063",
+      "source": "That doesn't look like a valid email address."
+    },
+    "That email is already used by another Ditto account.": {
+      "hash": "bfbd9809dda26a74",
+      "source": "That email is already used by another Ditto account."
+    },
+    "That password doesn't meet the requirements. Please choose a stronger one.": {
+      "hash": "d7db1b1b6ae6e1f2",
+      "source": "That password doesn't meet the requirements. Please choose a stronger one."
+    },
+    "That password isn't right.": {
+      "hash": "e438ccec6f5f1ecc",
+      "source": "That password isn't right."
+    },
+    "That's a different account. Reload the page and try again.": {
+      "hash": "07ce6b40213f3dcf",
+      "source": "That's a different account. Reload the page and try again."
+    },
+    "The context sent with this request. Earlier activity here is replayed model context, not new conversation turns.": {
+      "hash": "dca7d961c573b927",
+      "source": "The context sent with this request. Earlier activity here is replayed model context, not new conversation turns."
+    },
+    "This account already has a password. Use Change password instead.": {
+      "hash": "9cf2dd06056bd4ab",
+      "source": "This account already has a password. Use Change password instead."
+    },
+    "This account has been disabled.": {
+      "hash": "1eee54a5da69896f",
+      "source": "This account has been disabled."
+    },
+    "This change isn't available right now. Please contact support.": {
+      "hash": "6838ccc90f1f0f57",
+      "source": "This change isn't available right now. Please contact support."
+    },
+    "This file changed. Try Smart name again.": {
+      "hash": "8591447ef2106bf1",
+      "source": "This file changed. Try Smart name again."
+    },
+    "This file is empty.": {
+      "hash": "8512ea458ab7ecb4",
+      "source": "This file is empty."
+    },
+    "Those credentials already belong to another Ditto account.": {
+      "hash": "b3620e4372401dd2",
+      "source": "Those credentials already belong to another Ditto account."
+    },
+    "Those passwords don't match.": {
+      "hash": "77eb774996c57818",
+      "source": "Those passwords don't match."
+    },
+    "to connect to your Ditto account?": {
+      "hash": "866a1de8b89ea69b",
+      "source": "to connect to your Ditto account?"
+    },
+    "Too many attempts. Please try again in a few minutes.": {
+      "hash": "4a7548228e7a23f8",
+      "source": "Too many attempts. Please try again in a few minutes."
+    },
+    "Tool output is compressed the moment it enters the transcript, the same way on every request, so prompt caching keeps working. Conservative strips escape codes, trailing spaces, blank-line runs and exact repeats. Grouped also folds log lines that differ only in numbers, times or ids into one line with an exact count; code, diffs and JSON are never grouped.": {
+      "hash": "d5d456196d7023e2",
+      "source": "Tool output is compressed the moment it enters the transcript, the same way on every request, so prompt caching keeps working. Conservative strips escape codes, trailing spaces, blank-line runs and exact repeats. Grouped also folds log lines that differ only in numbers, times or ids into one line with an exact count; code, diffs and JSON are never grouped."
+    },
+    "Tool result compression": {
+      "hash": "e099d07731495039",
+      "source": "Tool result compression"
+    },
+    "Total": {
+      "hash": "c9b3c38247f744e1",
+      "source": "Total"
+    },
+    "Trace available after saving": {
+      "hash": "b0ba18e715a84932",
+      "source": "Trace available after saving"
+    },
+    "Trace retention (days)": {
+      "hash": "ea3b8ab73afdccd4",
+      "source": "Trace retention (days)"
+    },
+    "Trace retention window in days": {
+      "hash": "1de82741b29456e0",
+      "source": "Trace retention window in days"
+    },
+    "Tracked by engineering": {
+      "hash": "87542b4559ebff65",
+      "source": "Tracked by engineering"
+    },
+    "unavailable": {
+      "hash": "ba691ba042bcedd9",
+      "source": "unavailable"
+    },
+    "Unread": {
+      "hash": "1b9f384c1436f607",
+      "source": "Unread"
+    },
+    "unread chats": {
+      "hash": "81025be613f09710",
+      "source": "unread chats"
+    },
+    "Update password": {
+      "hash": "fe45b4014135b70f",
+      "source": "Update password"
+    },
+    "Updated — see the newer draft below": {
+      "hash": "4fa5359213a976c0",
+      "source": "Updated — see the newer draft below"
+    },
+    "Updated {{when}}.": {
+      "hash": "b1cbe9d1ed722ea0",
+      "source": "Updated {{when}}."
+    },
+    "Upgrade": {
+      "hash": "7ec0261b8e8aa3e0",
+      "source": "Upgrade"
+    },
+    "verified": {
+      "hash": "1c34f88707b55e61",
+      "source": "verified"
+    },
+    "Verify": {
+      "hash": "eea2745e2867a677",
+      "source": "Verify"
+    },
+    "Verify {{name}}": {
+      "hash": "c2b9c6ae324658e7",
+      "source": "Verify {{name}}"
+    },
+    "Verifying every mirror…": {
+      "hash": "54beeeaa2db1b081",
+      "source": "Verifying every mirror…"
+    },
+    "via {0}": {
+      "hash": "51260f4d1a39139b",
+      "source": "via {0}"
+    },
+    "View summary": {
+      "hash": "8e669df00e3b747d",
+      "source": "View summary"
+    },
+    "View the summary Ditto produced": {
+      "hash": "27fbb1e9611bab97",
+      "source": "View the summary Ditto produced"
+    },
+    "Wait for the active workspace to load before opening files.": {
+      "hash": "e1a200e68d064ff1",
+      "source": "Wait for the active workspace to load before opening files."
+    },
+    "Waiting for your answer": {
+      "hash": "8e4b72ca2511e0bc",
+      "source": "Waiting for your answer"
+    },
+    "We can't confirm your identity for this sign-in method. Please contact support.": {
+      "hash": "233bc9b895648306",
+      "source": "We can't confirm your identity for this sign-in method. Please contact support."
+    },
+    "We couldn't send the email from this build. Try again on app.heyditto.ai.": {
+      "hash": "e75e56560409cacc",
+      "source": "We couldn't send the email from this build. Try again on app.heyditto.ai."
+    },
+    "We sent a confirmation link to {0}. Your email changes only after you open that link. If that address already belongs to a Ditto account, you won't receive a link.": {
+      "hash": "1a33860ae8ab436e",
+      "source": "We sent a confirmation link to {0}. Your email changes only after you open that link. If that address already belongs to a Ditto account, you won't receive a link."
+    },
+    "What": {
+      "hash": "f8cf83a76a98df2d",
+      "source": "What"
+    },
+    "What we've established": {
+      "hash": "f954f9db5ac10900",
+      "source": "What we've established"
+    },
+    "Wholesale pricing, shown separately": {
+      "hash": "2ce6cbe882a18feb",
+      "source": "Wholesale pricing, shown separately"
+    },
+    "Why {0} asks:": {
+      "hash": "b15fda3db3b0f4e9",
+      "source": "Why {0} asks:"
+    },
+    "Working context compacted. Continuing.": {
+      "hash": "77d91b275277180c",
+      "source": "Working context compacted. Continuing."
+    },
+    "You answered {{count}} questions": {
+      "hash": "a0828de0da923727",
+      "source": "You answered {{count}} questions"
+    },
+    "You answered 1 question": {
+      "hash": "9ab9b2f9087e17dc",
+      "source": "You answered 1 question"
+    },
+    "You can review and revoke this connection any time from Settings → Apps.": {
+      "hash": "d68929d7f28d8e33",
+      "source": "You can review and revoke this connection any time from Settings → Apps."
+    },
+    "You dismissed these questions": {
+      "hash": "930b00ff2e5e34cb",
+      "source": "You dismissed these questions"
+    },
+    "You dismissed this question": {
+      "hash": "68ac40bd8dd65093",
+      "source": "You dismissed this question"
+    },
+    "You dismissed this without answering": {
+      "hash": "65e126fb53b107ca",
+      "source": "You dismissed this without answering"
+    },
+    "You'll sign in with {0}.": {
+      "hash": "ad9c01166e9fec9b",
+      "source": "You'll sign in with {0}."
+    },
+    "Your active account changed. Please try again.": {
+      "hash": "edb7abe900a1bd30",
+      "source": "Your active account changed. Please try again."
+    },
+    "Your answer": {
+      "hash": "d0e869b777a69679",
+      "source": "Your answer"
+    },
+    "Your current password": {
+      "hash": "4e2baa8d5f442b2e",
+      "source": "Your current password"
+    },
+    "Your first summary will appear after about two minutes of conversation.": {
+      "hash": "81a84296fda6151d",
+      "source": "Your first summary will appear after about two minutes of conversation."
+    },
+    "Your own keys": {
+      "hash": "b13524d6225f0d91",
+      "source": "Your own keys"
+    },
+    "Your session expired. Please sign in again.": {
+      "hash": "8d9898ea3242e544",
+      "source": "Your session expired. Please sign in again."
+    },
+    "Your sessions run about {0}% longer": {
+      "hash": "ebe97d41fb6ec319",
+      "source": "Your sessions run about {0}% longer"
     }
   }
 }

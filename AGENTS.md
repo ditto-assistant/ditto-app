@@ -45,21 +45,245 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - Fix linting: `bun run lint:fix` (oxlint --fix)
 - Format: `bun run format` (oxfmt)
 - Format check: `bun run format:check` (oxfmt --check)
+- Typecheck: `bun run typecheck` (tsgo). Covers `src/` **and** `scripts/`
+  (including `scripts/tests/`), so a bun script with a missing import or wrong
+  signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
 
 ## PR Preview Backend Pinning
 
-Firebase PR previews read the backend alias from the PR title. Add a bracketed
-marker to choose the backend compiled into the staging build:
+Firebase PR previews read the backend selection from the PR title. Add a
+bracketed marker to choose the backend compiled into the staging build:
 
-- `[backend:prod]` or `[backend=prod]`
-- `[backend:staging]`
-- `[backend:staging-1]` through `[backend:staging-8]`
+- `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
+- `[backend:prod]`
+- `[backend:staging]` or `[backend:staging-1]` — the same QA lane, spelled out
+- `[backend:feature/my-branch]` for an existing branch in the backend repository
 
-If the PR title has no backend marker, the preview defaults to `prod`. Invalid
-markers fail the preview build. Pinned builds make the Dev settings tab
+**A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
+`https://staging-api.heyditto.ai`), not production**, so that every preview
+can mint test-account logins: previewctl runs each compatibility lane in preview
+mode, which is what exposes the backend's preview-test-account endpoint.
+Production refuses the reserved email domain, so `[backend:prod]` previews still
+get no accounts. A no-marker preview therefore cannot write to production data;
+pin `[backend:prod]` when you specifically need live production.
+
+`staging-2` through `staging-16` are **decommissioned**: their DNS records are
+gone and previewctl refuses to deploy them, so a `[backend:staging-N]` pin now
+fails the preview build with the alternatives in the error. Previews are
+spawn-and-die — use `[backend:<branch>]` for an isolated backend rather than
+asking for a lane.
+
+The QA lane is shared by every unpinned preview, so the workflow never links it
+to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
+links the backend generates during QA — share links, emails — point at
+`staging.heyditto.ai`. Pin a backend branch when that matters. If the lane is
+not serving, an unpinned preview falls back to production with minting off and
+says so in the job summary; an explicitly pinned lane fails the build instead of
+silently switching to production.
+
+**The QA lane is canonical staging, so treat it as shared property.** Lane 1 is
+the default `backend_hostname` for both backend staging workflows, which is why
+it is the QA lane: whoever deploys staging by default keeps unpinned previews
+current. It follows that it serves whatever was last deployed there — check the
+commit printed in the sticky test-accounts comment before trusting a QA result,
+and redeploy it from backend `main` (`Deploy to Staging` with the default
+`backend_hostname=staging-api.heyditto.ai`) rather than parking an unrelated
+branch on it. `[backend:staging-1]` names the same host as `[backend:qa]`; the
+workflow therefore skips `link` for both spellings so no single PR can
+repoint the lane's `APP_BASE_URL`.
+
+**Refresh it by hand, not on a schedule or per merge.** `previewctl` only
+preserves a lane's database when the _same_ commit is redeployed
+(`refresh_build`); any new commit restores a fresh snapshot and drops
+provisioning for every open PR, so an automatic refresh would wipe QA accounts
+out from under whoever is mid-session. The sticky comment prints the commit the
+lane is serving, so drift is visible where you read the credentials.
+
+A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
+database cloned from a recent validated production-replica snapshot. Cloudflare
+DNS is managed through Terraform. The workflow builds the frontend against
+that URL, publishes Firebase, then links the backend to the frontend preview.
+Retagging redeploys; closing the frontend PR cleans up its backend and database.
+After another backend push, rerun this frontend's preview workflow. A retry at
+the same backend commit preserves its healthy database. Staging aliases remain
+compatibility targets; new branch previews do not consume a fixed staging slot.
+
+Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
+
+### Inference host
+
+API-key inference traffic (Claude Code `ANTHROPIC_BASE_URL`, Codex
+`model_providers.ditto.base_url`, OpenAI SDK `base_url`) targets
+`https://router.heyditto.ai`, a DNS-only hostname that bypasses Cloudflare's
+125s proxy read timeout; `https://inference.heyditto.ai` is served as a
+compatibility alias. `api.heyditto.ai` keeps serving the app API and MCP;
+inference there still works but is legacy-compatible only (the `translate.yml`
+workflow still uses it). The app never hardcodes the production host on a
+loaded page: the base URL comes
+from the `baseUrl` field of `GET /api/v5/inference/endpoints`, and `pr-N`
+previews keep returning their proxied `pr-N-api.heyditto.ai` host. The only
+client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
+`src/api/inferenceEndpoints.ts`, used before that list has loaded.
+
+### Preview database contents
+
+A branch preview's database is by default **trimmed**: the production snapshot
+reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and all of their data. Ordinary users' data
+never reaches a preview host, and the smaller template provisions faster. Add
+`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
+the complete production clone — rehearsing a migration against real data is the
+canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
+default QA lane) always carry the full clone. The job summary and the sticky
+test-account comment state which database the preview received.
+
+### Preview test accounts
+
+Every preview on a non-production backend — the default QA lane, an explicit
+staging lane, or a branch preview — mints deterministic QA logins so an agent
+can sign in with email + password and test the PR itself. The roster is maintained in
+Backroom (Preview accounts) and served by every preview-mode backend at
+`GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
+returns. When the backend serves no roster (an older branch, or a lane outside
+preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
+(free, spark, strong and hero accounts, some with a zero or large balance, some
+pre-seeded with fake memories). The sticky comment names which source was used. The
+workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
+with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
+backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
+the tier, balance and memories. The per-PR password and the account table are
+posted in a sticky PR comment starting with `<!-- preview-test-accounts -->`;
+read it with `gh pr view <N> --comments` or `gh api`. The password is derived
+from the `PREVIEW_TEST_ACCOUNT_SECRET` repository secret and is never stored.
+
+Override the roster for one PR with a body block such as
+`<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
+or disable minting with `<!-- preview-accounts none -->`, then edit the title to
+retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
+`true` or `{"seed": 101, "count": 24}` (max 200); `orgRole` is `owner`, `admin`
+or `member` of a company the preview backend seeds (`orgSlug` names it, default The backend requires `orgSlug` to start with `<scope>-` and refuses companies created outside the preview, so rosters cannot reach another preview's or a real company.
+`<scope>-org`, e.g. `pr2660-org`), so the admin and platform consoles can
+exercise org management with a test account — the default roster makes `hero`
+the owner and `friend` a member of that org, and the unified smoke asserts the
+consoles list it in the workspace switcher. A requested role the backend does
+not echo back fails the mint. Accounts are deleted from
+Firebase when the PR closes. The backend refuses this email domain on
+production, and the endpoint is a 404 outside preview-mode runtimes, so a
+backend branch without the endpoint still gets Firebase logins but reports
+"backend lacks endpoint" in the comment.
+
+On the shared QA lane the Firebase identities are per-PR but the database is
+not: redeploying the lane restores a fresh snapshot, which drops the plan tier,
+balance and seeded memories and leaves plain free users behind. Edit the PR
+title to retrigger the preview and they are provisioned again — minting is
+idempotent. The sticky comment names the lane and the backend commit it was
+serving, so you can tell what you actually tested against.
+
+`PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
+bun run test:login` drives a real browser login against a preview.
+
+Google OAuth on a preview works without extra setup: the preview workflow
+registers the PR's ephemeral `web.app` domain with Firebase Auth after deploy
+(`scripts/sync-firebase-auth-domains.sh --add`) and removes it when the PR
+closes, so `signInWithPopup` no longer fails with `auth/unauthorized-domain`.
+
+For a local backend (`just local` in the backend repo, which enables the same
+endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
+roster as `local-<user>-<handle>@preview-test.heyditto.ai` using your gcloud
+login and the dev Firebase key from `.env.development.local`, and prints the
+password; `bun scripts/manage-preview-test-accounts.ts destroy --local`
+removes them.
+
+### Backend-only previews
+
+A backend PR with no frontend PR of its own gets a `be-<backend PR>` lane on
+prod-2 — the same coordinator, snapshot-restored database and Terraform DNS as
+a `pr-N` preview, minus the Firebase build. Hosts are
+`https://be-N-api.heyditto.ai` and `https://be-N-share.heyditto.ai`; nothing is
+linked, because there is no frontend to link.
+
+QA drives it from the staging frontend. `staging-app.heyditto.ai` is a
+Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
+`terraform/envs/gcp-frontend`) serving an **unpinned** build, so
+`src/lib/apiBase.ts` reads `?apiBase=` at boot and accepts `pr-N-api` and
+`be-N-api` hosts as overrides. Open
+
+    https://staging-app.heyditto.ai/login?apiBase=https://be-N-api.heyditto.ai
+
+**with the query on the first load**: the app stores the choice in that
+origin's localStorage and keeps talking to `be-N` until you open the staging
+frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
+separate origin, so a preview override never leaks into it.
+
+Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+secrets as the PR preview flow):
+
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backend_pr=<N> -f branch=<backend branch> [-f sha=<commit>]
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backend_pr=<N>
+
+or send `repository_dispatch` type `backend-preview` with
+`client_payload: {action, backend_pr, branch, sha}`. The workflow runs
+`scripts/manage-preview-backend.ts deploy --kind backend` (request
+`{action, kind: "backend", pr, branch, sha}` to previewctl), then
+`scripts/manage-preview-test-accounts.ts seed` with `PREVIEW_SCOPE=be<N>`:
+accounts are `be<N>-<handle>@preview-test.heyditto.ai` with uid
+`preview-be<N>-<handle>` and a password derived from
+`PREVIEW_TEST_ACCOUNT_SECRET` + `be<N>`, so they never collide with frontend PR
+`N`. The default roster is used (there is no frontend PR body to override it).
+
+The sticky `<!-- preview-test-accounts -->` comment is posted on the **backend**
+PR using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained PAT (or GitHub App
+token) on `ditto-assistant/backend` with _Pull requests: write_. If that secret
+is missing or cannot write the PR, the same markdown lands in the job summary
+(password redacted) and in the `preview-test-accounts-be-N` artifact (full
+text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
+Concurrency is per backend PR, and a redeploy at the same backend commit keeps
+its database, as with `pr-N`.
+
+### Backroom-only previews
+
+A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
+its own first-party hostname without any ditto-app PR: the coordinator builds
+the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
+restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
+Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
+API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+staging app, exactly as for `be-N`.
+
+Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
+The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
+into an active `@omniaura` company membership (read-only / write Backroom). A
+requested role the backend does not echo back fails the mint — a Backroom
+preview nobody can sign in to is worse than a red step. The `member` account
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
+in as `staff-admin` through the real form and expects the Feature access page.
+
+The backroom repository's preview workflow dispatches
+`.github/workflows/backroom-preview.yml` here (needs its own
+`DITTO_APP_DISPATCH_PAT`); by hand:
+
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backroom_pr=<N> -f backroom_sha=<sha> -f backend_branch=main
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backroom_pr=<N>
+
+`backroom_sha` must already have a successful `Workers Builds: backroom` check;
+the workflow resolves that exact immutable version through the read-only
+`PREVIEW_SOURCES_*` GitHub App (`PREVIEW_SERVICE_SELECTION={"backroom":"<sha>"}`
+in `resolve-preview-services.ts`). The sticky account comment lands on the
+**Backroom** PR via `BACKROOM_REPO_COMMENT_TOKEN` (fine-grained PAT, _Pull
+requests: write_ on `ditto-assistant/backroom`); without it the markdown goes
+to the job summary (password redacted) and the `preview-test-accounts-br-N`
+artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
+coordinator with `{action, kind: "backroom", pr, branch, sha}` and
+`{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
 
 ## Project Structure
 
@@ -158,6 +382,17 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 - Different consumers need different behaviors based on the distinction
 
 ## Solid Query
+
+### Background refresh stability
+
+Follow [the UI stability CI contracts](docs/ui-stability-ci.md) when changing
+query-backed UI. A pending guard alone does not prove reset stability: a
+successful render-time resource read can register an ancestor Suspense owner
+before a later reset. Preserve same-scope settled DOM/drafts through refreshes,
+but clear retained state on identity/access changes and adopt authoritative
+empty results. Test the real pending and settled transitions. CI also runs
+mutation checks against these contracts; refactors must update their exact
+source anchors and detectors rather than skipping them.
 
 - **Suspense by default**: Unlike React Query, Solid Query suspends automatically when `.data` is read while the query is pending, inside any reactive render-tracking scope (component body, `createMemo`, JSX expression, or a derived accessor called from one). The throw propagates to the **nearest enclosing `<Suspense>`** and replaces that whole subtree with its fallback. Our nearest boundary for almost every surface (TopBar, sidebar, ChatFeed, SendMessage, modals, settings) is the high-level `FullApp` `AppSkeleton` — so one unguarded read blanks the entire app. Always guard:
 

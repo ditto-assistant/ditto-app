@@ -286,17 +286,34 @@ export function readAgentArtifact(
 export const agentArtifactContentPath = (
   agentId: string,
   artifactId: string,
-  kg?: string
-) => `${artifactPath(agentId, artifactId)}/content${kgQuery(kg)}`
+  kg?: string,
+  options: { download?: boolean } = {}
+) => {
+  const params = new URLSearchParams()
+  if (kg) params.set("kg", kg)
+  // `download=1` asks the API for an attachment Content-Disposition so the
+  // browser saves the bytes instead of rendering them.
+  if (options.download) params.set("download", "1")
+  const query = params.toString()
+  return `${artifactPath(agentId, artifactId)}/content${query ? `?${query}` : ""}`
+}
 
-/** Authenticated binary body used by native artifact viewers and downloads. */
+/**
+ * Authenticated body of any artifact (image, PDF, audio, DOCX, or the full
+ * markdown/HTML/CSV text) used by native artifact viewers and downloads. It
+ * streams through the API rather than the presigned storage URL persisted on
+ * the row, so it keeps working after that URL expires.
+ */
 export async function fetchAgentArtifactContent(
   agentId: string,
   artifactId: string,
-  options: { kg?: string; signal?: AbortSignal } = {}
+  options: { kg?: string; signal?: AbortSignal; download?: boolean } = {}
 ) {
   const response = await fetchWithDittoHeaders(
-    () => agentArtifactContentPath(agentId, artifactId, options.kg),
+    () =>
+      agentArtifactContentPath(agentId, artifactId, options.kg, {
+        download: options.download,
+      }),
     {
       method: "GET",
       cache: "no-store",
@@ -429,6 +446,19 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
           : {}),
       },
     }
+  )
+}
+
+export function smartNameAgentArtifact(input: {
+  agentId: string
+  artifactId: string
+  kg?: string
+}) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}/smart-name${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    { method: "POST", body: {} }
   )
 }
 

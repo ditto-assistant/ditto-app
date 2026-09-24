@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
@@ -193,15 +193,46 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     }
   }
 
-  // Guard .data behind pending checks so reading `report()` inside a Suspense
-  // boundary can't suspend the surrounding tree while the fetch is unresolved.
-  const report = createMemo(() =>
-    query.isLoading || query.isPending ? null : (query.data ?? null)
-  )
+  // Keep a completed report mounted while its query resets in the background.
+  // Read the exact cache scope so a re-keyed observer cannot leak the old report.
+  const [report, setReport] = createSignal<InsightReport | null>(null)
+  const [reportResolved, setReportResolved] = createSignal(false)
+  let reportScope = ""
+  createEffect(() => {
+    const uid = user()?.uid
+    const kg = activeKgID()
+    const scope = JSON.stringify([uid, kg])
+    void query.dataUpdatedAt
+    if (
+      scope !== reportScope ||
+      !uid ||
+      kg === undefined ||
+      hasErrorStatus(query.error, 401) ||
+      hasErrorStatus(query.error, 403)
+    ) {
+      reportScope = scope
+      setReport(null)
+      setReportResolved(false)
+      if (
+        !uid ||
+        kg === undefined ||
+        hasErrorStatus(query.error, 401) ||
+        hasErrorStatus(query.error, 403)
+      )
+        return
+    }
+    const next = queryClient.getQueryData<InsightReport | null>(
+      insightQueryKey(uid, kg)
+    )
+    if (next !== undefined) {
+      setReport(next)
+      setReportResolved(true)
+    }
+  })
 
   return {
     report,
-    isLoading: () => query.isLoading || query.isPending,
+    isLoading: () => !reportResolved() && (query.isLoading || query.isPending),
     isFetching: () => query.isFetching,
     error: () => query.error,
     generating,

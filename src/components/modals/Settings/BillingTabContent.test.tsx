@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
+  monthlyAmount: 10,
   isNative: false,
   isNativeIOS: false,
   userData: {
@@ -70,7 +71,7 @@ vi.mock("@tanstack/solid-query", () => ({
           planTier: 1,
           prices: [
             {
-              amount: 1000,
+              amount: mocks.monthlyAmount,
               currency: "usd",
               interval: "month",
               lookupKey: "pro_monthly",
@@ -90,6 +91,7 @@ describe("BillingTabContent", () => {
     vi.unstubAllEnvs()
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.monthlyAmount = 10
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -108,6 +110,16 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("preserves major currency units for $100 monthly plans", () => {
+    mocks.monthlyAmount = 100
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("$100/mo")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $100/mo" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("$1/mo")).toBeNull()
   })
 
   it("renders RevenueCat billing for native iOS", () => {

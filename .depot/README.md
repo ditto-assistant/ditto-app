@@ -1,0 +1,167 @@
+# Depot CI
+
+These workflows run on Depot CI, not Depot GitHub Actions runners.
+The GitHub CI workflow remains available through manual dispatch for rollback.
+Depot is the default owner for PR preview deployment and stack cleanup.
+The shared owner switch and rollback procedure are described below.
+
+Run the same checks against an uncommitted working tree:
+
+```sh
+depot ci run --workflow .depot/workflows/ci.yml
+```
+
+Use `--job <job-id>` for a targeted iteration. Small jobs use 2 CPU / 8 GB;
+medium jobs use 4 CPU / 16 GB; backend Go-heavy jobs use 8 CPU / 32 GB.
+Existing scripts and check behavior are retained. No production secrets are
+needed for these validation workflows.
+
+Required GitHub check: `Depot CI / app-required`, posted by Depot Code Access
+(App 219785). It retains the same fail-closed dependency gate as GitHub CI.
+
+## Firebase PR previews
+
+`.depot/workflows/firebase-hosting-pull-request.yml` moves the entire PR preview
+lifecycle to Depot CI: change detection, exact-head builds, Firebase publication,
+backend selection/linking, deterministic test accounts, and shared-session QA.
+`.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
+2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
+Production deploys and the daily orphan sweep remain on GitHub.
+
+### Deployment owner
+
+Both preview workflows read `.github/preview-deployer.json` **from the repository's
+default branch through the GitHub API**, not the PR checkout. The allowed values
+are `github`, `depot`, and `paused`; the current default is `depot`. If the switch
+is set to `github`, a same-repository PR with the `depot-preview` label selects Depot, allowing
+a bounded canary before the global cutover. `paused` always overrides the label.
+Both workflows use the labels in the same GitHub event, not PR-controlled code.
+Only a missing file (before this PR lands) falls back to GitHub; invalid JSON,
+unknown values, and API failures stop the route job. Never delete the switch to
+pause deployments.
+
+The read-only route job runs before any deployment credentials are used. Fork PRs
+skip it. Both deployment and cleanup use the same owner. The selected workflow
+retains per-PR concurrency with cancellation disabled so a newer event cannot
+interrupt provisioning. **Concurrency is local to each CI provider**: changing the
+switch does not stop jobs that already passed their gate. Use the drain below.
+
+### Credentials before activation
+
+Depot secrets are separate from GitHub Actions secrets. Provision the following
+repository-scoped secrets in Depot for `ditto-assistant/ditto-app`, using the same
+values as the existing preview workflow; do not rotate or print values during
+migration:
+
+- `DITTOBOX_SSH_KEY`
+- `FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV`
+- `PREVIEW_TEST_ACCOUNT_SECRET` (must match the existing preview-account seed)
+- `PREVIEW_SOURCES_APP_ID`, `PREVIEW_SOURCES_APP_PRIVATE_KEY`
+- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
+  `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`,
+  `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID`, `VITE_WEBSOCKET_URL`
+
+Depot supplies `GITHUB_TOKEN`; do not copy a token from a GitHub job. Keep the
+workflow's contents-read, checks-write, and pull-requests-write permissions.
+The Firebase action uses the existing service-account JSON, not OIDC, so this
+migration does not change cloud federation or SSH authorization.
+
+The three previously missing `PREVIEW_*` secrets were imported on 2026-09-22
+using Depot's one-shot secrets migration (GitHub run `35778789044`); all three
+names now appear in Depot. Values were not printed or rotated. Presence does
+not prove remote access: the canary preview must still publish and mint accounts.
+Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
+
+### Test one PR on Depot
+
+First ensure the PR head includes **both** guarded workflows. Wait for all of
+that PR's existing GitHub/Depot preview runs to finish, add the `depot-preview`
+label, then push the tested head. Label changes alone do not deploy. Confirm
+GitHub skips its deploy and Depot publishes the preview and mints test accounts.
+Keep the label through close/merge so Depot also owns cleanup. To return an open
+PR to GitHub, drain its runs before removing the label and pushing again. Never
+label a PR that still carries the unguarded GitHub workflow.
+
+### Stack-safe cleanup on Depot
+
+`.depot/workflows/preview-cleanup.yml` runs on a push to `main`, a
+`pull_request_target: closed` event, or manual dispatch with `pr_number`.
+The push path paginates the pushed commit range and resolves associated PRs,
+covering every merged stack layer even when the upper PR's close-event workflow
+never starts. Discovery and deletion always check out the trusted default
+branch, because intermediate stack branches may already have been deleted.
+
+Cleanup shares the deployment's per-PR Depot concurrency group. After waiting,
+it re-reads the PR state and the owner switch. It skips reopened/fork PRs,
+paused ownership, old heads whose workflow is still owned by GitHub, and exact
+close receipts posted by the Depot integration. Accounts are removed first;
+Auth domain and backend teardown still run if an earlier stage fails. The job
+fails on any incomplete stage and records a receipt only after all three pass.
+Layers in a cleanup matrix run sequentially because Firebase Auth domains share
+a read/modify/write list. No preview/deployment credentials are used by candidate
+discovery.
+
+### Reviewed cutover and rollback
+
+1. Validate a real labeled stack: deploy each layer on Depot, merge the stack,
+   and inspect the default-branch push's cleanup matrix, removed-account counts,
+   verified domain removal, backend teardown, and per-PR receipts.
+2. Audit open PR heads before changing owners. A head with both the Depot
+   workflow and an unguarded GitHub workflow is a blocker. A legacy head without
+   a Depot workflow continues using GitHub until rebased; do not rewrite other
+   contributors' branches just to migrate CI. Its cleanup also stays on GitHub.
+3. Set the default-branch owner to `paused` through a PR, then drain queued and
+   running preview workflows on both providers. Provider concurrency locks do
+   not span GitHub and Depot. Record events skipped while paused.
+4. In the activation PR, set the owner to `depot`. Current/updated heads use
+   Depot automatically, with no label required; older workflow revisions retain
+   their existing single owner. Verify an unlabeled preview on shared QA,
+   exact served assets, minted accounts, and automatic post-merge cleanup.
+   Replay any skipped deploy via a title edit/synchronize event and any skipped
+   cleanup via Depot manual dispatch with that closed PR's number.
+5. Roll back with `paused` → drain → `github`. Never rerun pre-migration workflow
+   revisions after updating a PR to Depot. Production deploys remain on GitHub.
+
+Depot supports these triggers and workflow syntax in its
+[compatibility guide](https://depot.dev/docs/ci/compatibility). Credential
+presence alone is not live deployment evidence.
+
+Local contract validation (no infrastructure mutations):
+
+```sh
+bun test ./scripts/ci/preview-deployment-contract.test.ts
+depot ci run --workflow .depot/workflows/ci.yml --job lint
+```
+
+Do not run the deployment job as a preflight: it provisions remote backends and
+publishes previews. Passing contract tests is not evidence of a live Depot
+publication; activation requires the hosted checks above.
+
+### Verify a native stack merge
+
+Use a two-layer stack containing the guarded workflows, with `depot-preview` on
+both PRs while the default owner is GitHub. If a documentation-only layer does
+not otherwise need a preview, edit its title after creation to request one.
+Wait for publication and test-account provisioning on both layers before merge.
+Merge the top layer once; the resulting `main` push must discover both closed PR
+numbers and complete both cleanup matrix jobs. Inspect the per-PR cleanup
+receipts and logs, including removed users and zero remaining matching Auth
+domains. A successful manual replay alone does not pass this acceptance check.
+
+### Recorded stack acceptance
+
+On 2026-09-22, [#2870](https://github.com/ditto-assistant/ditto-app/pull/2870)
+and [#2871](https://github.com/ditto-assistant/ditto-app/pull/2871) both published
+previews through Depot before a native stack merge. The automatic
+[cleanup run](https://depot.dev/orgs/4q2czr6whg/workflows/f23vx1ksc7) discovered
+both layers from the merge push and completed both cleanup jobs: seven Firebase
+users removed per PR, both Auth domains removed, and backend teardown completed.
+A separate read-only Firebase check confirmed neither PR domain remained.
+
+The owner then moved through `paused` in
+[#2873](https://github.com/ditto-assistant/ditto-app/pull/2873) and `depot` in
+[#2874](https://github.com/ditto-assistant/ditto-app/pull/2874). The drain found
+no active preview deployment jobs on either provider. Deployment events for
+#2874 and cleanup for #2873 were intentionally skipped during the pause; replay
+that closed PR cleanup and verify an unlabeled preview after activation.
+These are dated acceptance results, not a substitute for checking current runs.

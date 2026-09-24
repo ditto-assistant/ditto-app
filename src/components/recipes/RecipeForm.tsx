@@ -22,7 +22,7 @@ import {
   on,
   Show,
 } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, reconcile } from "solid-js/store"
 import { Dynamic } from "solid-js/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -71,12 +71,14 @@ import type { LLMModel } from "@/api/services"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
+import { hasErrorStatus } from "@/types/errors"
 import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
 import {
   buildGithubTemplates,
+  buildPlatformTemplates,
   RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
   RECIPE_TIPS,
@@ -333,6 +335,8 @@ function blankStepSpec(): RecipeStepDraft {
     outputKey: "",
     control: null,
     allowedTools: [],
+    // Nothing is pre-authorized by default; the user opts in explicitly.
+    autoApproveTools: [],
     onError: "stop",
     condition: null,
   }
@@ -1230,14 +1234,48 @@ export const RecipeForm: Component<{
   }
 
   const toolsQuery = useRecipeTools()
-  const toolCatalog = createMemo<AutomationTool[]>(() =>
-    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
-  )
+  // Read the resource only from an effect. A `createMemo` that reads `.data`
+  // can register the enclosing editor's Suspense boundary during a query reset,
+  // replacing an open inspector and losing its focus/scroll position. Keep the
+  // resolved catalog through ordinary same-user refetches; a successful empty
+  // response is still authoritative, while an account/auth reset clears it.
+  const [retainedToolCatalog, setRetainedToolCatalog] = createStore<
+    AutomationTool[]
+  >([])
+  const toolCatalog = () => retainedToolCatalog
+  const [defaultModelId, setDefaultModelId] = createSignal("")
+  let toolsUID = user()?.uid
+  let lastToolsData: typeof toolsQuery.data | undefined
+  let toolsDataUID = toolsUID
+  createEffect(() => {
+    const nextUID = user()?.uid
+    const error = toolsQuery.error
+    const data = toolsQuery.isSuccess && nextUID ? toolsQuery.data : undefined
+    if (!nextUID || nextUID !== toolsUID) {
+      toolsUID = nextUID
+      setRetainedToolCatalog(reconcile([], { key: "name" }))
+      setDefaultModelId("")
+    }
+    if (!nextUID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setRetainedToolCatalog(reconcile([], { key: "name" }))
+      setDefaultModelId("")
+      return
+    }
+    // A prior account's query observer can briefly report its cached success
+    // after the auth signal changes. Do not adopt it under the new account.
+    if (
+      data === undefined ||
+      (data === lastToolsData && nextUID !== toolsDataUID)
+    )
+      return
+    lastToolsData = data
+    toolsDataUID = nextUID
+    setRetainedToolCatalog(reconcile(data.tools, { key: "name" }))
+    setDefaultModelId(data.defaultModel)
+  })
   // The exact model an agentic step uses when it pins none — surfaced so per-step
   // cost is projected against the real model, not a vague "fast model".
-  const defaultModelId = createMemo(() =>
-    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
-  )
   const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true while the model catalog is still loading so we can hedge the label.
@@ -1431,6 +1469,7 @@ export const RecipeForm: Component<{
   // MCP actually supports (empty when GitHub isn't connected).
   const allTemplates = createMemo<RecipeTemplate[]>(() => [
     ...RECIPE_TEMPLATES,
+    ...buildPlatformTemplates(toolCatalog()),
     ...buildGithubTemplates(toolCatalog()),
   ])
   // Categories present in the template set, in the preferred display order.

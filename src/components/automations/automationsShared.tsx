@@ -14,6 +14,7 @@ type BadgeVariant =
   | "success"
   | "secondary"
   | "destructive"
+  | "warning"
   | "outline"
 
 function variantForStatus(status: string): BadgeVariant {
@@ -23,7 +24,11 @@ function variantForStatus(status: string): BadgeVariant {
     case "failed":
     case "cancelled":
       return "destructive"
+    // awaiting_approval is the one status that requires the USER to act, so it
+    // must read as louder than a finished run — not quieter. It was rendered as
+    // the faintest variant while hundreds of runs sat parked unnoticed.
     case "awaiting_approval":
+      return "warning"
     case "applied":
       return "outline"
     case "rejected":

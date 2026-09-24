@@ -103,6 +103,22 @@ export function useSelectedKgWritable() {
   return createMemo(() => selectedKgWritable(kgQuery, activeGraphAlias()))
 }
 
+// The kg_id of the currently-selected graph, resolved from the accessible-graph
+// list alone: "" for Personal Main, undefined while the list is pending or the
+// alias is unknown. Cheaper than useActiveGraphState (no redirect query), so
+// always-mounted shell pieces can key requests on it without adding pending
+// queries to the app-wide Suspense boundary.
+export function useSelectedKgID(): Accessor<string | undefined> {
+  const kgQuery = useAccessibleKnowledgeGraphs()
+  return createMemo(() => {
+    const alias = activeGraphAlias()
+    if (!alias || alias === "main") return ""
+    if (kgQuery.isPending) return undefined
+    return findKnowledgeGraphByAlias(kgQuery.data?.knowledgeGraphs ?? [], alias)
+      ?.kgID
+  })
+}
+
 // Permanently delete the caller's own app graph (purges its memories + grants;
 // the app and other users' graphs are untouched). On success the graph drops out
 // of the accessible-graphs list, so the Memories selector stops offering it.

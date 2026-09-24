@@ -82,9 +82,6 @@ function makeUser(mainModel: string): User {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       reasoningEffort: "medium",
     },
   }
@@ -137,7 +134,7 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       DEFAULT_PREFERENCES.mainModel
     )
-    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-6-luna")
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(true)
   })
@@ -148,7 +145,7 @@ describe("useModelPreferences", () => {
     const preferences = renderPreferences()
 
     expect(preferences().preferences).toBe(DEFAULT_PREFERENCES)
-    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-6-luna")
     expect(preferences().preferences.reasoningEffort).toBe("medium")
   })
 
@@ -162,7 +159,6 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       "openrouter/deepseek/deepseek-v3.2"
     )
-    expect(preferences().preferences.memory.shortTermMemoryCount).toBe(7)
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(false)
   })

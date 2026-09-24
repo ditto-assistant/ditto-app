@@ -47,15 +47,78 @@ jobs:
         run: |
           set +e
           bun run i18n:check
-          echo "stale=$([ $? -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          status=$?
+          echo "stale=$([ "$status" -ne 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      # solid-translate only advances the lock file for keys that translated
+      # successfully and re-attempts the rest on the next run, so retrying the
+      # same command in-process converges: each pass shrinks the failed set
+      # (the model occasionally returns a truncated batch).
+      # Dogfooding (ditto-app#2564): when DITTO_TRANSLATE_KEY is set, translate
+      # through the Ditto org's own inference endpoint instead of OpenRouter.
+      # The key is minted straight into this repo's secrets with
+      #   heyditto endpoints keys create <slug> --gh-secret DITTO_TRANSLATE_KEY --repo ditto-assistant/ditto-app
+      # (the CLI never prints it). The override is written to the working tree
+      # only; the PR step commits src/locales alone, so it never lands on main.
+      - name: Select translation provider
+        id: provider
+        # Also on manual dispatch, so the endpoint probe below can be exercised
+        # without waiting for stale translations.
+        if: steps.check.outputs.stale == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DITTO_TRANSLATE_KEY:-}" ]; then
+            jq '. + {provider: "openai-compatible", baseURL: "https://api.heyditto.ai/v1", apiKeyEnv: "DITTO_TRANSLATE_KEY", model: "translation"}' \
+              solid-translate.config.json > solid-translate.config.tmp.json
+            mv solid-translate.config.tmp.json solid-translate.config.json
+            echo "provider=ditto" >> "$GITHUB_OUTPUT"
+            echo "Translating through the Ditto inference endpoint (endpoint slug: translation)."
+          else
+            echo "provider=openrouter" >> "$GITHUB_OUTPUT"
+            echo "DITTO_TRANSLATE_KEY not set; translating through OpenRouter."
+          fi
+
+      - name: Verify the Ditto inference endpoint
+        if: steps.provider.outputs.provider == 'ditto'
+        env:
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+        run: |
+          set -euo pipefail
+          # Fail early with the gateway's own message (e.g. an empty org balance)
+          # instead of letting every translation batch time out.
+          code=$(curl -sS -o /tmp/ditto-probe.json -w '%{http_code}' -X POST https://api.heyditto.ai/v1/chat/completions \
+            -H "Authorization: Bearer $DITTO_TRANSLATE_KEY" -H 'content-type: application/json' \
+            -d '{"model":"translation","messages":[{"role":"user","content":"Reply with the single word ok."}],"max_tokens":4}')
+          if [ "$code" != "200" ]; then
+            echo "::error::Ditto inference endpoint probe returned $code: $(jq -r '.error.message // .message // .' /tmp/ditto-probe.json 2>/dev/null | head -c 300)"
+            exit 1
+          fi
+          echo "Ditto endpoint ok (provider $(jq -r '.model // "?"' /tmp/ditto-probe.json))."
 
       - name: Generate translations
         if: steps.check.outputs.stale == 'true'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
         run: |
-          bun run i18n:extract
-          bun run i18n:translate
+          set +e
+          bun run i18n:extract || exit 1
+          status=1
+          for delay in 10 30 60 0; do
+            bun run i18n:translate
+            status=$?
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            if [ "$delay" -eq 0 ]; then
+              break
+            fi
+            echo "translate attempt failed (exit $status); retrying the remaining keys in ${delay}s"
+            sleep "$delay"
+          done
+          exit "$status"
 
       - name: Open translation PR
         if: steps.check.outputs.stale == 'true'
@@ -63,6 +126,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # The provider override above must never be committed.
+          git checkout -- solid-translate.config.json
           if git diff --quiet -- src/locales; then
             echo "check reported stale but translate produced no changes; nothing to PR"
             exit 0
@@ -74,9 +139,16 @@ jobs:
           git add src/locales
           git commit -m "chore(i18n): update translations"
           git push -f origin "$branch"
-          if ! gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+          body="Automated translation update generated from the current source strings on main (run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Regenerate locally with \`bun run i18n:translate\` if you want to fold this into another PR instead."
+          if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            # `gh pr edit` fails on this repo with a "Projects (classic) is being
+            # deprecated" GraphQL error even when the update would succeed, so
+            # refresh the body through the REST API instead.
+            number=$(gh pr view "$branch" --json number -q .number)
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/${number}" -f body="$body" >/dev/null
+          else
             gh pr create \
               --head "$branch" \
               --title "chore(i18n): update translations" \
-              --body "Automated translation update generated from the current source strings on main. Regenerate locally with \`bun run i18n:translate\` if you want to fold this into another PR instead."
+              --body "$body"
           fi

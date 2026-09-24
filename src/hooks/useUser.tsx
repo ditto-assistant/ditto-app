@@ -19,6 +19,7 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
+import { createMemo } from "solid-js"
 
 export const USER_QUERY_BASE_KEY = "user"
 export const USER_PROFILE_STALE_TIME_MS = 30 * 1000
@@ -37,6 +38,24 @@ export function useUser() {
     staleTime: USER_PROFILE_STALE_TIME_MS, // Balance changes with every message.
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
+  })
+}
+
+// Always-mounted chat chrome must not read the Solid Query resource's `.data`:
+// a profile reset can otherwise register the app-root Suspense boundary. Keep
+// this projection at the query owner and read the scoped TanStack cache instead.
+export function useUserAvatarSource() {
+  const { user: authUser } = useAuth()
+  const queryClient = useQueryClient()
+  const userQuery = useUser()
+  return createMemo(() => {
+    const uid = authUser()?.uid
+    void userQuery.dataUpdatedAt
+    if (!uid) return authUser()?.photoURL
+    return (
+      queryClient.getQueryData<User>(userQueryKey(uid))?.avatarURL ||
+      authUser()?.photoURL
+    )
   })
 }
 

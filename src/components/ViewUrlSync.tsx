@@ -4,6 +4,7 @@ import {
   mainSurface,
   memoriesTab,
   requestAgentTasks,
+  requestBrowser,
   requestFiles,
   requestMainAgent,
   requestMemories,
@@ -72,6 +73,9 @@ export default function ViewUrlSync() {
             break
           case "files":
             requestFiles()
+            break
+          case "browser":
+            requestBrowser()
             break
           case "settings":
             requestSettings()

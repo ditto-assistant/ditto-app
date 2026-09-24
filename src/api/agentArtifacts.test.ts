@@ -55,6 +55,18 @@ describe("agentArtifactContentPath", () => {
     expect(agentArtifactContentPath("agent/a", "word doc", "kg/a")).toBe(
       "/api/v5/agents/agent%2Fa/artifacts/word%20doc/content?kg=kg%2Fa"
     )
+    expect(agentArtifactContentPath("main", "a1")).toBe(
+      "/api/v5/agents/main/artifacts/a1/content"
+    )
+  })
+
+  it("asks for an attachment disposition when downloading", () => {
+    expect(
+      agentArtifactContentPath("main", "a1", "kg/a", { download: true })
+    ).toBe("/api/v5/agents/main/artifacts/a1/content?kg=kg%2Fa&download=1")
+    expect(agentArtifactContentPath("main", "a1", "", { download: true })).toBe(
+      "/api/v5/agents/main/artifacts/a1/content?download=1"
+    )
   })
 
   it("uses Ditto auth headers and returns the streaming response", async () => {

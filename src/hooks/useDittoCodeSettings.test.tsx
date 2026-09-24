@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useDittoCodeSettings } from "./useDittoCodeSettings"
@@ -6,6 +6,7 @@ import { useDittoCodeSettings } from "./useDittoCodeSettings"
 const mocks = vi.hoisted(() => {
   const state = {
     data: undefined as any,
+    uid: "user-1",
     isLoading: true,
     isPending: true,
     throwOnDataRead: false,
@@ -33,12 +34,13 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => ({ uid: mocks.state.uid }),
   }),
 }))
 
 vi.mock("./useUser", () => ({
   useUser: () => mocks.userQuery,
+  userQueryKey: (uid: string) => ["user", uid],
 }))
 
 vi.mock("@/api/userPreferences", () => ({
@@ -55,6 +57,7 @@ describe("useDittoCodeSettings", () => {
         queries: { retry: false },
       },
     })
+    mocks.state.uid = "user-1"
     mocks.state.data = undefined
     mocks.state.isLoading = true
     mocks.state.isPending = true
@@ -68,6 +71,8 @@ describe("useDittoCodeSettings", () => {
   })
 
   function renderSettings() {
+    if (mocks.state.data)
+      queryClient.setQueryData(["user", "user-1"], mocks.state.data)
     let settings!: ReturnType<typeof useDittoCodeSettings>
 
     const Harness = () => {
@@ -111,5 +116,39 @@ describe("useDittoCodeSettings", () => {
     expect(settings().model).toBe("anthropic/claude-sonnet-4.5")
     expect(settings().customInstructions).toBe("Prefer small diffs.")
     expect(settings().isLoading).toBe(false)
+  })
+  it("rolls a failed save back to its origin account after an account switch", async () => {
+    mocks.state.isPending = false
+    mocks.state.data = {
+      preferences: {
+        dittoCode: { model: "original", customInstructions: "Original" },
+      },
+    }
+    const settings = renderSettings()
+    let reject!: (error: Error) => void
+    mocks.updateUserPreferences.mockImplementation(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail
+        })
+    )
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    settings().save({ customInstructions: "New instructions" })
+    await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
+    const other = {
+      preferences: {
+        dittoCode: { model: "other", customInstructions: "Other account" },
+      },
+    }
+    queryClient.setQueryData(["user", "user-2"], other)
+    mocks.state.uid = "user-2"
+    reject(new Error("Save failed"))
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["user", "user-1"])).toEqual(
+        mocks.state.data
+      )
+    )
+    expect(queryClient.getQueryData(["user", "user-2"])).toEqual(other)
+    log.mockRestore()
   })
 })

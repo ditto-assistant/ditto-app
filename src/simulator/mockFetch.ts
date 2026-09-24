@@ -3,6 +3,7 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -39,7 +40,7 @@ const simulatorProfileUploadResponse = () => ({
   planTier: 2,
   preferences: {
     preferredModels: {
-      mainModel: "openai/gpt-5.6-luna",
+      mainModel: "openai/gpt-6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -50,13 +51,10 @@ const simulatorProfileUploadResponse = () => ({
       googleSearch: true,
       readLinks: true,
     },
-    memory: {
-      shortTermMemoryCount: 20,
-      longTermMemoryChain: [],
-    },
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
+      realtimeModel: "smart",
     },
     reasoningEffort: "medium",
   },
@@ -129,6 +127,10 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  const sidebar = handleMockChatSidebar(path, options)
+  if (sidebar) {
+    return simulatorRawResponse(sidebar.body, { status: sidebar.status })
+  }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )

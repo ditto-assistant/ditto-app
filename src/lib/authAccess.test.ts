@@ -46,6 +46,19 @@ describe("authAccess", () => {
     ).toBe(true)
   })
 
+  it("keeps an OAuth user authorized after they set a password", () => {
+    // Settings lets a federated user link a password credential. Linking never
+    // drops the federated provider, so this must not start subjecting them to
+    // the email-verification gate — that would bounce them to /login the next
+    // time they navigate. providerData order mirrors a real linked account.
+    expect(
+      canAccessAuthenticatedRoutes(user(false, ["google.com", "password"]))
+    ).toBe(true)
+    expect(
+      canAccessAuthenticatedRoutes(user(false, ["apple.com", "password"]))
+    ).toBe(true)
+  })
+
   it("blocks missing users", () => {
     expect(canAccessAuthenticatedRoutes(null)).toBe(false)
   })

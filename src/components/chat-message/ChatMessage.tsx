@@ -29,7 +29,13 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
+import InferenceTurnHeader from "./InferenceTurnHeader"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import {
+  type InferenceContext,
+  isStructuredKind,
+  prettyJSON,
+} from "@/lib/inferenceTrace"
 import SenderTag, {
   senderHue,
   type SenderIdentity,
@@ -62,6 +68,12 @@ interface ChatMessageProps {
    * Renders the provenance banner variant and suppresses Edit.
    */
   isAgentSaved?: boolean
+  /**
+   * Provenance of a turn recorded through an inference endpoint (parsed from
+   * the pair's sourceContext). Renders the kind header, pretty JSON for
+   * structured outputs, and the system-prompt disclosure.
+   */
+  inference?: InferenceContext | null
   menuProps: {
     id: string
   }
@@ -204,6 +216,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
   const isArtifactEdit = () => props.source === "artifact_edit"
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
+  const inference = () => props.inference ?? null
+  // Structured-output assistant rows (title prompts, JSON tool calls) render
+  // their payload as pretty-printed JSON instead of markdown prose.
+  const structuredOutput = createMemo(() => {
+    const ctx = inference()
+    if (!ctx || props.isUser || !isStructuredKind(ctx.kind)) return null
+    const text = (props.outputParts ?? [])
+      .filter((part) => part.type === "text")
+      .map((part) => part.content)
+      .join("")
+    return prettyJSON(text)
+  })
   // "mcp" is the save_memory default when the client sent no name; anything
   // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
   const agentMemorySourceLabel = () =>
@@ -258,6 +282,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
                       isAgentMemory() &&
                         "bg-muted/40 border border-sky-200 dark:border-sky-900 text-foreground",
+                      inference()?.kind === "auto_review" &&
+                        "border border-amber-300/70 dark:border-amber-800",
+                      inference() &&
+                        isStructuredKind(inference()!.kind) &&
+                        "border border-violet-300/70 dark:border-violet-800",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}
@@ -278,6 +307,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           </T>
                         </span>
                       </div>
+                    </Show>
+                    <Show when={inference()}>
+                      {(ctx) => (
+                        <InferenceTurnHeader
+                          context={ctx()}
+                          showSystemPrompt={props.isUser}
+                        />
+                      )}
                     </Show>
                     <CardContent class="p-3 sm:p-4 relative">
                       {/* Message content with markdown rendering */}
@@ -303,11 +340,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           />
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                            streamingArgs={props.streamingArgs}
-                          />
+                          <Show
+                            when={structuredOutput()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.outputParts!}
+                                keyPrefix="out"
+                                streamingArgs={props.streamingArgs}
+                                isMessageStreaming={props.isOptimistic}
+                              />
+                            }
+                          >
+                            {(json) => (
+                              <pre
+                                class="not-prose overflow-x-auto rounded-md bg-muted/60 px-3 py-2 font-mono text-xs leading-relaxed"
+                                data-testid="structured-output-json"
+                              >
+                                {json()}
+                              </pre>
+                            )}
+                          </Show>
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
                           <div
@@ -392,6 +444,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        isMessageStreaming={props.isOptimistic}
                       />
                     </Show>
                     <Show
@@ -454,6 +507,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        isMessageStreaming={props.isOptimistic}
                       />
                     </Show>
                     <Show

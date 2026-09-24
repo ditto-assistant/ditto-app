@@ -1,6 +1,15 @@
-import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
+import {
+  Archive,
+  Bot,
+  LoaderCircle,
+  Pin,
+  Plug2,
+  Server,
+  SquarePen,
+} from "lucide-solid"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
+import { inferenceHarnessLabel } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -26,6 +35,14 @@ interface ThreadItemProps {
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
   readOnly?: boolean
+  /** Rendered as "<Agent name> · <date>" under a thread nested in a folder. */
+  subtitlePrefix?: string
+  /** When set, a write icon starts a new thread in this row's agent. */
+  onNewThread?: () => void
+  /** Accessible label for the write icon (e.g. "New thread in Work"). */
+  newThreadLabel?: string
+  /** Extra trailing controls (the agent actions menu) rendered after Archive. */
+  actions?: JSX.Element
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -103,6 +120,27 @@ export function ThreadItem(props: ThreadItemProps) {
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
 
+  // Inference-endpoint threads: the endpoint's main thread says so, and a
+  // coding-agent session names the harness that drove it (Claude Code, Codex).
+  const inferenceSubtitle = (): string | null => {
+    const inference = props.session.metadata?.inference
+    if (!inference) return null
+    if (!inference.session) return t(msg("Main thread"))
+    const harness = inferenceHarnessLabel(inference.harness)
+    // A cloud session restored from a teleport capsule says so up front.
+    if (inference.teleport?.capsuleId) {
+      const teleported = t(msg("Teleported"))
+      return harness ? `${teleported} · ${harness}` : teleported
+    }
+    return harness || null
+  }
+
+  const idleSubtitle = () => {
+    const date = formatDate(props.session.updatedAt)
+    const prefix = props.subtitlePrefix ?? inferenceSubtitle()
+    return prefix ? `${prefix} · ${date}` : date
+  }
+
   const renderItem = () => (
     <div
       class={cn(
@@ -151,13 +189,28 @@ export function ThreadItem(props: ThreadItemProps) {
           <Show
             when={brandKey()}
             fallback={
-              <Plug2
-                class={cn(
-                  props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-                  "text-primary/80",
-                  props.isActive && "text-primary"
-                )}
-              />
+              <Show
+                when={props.session.metadata?.inference}
+                fallback={
+                  <Plug2
+                    class={cn(
+                      props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                      "text-primary/80",
+                      props.isActive && "text-primary"
+                    )}
+                  />
+                }
+              >
+                {/* Inference-endpoint threads: identified by metadata.inference,
+                    never by their (renameable) title. */}
+                <Server
+                  class={cn(
+                    props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                    "text-primary/80",
+                    props.isActive && "text-primary"
+                  )}
+                />
+              </Show>
             }
           >
             {(key) => (
@@ -196,7 +249,7 @@ export function ThreadItem(props: ThreadItemProps) {
               streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            {streamSubtitle() ?? formatDate(props.session.updatedAt)}
+            {streamSubtitle() ?? idleSubtitle()}
           </div>
         </div>
       </Show>
@@ -209,6 +262,25 @@ export function ThreadItem(props: ThreadItemProps) {
               "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
           )}
         >
+          <Show when={props.onNewThread}>
+            {(onNewThread) => (
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                disabled={props.disabled}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (props.disabled) return
+                  onNewThread()()
+                }}
+                aria-label={props.newThreadLabel ?? t(msg("New thread"))}
+                title={props.newThreadLabel ?? t(msg("New thread"))}
+              >
+                <SquarePen class="h-3 w-3" />
+              </Button>
+            )}
+          </Show>
           <Button
             variant="ghost"
             size="icon"
@@ -248,6 +320,7 @@ export function ThreadItem(props: ThreadItemProps) {
           >
             <Archive class="h-3 w-3" />
           </Button>
+          {props.actions}
         </div>
       </Show>
     </div>

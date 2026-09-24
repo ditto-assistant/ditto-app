@@ -4,7 +4,6 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   DittoCodePreferences,
   EnterKeyBehavior,
-  MemoryPreferences,
   PreferredModels,
   ToolPreferences,
   UserSchema,
@@ -64,6 +63,7 @@ export const UserPreferencesUpdateSchema = z
     voice: z
       .object({
         readAloudVoice: z.string().optional(),
+        realtimeModel: z.enum(["fast", "smart"]).optional(),
       })
       .optional(),
     dittoCode: z
@@ -83,12 +83,6 @@ export const UserPreferencesUpdateSchema = z
         codeMode: z.boolean().optional(),
       })
       .optional(),
-    memory: z
-      .object({
-        shortTermMemoryCount: z.number().optional(),
-        longTermMemoryChain: z.array(z.number()).optional(),
-      })
-      .optional(),
     timezone: z.string().optional(),
   })
   .strict()
@@ -99,7 +93,6 @@ export type UserPreferencesUpdate = {
   theme?: "light" | "dark" | "system"
   appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
-  memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences

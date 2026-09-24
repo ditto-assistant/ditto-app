@@ -17,6 +17,7 @@ import {
  *   /                    new-chat (home)
  *   /chat                chat surface, main thread
  *   /chat/:threadId      chat surface, specific thread
+ *   /browser             persistent remote browser
  *   /files               files
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
@@ -53,6 +54,13 @@ export function parsePathToView(pathname: string): ParsedView {
     case "files":
       return {
         surface: "files",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "browser":
+      return {
+        surface: "browser",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -121,7 +129,16 @@ export function buildViewPath(args: {
         : "/chat"
     case "files":
       return "/files"
+    case "browser":
+      return "/browser"
     case "settings":
+      // The inference-endpoints tab is branded "Router" in the UI, so its
+      // canonical URL is /settings/router even though the internal tab id
+      // (and every backend/DB/API identifier) stays "endpoints".
+      // parsePathToView maps both /settings/router and the legacy
+      // /settings/endpoints back to the "endpoints" tab.
+      if (args.settingsTab === "groups") return "/settings/dittos"
+      if (args.settingsTab === "endpoints") return "/settings/router"
       return `/settings/${args.settingsTab}`
     case "memories":
       return `/memories/${args.memoriesTab}`

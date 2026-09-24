@@ -57,6 +57,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -79,6 +80,9 @@ const TopBar: Component = () => {
     if (!id) return null
     return sessions().find((s) => s.id === id) ?? null
   })
+  const mainSession = createMemo(
+    () => sessions().find((session) => session.id === MAIN_SESSION_ID) ?? null
+  )
   const activeThreadName = () => activeSession()?.title || t(msg("Agent"))
   const filesWorkspaceName = (threadId: string | null) => {
     if (!threadId) return t(msg("All conversations"))
@@ -97,6 +101,18 @@ const TopBar: Component = () => {
     const session = activeSession()
     if (!session) return
     track("threads", { action: "open_edit", entry: "topbar" })
+    setEditingSession(session)
+    modal.createOpenHandler(ModalIdEnum.newThread)()
+  }
+
+  const handleEditMainAgent = () => {
+    const session = mainSession()
+    if (!session) return
+    track("threads", {
+      action: "open_edit",
+      context: "main",
+      entry: "topbar",
+    })
     setEditingSession(session)
     modal.createOpenHandler(ModalIdEnum.newThread)()
   }
@@ -357,9 +373,29 @@ const TopBar: Component = () => {
                           >
                             <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                           </button>
-                          <span class="text-sm font-medium text-foreground">
-                            <T>Main Agent</T>
-                          </span>
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-sm font-medium text-foreground">
+                              <T>Main Agent</T>
+                            </span>
+                            <Show when={mainSession()}>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7 rounded-full"
+                                    onClick={handleEditMainAgent}
+                                    aria-label={t(msg("Edit agent"))}
+                                  >
+                                    <Pencil class="h-3 w-3 text-primary" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                  <T>Edit agent</T>
+                                </TooltipContent>
+                              </Tooltip>
+                            </Show>
+                          </div>
                         </div>
                       </Show>
                     }

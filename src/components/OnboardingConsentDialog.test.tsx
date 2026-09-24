@@ -118,7 +118,7 @@ describe("OnboardingConsentDialog", () => {
     const continueButton = screen.getByRole("button", {
       name: "Agree and Continue",
     })
-    const dialog = screen.getByRole("alertdialog")
+    const dialog = screen.getByRole("dialog")
 
     await waitFor(() => {
       expect(dialog).toHaveFocus()

@@ -21,7 +21,7 @@ const Switch: Component<{
       aria-label={props["aria-label"]}
       class={cn("relative inline-flex items-center", props.class)}
     >
-      <SwitchPrimitive.Input />
+      <SwitchPrimitive.Input aria-label={props["aria-label"]} />
       <SwitchPrimitive.Control
         class={cn(
           "inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-xs transition-colors",

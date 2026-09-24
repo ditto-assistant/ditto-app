@@ -324,37 +324,47 @@
   opacity: 0.85;
 }
 
-/* GitHub repo mention badge — inline pill linking to github.com/owner/repo */
-:is(.markdown-content, .artifact-markdown-preview) a.repo-mention {
+/* Compact context mentions mirror the composer's pretty-link treatment. */
+:is(.markdown-content, .artifact-markdown-preview) .context-mention {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--foreground);
+  gap: 2px;
+  color: var(--primary);
   text-decoration: none;
-  background-color: var(--muted);
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  transition: all 0.2s ease;
-  font-weight: 600;
-  font-size: 0.85em;
-  line-height: 1.4;
+  background-color: color-mix(in srgb, var(--primary) 15%, transparent);
+  padding: 0 2px;
+  border-radius: 3px;
+  font-weight: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
   white-space: nowrap;
 }
 
 :is(.markdown-content, .artifact-markdown-preview) a.repo-mention:hover {
-  background-color: var(--card);
-  border-color: var(--text-link);
+  background-color: color-mix(in srgb, var(--primary) 22%, transparent);
   text-decoration: none;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.15);
 }
 
-:is(.markdown-content, .artifact-markdown-preview)
-  a.repo-mention
-  .repo-mention-icon {
-  font-size: 0.9em;
-  opacity: 0.6;
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon {
+  display: inline-flex;
+  width: 0.9em;
+  height: 0.9em;
+  flex: 0 0 0.9em;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) .app-mention-icon {
+  position: relative;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg {
+  width: 100%;
+  height: 100%;
 }
 
 /* Basic text styles with improved readability */

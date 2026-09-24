@@ -1,3 +1,6 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import {
   Check,
   ExternalLink,
@@ -35,7 +38,7 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 
@@ -219,13 +222,47 @@ const DittoCodeTabContent: Component = () => {
   const keyStorageQuery = useUserKeyStorage()
   // BYO harnesses (#1962) are gated behind multi_harness. When off, the backend
   // forces every job to Ditto Code, so hide the default-harness picker entirely.
-  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
+  const featuresQuery = useFeatures()
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const [retainedKeys, setRetainedKeys] =
+    createSignal<typeof keyStorageQuery.data>()
+  const [multiHarness, setMultiHarness] = createSignal(false)
+  let retainedUID = user()?.uid
+  createEffect(() => {
+    const uid = user()?.uid
+    void keyStorageQuery.dataUpdatedAt
+    void featuresQuery.dataUpdatedAt
+    const denied =
+      hasErrorStatus(keyStorageQuery.error, 401) ||
+      hasErrorStatus(keyStorageQuery.error, 403) ||
+      hasErrorStatus(featuresQuery.error, 401) ||
+      hasErrorStatus(featuresQuery.error, 403)
+    if (!uid || uid !== retainedUID || denied) {
+      setRetainedKeys(undefined)
+      setMultiHarness(false)
+      setDraftInstructions(null)
+      setSearch("")
+    }
+    retainedUID = uid
+    if (!uid || denied) return
+    const keys = client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
+      "keyStorage",
+      uid,
+    ])
+    const flags = client.getQueryData<NonNullable<typeof featuresQuery.data>>([
+      "features",
+      uid,
+    ])
+    if (keys !== undefined) setRetainedKeys(() => keys)
+    if (flags !== undefined)
+      setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
+  })
   // Raw provider ids with an enabled key, to gate BYO harness selection
   // (harness.keyProvider is a raw provider id like "claude"/"openai"/"cursor").
   const enabledKeyProviders = createMemo(() => {
-    if (keyStorageQuery.isPending) return new Set<string>()
     const set = new Set<string>()
-    for (const k of keyStorageQuery.data?.keys ?? []) {
+    for (const k of retainedKeys()?.keys ?? []) {
       if (k.configured && k.enabled) set.add(k.provider)
     }
     return set
@@ -249,9 +286,7 @@ const DittoCodeTabContent: Component = () => {
       const catalog = modelCatalog(model)
       counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
-    const keys = keyStorageQuery.isPending
-      ? undefined
-      : keyStorageQuery.data?.keys
+    const keys = retainedKeys()?.keys
     const enabled = new Set(
       userEnabledProviderCatalogs(keys)
         .filter((status) => status.enabled)

@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-solid"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
+import AgentConnectionsCard from "@/components/agents/AgentConnectionsCard"
 import AgentAccountsManager from "@/components/modals/Settings/AgentAccountsManager"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -123,6 +124,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 
 const AgentIntegrationsTabContent: Component = () => (
   <div class="space-y-4 p-4">
+    <AgentConnectionsCard />
     <AgentAccountsManager />
     <Card>
       <CardHeader>

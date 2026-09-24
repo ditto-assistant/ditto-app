@@ -1,18 +1,26 @@
+import { Key } from "@solid-primitives/keyed"
 import type { LucideIcon } from "lucide-solid"
 import {
   AlertCircle,
+  AtSign,
   BookOpen,
   Brain,
   Briefcase,
+  Camera,
+  Check,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Database,
   FileText,
   Globe,
   Hash,
   Image as ImageIcon,
   Link,
+  Loader2,
   Megaphone,
+  MessageCircleQuestion,
+  Minus,
   Palette,
   Pause,
   Play,
@@ -47,10 +55,17 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import type { TokenUsage } from "@/api/LLM"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
+import {
+  isAskUserQuestionResult,
+  isAskUserQuestionTool,
+  parseAskUserQuestions,
+} from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
+import Spinner from "@/components/ui/Spinner"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -61,6 +76,16 @@ import {
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
+import {
+  findBrowserSessionInToolResult,
+  isBrowserToolName,
+  parseBrowserToolResult,
+} from "@/lib/browserToolResult"
+import { BrowserSessionCard } from "./BrowserSessionCard"
+import {
+  BrowserActionApprovalCard,
+  parseBrowserActionProposal,
+} from "./BrowserActionApprovalCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
@@ -88,16 +113,32 @@ import {
   parseFeedbackApprovalProposal,
 } from "./FeedbackApprovalCard"
 import {
+  FeedbackFollowUpCard,
+  parseFeedbackFollowUpProposal,
+} from "./FeedbackFollowUpCard"
+import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
+import {
+  ComposioActionApprovalCard,
+  parseComposioActionProposal,
+} from "./ComposioActionApprovalCard"
+import {
+  parseToolSearchQuery,
+  parseToolSearchResults,
+  ToolSearchResultsCard,
+} from "./ToolSearchResultsCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
+import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { parseTurnCompaction } from "@/api/turnCompaction"
+import { TurnCompactionPart } from "./TurnCompactionPart"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -108,6 +149,26 @@ const TOOL_META: Record<
     icon: Globe,
     activeLabel: msg("Searching the web..."),
     doneLabel: msg("Searched the web"),
+  },
+  search_x: {
+    icon: AtSign,
+    activeLabel: msg("Searching X..."),
+    doneLabel: msg("Searched X"),
+  },
+  search_instagram: {
+    icon: Camera,
+    activeLabel: msg("Searching Instagram..."),
+    doneLabel: msg("Searched Instagram"),
+  },
+  search_facebook: {
+    icon: Megaphone,
+    activeLabel: msg("Searching Facebook..."),
+    doneLabel: msg("Searched Facebook"),
+  },
+  search_tiktok: {
+    icon: Clapperboard,
+    activeLabel: msg("Searching TikTok..."),
+    doneLabel: msg("Searched TikTok"),
   },
   search_memories: {
     icon: BookOpen,
@@ -163,6 +224,13 @@ const TOOL_META: Record<
     icon: Wrench,
     activeLabel: msg("Finding tools..."),
     doneLabel: msg("Found tools"),
+  },
+  // Claude Code's own question tool, seen on inference traces. Without an entry
+  // it reads as an unknown MCP tool with a plug icon.
+  AskUserQuestion: {
+    icon: MessageCircleQuestion,
+    activeLabel: msg("Asking you a question..."),
+    doneLabel: msg("Asked you a question"),
   },
   file_feedback_for_team: {
     icon: Megaphone,
@@ -414,13 +482,33 @@ const getToolResultError = (
   const record = parseRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 
-  const errorRecord = parseRecord(record.error)
+  // `error: false` / `error: null` / `error: ""` mark SUCCESS payloads that
+  // merely carry an error field — they must never render as failures.
+  const rawError = record.error
+  if (rawError === false || rawError == null || rawError === "") return null
+
+  // MCP failures arrive as {"error": true, "message": "..."} — the detail is a
+  // SIBLING of the boolean flag, so stringifying the flag itself ("true") is
+  // never the message the user should read.
+  const errorRecord = parseRecord(rawError)
+  const firstText = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string" && value.trim()) return value
+    }
+    return ""
+  }
   const message =
-    typeof record.error === "string"
-      ? record.error
-      : typeof errorRecord?.message === "string"
-        ? errorRecord.message
-        : JSON.stringify(record.error)
+    typeof rawError === "string"
+      ? rawError
+      : firstText(
+          errorRecord?.message,
+          errorRecord?.detail,
+          record.message,
+          record.detail
+        ) ||
+        (typeof rawError === "boolean"
+          ? t(msg("The tool reported a failure without details."))
+          : JSON.stringify(rawError))
   if (!message) return null
 
   const toolLabel =
@@ -433,8 +521,8 @@ const getToolResultError = (
   return {
     title: t(msg("{{tool}} error"), { tool: toolLabel }),
     message,
-    code: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
-    hint: typeof errorRecord?.hint === "string" ? errorRecord.hint : undefined,
+    code: firstText(errorRecord?.code, record.code) || undefined,
+    hint: firstText(errorRecord?.hint, record.hint) || undefined,
   }
 }
 
@@ -470,7 +558,18 @@ interface MessagePartsRendererProps {
   keyPrefix: string
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /**
+   * True while this message's turn is still streaming. A tool call without a
+   * result is "running" only then; on a finalized message it is "no result"
+   * (interrupted/failed turn) — without this, historical calls pulse forever.
+   */
+  isMessageStreaming?: boolean
 }
+
+export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
+
+export const isOversizedToolResult = (output: string): boolean =>
+  output.length > MAX_INLINE_TOOL_RESULT_CHARS
 
 type ActivityPartItem = {
   part: ContentV2
@@ -485,6 +584,7 @@ type DisplayItem =
     }
   | {
       type: "part"
+      key: string
       part: ContentV2
       index: number
     }
@@ -499,7 +599,10 @@ const ACTIVITY_PART_TYPES = new Set([
 const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "artifact_delete_proposal",
   "automation_proposal",
+  "browser_action_proposal",
   "capability_walkthrough",
+  "composio_action_proposal",
+  "feedback_followup_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -538,7 +641,13 @@ const getInteractiveToolResultRecord = (
 
 const isInteractiveToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+  return (
+    !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
+    // A Code Mode run nests the browser session inside the run_code envelope,
+    // so search the whole result rather than only its root.
+    !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
+    isAskUserQuestionResult(part.toolCallResponse?.output)
+  )
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
@@ -614,7 +723,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
 
       flushActivity()
-      items.push({ type: "part", part, index })
+      items.push({
+        type: "part",
+        key: `${props.keyPrefix}-part-${index}`,
+        part,
+        index,
+      })
     })
 
     flushActivity()
@@ -673,8 +787,44 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const isToolCallDone = (part: ContentV2) =>
     part.toolCall ? completedToolCallIds().has(part.toolCall.id) : false
 
+  // tool_result parts by tool call id, to surface success/failure on the row.
+  const toolResultPartsById = createMemo(() => {
+    const map = new Map<string, ContentV2>()
+    for (const p of props.parts) {
+      if (p.type === "tool_result" && p.toolCallResponse?.id) {
+        map.set(p.toolCallResponse.id, p)
+      }
+    }
+    return map
+  })
+
+  type ToolCallStatus = "running" | "done" | "error" | "no_result"
+
+  const getToolCallStatus = (part: ContentV2): ToolCallStatus => {
+    if (!part.toolCall) return "done"
+    const result = toolResultPartsById().get(part.toolCall.id)
+    if (result) {
+      const rawOutput: unknown = result.toolCallResponse?.output
+      let parsedOutput: unknown = rawOutput
+      if (typeof rawOutput === "string") {
+        try {
+          parsedOutput = JSON.parse(rawOutput)
+        } catch {
+          parsedOutput = rawOutput
+        }
+      }
+      return getToolResultError(parsedOutput, t, part.toolCall.name)
+        ? "error"
+        : "done"
+    }
+    if (isToolCallDone(part)) return "done"
+    return props.isMessageStreaming ? "running" : "no_result"
+  }
+
   const isToolCallStreaming = (part: ContentV2) =>
-    part.type === "tool_call" && !!part.toolCall && !isToolCallDone(part)
+    part.type === "tool_call" &&
+    !!part.toolCall &&
+    getToolCallStatus(part) === "running"
 
   const getToolCallArgsText = (part: ContentV2) => {
     if (!part.toolCall) return ""
@@ -826,16 +976,54 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
-  const renderPart = (part: ContentV2, index: number) => {
+  const renderPart = (
+    part: ContentV2,
+    index: number,
+    isVisible = () => true
+  ) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
+      case "compaction": {
+        const snapshot = parseTurnCompaction(part.content)
+        if (!snapshot) return null
+        return (
+          <TurnCompactionPart
+            snapshot={snapshot}
+            open={collapsedStates()[snapshot.id] ?? false}
+            onOpenChange={(open) => setOpenState(snapshot.id, open)}
+            superseded={nonImageParts()
+              .slice(index + 1)
+              .some(
+                (p) =>
+                  p.type === "compaction" && !!parseTurnCompaction(p.content)
+              )}
+          />
+        )
+      }
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
       case "tool_call": {
         if (!part.toolCall) return null
         const { name } = part.toolCall
+        // Claude Code asked you something. Show the exchange itself — the
+        // paired result carries the answers, so this one card is the whole
+        // story and the result part below renders nothing.
+        if (
+          isAskUserQuestionTool(name) &&
+          parseAskUserQuestions(getToolCallArgsText(part))
+        ) {
+          return (
+            <AskUserQuestionToolCard
+              args={getToolCallArgsText(part)}
+              result={
+                toolResultPartsById().get(part.toolCall.id)?.toolCallResponse
+                  ?.output
+              }
+            />
+          )
+        }
         const toolCallKey = `${key}-tool-call`
         const meta = getToolMeta(name)
         const ToolIcon = meta.icon
@@ -843,59 +1031,159 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
         // when completedToolCallIds memo updates during streaming
         const isStreaming = () => isToolCallStreaming(part)
-        // Use getter function to maintain reactivity when accessing signal
+        const status = () => getToolCallStatus(part)
+        const isCodeMode = name === "run_code"
+        const codeSource = createMemo(() => getRunCodeSource(part))
+        const requestedOpen = () =>
+          collapsedStates()[toolCallKey] ?? (!isCodeMode && isStreaming())
+        const prepared = isCodeMode
+          ? createCodeModePreparation(
+              codeSource,
+              () => isVisible() && requestedOpen()
+            )
+          : () => undefined
+        const [rawOpened, setRawOpened] = createSignal(false)
+        const [rawSource, setRawSource] = createSignal("")
+        createEffect(() => {
+          if (!isVisible() || !requestedOpen()) setRawOpened(false)
+          else if (isCodeMode && codeSource() === null) {
+            setRawOpened(true)
+            setRawSource(getToolCallArgsText(part))
+          }
+        })
+        // Complete scripts reveal once, already formatted and colored. An
+        // explicitly opened stream stays open through argument finalization.
         const getToolCallOpen = () =>
-          collapsedStates()[toolCallKey] !== undefined
-            ? collapsedStates()[toolCallKey]
-            : isStreaming()
+          requestedOpen() &&
+          (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
+        const preparing = () =>
+          isCodeMode &&
+          isVisible() &&
+          requestedOpen() &&
+          codeSource() !== null &&
+          !prepared()
+        const incompleteStream = () =>
+          isCodeMode && isStreaming() && codeSource() === null
         return (
           <Collapsible
             open={getToolCallOpen()}
-            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
+            onOpenChange={(isOpen) =>
+              // While preparing, aria-expanded is still false. A second
+              // activation must cancel intent instead of requesting open again.
+              setOpenState(toolCallKey, isCodeMode ? !requestedOpen() : isOpen)
+            }
           >
             <div class="bg-muted/30 rounded-md border border-border">
               <CollapsibleTrigger asChild>
                 <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
                   <ToolIcon
                     size={16}
-                    class={`text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
+                    class={`shrink-0 text-muted-foreground ${isStreaming() ? "animate-pulse" : ""}`}
                   />
-                  <div class="flex-1">
+                  <div class="min-w-0 flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
                       {getToolCallLabel(part)}
                     </span>
+                    <Show when={status() === "no_result"}>
+                      <div class="truncate text-xs text-muted-foreground/70">
+                        <T>No result recorded</T>
+                      </div>
+                    </Show>
                   </div>
+                  <Show when={status() === "running"}>
+                    <Loader2
+                      size={14}
+                      class="shrink-0 animate-spin text-muted-foreground"
+                      aria-label={t(msg("Running"))}
+                    />
+                  </Show>
+                  <Show when={status() === "done"}>
+                    <Check
+                      size={14}
+                      class="shrink-0 text-green-600 dark:text-green-400"
+                      aria-label={t(msg("Completed"))}
+                    />
+                  </Show>
+                  <Show when={status() === "error"}>
+                    <AlertCircle
+                      size={14}
+                      class="shrink-0 text-red-600 dark:text-red-400"
+                      aria-label={t(msg("Failed"))}
+                    />
+                  </Show>
+                  <Show when={status() === "no_result"}>
+                    <Minus
+                      size={14}
+                      class="shrink-0 text-muted-foreground/60"
+                      aria-label={t(msg("No result"))}
+                    />
+                  </Show>
                   <Show
-                    when={getToolCallOpen()}
+                    when={!preparing()}
                     fallback={
-                      <ChevronRight size={16} class="text-muted-foreground" />
+                      <span
+                        class="h-4 w-4 shrink-0"
+                        role="status"
+                        aria-label={t(msg("Preparing script"))}
+                        data-testid="code-mode-prepare"
+                      >
+                        <Spinner size="sm" />
+                      </span>
                     }
                   >
-                    <ChevronDown size={16} class="text-muted-foreground" />
+                    <Show
+                      when={getToolCallOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                      }
+                    >
+                      <ChevronDown
+                        size={16}
+                        class="shrink-0 text-muted-foreground"
+                      />
+                    </Show>
                   </Show>
                 </div>
               </CollapsibleTrigger>
+              <Show
+                when={isVisible() && incompleteStream() && !getToolCallOpen()}
+              >
+                <div
+                  class="flex h-10 items-end overflow-hidden px-3 pb-2 text-xs text-muted-foreground"
+                  data-testid="code-mode-stream-preview"
+                  aria-hidden="true"
+                >
+                  <div class="min-w-0 break-all font-mono">
+                    {getToolCallArgsText(part).slice(-160)}
+                  </div>
+                </div>
+              </Show>
               <CollapsibleContent class="px-3 pb-3">
                 <Show
-                  when={getRunCodeSource(part)}
+                  when={isCodeMode}
                   fallback={
                     <div class="text-xs text-muted-foreground">
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
+                      <pre
+                        class="whitespace-pre-wrap wrap-break-word font-mono"
+                        data-tool-call-arguments={part.toolCall.id}
+                      >
                         {getToolCallArgsText(part)}
                       </pre>
                     </div>
                   }
                 >
-                  {(code) => (
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Code</T>
-                      </div>
-                      <MarkdownRenderer>
-                        {"```js\n" + code() + "\n```"}
-                      </MarkdownRenderer>
-                    </div>
-                  )}
+                  <Show when={isVisible() && getToolCallOpen()}>
+                    <CodeModeScript
+                      source={codeSource() ?? getToolCallArgsText(part)}
+                      tokens={
+                        prepared()?.tokens ??
+                        (rawOpened() ? [{ text: rawSource() }] : undefined)
+                      }
+                    />
+                  </Show>
                 </Show>
               </CollapsibleContent>
             </div>
@@ -905,6 +1193,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_result_image": {
         // Tool result with image URL in Content field (e.g., create_image tool)
         if (!part.toolCallResponse) return null
+        // Code Mode emits attachments with synthetic call IDs, so there may
+        // be no matching browser tool call. Use the validated result metadata.
+        const browserSession = parseBrowserToolResult(
+          part.toolCallResponse.output
+        )
+        if (browserSession) {
+          return (
+            <div class="space-y-3">
+              <BrowserSessionCard session={browserSession} />
+              <Show when={part.content}>
+                <img
+                  src={part.content!}
+                  alt="Browser screenshot"
+                  loading="lazy"
+                  class="max-w-full rounded-lg border border-border"
+                  onClick={() => handleImageClick(part.content!)}
+                />
+              </Show>
+            </div>
+          )
+        }
         const imageToolResultKey = `${key}-tool-result-image`
         // Reactive getters so SolidJS re-evaluates when content changes
         // (empty → data URL partial → final presigned URL)
@@ -1066,6 +1375,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               })()
         const toolResultKey = `${key}-tool-result`
 
+        if (isOversizedToolResult(output)) {
+          const oversizedResultKey = `${toolResultKey}-oversized`
+          const getOversizedOpen = () =>
+            collapsedStates()[oversizedResultKey] ?? false
+          return (
+            <Collapsible
+              open={getOversizedOpen()}
+              onOpenChange={(isOpen) =>
+                setOpenState(oversizedResultKey, isOpen)
+              }
+            >
+              <div class="overflow-hidden rounded-md border bg-muted/20">
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 p-3 text-left text-sm hover:bg-muted/40"
+                  >
+                    <span class="min-w-0 flex-1">
+                      Large tool result ({Math.ceil(output.length / 1024)} KB)
+                    </span>
+                    <span class="text-xs text-muted-foreground">
+                      {getOversizedOpen() ? "Hide result" : "Show full result"}
+                    </span>
+                  </button>
+                </CollapsibleTrigger>
+                <Show when={getOversizedOpen()}>
+                  <CollapsibleContent class="border-t p-3">
+                    <pre class="max-h-96 overflow-auto whitespace-pre-wrap wrap-break-word text-xs">
+                      {output}
+                    </pre>
+                  </CollapsibleContent>
+                </Show>
+              </div>
+            </Collapsible>
+          )
+        }
+
         // Parse output
         let parsedOutput: any
         let isStringFallback = false
@@ -1079,6 +1425,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
+
+        // The answers already render on the question card at the tool call.
+        if (
+          isAskUserQuestionTool(originToolName) &&
+          parseAskUserQuestions(
+            toolCallArgsById().get(part.toolCallResponse.id)
+          )
+        )
+          return null
+
         const resultError = getToolResultError(parsedOutput, t, originToolName)
 
         if (resultError) {
@@ -1138,10 +1494,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
+        if (originToolName === "search_tools") {
+          const toolSearchResult = parseToolSearchResults(parsedOutput)
+          if (toolSearchResult) {
+            const toolArgs = part.toolCallResponse?.id
+              ? toolCallArgsById().get(part.toolCallResponse.id)
+              : undefined
+            return (
+              <ToolSearchResultsCard
+                result={toolSearchResult}
+                query={parseToolSearchQuery(toolArgs)}
+              />
+            )
+          }
+        }
+
+        if (isBrowserToolName(originToolName)) {
+          const session = parseBrowserToolResult(parsedOutput)
+          if (session) return <BrowserSessionCard session={session} />
+        }
+
         if (interactiveOutput?.kind === "settings_proposal") {
           const proposal = parseSettingsProposal(interactiveOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "browser_action_proposal") {
+          const proposal = parseBrowserActionProposal(interactiveOutput)
+          if (proposal) {
+            return <BrowserActionApprovalCard proposal={proposal} />
           }
         }
 
@@ -1199,6 +1582,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             )
           }
         }
+        if (interactiveOutput?.kind === "feedback_followup_proposal") {
+          const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
+          if (proposal) {
+            return <FeedbackFollowUpCard proposal={proposal} />
+          }
+        }
 
         // Must stay ahead of the generic `artifacts` tool-result rendering
         // below — a delete proposal is an approval card, not an artifact
@@ -1207,6 +1596,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
             return <ArtifactDeleteApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "composio_action_proposal") {
+          const proposal = parseComposioActionProposal(interactiveOutput)
+          if (proposal) {
+            return <ComposioActionApprovalCard proposal={proposal} />
           }
         }
 
@@ -1683,68 +2079,84 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               : ""
           const runErr =
             typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
-          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          // A script that drove the remote browser gets the same card a direct
+          // browser tool call does; the envelope stays below it. Search the
+          // whole envelope, not just `return`: a script that replied with only
+          // a page title leaves the session in the backend's `browser` field
+          // (ditto-assistant/backend#2659).
+          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
           return (
-            <Collapsible
-              open={getRunOpen()}
-              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
-            >
-              <div class="bg-muted/30 rounded-md border border-border">
-                <CollapsibleTrigger asChild>
-                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                    <Terminal size={16} class="text-muted-foreground" />
-                    <div class="flex-1">
-                      <span class="text-sm font-medium text-muted-foreground">
-                        <T>Output</T>
-                      </span>
+            <div class="space-y-3">
+              <Show when={runBrowserSession} keyed>
+                {(browserSession) => (
+                  <BrowserSessionCard session={browserSession} />
+                )}
+              </Show>
+              <Collapsible
+                open={getRunOpen()}
+                onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+              >
+                <div class="bg-muted/30 rounded-md border border-border">
+                  <CollapsibleTrigger asChild>
+                    <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                      <Terminal size={16} class="text-muted-foreground" />
+                      <div class="flex-1">
+                        <span class="text-sm font-medium text-muted-foreground">
+                          <T>Output</T>
+                        </span>
+                      </div>
+                      <Show
+                        when={getRunOpen()}
+                        fallback={
+                          <ChevronRight
+                            size={16}
+                            class="text-muted-foreground"
+                          />
+                        }
+                      >
+                        <ChevronDown size={16} class="text-muted-foreground" />
+                      </Show>
                     </div>
-                    <Show
-                      when={getRunOpen()}
-                      fallback={
-                        <ChevronRight size={16} class="text-muted-foreground" />
-                      }
-                    >
-                      <ChevronDown size={16} class="text-muted-foreground" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent class="px-3 pb-3 space-y-2">
+                    <Show when={runErr}>
+                      <div class="text-xs text-destructive">
+                        <span class="font-medium">
+                          <T>Error:</T>{" "}
+                        </span>
+                        {runErr}
+                      </div>
                     </Show>
-                  </div>
-                </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3 space-y-2">
-                  <Show when={runErr}>
-                    <div class="text-xs text-destructive">
-                      <span class="font-medium">
-                        <T>Error:</T>{" "}
-                      </span>
-                      {runErr}
-                    </div>
-                  </Show>
-                  <Show when={hasReturn}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Result</T>
+                    <Show when={hasReturn}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Result</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {retText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {retText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={consoleText}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Console</T>
+                    </Show>
+                    <Show when={consoleText}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Console</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {consoleText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {consoleText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={!hasReturn && !consoleText && !runErr}>
-                    <div class="text-xs text-muted-foreground italic">
-                      <T>No output.</T>
-                    </div>
-                  </Show>
-                </CollapsibleContent>
-              </div>
-            </Collapsible>
+                    </Show>
+                    <Show when={!hasReturn && !consoleText && !runErr}>
+                      <div class="text-xs text-muted-foreground italic">
+                        <T>No output.</T>
+                      </div>
+                    </Show>
+                  </CollapsibleContent>
+                </div>
+              </Collapsible>
+            </div>
           )
         }
 
@@ -1965,7 +2377,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               if (editableArtifactId) {
                 viewArtifact(editableArtifactId)
               } else {
-                handleImageClick(part.content)
+                handleImageClick(part.content, {
+                  contentType: part.type,
+                  filename: part.originalFilename || fallbackFilename,
+                })
               }
             }}
             aria-label={t(msg("Open {{kind}}: {{name}}"), {
@@ -2046,8 +2461,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const hasInteractiveToolResult = createMemo(() =>
       groupProps.items.some((item) => isInteractiveToolResult(item.part))
     )
+    const hasStreamingActivity = createMemo(() =>
+      groupProps.items.some(
+        (item) =>
+          (item.part.type === "reasoning" && !!item.part.isStreaming) ||
+          isToolCallStreaming(item.part)
+      )
+    )
+    // Tool completion is a pause within a turn, not the end of the activity.
+    // Hold the automatic expansion through subsequent reasoning/tool rounds.
+    const hasStreamedActivity = createMemo<boolean>(
+      (wasStreaming) =>
+        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming),
+      false
+    )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasInteractiveToolResult()
+      collapsedStates()[groupProps.groupKey] ??
+      (hasStreamedActivity() || hasInteractiveToolResult())
+    createEffect(() => {
+      if (getActivityOpen()) setHasOpened(true)
+    })
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
@@ -2216,7 +2649,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="min-h-0 overflow-hidden">
               <div class="space-y-1.5 px-3 py-2.5">
                 <For each={groupProps.items}>
-                  {(item) => renderPart(item.part, item.index)}
+                  {(item) => renderPart(item.part, item.index, getActivityOpen)}
                 </For>
               </div>
             </div>
@@ -2283,22 +2716,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <For each={displayItems()}>
-            {(item) => (
-              <Show
-                when={item.type === "activity"}
-                fallback={
-                  item.type === "part"
-                    ? renderPart(item.part, item.index)
-                    : null
-                }
-              >
-                {item.type === "activity" ? (
-                  <ActivityGroup groupKey={item.key} items={item.items} />
-                ) : null}
-              </Show>
-            )}
-          </For>
+          <Key each={displayItems()} by="key">
+            {(item) => {
+              const activity = () => {
+                const value = item()
+                return value.type === "activity" ? value : undefined
+              }
+              const standalonePart = () => {
+                const value = item()
+                return value.type === "part"
+                  ? renderPart(value.part, value.index)
+                  : null
+              }
+              return (
+                <Show when={activity()} fallback={standalonePart()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              )
+            }}
+          </Key>
         </div>
       </Show>
     </>

@@ -1,6 +1,7 @@
 import { Database, Plus } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -8,6 +9,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import type { AppResponse } from "@/api/appStore"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -22,6 +24,8 @@ import { useCreateDedicatedGraph, useGraphs } from "@/hooks/useAppStore"
 import { msg, T, useT, Var } from "@/i18n"
 import GraphManagementCard from "./GraphManagementCard"
 import IncomingGraphTransfers from "./IncomingGraphTransfers"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 // DedicatedGraphsSection — create a single-purpose, user-owned knowledge graph
 // and get a CI/agent key scoped to ONLY that graph. The graph shows up in the
@@ -32,6 +36,7 @@ import IncomingGraphTransfers from "./IncomingGraphTransfers"
 const DedicatedGraphsSection: Component = () => {
   const t = useT()
   const graphsQuery = useGraphs()
+  const { user } = useAuth()
   const createGraph = useCreateDedicatedGraph()
 
   const [name, setName] = createSignal("")
@@ -42,22 +47,40 @@ const DedicatedGraphsSection: Component = () => {
   // graph card (losing un-copied one-time minted-key state). The error UI
   // below stays gated on `isError && graphs().length === 0`, so it only
   // renders when there is truly nothing to show.
-  const graphs = createMemo<AppResponse[]>(() =>
-    graphsQuery.isPending ? [] : (graphsQuery.data?.graphs ?? [])
-  )
+  const [graphs, setGraphs] = createStore<AppResponse[]>([])
+  let retainedUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (retainedUserID !== userID || !userID) {
+      retainedUserID = userID
+      setGraphs(reconcile([], { key: "appID" }))
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(graphsQuery.error, 401) ||
+      hasErrorStatus(graphsQuery.error, 403)
+    ) {
+      setGraphs(reconcile([], { key: "appID" }))
+      return
+    }
+    if (graphsQuery.isSuccess && graphsQuery.data) {
+      setGraphs(reconcile(graphsQuery.data.graphs, { key: "appID" }))
+    }
+  })
   // Apps own graphs. Order the flat list so standalone graphs come first, then
   // each app immediately followed by the graphs it owns — so the grouping reads
   // top-to-bottom without a nested component.
   const appNameById = createMemo(() => {
     const m = new Map<string, string>()
-    for (const g of graphs())
+    for (const g of graphs)
       if (g.kind === "app") m.set(g.appID, g.name || g.appID)
     return m
   })
   const parentName = (g: AppResponse) =>
     g.parentAppID ? (appNameById().get(g.parentAppID) ?? g.parentAppID) : ""
   const sortedGraphs = createMemo<AppResponse[]>(() => {
-    const all = graphs()
+    const all = graphs
     const apps = all.filter((g) => g.kind === "app")
     const childrenOf = (id: string) => all.filter((g) => g.parentAppID === id)
     const standalone = all.filter(
@@ -148,7 +171,7 @@ const DedicatedGraphsSection: Component = () => {
       <Switch
         fallback={
           <Show
-            when={graphs().length > 0}
+            when={graphs.length > 0}
             fallback={
               <p class="text-xs text-muted-foreground">
                 <T>No groups yet. Create one above.</T>
@@ -179,7 +202,7 @@ const DedicatedGraphsSection: Component = () => {
           </Show>
         }
       >
-        <Match when={graphsQuery.isError && graphs().length === 0}>
+        <Match when={graphsQuery.isError && graphs.length === 0}>
           <ErrorState
             title={t(msg("Couldn't load your groups"))}
             message={t(

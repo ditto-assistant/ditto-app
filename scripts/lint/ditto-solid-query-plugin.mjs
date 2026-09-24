@@ -8,9 +8,9 @@ const QUERY_HOOK_NAMES = new Set([
 
 const SOLID_DERIVED_CALLS = new Set(["createMemo", "createSelector"])
 const IGNORED_ACCESSOR_PREFIX =
-  /^(act|add|close|delete|focus|handle|on|open|parse|persist|reconcile|remove|save|start|stop|submit|toggle)/
-const QUERY_DATA_READ =
-  /\b(?:[A-Za-z_$][\w$]*(?:Query|Queries|Status|Detail)|artifacts|apps|companies|detail|graphs|invites|keys|query|queries|repos|status|threads|tools)\.data\b/
+  /^(act|add|close|delete|focus|handle|loadMore$|on|open|parse|persist|reconcile|remove|save|start|stop|submit|toggle)/
+const QUERY_RESULT_NAME =
+  /^(?:[A-Za-z_$][\w$]*(?:Query|Queries|Status|Detail)|artifacts|apps|companies|detail|graphs|invites|keys|query|queries|repos|status|threads|tools)$/
 
 function nodeName(node) {
   if (!node) return ""
@@ -72,25 +72,7 @@ function isSolidDerivedFunction(context, node) {
   if (node.async) return false
   if (/^[A-Z]/.test(name)) return false
   if (IGNORED_ACCESSOR_PREFIX.test(name)) return false
-  const lineCount = context.sourceCode.getText(node).split(/\r?\n/).length
-  if (lineCount > 12) return false
   return true
-}
-
-function hasQueryDataRead(text) {
-  return QUERY_DATA_READ.test(text)
-}
-
-function hasPendingGuard(text) {
-  return /\b[A-Za-z_$][\w$]*\.isPending\b/.test(text)
-}
-
-function hasSuccessGuard(text) {
-  return (
-    /\b[A-Za-z_$][\w$]*\.isSuccess\b/.test(text) ||
-    /\b[A-Za-z_$][\w$]*\.status\s*={2,3}\s*["']success["']/.test(text) ||
-    /["']success["']\s*={2,3}\s*\b[A-Za-z_$][\w$]*\.status\b/.test(text)
-  )
 }
 
 const FUNCTION_TYPES = new Set([
@@ -201,26 +183,26 @@ function isSettledStatusCheck(node, name) {
 // .data cannot suspend either — that is the repo's blessed error-state shape
 // `<Match when={q.isError && !q.data}>` (gate the error branch on
 // nothing-to-show).
-function guardsTruthyBranch(test, name) {
+function guardsTruthyBranch(test, name, aliases = new Set()) {
   test = unwrapExpression(test)
   if (!test) return false
   if (isQueryProp(test, name, "isSuccess")) return true
   if (isQueryProp(test, name, "isError")) return true
   if (isSettledStatusCheck(test, name)) return true
   if (test.type === "UnaryExpression" && test.operator === "!") {
-    return guardsFalsyBranch(test.argument, name)
+    return guardsFalsyBranch(test.argument, name, aliases)
   }
   if (test.type === "LogicalExpression") {
     if (test.operator === "&&") {
       return (
-        guardsTruthyBranch(test.left, name) ||
-        guardsTruthyBranch(test.right, name)
+        guardsTruthyBranch(test.left, name, aliases) ||
+        guardsTruthyBranch(test.right, name, aliases)
       )
     }
     if (test.operator === "||") {
       return (
-        guardsTruthyBranch(test.left, name) &&
-        guardsTruthyBranch(test.right, name)
+        guardsTruthyBranch(test.left, name, aliases) &&
+        guardsTruthyBranch(test.right, name, aliases)
       )
     }
   }
@@ -231,24 +213,30 @@ function guardsTruthyBranch(test, name) {
 // (the repo's canonical `q.isPending ? fallback : q.data` shape).
 // `isLoading` is deliberately NOT a guard: persist-rehydrated queries are
 // pending+idle, so isLoading stays false while .data is still undefined.
-function guardsFalsyBranch(test, name) {
+function guardsFalsyBranch(test, name, aliases = new Set()) {
   test = unwrapExpression(test)
   if (!test) return false
+  if (
+    (test.type === "Identifier" || test.type === "IdentifierReference") &&
+    aliases.has(test.name)
+  ) {
+    return true
+  }
   if (isQueryProp(test, name, "isPending")) return true
   if (test.type === "UnaryExpression" && test.operator === "!") {
-    return guardsTruthyBranch(test.argument, name)
+    return guardsTruthyBranch(test.argument, name, aliases)
   }
   if (test.type === "LogicalExpression") {
     if (test.operator === "||") {
       return (
-        guardsFalsyBranch(test.left, name) ||
-        guardsFalsyBranch(test.right, name)
+        guardsFalsyBranch(test.left, name, aliases) ||
+        guardsFalsyBranch(test.right, name, aliases)
       )
     }
     if (test.operator === "&&") {
       return (
-        guardsFalsyBranch(test.left, name) &&
-        guardsFalsyBranch(test.right, name)
+        guardsFalsyBranch(test.left, name, aliases) &&
+        guardsFalsyBranch(test.right, name, aliases)
       )
     }
   }
@@ -302,7 +290,11 @@ function statementAlwaysExits(statement) {
  * for component-body reads. `allowEarlyReturn` enables the block-level scan.
  */
 function isDominatedByGuard(node, ancestors, name, options = {}) {
-  const { allowEarlyReturn = false, stopAtIdx = -1 } = options
+  const {
+    allowEarlyReturn = false,
+    stopAtIdx = -1,
+    truthyGuardAliases = new Set(),
+  } = options
   let child = node
   for (let i = ancestors.length - 1; i >= 0; i--) {
     if (stopAtIdx !== -1 && i < stopAtIdx) break
@@ -312,13 +304,13 @@ function isDominatedByGuard(node, ancestors, name, options = {}) {
     if (type === "ConditionalExpression" || type === "IfStatement") {
       if (
         child === ancestor.consequent &&
-        guardsTruthyBranch(ancestor.test, name)
+        guardsTruthyBranch(ancestor.test, name, truthyGuardAliases)
       ) {
         return true
       }
       if (
         child === ancestor.alternate &&
-        guardsFalsyBranch(ancestor.test, name)
+        guardsFalsyBranch(ancestor.test, name, truthyGuardAliases)
       ) {
         return true
       }
@@ -326,13 +318,13 @@ function isDominatedByGuard(node, ancestors, name, options = {}) {
       if (child === ancestor.right) {
         if (
           ancestor.operator === "&&" &&
-          guardsTruthyBranch(ancestor.left, name)
+          guardsTruthyBranch(ancestor.left, name, truthyGuardAliases)
         ) {
           return true
         }
         if (
           ancestor.operator === "||" &&
-          guardsFalsyBranch(ancestor.left, name)
+          guardsFalsyBranch(ancestor.left, name, truthyGuardAliases)
         ) {
           return true
         }
@@ -355,7 +347,7 @@ function isDominatedByGuard(node, ancestors, name, options = {}) {
             if (attributeName === "fallback" && guardsFalsyBranch(when, name)) {
               return true
             }
-          } else if (guardsTruthyBranch(when, name)) {
+          } else if (guardsTruthyBranch(when, name, truthyGuardAliases)) {
             return true
           }
         }
@@ -393,13 +385,42 @@ function isDominatedByGuard(node, ancestors, name, options = {}) {
         const statement = statements[s]
         if (statement.type !== "IfStatement" || statement.alternate) continue
         if (!statementAlwaysExits(statement.consequent)) continue
-        if (guardsFalsyBranch(statement.test, name)) return true
+        if (guardsFalsyBranch(statement.test, name, truthyGuardAliases))
+          return true
       }
     }
 
     child = ancestor
   }
   return false
+}
+
+function precedingPendingAliases(node, ancestors, names) {
+  const aliases = new Set()
+  let child = node
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i]
+    if (ancestor.type === "BlockStatement" || ancestor.type === "Program") {
+      const index = (ancestor.body ?? []).indexOf(child)
+      for (let s = 0; s < index; s++) {
+        const statement = ancestor.body[s]
+        if (
+          statement.type !== "VariableDeclaration" ||
+          statement.kind !== "const"
+        ) {
+          continue
+        }
+        for (const declaration of statement.declarations ?? []) {
+          if (names.some((name) => guardsFalsyBranch(declaration.init, name))) {
+            const alias = nodeName(declaration.id)
+            if (alias) aliases.add(alias)
+          }
+        }
+      }
+    }
+    child = ancestor
+  }
+  return aliases
 }
 
 // --- Component detection ---------------------------------------------------
@@ -684,17 +705,217 @@ const requireGuardedQueryDataRule = {
     },
   },
   create(context) {
-    function checkFunction(node) {
-      if (!isSolidDerivedFunction(context, node)) return
-      const text = context.sourceCode.getText(node)
-      if (!hasQueryDataRead(text)) return
-      if (hasPendingGuard(text) || hasSuccessGuard(text)) return
-      context.report({ node, messageId: "missingGuard" })
+    // Map local aliases to their root query result. Naming is retained as a
+    // compatibility fallback for custom query hooks whose names are not in
+    // QUERY_HOOK_NAMES; direct hook results are recognized regardless of the
+    // variable name.
+    const queryRootsByScope = new WeakMap()
+
+    function lexicalScope(node) {
+      const ancestors = context.sourceCode.getAncestors(node)
+      for (let i = ancestors.length - 1; i >= 0; i--) {
+        if (
+          FUNCTION_TYPES.has(ancestors[i].type) ||
+          ancestors[i].type === "Program"
+        ) {
+          return ancestors[i]
+        }
+      }
+      return null
+    }
+
+    function rootsFor(node) {
+      const roots = new Map()
+      for (const ancestor of context.sourceCode.getAncestors(node)) {
+        const local = queryRootsByScope.get(ancestor)
+        if (local) for (const [name, root] of local) roots.set(name, root)
+      }
+      return roots
+    }
+
+    function rootFor(roots, name) {
+      let current = name
+      const seen = new Set()
+      while (roots.has(current) && !seen.has(current)) {
+        seen.add(current)
+        const next = roots.get(current)
+        if (next === current) break
+        current = next
+      }
+      return roots.has(name) ? current : null
+    }
+
+    function equivalentNames(roots, name) {
+      const root = rootFor(roots, name)
+      if (!root) return []
+      const names = []
+      for (const candidate of roots.keys()) {
+        if (rootFor(roots, candidate) === root) names.push(candidate)
+      }
+      return names
     }
 
     return {
-      ArrowFunctionExpression: checkFunction,
-      FunctionExpression: checkFunction,
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        if (!name) return
+        const scope = lexicalScope(node)
+        if (!scope) return
+        let localRoots = queryRootsByScope.get(scope)
+        if (!localRoots) {
+          localRoots = new Map()
+          queryRootsByScope.set(scope, localRoots)
+        }
+        const visibleRoots = rootsFor(node)
+        const init = unwrapExpression(node.init)
+        if (isQueryHookCall(init)) {
+          localRoots.set(name, name)
+          return
+        }
+        if (
+          init?.type === "CallExpression" &&
+          HOOK_RESULT_CALLEE.test(calleeName(init.callee)) &&
+          QUERY_RESULT_NAME.test(name)
+        ) {
+          localRoots.set(name, name)
+          return
+        }
+        if (
+          (init?.type === "Identifier" ||
+            init?.type === "IdentifierReference") &&
+          (rootFor(visibleRoots, init.name) ||
+            QUERY_RESULT_NAME.test(init.name))
+        ) {
+          localRoots.set(name, rootFor(visibleRoots, init.name) ?? init.name)
+        }
+      },
+
+      MemberExpression(node) {
+        if (node.computed || nodeName(node.property) !== "data") return
+        const object = unwrapExpression(node.object)
+        if (
+          object?.type !== "Identifier" &&
+          object?.type !== "IdentifierReference"
+        ) {
+          return
+        }
+        // Preserve coverage for concise expressions and imported/custom query
+        // results where the declaration is outside this lint fixture or scope.
+        const scope = lexicalScope(node)
+        if (!scope) return
+        let localRoots = queryRootsByScope.get(scope)
+        if (!localRoots) {
+          localRoots = new Map()
+          queryRootsByScope.set(scope, localRoots)
+        }
+        const roots = rootsFor(node)
+        if (
+          !rootFor(roots, object.name) &&
+          QUERY_RESULT_NAME.test(object.name)
+        ) {
+          localRoots.set(object.name, object.name)
+          roots.set(object.name, object.name)
+        }
+        const names = equivalentNames(roots, object.name)
+        if (names.length === 0) return
+
+        const ancestors = context.sourceCode.getAncestors(node)
+        let derived = null
+        for (let i = ancestors.length - 1; i >= 0; i--) {
+          if (!FUNCTION_TYPES.has(ancestors[i].type)) continue
+          derived = ancestors[i]
+          break
+        }
+        if (!derived || !isSolidDerivedFunction(context, derived)) return
+        const pendingAliases = precedingPendingAliases(node, ancestors, names)
+        if (
+          names.some((name) =>
+            isDominatedByGuard(node, ancestors, name, {
+              allowEarlyReturn: true,
+              truthyGuardAliases: pendingAliases,
+            })
+          )
+        ) {
+          return
+        }
+        context.report({ node, messageId: "missingGuard" })
+      },
+    }
+  },
+}
+
+function hasJsxAttribute(element, attrName) {
+  const attribute = (element?.openingElement?.attributes ?? []).find(
+    (candidate) =>
+      candidate.type === "JSXAttribute" && candidate.name?.name === attrName
+  )
+  if (!attribute) return false
+  if (!attribute.value) return true
+  if (attribute.value.type !== "JSXExpressionContainer") return true
+  const value = unwrapExpression(attribute.value.expression)
+  return !(value?.type === "Literal" && value.value === false)
+}
+
+function keyedShowRenderFunction(element) {
+  for (const child of element.children ?? []) {
+    if (child.type !== "JSXExpressionContainer") continue
+    const expression = unwrapExpression(child.expression)
+    if (FUNCTION_TYPES.has(expression?.type)) return expression
+  }
+  return null
+}
+
+const noUnstableKeyedShowRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Reject keyed Show forms that remount UI for incidental reactive changes.",
+    },
+    messages: {
+      zeroArityChild:
+        "A keyed <Show> render child must consume the keyed value. With a zero-parameter child Solid does not establish the intended keyed owner scope, so identity changes such as account switches may fail to recreate state; accept the value parameter or remove keyed.",
+      queryDataIdentity:
+        "Do not key <Show> by query.data object identity. Query refreshes commonly return a fresh object and remount stateful UI; key by a durable scalar identity or reconcile the data first.",
+    },
+  },
+  create(context) {
+    const queryNames = new Set()
+    return {
+      VariableDeclarator(node) {
+        const name = nodeName(node.id)
+        const init = unwrapExpression(node.init)
+        if (!name || init?.type !== "CallExpression") return
+        if (
+          isQueryHookCall(init) ||
+          (HOOK_RESULT_CALLEE.test(calleeName(init.callee)) &&
+            QUERY_RESULT_NAME.test(name))
+        ) {
+          queryNames.add(name)
+        }
+      },
+      JSXElement(node) {
+        if (
+          jsxElementName(node) !== "Show" ||
+          !hasJsxAttribute(node, "keyed")
+        ) {
+          return
+        }
+        const child = keyedShowRenderFunction(node)
+        if (child && child.params.length === 0) {
+          context.report({ node: child, messageId: "zeroArityChild" })
+        }
+
+        const when = unwrapExpression(jsxAttributeExpression(node, "when"))
+        if (
+          when?.type === "MemberExpression" &&
+          !when.computed &&
+          nodeName(when.property) === "data" &&
+          queryNames.has(nodeName(unwrapExpression(when.object)))
+        ) {
+          context.report({ node: when, messageId: "queryDataIdentity" })
+        }
+      },
     }
   },
 }
@@ -727,6 +948,8 @@ export const rules = {
   "require-guarded-jsx-query-data": requireGuardedJsxQueryDataRule,
 
   "no-static-accessor-query-key": noStaticAccessorQueryKeyRule,
+
+  "no-unstable-keyed-show": noUnstableKeyedShowRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

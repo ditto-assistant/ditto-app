@@ -1,0 +1,191 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, For, type JSX } from "solid-js"
+import { describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return { ChevronDown: Icon }
+})
+
+// The themed select is a Kobalte dropdown; a plain <select> keeps the test on
+// the form's behaviour rather than portal/pointer mechanics.
+vi.mock("@/components/ui/themed-select", () => ({
+  ThemedSelect: (props: {
+    id?: string
+    value: string
+    options: { value: string; label: string }[]
+    onChange: (v: string) => void
+    "aria-label"?: string
+  }) => (
+    <select
+      id={props.id}
+      aria-label={props["aria-label"]}
+      value={props.value}
+      onChange={(e) => props.onChange(e.currentTarget.value)}
+    >
+      <For each={props.options}>
+        {(o) => <option value={o.value}>{o.label}</option>}
+      </For>
+    </select>
+  ),
+}))
+
+import {
+  AgentConnectionForm,
+  type AgentConnectionValue,
+  agentConnectionValueValid,
+  agentTargetFor,
+  defaultAgentConnectionValue,
+  NEW_AGENT_ID,
+} from "@/components/agents/AgentConnectionForm"
+import { buildConsentRequest, CONSENT_DURATIONS } from "@/screens/OAuthConsent"
+
+const agents: ChatAgent[] = [
+  {
+    id: "work",
+    kind: "chat",
+    name: "Work",
+    mainThreadId: "work",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 2,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  },
+  {
+    id: "tg",
+    kind: "connector",
+    name: "Telegram",
+    mainThreadId: "tg",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 1,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  },
+]
+
+function renderForm(initial: Partial<AgentConnectionValue> = {}) {
+  const [value, setValue] = createSignal(defaultAgentConnectionValue(initial))
+  render(() => (
+    <AgentConnectionForm
+      idPrefix="test"
+      value={value()}
+      onChange={setValue}
+      agents={agents}
+    />
+  ))
+  return value
+}
+
+describe("AgentConnectionForm", () => {
+  it("offers Main Agent, chat agents and a new-agent option, not connectors", () => {
+    renderForm()
+    const select = screen.getByLabelText("Agent") as HTMLSelectElement
+    const labels = Array.from(select.options).map((o) => o.textContent)
+    expect(labels).toEqual(["Main Agent", "Work", "New agent…"])
+  })
+
+  it("reveals the new agent name field and validates it", () => {
+    const value = renderForm()
+    const select = screen.getByLabelText("Agent")
+    fireEvent.change(select, { target: { value: NEW_AGENT_ID } })
+    expect(value().agentId).toBe(NEW_AGENT_ID)
+    expect(agentConnectionValueValid(value())).toBe(false)
+    fireEvent.input(screen.getByLabelText("New agent name"), {
+      target: { value: "Research" },
+    })
+    expect(agentConnectionValueValid(value())).toBe(true)
+    expect(agentTargetFor(value())).toEqual({ newAgentName: "Research" })
+  })
+
+  it("edits name, duration and cooldown", () => {
+    const value = renderForm({ duration: "1mo" })
+    fireEvent.input(screen.getByLabelText("Connection name"), {
+      target: { value: "Claude Desktop" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "8 hours" }))
+    fireEvent.change(screen.getByLabelText("Session ends after"), {
+      target: { value: "1800" },
+    })
+    expect(value()).toMatchObject({
+      name: "Claude Desktop",
+      duration: "8h",
+      cooldownSeconds: 1800,
+      agentId: "main",
+    })
+    expect(screen.getByRole("button", { name: "8 hours" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+})
+
+describe("buildConsentRequest", () => {
+  const params = {
+    client_id: "https://claude.ai/mcp-oauth-client-metadata",
+    redirect_uri: "https://claude.ai/cb",
+    code_challenge: "abc",
+    code_challenge_method: "S256",
+    response_type: "code",
+    state: "s1",
+  }
+
+  it("posts the duration, connection name, agent and cooldown", () => {
+    const body = buildConsentRequest(
+      params,
+      defaultAgentConnectionValue({
+        duration: "1w",
+        name: "Claude",
+        agentId: "work",
+        cooldownSeconds: 600,
+      })
+    )
+    expect(body).toMatchObject({
+      ...params,
+      authorization_duration_seconds: 7 * 24 * 60 * 60,
+      connection_name: "Claude",
+      agent_id: "work",
+      session_cooldown_seconds: 600,
+    })
+    expect(body?.new_agent_name).toBeUndefined()
+  })
+
+  it("posts new_agent_name instead of agent_id for a new agent", () => {
+    const body = buildConsentRequest(
+      params,
+      defaultAgentConnectionValue({
+        duration: "1d",
+        agentId: NEW_AGENT_ID,
+        newAgentName: "Research",
+      })
+    )
+    expect(body?.agent_id).toBeUndefined()
+    expect(body?.new_agent_name).toBe("Research")
+    expect(body?.authorization_duration_seconds).toBe(24 * 60 * 60)
+  })
+
+  it("refuses an invalid value and never offers a non-expiring grant", () => {
+    expect(
+      buildConsentRequest(
+        params,
+        defaultAgentConnectionValue({ agentId: NEW_AGENT_ID, newAgentName: "" })
+      )
+    ).toBeNull()
+    expect(CONSENT_DURATIONS).not.toContain("never")
+    expect(
+      buildConsentRequest(
+        params,
+        defaultAgentConnectionValue({ duration: "never" })
+      )
+    ).toBeNull()
+  })
+})

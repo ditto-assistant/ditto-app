@@ -182,6 +182,29 @@ const slowImage = (name: string, variant: string) =>
 
 export const simulatorSessions: Session[] = [
   {
+    id: "sim-compaction-parts",
+    type: "chat",
+    title: "Compaction History QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  ...Array.from(
+    { length: 12 },
+    (_, index): Session => ({
+      id: `sim-archived-${index + 1}`,
+      type: "chat",
+      title: `Archive Audit ${String(index + 1).padStart(2, "0")}`,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    })
+  ),
+  {
     id: "main",
     type: "chat",
     title: "Founder Ops",
@@ -247,7 +270,23 @@ export const simulatorSessions: Session[] = [
   // once one service contributes more than a couple of conversations. Kept ahead
   // of the 96 filler agents so they land on the first page of the paginated
   // session list (a freshly synced connector is recent anyway).
-  ...["Ditto Execs", "Ditto Board", "omar peyton jared", "Jared <> Ditto"].map(
+  // 12 threads: above FOLDER_AUTO_COLLAPSE_ABOVE (8), so the sidebar's
+  // size-based default renders this folder COLLAPSED — the case that matters
+  // once a real Telegram account contributes a hundred conversations.
+  ...[
+    "Ditto Execs",
+    "Ditto Board",
+    "omar peyton jared",
+    "Jared <> Ditto",
+    "Ditto <> Nomad",
+    "Nomad <> Ditto",
+    "Peyton & Seby, Omar",
+    "Ditto Team",
+    "Leadpoet <> Ditto",
+    "Desearch <> Ditto",
+    "Affine <> Ditto",
+    "Stillcore <> Ditto",
+  ].map(
     (chat, index): Session => ({
       id: `external:telegram-sim-${index + 1}`,
       type: "external",
@@ -277,6 +316,75 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T08:00:00.000Z",
     updatedAt: "2026-04-30T08:30:00.000Z",
   },
+  // An inference endpoint (the OpenAI/Anthropic-compatible gateway) with the
+  // coding-agent sessions nested under it. Three title states the sidebar must
+  // render as plain thread names: one the auto-titler has already named, one
+  // still carrying the gateway's placeholder ("<harness> <tag>"), and one
+  // written before the gateway dropped the "<slug> · " prefix — that prefix
+  // must not show, since the row already sits under its endpoint.
+  {
+    id: "external:inference-sim-ep",
+    type: "external",
+    title: "inference:endpoint-2",
+    status: "active",
+    pinned: false,
+    metadata: {
+      kind: "inference_endpoint",
+      source: "inference:endpoint-2",
+      inference: {
+        endpointId: "sim-endpoint-2",
+        slug: "endpoint-2",
+        model: "openai/gpt-6-luna",
+        session: "",
+      },
+    },
+    threadKind: "main",
+    createdAt: "2026-04-30T07:00:00.000Z",
+    updatedAt: "2026-04-30T09:45:00.000Z",
+  },
+  ...(
+    [
+      [
+        "named",
+        "Fix the login redirect loop",
+        "9e9a93c3",
+        "claude-code",
+        "09:45",
+      ],
+      ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
+      [
+        "legacy",
+        "endpoint-2 · claude-code 0badf00d",
+        "0badf00d",
+        "claude-code",
+        "08:50",
+      ],
+    ] as const
+  ).map(
+    ([key, title, tag, harness, time]): Session => ({
+      id: `external:inference-sim-${key}`,
+      type: "external",
+      title,
+      status: "active",
+      pinned: false,
+      metadata: {
+        kind: "inference_endpoint",
+        source: "inference:endpoint-2",
+        inference: {
+          endpointId: "sim-endpoint-2",
+          slug: "endpoint-2",
+          model: "openai/gpt-6-luna",
+          session: `${tag}-8886-4f4e-9462-ca5a0978cc5b`,
+          harness,
+          parentThreadId: "external:inference-sim-ep",
+        },
+      },
+      agentId: "external:inference-sim-ep",
+      threadKind: "normal",
+      createdAt: "2026-04-30T07:30:00.000Z",
+      updatedAt: `2026-04-30T${time}:00.000Z`,
+    })
+  ),
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -292,7 +400,235 @@ export const simulatorSessions: Session[] = [
   ),
 ]
 
+// A Claude Code question and the answers it collected, as an inference trace
+// records them: the questions ride on the tool call, and the whole answer is
+// one sentence of prose on the result.
+const askUserQuestionParts: ContentV2[] = [
+  makeText("Before I wire the preview, two calls are yours to make."),
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "ask-1",
+      name: "AskUserQuestion",
+      args: JSON.stringify({
+        questions: [
+          {
+            question:
+              "For a frontend-only PR, which backend should the preview point at so it can mint test accounts?",
+            header: "Backend target",
+            multiSelect: false,
+            options: [
+              {
+                label: "Shared QA staging lane (Recommended)",
+                description:
+                  "Reserve one prod-2 compatibility lane tracking backend main. Zero backend changes; the database is a shared prod snapshot clone.",
+              },
+              {
+                label: "Production, with guardrails",
+                description:
+                  "Highest fidelity, but reverses both prod locks and creates real users with real balances.",
+              },
+              {
+                label: "Ephemeral backend per PR",
+                description:
+                  "No new code paths at all, but every preview clones the whole database.",
+              },
+            ],
+          },
+          {
+            question: "Which harnesses should ship in the first cut?",
+            header: "Harnesses",
+            multiSelect: true,
+            options: [
+              { label: "Claude Code" },
+              { label: "Codex" },
+              { label: "opencode" },
+            ],
+          },
+        ],
+      }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "ask-1",
+      output:
+        'Your questions have been answered: "For a frontend-only PR, which backend should the preview point at so it can mint test accounts?"="Shared QA staging lane (Recommended)", "Which harnesses should ship in the first cut?"="Claude Code, opencode". You can now continue with these answers in mind.',
+    },
+  },
+  makeText(
+    "Going with the shared QA lane, and shipping Claude Code and opencode first."
+  ),
+]
+
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-compaction-parts",
+    [
+      makeSimulatorPartsMemory(
+        "sim-compaction-history",
+        [makeText("Keep working through compaction.")],
+        [
+          makeText("Before compaction."),
+          {
+            type: "compaction",
+            content: JSON.stringify({
+              id: "sim-fold-1",
+              createdAt: simulatorTimestamp,
+              stage: "fold",
+              turn: 4,
+              foldedMessages: 8,
+              charsBefore: 24000,
+              charsAfter: 4000,
+              summary:
+                "First snapshot: COPPER-ORCHID-731. Batches 1 through 4 complete.",
+            }),
+          },
+          makeText("Continued with the next batches."),
+          {
+            type: "compaction",
+            content: JSON.stringify({
+              id: "sim-fold-2",
+              createdAt: simulatorTimestamp,
+              stage: "fold",
+              turn: 9,
+              foldedMessages: 10,
+              charsBefore: 25000,
+              charsAfter: 4200,
+              summary:
+                "Second snapshot: COPPER-ORCHID-731. Batches 1 through 9 complete.",
+            }),
+          },
+          makeText("Finished with both snapshots retained."),
+        ]
+      ),
+    ],
+  ],
+  [
+    "external:inference-sim-named",
+    [
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-turn",
+          "Find and fix the login redirect loop, then run the tests.",
+          "The redirect now preserves the destination. All 12 authentication tests passed.",
+          "2026-04-30T09:45:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-1",
+          sessionId: "sim-session-1",
+        }),
+        output: [
+          makeText("I’ll inspect the login callback and its tests."),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "read-1",
+              output:
+                "The callback redirects before the authentication state is ready.",
+            },
+          },
+          makeText(
+            "The callback runs before the session is ready. I’ll wait for authentication before redirecting."
+          ),
+          ...askUserQuestionParts.slice(1, 3),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "test-1",
+              name: "Bash",
+              args: '{"command":"bun test auth"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "test-1", output: "12 tests passed" },
+          },
+          ...Array.from({ length: 998 }, (_, index): ContentV2[] => [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: `perf-${index}`,
+                name: index % 2 ? "Read" : "Bash",
+                args: JSON.stringify({ command: `inspect fixture ${index}` }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: `perf-${index}`,
+                output:
+                  `Fixture ${index} completed.\n` +
+                  "Bounded trace result.\n".repeat(100),
+              },
+            },
+          ]).flat(),
+          makeText(
+            "The redirect now preserves the destination. All 12 authentication tests passed."
+          ),
+        ],
+      },
+      {
+        ...makeSimulatorPartsMemory(
+          "sim-inference-ask-user",
+          [
+            makeText(
+              "Set up preview test accounts for frontend PRs, asking me about anything ambiguous."
+            ),
+          ],
+          askUserQuestionParts,
+          "2026-04-30T09:44:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-3",
+          sessionId: "sim-session-2",
+        }),
+      },
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-aside",
+          "Generate a short session title",
+          "Fix login redirect loop",
+          "2026-04-30T09:46:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "aside",
+          model: "Claude Haiku",
+          api: "anthropic",
+          traceId: "sim-trace-2",
+          sessionId: "sim-session-1",
+        }),
+      },
+    ],
+  ],
   [
     "sim-workflow-proposal",
     [

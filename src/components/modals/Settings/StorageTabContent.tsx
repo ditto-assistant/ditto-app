@@ -23,6 +23,10 @@ import {
   Switch as SolidSwitch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createStore, reconcile } from "solid-js/store"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import {
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
@@ -30,6 +34,8 @@ import {
   type HippiusStorageSettingsInput,
   type HippiusStorageStatus,
   type HippiusStorageTestInput,
+  S3_STORAGE_DEFAULT_REGION,
+  storageProviderKindForEndpoint,
 } from "@/api/hippiusStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -37,12 +43,14 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  hippiusStorageQueryKey,
   useDeleteHippiusStorage,
   useHippiusStorage,
   useSaveHippiusStorage,
   useTestHippiusStorage,
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
+import { useTeleportTargets } from "@/hooks/useTeleport"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -134,6 +142,9 @@ const BucketConnectionRow: Component<{
   onTest: () => void
   onToggle: (enabled: boolean) => void
   onDefaultToggle: (defaultSelected: boolean) => void
+  onTeleportMirrorToggle: (mirror: boolean) => void
+  /** Only when the API serves teleport; an older server ignores the flag. */
+  teleportMirrorAvailable: boolean
   onEdit: () => void
   onRemove: () => void
 }> = (props) => {
@@ -214,6 +225,26 @@ const BucketConnectionRow: Component<{
             <T>Default for new files</T>
           </span>
         </div>
+        <Show when={props.teleportMirrorAvailable}>
+          <div class="flex items-center gap-2">
+            <Switch
+              checked={!!props.bucket.teleportMirror}
+              onChange={props.onTeleportMirrorToggle}
+              disabled={cardControlsDisabled()}
+              aria-label={t(msg("Teleport mirror for {{bucket}}"), {
+                bucket: props.bucket.bucket,
+              })}
+            />
+            <span>
+              <T>Teleport mirror</T>
+            </span>
+          </div>
+        </Show>
+        <Show when={props.bucket.providerKind === "s3"}>
+          <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+            S3
+          </span>
+        </Show>
       </div>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -265,6 +296,7 @@ const StorageTabContent: Component = () => {
   const toggleMutation = useToggleHippiusStorage()
   const deleteMutation = useDeleteHippiusStorage()
   const testMutation = useTestHippiusStorage()
+  const teleportTargetsQuery = useTeleportTargets()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [accessKeyID, setAccessKeyID] = createSignal("")
@@ -284,12 +316,60 @@ const StorageTabContent: Component = () => {
   let addBucketButtonRef: HTMLButtonElement | undefined
   let lastFormTriggerElement: HTMLElement | undefined
 
-  const status = createMemo(() =>
-    statusQuery.isLoading || statusQuery.isPending
-      ? null
-      : (statusQuery.data ?? null)
-  )
-  const storageBuckets = createMemo(() => status()?.buckets ?? [])
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const [status, setStatus] = createSignal<HippiusStorageStatus | null>(null)
+  const [bucketRecords, setBucketRecords] = createStore<{
+    items: HippiusStorageBucket[]
+  }>({ items: [] })
+  const storageBuckets = () => bucketRecords.items
+  let statusUID = user()?.uid
+
+  // Read the exact account's cache outside rendering. Warm resets must keep
+  // the editor mounted; settled responses still update and remove buckets.
+  createEffect(() => {
+    const uid = user()?.uid
+    void statusQuery.dataUpdatedAt
+    const error = statusQuery.error
+    if (
+      !uid ||
+      uid !== statusUID ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      statusUID = uid
+      setStatus(null)
+      setBucketRecords("items", [])
+      setIsAdding(false)
+      setEditingBucketID("")
+      setSelectedBucketID("")
+      setIsDirty(false)
+      setEnabled(true)
+      setMakeDefault(true)
+      setAccessKeyID("")
+      setSecretAccessKey("")
+      setBucket("")
+      setEndpoint(HIPPIUS_STORAGE_DEFAULT_ENDPOINT)
+      setRegion(HIPPIUS_STORAGE_DEFAULT_REGION)
+      setFieldErrors({})
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+    }
+    const next = client.getQueryData<HippiusStorageStatus>(
+      hippiusStorageQueryKey(uid)
+    )
+    if (next !== undefined) {
+      setStatus(next)
+      setBucketRecords("items", reconcile(next.buckets, { key: "id" }))
+      const editingID = editingBucketID()
+      if (editingID && !next.buckets.some((item) => item.id === editingID)) {
+        setEditingBucketID("")
+        setIsDirty(false)
+        setAccessKeyID("")
+        setSecretAccessKey("")
+      }
+    }
+  })
   const defaultBucket = createMemo(
     () => storageBuckets().find((bucket) => bucket.default) ?? null
   )
@@ -691,6 +771,30 @@ const StorageTabContent: Component = () => {
     }
   }
 
+  const handleTeleportMirrorBucket = async (
+    bucketID: string,
+    checked: boolean
+  ) => {
+    try {
+      const nextStatus = await toggleMutation.mutateAsync({
+        id: bucketID,
+        teleportMirror: checked,
+      })
+      applyStatusToDraft(nextStatus)
+      toast.success(
+        checked
+          ? t(msg("Bucket will mirror your teleport capsules"))
+          : t(msg("Bucket removed from teleport mirrors"))
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to update storage"))
+      )
+    }
+  }
+
   const handleRemoveBucket = (bucket: HippiusStorageBucket) => {
     showConfirmationDialog({
       title: t(msg("Remove Hippius bucket?")),
@@ -788,13 +892,15 @@ const StorageTabContent: Component = () => {
       </div>
 
       <SolidSwitch>
-        <Match when={statusQuery.isLoading || statusQuery.isPending}>
+        <Match
+          when={!status() && (statusQuery.isLoading || statusQuery.isPending)}
+        >
           <div class="grid gap-4 md:grid-cols-[320px_1fr]">
             <Skeleton class="h-64 rounded-lg" />
             <Skeleton class="h-[520px] rounded-lg" />
           </div>
         </Match>
-        <Match when={statusQuery.isError}>
+        <Match when={!status() && statusQuery.isError}>
           <div
             role="alert"
             class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground"
@@ -865,6 +971,12 @@ const StorageTabContent: Component = () => {
                           }
                           onDefaultToggle={(checked) =>
                             handleDefaultBucket(item.id, checked)
+                          }
+                          onTeleportMirrorToggle={(checked) =>
+                            handleTeleportMirrorBucket(item.id, checked)
+                          }
+                          teleportMirrorAvailable={
+                            teleportTargetsQuery.isSuccess
                           }
                           onEdit={() => handleEditBucket(item)}
                           onRemove={() => handleRemoveBucket(item)}
@@ -1048,6 +1160,20 @@ const StorageTabContent: Component = () => {
                     <StorageField
                       label={t(msg("Endpoint"))}
                       inputId={storageFieldIds.endpoint}
+                      description={
+                        storageProviderKindForEndpoint(endpoint()) === "s3"
+                          ? t(
+                              msg(
+                                "Any S3-compatible endpoint works: AWS S3, Cloudflare R2, MinIO, Backblaze S3. Region defaults to {{region}}."
+                              ),
+                              { region: S3_STORAGE_DEFAULT_REGION }
+                            )
+                          : t(
+                              msg(
+                                "Hippius by default. Paste another S3-compatible endpoint to use your own bucket."
+                              )
+                            )
+                      }
                     >
                       <Input
                         id={storageFieldIds.endpoint}
@@ -1077,7 +1203,11 @@ const StorageTabContent: Component = () => {
                         autocorrect="off"
                         spellcheck={false}
                         value={region()}
-                        placeholder={HIPPIUS_STORAGE_DEFAULT_REGION}
+                        placeholder={
+                          storageProviderKindForEndpoint(endpoint()) === "s3"
+                            ? S3_STORAGE_DEFAULT_REGION
+                            : HIPPIUS_STORAGE_DEFAULT_REGION
+                        }
                         onInput={(event) => {
                           markDirty()
                           setRegion(event.currentTarget.value)

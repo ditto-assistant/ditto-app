@@ -18,6 +18,7 @@ import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
 import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -28,10 +29,25 @@ const MODELS_PAGE_SIZE = 50
  * Prefetch strategic queries after user authentication.
  * Uses requestIdleCallback to avoid blocking critical resources.
  *
- * @param uid - User ID
+ * @param _uidAtAuthEvent - User ID captured when the auth event fired. NOT used
+ *   for keying: see below.
  */
-export function prefetchQueries(uid: string) {
+export function prefetchQueries(_uidAtAuthEvent: string) {
   const prefetch = () => {
+    // CROSS-ACCOUNT SAFETY: re-derive the uid from getActiveAuth() HERE, inside
+    // the idle callback, instead of trusting the uid captured when the auth event
+    // fired. The prefetch fetchers below (getUser(), the /api/v2 + /api/v5 URL
+    // builders via fetchWithDittoHeaders) all resolve the *currently active*
+    // account at fetch time and ignore any passed uid. requestIdleCallback can
+    // run well after the auth event, and during multi-account restore/switch the
+    // active account can change in that window — so keying by the stale event-time
+    // uid caches the now-active account's profile/data under the OTHER account's
+    // key (cross-account cache poisoning, e.g. the free-handle prompt showing for
+    // an account that already has a handle). Deriving the uid from the same source
+    // the fetchers use keeps the key and the fetched data on the same account.
+    const uid = getActiveAuth().currentUser?.uid
+    if (!uid) return
+
     // useUser - Settings modal, many components
     queryClient.prefetchQuery({
       queryKey: ["user", uid],

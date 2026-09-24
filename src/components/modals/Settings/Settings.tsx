@@ -1,4 +1,5 @@
 import { toast } from "sonner-solid"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import {
   createEffect,
@@ -23,6 +24,7 @@ import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ConnectionsTabContent from "@/components/modals/Settings/ConnectionsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
@@ -30,12 +32,13 @@ import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGra
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
+import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
+import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
@@ -147,7 +150,7 @@ function useSettingsContent() {
   }
 
   // Create the account tab content.
-  const generalTabContent = (
+  const generalTabContent = () => (
     <div class="h-full">
       <AccountTabContent
         onLogout={handleLogout}
@@ -156,7 +159,7 @@ function useSettingsContent() {
     </div>
   )
 
-  const mcpTabContent = (
+  const mcpTabContent = () => (
     <div class="min-h-full">
       <MCPKeysTabContent />
       <div class="mx-4 border-t" />
@@ -190,7 +193,7 @@ function useSettingsContent() {
   const tabContent = (tabId: string) => {
     switch (tabId) {
       case "general":
-        return generalTabContent
+        return generalTabContent()
       case "preferences":
         return <PreferencesTabContent />
       case "keyboard":
@@ -201,6 +204,8 @@ function useSettingsContent() {
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "feedback":
+        return <FeedbackTabContent />
       case "apps":
         return <AppsTabContent />
       case "agents":
@@ -215,14 +220,16 @@ function useSettingsContent() {
         return <DittoCodeTabContent />
       case "models":
         return <ModelPreferencesModal />
-      case "memory":
-        return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
       case "storage":
         return <StorageTabContent />
+      case "teleport":
+        return <TeleportTabContent />
       case "mcp":
-        return mcpTabContent
+        return mcpTabContent()
+      case "endpoints":
+        return <InferenceEndpointsSection />
       case "developer":
         return <AdminTabContent />
       case "companies":
@@ -240,7 +247,7 @@ function useSettingsContent() {
       case "danger":
         return dangerTabContent
       default:
-        return generalTabContent
+        return generalTabContent()
     }
   }
 
@@ -263,20 +270,31 @@ export function SettingsSurfaceContent(props: {
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
   const flagFor = (id: string): string | undefined =>
     id === "companies"
       ? FLAG_COMPANIES
       : id === "groups"
         ? FLAG_DEDICATED_GRAPHS
-        : id === "apps" || id === "developer"
+        : id === "apps" || id === "developer" || id === "endpoints"
           ? FLAG_APPS
           : id === "connections"
             ? FLAG_CHAT_CONNECTORS
             : undefined
-  const featureOn = (flag: string): boolean =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
+  const featureOn = (flag: string): boolean => {
+    const uid = user()?.uid
+    // Query-cache projection keeps Settings nav outside the app-root Suspense
+    // path during a features reset. Missing scope/cache fails closed.
+    void features.dataUpdatedAt
+    if (!uid) return false
+    return (
+      queryClient.getQueryData<{ features: Record<string, boolean> }>([
+        "features",
+        uid,
+      ])?.features[flag] === true
+    )
+  }
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
       const flag = flagFor(item.id)
@@ -294,7 +312,11 @@ export function SettingsSurfaceContent(props: {
   const settingsScrollPositions = createPersistedScrollPositions(
     "settings:scrollTop:"
   )
+  const nestedSettingsScrollPositions = createPersistedScrollPositions(
+    "settings:nestedScrollTop:"
+  )
   onCleanup(() => settingsScrollPositions.dispose())
+  onCleanup(() => nestedSettingsScrollPositions.dispose())
 
   createEffect(() => {
     const element = settingsScrollRef
@@ -304,6 +326,15 @@ export function SettingsSurfaceContent(props: {
       // programmatic resets it reverts), so this feed is safe to persist as-is.
       onRootMemoryChange: (scrollTop) =>
         settingsScrollPositions.set(untrack(settingsSurfaceTab), scrollTop),
+      onNestedMemoryChange: (key, scrollTop) =>
+        nestedSettingsScrollPositions.set(
+          `${untrack(settingsSurfaceTab)}:${key}`,
+          scrollTop
+        ),
+      getNestedScrollTop: (key) =>
+        nestedSettingsScrollPositions.get(
+          `${untrack(settingsSurfaceTab)}:${key}`
+        ),
     })
     settingsScrollGuards = guards
     guards.restoreRootScroll(
@@ -439,6 +470,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
             </Match>
+            <Match when={settingsSurfaceTab() === "feedback"}>
+              {content.tabContent("feedback")}
+            </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}
             </Match>
@@ -460,17 +494,20 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}
             </Match>
-            <Match when={settingsSurfaceTab() === "memory"}>
-              {content.tabContent("memory")}
-            </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
             </Match>
             <Match when={settingsSurfaceTab() === "storage"}>
               {content.tabContent("storage")}
             </Match>
+            <Match when={settingsSurfaceTab() === "teleport"}>
+              {content.tabContent("teleport")}
+            </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "endpoints"}>
+              {content.tabContent("endpoints")}
             </Match>
             <Match when={settingsSurfaceTab() === "developer"}>
               {content.tabContent("developer")}
@@ -511,7 +548,11 @@ const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
 
 function installSettingsScrollResetGuards(
   root: HTMLElement,
-  options: { onRootMemoryChange?: (scrollTop: number) => void } = {}
+  options: {
+    onRootMemoryChange?: (scrollTop: number) => void
+    onNestedMemoryChange?: (key: string, scrollTop: number) => void
+    getNestedScrollTop?: (key: string) => number
+  } = {}
 ) {
   const guards = new Map<
     HTMLElement,
@@ -532,15 +573,28 @@ function installSettingsScrollResetGuards(
 
     for (const element of nextElements) {
       if (!guards.has(element)) {
+        const key = element.dataset.scrollResetKey
         guards.set(
           element,
           installScrollResetGuard(
             element,
             element === root
               ? { onMemoryChange: options.onRootMemoryChange }
-              : undefined
+              : key
+                ? {
+                    onMemoryChange: (scrollTop) =>
+                      options.onNestedMemoryChange?.(key, scrollTop),
+                  }
+                : undefined
           )
         )
+        if (key) {
+          const savedScrollTop = options.getNestedScrollTop?.(key) ?? 0
+          if (savedScrollTop > 0) {
+            element.scrollTop = savedScrollTop
+            guards.get(element)?.remember(savedScrollTop)
+          }
+        }
       }
     }
   }
@@ -561,9 +615,12 @@ function installSettingsScrollResetGuards(
      * the tab content mounts and grows tall enough to scroll.
      */
     restoreRootScroll: (savedScrollTop: number) => {
-      for (const guard of guards.values()) {
-        guard.reset(0)
-      }
+      // Tab changes replace nested panel contents. Resetting every nested
+      // guard here calls its persistence callback with 0 before the outgoing
+      // element is removed, which erases the Models catalog position that we
+      // need when its keyed scroller mounts again. Only the root panel belongs
+      // to the incoming tab's scroll lifecycle.
+      guards.get(root)?.reset(0)
       const rootGuard = guards.get(root)
       if (savedScrollTop > 0 && rootGuard) {
         root.scrollTop = savedScrollTop

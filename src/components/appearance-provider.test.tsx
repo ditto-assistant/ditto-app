@@ -80,9 +80,6 @@ function makeUser(
         githubTools: false,
         githubReadOnly: false,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       reasoningEffort: "medium",
     },
   }

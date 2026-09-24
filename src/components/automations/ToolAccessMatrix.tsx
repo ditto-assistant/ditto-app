@@ -3,14 +3,31 @@ import type { AutomationTool } from "@/api/automations"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT, Var } from "@/i18n"
 
-const TOOL_GROUP_ORDER = ["built-in", "settings", "google", "mcp", "other"]
+const TOOL_GROUP_ORDER = [
+  "built-in",
+  "settings",
+  "google",
+  "github",
+  "app",
+  "composio",
+  "mcp",
+  "other",
+]
 const TOOL_GROUP_LABELS: Record<string, string> = {
   "built-in": msg("Memory & web"),
   settings: msg("App settings"),
   google: msg("Google Workspace"),
+  github: msg("GitHub"),
+  app: msg("Connected apps"),
+  composio: msg("Connected apps"),
   mcp: msg("Connected MCP servers"),
   other: msg("Other"),
 }
+
+const humanizeGroup = (group: string) =>
+  group
+    .replaceAll(/[-_]+/g, " ")
+    .replace(/^./, (letter) => letter.toUpperCase())
 
 const parseCsv = (v: string) =>
   v
@@ -101,17 +118,26 @@ export const ToolAccessMatrix: Component<{
         !t.name.toLowerCase().includes(q)
       )
         continue
-      const g = TOOL_GROUP_LABELS[t.group] ? t.group : "other"
+      const g = t.group || "other"
       const arr = byGroup.get(g) ?? []
       arr.push(t)
       byGroup.set(g, arr)
     }
     const ordered: { group: string; label: string; tools: AutomationTool[] }[] =
       []
-    for (const g of TOOL_GROUP_ORDER) {
-      const tools = byGroup.get(g)
-      if (tools?.length)
-        ordered.push({ group: g, label: TOOL_GROUP_LABELS[g], tools })
+    const rank = (group: string) => {
+      const index = TOOL_GROUP_ORDER.indexOf(group)
+      return index < 0 ? TOOL_GROUP_ORDER.length : index
+    }
+    for (const [g, tools] of [...byGroup.entries()].sort(
+      ([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)
+    )) {
+      if (tools.length)
+        ordered.push({
+          group: g,
+          label: TOOL_GROUP_LABELS[g] ?? humanizeGroup(g),
+          tools,
+        })
     }
     return ordered
   })

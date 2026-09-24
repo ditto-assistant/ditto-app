@@ -26,6 +26,19 @@ import type { ContentSafety } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
+declare global {
+  interface Window {
+    /**
+     * Simulator-only override for the mocked stream shape. Set by the
+     * Playwright harnesses in scripts/tests before opening a thread.
+     */
+    __dittoSimulatorStreamConfig?: {
+      paragraphs?: number
+      chunkMs?: number
+    }
+  }
+}
+
 const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
 const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
 const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
@@ -59,6 +72,12 @@ export interface PromptV2Content {
   content: string
   originalFilename?: string
   safety?: ContentSafety
+}
+
+export interface PromptContextMention {
+  type: "app" | "mcp_server" | "github_repo" | "artifact"
+  id: string
+  token: string
 }
 
 // Tool call information for streaming
@@ -418,6 +437,7 @@ export async function prompt(opts: {
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
+  onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -471,6 +491,10 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // Connected integrations explicitly selected from the composer's @ picker.
+  // The backend resolves these IDs against live, policy-filtered connections
+  // before adding per-turn routing context.
+  contextMentions?: PromptContextMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -529,17 +553,66 @@ export async function prompt(opts: {
       return text
     }
 
+    if (inputText.toLowerCase().includes("tool argument streaming")) {
+      const pairId = `sim-tool-argument-stream-${Date.now()}`
+      const toolCallId = "sim-tool-argument-stream"
+      const toolName = "search_web"
+      const argumentDeltas = ['{"query":"', "t", "o", "o", "l", '"}']
+      let argumentsText = ""
+
+      for (const argumentDelta of argumentDeltas) {
+        await new Promise((resolve) => setTimeout(resolve, 180))
+        argumentsText += argumentDelta
+        opts.onToolCallProgress?.({
+          id: toolCallId,
+          name: toolName,
+          arguments: argumentDelta,
+        })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180))
+
+      opts.onToolCallCompleted?.(toolCallId, toolName)
+      opts.onToolResult?.({
+        id: toolCallId,
+        output: JSON.stringify({ result: "stream verified" }),
+      })
+      const text = "Simulator verified tool argument streaming."
+      opts.textCallback?.(text)
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: toolCallId,
+            name: toolName,
+            args: argumentsText,
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolCallId,
+            output: JSON.stringify({ result: "stream verified" }),
+          },
+        },
+        { type: "text", content: text },
+      ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined
-        : (
-            window as typeof window & {
-              __dittoSimulatorStreamConfig?: {
-                paragraphs?: number
-                chunkMs?: number
-              }
-            }
-          ).__dittoSimulatorStreamConfig
+        : window.__dittoSimulatorStreamConfig
     // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
     // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
     const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14
@@ -606,6 +679,9 @@ export async function prompt(opts: {
     }
     if (opts.skipMemories) {
       body.skipMemories = true
+    }
+    if (opts.contextMentions?.length) {
+      body.contextMentions = opts.contextMentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
@@ -733,7 +809,9 @@ export async function prompt(opts: {
                 const output = stringifyToolOutput(
                   toolResultData.output ?? toolResultData.Output
                 )
-                if (id && output) {
+                // An empty output is still a completion — dropping it leaves
+                // the tool call spinning forever in the UI.
+                if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })
                 }
@@ -820,6 +898,10 @@ export async function prompt(opts: {
               }
               break
             }
+
+            case "chat.compaction":
+              opts.onCompaction?.(eventData?.data)
+              break
 
             case "chat.done":
               break

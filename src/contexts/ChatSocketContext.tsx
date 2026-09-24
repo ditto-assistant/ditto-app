@@ -24,7 +24,7 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { useQueryClient } from "@tanstack/solid-query"
+import { type InfiniteData, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -41,13 +41,20 @@ import {
   type ChatSocketStatus,
   createChatSocketClient,
   publishChatSocketConnected,
+  publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
+import type { ChatSidebarList } from "@/api/chatSidebar"
+import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
+import {
+  handleCompactionStatusEvent,
+  resetLiveCompaction,
+} from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
@@ -58,12 +65,15 @@ import {
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  finalizedEventScope,
+  isPairFinalizedEvent,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
   planStreamEvent,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
+import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -77,6 +87,17 @@ interface ChatSocketContextValue {
 const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
   undefined
 )
+
+const recentSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "recent", ""] as const
+const pinnedSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "pinned", ""] as const
+const unreadSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "unread", ""] as const
+const countsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "counts", ""] as const
+const selectedSessionKey = (kgID: string, uid: string, id: string) =>
+  ["sessions", kgID, uid, "selected", id] as const
 
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
@@ -111,6 +132,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
+  const failedMessageToasts = new Set<string>()
 
   // Write a batch of per-agent queue patches, wrapped in the chat-scroll
   // capture/restore so a panel reflow never steals a mid-history reader's spot.
@@ -134,18 +156,130 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
   // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
   let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
-  const pendingSessionsKgIDs = new Set<string>()
-  function scheduleSessionsInvalidation(kgID: string) {
-    pendingSessionsKgIDs.add(kgID)
+  let lightweightMetadataRefreshTimer: ReturnType<typeof setTimeout> | null =
+    null
+  const pendingSessionsRefreshes = new Map<string, Set<string>>()
+  const pendingLightweightMetadataRefreshes = new Map<string, Set<string>>()
+  function scheduleSessionsInvalidation(kgID: string, uid: string) {
+    const uids = pendingSessionsRefreshes.get(kgID) ?? new Set<string>()
+    uids.add(uid)
+    pendingSessionsRefreshes.set(kgID, uids)
     if (sessionsInvalidateTimer !== null) return
     sessionsInvalidateTimer = setTimeout(() => {
       sessionsInvalidateTimer = null
-      const kgIDs = [...pendingSessionsKgIDs]
-      pendingSessionsKgIDs.clear()
-      for (const kg of kgIDs) {
-        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
+      const refreshes = [...pendingSessionsRefreshes.entries()]
+      pendingSessionsRefreshes.clear()
+      for (const [kg, uids] of refreshes) {
+        for (const queuedUid of uids) {
+          queryClient.invalidateQueries({
+            queryKey: recentSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: pinnedSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: unreadSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: countsKey(kg, queuedUid),
+          })
+        }
       }
     }, 1500)
+  }
+
+  function scheduleLightweightMetadataRefresh(
+    kgID: string,
+    uid: string,
+    sessionId: string
+  ) {
+    const scopeKey = `${kgID}\u0000${uid}`
+    const sessions =
+      pendingLightweightMetadataRefreshes.get(scopeKey) ?? new Set<string>()
+    if (sessionId) sessions.add(sessionId)
+    pendingLightweightMetadataRefreshes.set(scopeKey, sessions)
+    if (lightweightMetadataRefreshTimer !== null) return
+    lightweightMetadataRefreshTimer = setTimeout(() => {
+      lightweightMetadataRefreshTimer = null
+      const refreshes = [...pendingLightweightMetadataRefreshes.entries()]
+      pendingLightweightMetadataRefreshes.clear()
+      for (const [scope, sessionIds] of refreshes) {
+        const [kg, queuedUid] = scope.split("\u0000")
+        if (kg === undefined || queuedUid === undefined) continue
+        queryClient.invalidateQueries({
+          queryKey: countsKey(kg, queuedUid),
+        })
+        queryClient.invalidateQueries({
+          queryKey: unreadSessionsKey(kg, queuedUid),
+        })
+        for (const selectedId of sessionIds) {
+          queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kg, queuedUid, selectedId),
+          })
+        }
+      }
+    }, 1500)
+  }
+
+  // Write-through for thread-list ordering. A completed turn only changes the
+  // thread's updatedAt, so when the thread is already in the cached list we bump
+  // that one row in place (the sidebar re-sorts reactively) and skip the network
+  // entirely — an infinite sessions query refetches EVERY page on invalidation,
+  // which for users with many (connector) threads was a multi-request storm after
+  // each completion. Fall back to the coalesced refetch only when the thread is
+  // not cached yet (created on another device / by a connector) or the list for
+  // that graph was never loaded. The implicit "main" thread is not a sessions
+  // row, so it never needs a list refresh.
+  function refreshSessionOrdering(
+    kgID: string,
+    sessionId: string,
+    uid: string
+  ) {
+    if (!sessionId) return
+    if (sessionId === MAIN_SESSION_ID) {
+      scheduleLightweightMetadataRefresh(kgID, uid, MAIN_SESSION_ID)
+      return
+    }
+    const recentKey = recentSessionsKey(kgID, uid)
+    const pinnedKey = pinnedSessionsKey(kgID, uid)
+    const cachedRecent =
+      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(recentKey)
+    const cachedPinned =
+      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(pinnedKey)
+    const rowMatches = (session: Session) => session.id === sessionId
+    const known =
+      cachedRecent?.pages.some((page) => page.items.some(rowMatches)) ||
+      cachedPinned?.pages.some(
+        (page) =>
+          page.items.some(rowMatches) || page.pinned.items.some(rowMatches)
+      )
+    if (!known) {
+      scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
+      scheduleSessionsInvalidation(kgID, uid)
+      return
+    }
+    const updatedAt = new Date().toISOString()
+    const patch = (old: InfiniteData<ChatSidebarList> | undefined) => {
+      if (!old) return old
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          items: page.items.map((session) =>
+            session.id === sessionId ? { ...session, updatedAt } : session
+          ),
+          pinned: {
+            ...page.pinned,
+            items: page.pinned.items.map((session) =>
+              session.id === sessionId ? { ...session, updatedAt } : session
+            ),
+          },
+        })),
+      }
+    }
+    queryClient.setQueryData(recentKey, patch)
+    queryClient.setQueryData(pinnedKey, patch)
+    scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,
@@ -162,7 +296,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     toast.error(message)
   }
 
+  function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
+    if (!shouldToastFailedMessage(event, uid)) return
+    const messageID = event.messageID || event.id || event.clientMessageID
+    if (!messageID || failedMessageToasts.has(messageID)) return
+    failedMessageToasts.add(messageID)
+    toast.error(t(msg("Message not sent")), {
+      description:
+        event.error ||
+        t(
+          msg(
+            "Ditto couldn't generate a response. Your message is saved below and can be retried."
+          )
+        ),
+      duration: 10_000,
+    })
+  }
+
   function teardownClient() {
+    resetLiveCompaction()
     disposeStatus?.()
     disposeStatus = null
     disposeEvents?.()
@@ -170,6 +322,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities?.()
     disposeCapabilities = null
     setCapabilities([])
+    failedMessageToasts.clear()
     currentThreadTopic = ""
     const closing = currentClient
     currentClient = null
@@ -198,10 +351,31 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Mirror open/closed health to the module-level signal so background
       // pollers can back off while the socket delivers realtime updates.
       publishChatSocketConnected(nextStatus === "open")
+      if (nextStatus === "open") {
+        void queryClient.invalidateQueries({
+          queryKey: ["threadCompactions", "scope-v2"],
+          predicate: (query) => query.queryKey.at(-1) === uid,
+        })
+      }
     })
     disposeEvents = next.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
+
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        if (auth.user()?.uid !== uid) return
+        publishConnectorProjectionUpdated()
+        const kgID = event.graphID ?? ""
+        scheduleSessionsInvalidation(kgID, uid)
+        const selectedId = activeThreadId()
+        if (selectedId && kgID === activeKgID()) {
+          scheduleLightweightMetadataRefresh(kgID, uid, selectedId)
+        }
+        return
+      }
 
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
@@ -219,6 +393,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         handleNotificationEvent(event)
         return
       }
+      // Background thread compaction progress (pending → running → completed |
+      // skipped | failed) rides the user topic; the hook owns the live
+      // indicator store and, on completion, the summary cache write.
+      if (event.type === "compaction.status") {
+        if (auth.user()?.uid !== uid) return
+        handleCompactionStatusEvent(event, uid)
+        return
+      }
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {
           streamID: event.streamID || undefined,
@@ -227,6 +409,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         conversation.invalidateConversation(event.threadID, event.graphID)
         return
       }
+
+      // A durable failed queue row is never discarded. Surface one toast for
+      // the author, then let the queue reducer retain the prompt below with its
+      // per-message Retry action. Duplicate user/thread-topic deliveries are
+      // deduped by message id.
+      surfaceFailedMessage(event, uid)
 
       // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
       // the queued-messages panel + sidebar read. Cache writes are wrapped in
@@ -243,6 +431,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       const messagePatches = planQueueMessage(event)
       if (messagePatches) {
         applyQueuePatches(messagePatches)
+      }
+
+      // Queue completion is the durable fallback for a lost stream.done frame.
+      // The worker only marks a row completed after PromptV2 persisted the
+      // conversation pair, so a matching live slot can safely hydrate from the
+      // feed now. Keep the synthetic row visible until that refetch succeeds.
+      if (event.type === "message" && event.status === "completed") {
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.confirmRemoteStreamCompletion(sessionID, event.graphID, {
+            streamID: event.streamID || undefined,
+            turnID: event.turnID || event.messageID || undefined,
+          })
+        }
       }
 
       // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
@@ -265,7 +467,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.sessionId,
             streamPlan.content,
             streamPlan.graphId,
-            streamPlan.identity
+            streamPlan.identity,
+            streamPlan.input
           )
         } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
@@ -278,6 +481,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.appendRemoteReasoning(
             streamPlan.sessionId,
             streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "compaction") {
+          conversation.addRemoteCompaction(
+            streamPlan.sessionId,
+            streamPlan.data,
             streamPlan.graphId,
             streamPlan.identity
           )
@@ -370,28 +580,35 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           streamPlan.graphId,
           streamPlan.identity
         )
-        // Refresh thread-list ordering (a completed stream bumps updatedAt) —
-        // SCOPED to the active graph and COALESCED so a burst of queued-turn
-        // terminals triggers at most one sessions refetch, not one per terminal.
-        scheduleSessionsInvalidation(streamPlan.graphId)
+        // Refresh thread-list ordering (a completed stream bumps updatedAt):
+        // bump the cached row in place, refetching only if the thread is unknown.
+        refreshSessionOrdering(streamPlan.graphId, streamPlan.sessionId, uid)
         return
       }
 
       // 3. Fallback: invalidation bridge for events without a dedicated reducer
       // (finalized `message`, prompt.status, sync.required).
-      const queryKeys = chatEventInvalidations(event, {
+      const bridgeScope = {
         selfUid: uid,
         kgID: activeKgID(),
         sessionId: activeThreadId() ?? MAIN_SESSION_ID,
         hasActivePendingMessage: conversation.hasActivePendingMessage(),
-      })
+      }
+      const queryKeys = chatEventInvalidations(event, bridgeScope)
       for (const queryKey of queryKeys) {
         // The conversation FEED key is targeted to the one affected thread —
-        // invalidate it immediately. The sessions LIST key is coalesced: a
-        // queued-turn burst finalizes many messages back-to-back and each would
-        // otherwise fire its own sessions refetch (the storm).
+        // invalidate it immediately (a background thread just goes stale and
+        // refetches when opened; the visible thread refetches now). The sessions
+        // LIST is a write-through bump when possible; sync.required and connector
+        // updates carry no thread and take the coalesced refetch.
         if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
-          scheduleSessionsInvalidation(String(queryKey[1] ?? ""))
+          const kgID = String(queryKey[1] ?? "")
+          if (event.type === "sync.required" || !isPairFinalizedEvent(event)) {
+            scheduleSessionsInvalidation(kgID, uid)
+          } else {
+            const target = finalizedEventScope(event, bridgeScope)
+            refreshSessionOrdering(kgID, target.sessionId, uid)
+          }
         } else {
           queryClient.invalidateQueries({ queryKey })
         }
@@ -430,6 +647,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null
+    }
+    if (lightweightMetadataRefreshTimer !== null) {
+      clearTimeout(lightweightMetadataRefreshTimer)
+      lightweightMetadataRefreshTimer = null
     }
     teardownClient()
   })

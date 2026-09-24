@@ -46,11 +46,25 @@ type MarkdownToPdfOptions = {
   ) => Promise<string | undefined> | string | undefined
 }
 
-const normalizeFilename = (value: string, fallback: string) => {
+// Path separators, Windows-reserved punctuation and ASCII control characters
+// (built from escapes so no control byte lives in this source file).
+const unsafeFilenameCharacters = new RegExp(
+  String.raw`[\\/:*?"<>|\u0000-\u001f]+`,
+  "g"
+)
+
+/**
+ * Makes a user-supplied name safe to hand to the browser's save dialog. Every
+ * download path (Markdown/CSV/PDF exports, file downloads, project ZIPs)
+ * shares this so the same artifact saves under the same name everywhere.
+ */
+export const normalizeFilename = (value: string, fallback: string) => {
   const trimmed = value.trim() || fallback
   return trimmed
-    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(unsafeFilenameCharacters, "-")
     .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[.\-\s]+|[.\-\s]+$/g, "")
     .slice(0, 140)
 }
 
@@ -79,7 +93,13 @@ export const downloadBlob = (blob: Blob, filename: string) => {
   document.body.append(link)
   link.click()
   link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  // The browser reads the object URL after the click returns; give large
+  // bodies (audio, PDFs) time proportional to their size before revoking.
+  const revokeDelayMs = Math.min(
+    60_000,
+    1_000 + Math.ceil(blob.size / 1_000_000) * 250
+  )
+  window.setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs)
 }
 
 const decodeMarkdownEntities = (value: string) =>

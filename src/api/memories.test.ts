@@ -101,6 +101,17 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 // ============================================================================
 
 describe("MemorySchema", () => {
+  it("preserves inference provenance through conversation validation", () => {
+    const sourceContext = JSON.stringify({
+      v: 1,
+      kind: "tool_round",
+      traceId: "trace-1",
+      sessionId: "session-1",
+    })
+    expect(
+      MemorySchema.parse(makeMemory({ sourceContext })).sourceContext
+    ).toBe(sourceContext)
+  })
   it("parses a valid memory with all fields", () => {
     const memory = makeMemory({
       input: [{ type: "text", content: "Hello" }],

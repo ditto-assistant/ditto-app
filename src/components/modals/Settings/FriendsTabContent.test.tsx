@@ -1,5 +1,13 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Friendship } from "@/api/friends"
 import FriendsTabContent from "./FriendsTabContent"
@@ -27,11 +35,20 @@ const mocks = vi.hoisted(() => ({
   acceptMutation: { mutate: vi.fn(), isPending: false },
   removeMutation: { mutate: vi.fn(), isPending: false },
   showConfirmationDialog: vi.fn(),
+  authUser: { uid: "me" } as { uid: string } | null,
+}))
+
+let friendsQueryOverride: typeof mocks.friendsQuery | undefined
+let requestsQueryOverride: typeof mocks.requestsQuery | undefined
+let authUserAccessor = () => mocks.authUser
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => authUserAccessor() }),
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
-  useFriends: () => mocks.friendsQuery,
-  useFriendRequests: () => mocks.requestsQuery,
+  useFriends: () => friendsQueryOverride ?? mocks.friendsQuery,
+  useFriendRequests: () => requestsQueryOverride ?? mocks.requestsQuery,
   useUserSearch: () => mocks.searchQuery,
   useSendFriendRequest: () => mocks.sendMutation,
   useAcceptFriendRequest: () => mocks.acceptMutation,
@@ -87,6 +104,10 @@ describe("FriendsTabContent", () => {
     mocks.acceptMutation.mutate.mockReset()
     mocks.removeMutation.mutate.mockReset()
     mocks.showConfirmationDialog.mockReset()
+    mocks.authUser = { uid: "me" }
+    friendsQueryOverride = undefined
+    requestsQueryOverride = undefined
+    authUserAccessor = () => mocks.authUser
   })
 
   afterEach(() => {
@@ -210,6 +231,85 @@ describe("FriendsTabContent", () => {
     fireEvent.click(option)
     expect(mocks.sendMutation.mutate).toHaveBeenCalledWith({
       email: "new.friend@example.com",
+    })
+  })
+
+  it("retains same-ID rows through updates but clears them on auth scope change", async () => {
+    const [authUser, setAuthUser] = createSignal<{ uid: string } | null>({
+      uid: "user-a",
+    })
+    authUserAccessor = authUser
+    const [query, setQuery] = createStore({
+      data: [makeFriendship()],
+      isLoading: false,
+      isPending: false,
+      isError: false,
+      error: undefined as unknown,
+    })
+    friendsQueryOverride = query
+    render(() => <FriendsTabContent />)
+
+    const row = screen.getByText("Jordan Lee").closest("li")
+    expect(row).not.toBeNull()
+    setQuery("data", 0, "friend", "firstName", "Jordan Updated")
+    await waitFor(() =>
+      expect(screen.getByText("Jordan Updated Lee")).toBeInTheDocument()
+    )
+    expect(screen.getByText("Jordan Updated Lee").closest("li")).toBe(row)
+
+    setAuthUser({ uid: "user-b" })
+    await waitFor(() =>
+      expect(screen.queryByText("Jordan Updated Lee")).toBeNull()
+    )
+  })
+
+  it("clears retained rows when the current scope loses authorization", async () => {
+    const [query, setQuery] = createStore({
+      data: [makeFriendship()],
+      isLoading: false,
+      isPending: false,
+      isError: false,
+      error: undefined as unknown,
+    })
+    friendsQueryOverride = query
+    render(() => <FriendsTabContent />)
+    expect(screen.getByText("Jordan Lee")).toBeInTheDocument()
+
+    setQuery("isError", true)
+    setQuery("error", new Error("HTTP 403"))
+    await waitFor(() => expect(screen.queryByText("Jordan Lee")).toBeNull())
+  })
+
+  it("clears both private collections when either endpoint loses authorization", async () => {
+    const [friends, setFriends] = createStore({
+      data: [makeFriendship()],
+      isLoading: false,
+      isPending: false,
+      isError: false,
+      error: undefined as unknown,
+    })
+    const [requests] = createStore({
+      data: [{ ...makeFriendship(), id: "request-1", direction: "incoming" }],
+      isLoading: false,
+      isPending: false,
+      isError: false,
+      error: undefined as unknown,
+    })
+    friendsQueryOverride = friends
+    requestsQueryOverride = requests
+    render(() => <FriendsTabContent />)
+
+    expect(screen.getAllByText("Jordan Lee")).toHaveLength(2)
+    expect(
+      screen.getByLabelText("Incoming friend requests")
+    ).toBeInTheDocument()
+
+    setFriends("isError", true)
+    setFriends("error", new Error("HTTP 401"))
+
+    await waitFor(() => {
+      expect(screen.queryAllByText("Jordan Lee")).toHaveLength(0)
+      expect(screen.queryByLabelText("Incoming friend requests")).toBeNull()
     })
   })
 })

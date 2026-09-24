@@ -1,0 +1,183 @@
+import { GitMerge } from "lucide-solid"
+import { type Component, createMemo, createSignal, Show } from "solid-js"
+import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
+import {
+  bothInferenceEndpoints,
+  mergeCandidates,
+} from "@/components/agents/agentMoveMerge"
+import { Input } from "@/components/ui/input"
+import { useThreadSearch } from "@/hooks/useThreads"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import { useMergeChatAgents } from "@/hooks/useChatAgents"
+import { msg, T, useT, Var } from "@/i18n"
+
+/**
+ * "Merge into another agent…": folds `agent` (the source) into a target agent
+ * of the same graph. Everything the source owns joins the target and the
+ * source is removed; the union semantics are spelled out in the dialog body.
+ */
+export const MergeAgentsDialog: Component<{
+  /** The agent being merged AWAY. */
+  agent: ChatAgent
+  /** Other agents in the same graph (the Main Agent is a valid target). */
+  candidates: readonly ChatAgent[]
+  /** The graph both agents live in ("" = personal main). */
+  currentKgID: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}> = (props) => {
+  const t = useT()
+  const merge = useMergeChatAgents()
+  const [searchText, setSearchText] = createSignal("")
+  const search = useThreadSearch(() => (props.open ? searchText() : ""))
+  const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
+  const candidates = createMemo(() => {
+    const results = searchText().trim()
+      ? mergeCandidates(search.agents(), props.agent.id)
+      : props.candidates
+    const selected = selectedTarget()
+    return selected && !results.some((item) => item.id === selected.id)
+      ? [selected, ...results]
+      : results
+  })
+  const [targetId, setTargetId] = createSignal(props.candidates[0]?.id ?? "")
+
+  const displayName = (agent: ChatAgent) =>
+    chatAgentDisplayName(agent, t(msg("Main Agent")), t(msg("Untitled agent")))
+  const sourceName = () => displayName(props.agent)
+  const target = createMemo(() => candidates().find((c) => c.id === targetId()))
+  const targetName = () => {
+    const found = target()
+    return found ? displayName(found) : ""
+  }
+  const options = createMemo(() =>
+    candidates().map((c) => ({ value: c.id, label: displayName(c) }))
+  )
+  const endpointMerge = createMemo(() => {
+    const found = target()
+    return !!found && bothInferenceEndpoints(props.agent, found)
+  })
+
+  const confirm = () => {
+    const found = target()
+    if (!found || merge.isPending) return
+    merge.mutate(
+      {
+        targetAgentId: found.id,
+        input: { sourceAgentIds: [props.agent.id] },
+        kg: props.currentKgID || undefined,
+      },
+      { onSuccess: () => props.onOpenChange(false) }
+    )
+  }
+
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent class="max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            <T>
+              Merge <Var>{sourceName()}</Var> into another agent
+            </T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Choose the agent that keeps everything. Nothing is lost;{" "}
+              <Var>{sourceName()}</Var> is removed once the merge completes.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-4">
+          <Input
+            aria-label={t(msg("Search agents"))}
+            placeholder={t(msg("Search agents"))}
+            value={searchText()}
+            onInput={(event) => setSearchText(event.currentTarget.value)}
+          />
+          <Show when={search.hasNextPage()}>
+            <Button
+              variant="outline"
+              disabled={search.isFetching()}
+              onClick={() => search.fetchNextPage()}
+            >
+              <T>Load more</T>
+            </Button>
+          </Show>
+          <Show
+            when={candidates().length > 0}
+            fallback={
+              <p class="text-sm text-muted-foreground">
+                <T>There is no other agent in this Ditto to merge into.</T>
+              </p>
+            }
+          >
+            <div class="space-y-2">
+              <Label for={`merge-target-${props.agent.id}`}>
+                <T>Merge into</T>
+              </Label>
+              <ThemedSelect
+                id={`merge-target-${props.agent.id}`}
+                aria-label={t(msg("Merge into"))}
+                value={targetId()}
+                options={options()}
+                onChange={(id) => {
+                  setSelectedTarget(candidates().find((item) => item.id === id))
+                  setTargetId(id)
+                }}
+              />
+            </div>
+          </Show>
+
+          <Show when={target()}>
+            <div class="space-y-2 rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+              <p>
+                <T>
+                  Threads, sessions, connections, artifacts and jobs join{" "}
+                  <Var>{targetName()}</Var>. Agent settings and tool allowlists
+                  are combined.
+                </T>
+              </p>
+              <Show when={endpointMerge()}>
+                <p>
+                  <T>
+                    Both agents are inference endpoints: the{" "}
+                    <Var>{targetName()}</Var> endpoint keeps working and absorbs
+                    the <Var>{sourceName()}</Var> endpoint's keys (they keep
+                    working), sessions, traces, model sightings, tools, aliases
+                    and routes. The <Var>{sourceName()}</Var> endpoint is
+                    deleted.
+                  </T>
+                </p>
+              </Show>
+            </div>
+          </Show>
+        </div>
+
+        <DialogFooter class="gap-2">
+          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+            <T>Cancel</T>
+          </Button>
+          <Button disabled={!target() || merge.isPending} onClick={confirm}>
+            <GitMerge class="h-4 w-4" />
+            <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
+              <T>Merging…</T>
+            </Show>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export default MergeAgentsDialog

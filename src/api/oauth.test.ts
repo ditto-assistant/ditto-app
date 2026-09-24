@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
-import { createOAuthAuthorize, OAuthAuthorizeResponseSchema } from "./oauth"
+import {
+  createOAuthAuthorize,
+  OAuthAuthorizeResponseSchema,
+  OAuthGrantSchema,
+} from "./oauth"
 
 // ============================================================================
 // Mock Setup
@@ -26,6 +30,7 @@ function makeOAuthAuthorizeResponse(
 
 function makeOAuthAuthorizeRequest() {
   return {
+    authorization_duration_seconds: 7 * 24 * 60 * 60,
     client_id: "client-abc-123",
     redirect_uri: "https://myapp.com/callback",
     code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -292,6 +297,10 @@ describe("API functions", () => {
       const [, , options] = mockFetchDittoAPI.mock.calls[0]
       expect(options.body).toHaveProperty("client_id", "client-abc-123")
       expect(options.body).toHaveProperty(
+        "authorization_duration_seconds",
+        604800
+      )
+      expect(options.body).toHaveProperty(
         "redirect_uri",
         "https://myapp.com/callback"
       )
@@ -447,5 +456,32 @@ describe("API functions", () => {
       const [url] = mockFetchDittoAPI.mock.calls[0]
       expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
     })
+  })
+})
+
+describe("OAuth grant spending details", () => {
+  it("retains daily cap and usage from the backend", () => {
+    expect(
+      OAuthGrantSchema.parse({
+        id: "grant",
+        createdAt: "2026-09-07T00:00:00Z",
+        scope: "openid credits:spend",
+        spendLimitTokens: 5_000_000_000,
+        spentTokens: 1_250_000_000,
+        spendPeriod: "daily",
+      })
+    ).toMatchObject({
+      spendLimitTokens: 5_000_000_000,
+      spentTokens: 1_250_000_000,
+      spendPeriod: "daily",
+    })
+  })
+  it("does not invent a cap or usage for legacy grants", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "legacy",
+      createdAt: "2026-09-07T00:00:00Z",
+    })
+    expect(grant.spendLimitTokens).toBeUndefined()
+    expect(grant.spentTokens).toBeUndefined()
   })
 })

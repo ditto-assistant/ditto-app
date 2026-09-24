@@ -19,6 +19,7 @@ import {
   countQueuedMessages,
   countRunningMessages,
   eventTargetsScope,
+  finalizedEventScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
@@ -452,6 +453,128 @@ describe("chatEventInvalidations", () => {
     ])
   })
 
+  it("scopes a BACKGROUND thread's finalized message to that thread's feed", () => {
+    // A queued agent finishing in another thread rides the user topic with the
+    // thread id (agentID) + its graph. The feed the user is reading must stay
+    // untouched; only that thread's cache goes stale.
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+      graphID: `app_acme_${OWNER}`,
+    })
+    expect(
+      chatEventInvalidations(background, scope({ sessionId: "t-active" }))
+    ).toEqual([
+      ["conversations", SELF, `app_acme_${OWNER}`, "t-background"],
+      ["sessions", `app_acme_${OWNER}`],
+    ])
+  })
+
+  it("lets a background thread finalize while THIS thread has a pending message", () => {
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+    })
+    expect(
+      chatEventInvalidations(
+        background,
+        scope({ sessionId: "t-active", hasActivePendingMessage: true })
+      )
+    ).toEqual([
+      ["conversations", SELF, "", "t-background"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("does not refetch the active feed for another thread's prompt.status", () => {
+    const otherThreadDone = event({
+      type: "prompt.status",
+      topic: userTopic(SELF),
+      data: { isStreaming: false, sessionID: "t-other", graphID: "" },
+    })
+    const keys = chatEventInvalidations(
+      otherThreadDone,
+      scope({ sessionId: "t-active" })
+    )
+    expect(keys).toEqual([
+      ["conversations", SELF, "", "t-other"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("assumes the ACTIVE graph for a graph-less frame naming the active thread", () => {
+    const shared = scope({ kgID: `app_acme_${OWNER}`, sessionId: "t-9" })
+    const finalized = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-9",
+    })
+    expect(finalizedEventScope(finalized, shared)).toEqual({
+      graphID: `app_acme_${OWNER}`,
+      sessionId: "t-9",
+    })
+  })
+
+  it("refreshes only the connector graph after durable thread-name updates", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          graphID,
+          data: { provider: "whatsapp", sessionIDs: ["external:whatsapp:1"] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("refreshes the main graph when a connector update omits graphID", () => {
+    // Connector threads live in the owner's main graph, which the backend
+    // encodes as "" (omitted on the wire). Viewing an app graph must not
+    // redirect the refresh to that graph and leave the main list stale.
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ kgID: `app_whatsapp_${SELF}` })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("refreshes connector threads even while a local message is pending", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("ignores connector thread updates for another user", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic("someone-else"),
+          graphID: `app_whatsapp_${SELF}`,
+        }),
+        scope()
+      )
+    ).toEqual([])
+  })
+
   it("is SUPPRESSED while this device has an active pending message", () => {
     expect(
       chatEventInvalidations(
@@ -471,6 +594,16 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toHaveLength(2)
+    // A genuinely live turn suppresses only the active feed repair to avoid
+    // rendering the durable pair beside its synthetic slot. The independent
+    // sessions list can still repair. Completed recovery slots expose
+    // hasActivePendingMessage=false and therefore take the full path above.
+    expect(
+      chatEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
     // sync.required for some other thread's topic is not our scope.
     expect(
       chatEventInvalidations(
@@ -640,6 +773,54 @@ describe("planStreamEvent", () => {
       phase: "start",
       content: "",
     })
+  })
+
+  it("carries a stream.start input list (text plus attachments) and drops malformed parts", () => {
+    const sourceContext = JSON.stringify({ v: 1, kind: "tool_round" })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          content: "what is in this?",
+          data: {
+            sourceContext,
+            input: [
+              { type: "text", content: "what is in this?" },
+              {
+                type: "image",
+                content: "https://signed/x.png",
+                storageKey: "uid/attachments/inference/ep/x.png",
+                originalFilename: "image-1.png",
+              },
+              { type: "image", content: "" },
+              { type: 42, content: "nope" },
+              "junk",
+            ],
+          },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "what is in this?",
+      identity: { streamID: undefined, turnID: undefined, sourceContext },
+      input: [
+        { type: "text", content: "what is in this?" },
+        {
+          type: "image",
+          content: "https://signed/x.png",
+          originalFilename: "image-1.png",
+        },
+      ],
+    })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { content: "plain", data: { input: [] } }),
+        viewingMain
+      )
+    ).not.toHaveProperty("input")
   })
 
   it("reads stream.start prompt text and chat.content deltas from data payloads", () => {
@@ -1312,10 +1493,10 @@ describe("applyQueueMessageEvent", () => {
     expect(state.runningCount).toBe(1)
   })
 
-  it("REMOVES the row on a terminal status", () => {
+  it("removes completed and canceled rows", () => {
     let state = applyQueueMessageEvent(undefined, "main", queued("a"))
     state = applyQueueMessageEvent(state, "main", queued("b"))
-    for (const status of ["completed", "failed", "canceled"]) {
+    for (const status of ["completed", "canceled"]) {
       const removed = applyQueueMessageEvent(
         state,
         "main",
@@ -1326,7 +1507,63 @@ describe("applyQueueMessageEvent", () => {
     }
   })
 
-  it("is a no-op removal when the terminal row was never queued", () => {
+  it("retains a failed row with its saved prompt and retry contract", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "do not lose this" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        error: "Your message is saved and can be retried.",
+        retryable: true,
+      })
+    )
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toEqual(
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("waits for the sanitized durable message after stream.error", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "saved prompt" })
+    )
+    const unchanged = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "stream.error",
+        id: "a",
+        status: "failed",
+        error: "raw provider response",
+      })
+    )
+
+    expect(unchanged.items).toEqual(state.items)
+    expect(unchanged.items[0].status).toBe("queued")
+    expect(unchanged.items[0].error).not.toBe("raw provider response")
+  })
+
+  it("is a no-op removal when the completed row was never queued", () => {
     const state = applyQueueMessageEvent(
       undefined,
       "main",
@@ -1386,6 +1623,36 @@ describe("planQueueMessage", () => {
       )
     )
     expect(state.items).toEqual([])
+  })
+
+  it("plans a retained failed-row patch for a durable message frame", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "a", status: "queued", content: "saved" })
+    )
+    const patches = planQueueMessage(
+      event({
+        type: "message",
+        agentID: "main",
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      }),
+    ])
   })
 
   it("marks a queued row running when its stream starts", () => {

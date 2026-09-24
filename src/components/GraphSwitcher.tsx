@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
@@ -33,14 +34,17 @@ import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUser } from "@/hooks/useUser"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 import {
   companyGraphDepth,
   companyGraphParentPath,
+  type GraphSwitcherGroup,
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 
@@ -101,6 +105,7 @@ export default function GraphSwitcher(props: {
   onBeforeOpen?: () => void
 }) {
   const t = useT()
+  const { user: authUser } = useAuth()
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
@@ -129,10 +134,38 @@ export default function GraphSwitcher(props: {
   // close (a11y requirement for modal dialogs).
   let previouslyFocused: HTMLElement | null = null
 
+  const [retained, setRetained] = createStore<{
+    graphs: AccessibleKnowledgeGraph[]
+  }>({ graphs: [] })
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    if (retainedUserID !== nextUserID || !nextUserID) {
+      retainedUserID = nextUserID
+      setRetained("graphs", [])
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(accessible.error, 401) ||
+      hasErrorStatus(accessible.error, 403)
+    ) {
+      setRetained("graphs", [])
+      return
+    }
+    if (accessible.data !== undefined) {
+      // A background ACL refetch may momentarily be pending. Keep the same
+      // graph objects mounted until the next authoritative snapshot arrives,
+      // then reconcile by alias so existing rows retain focus and scroll.
+      setRetained(
+        "graphs",
+        reconcile([...accessible.data.knowledgeGraphs], { key: "alias" })
+      )
+    }
+  })
+
   const list = createMemo<readonly AccessibleKnowledgeGraph[]>(() => {
-    return accessible.isLoading || accessible.isPending
-      ? []
-      : (accessible.data?.knowledgeGraphs ?? [])
+    return retained.graphs
   })
 
   // Company create normally requires Hero, with an explicit per-user whitelist
@@ -159,10 +192,31 @@ export default function GraphSwitcher(props: {
 
   // Product ownership drives the hierarchy. A transferred graph keeps its
   // origin uid in storage, but belongs under its company in the switcher.
-  const groups = createMemo(() => {
-    const all = list().filter(matches)
-    return groupGraphSwitcherGraphs(all)
+  const [retainedGroups, setRetainedGroups] = createStore<GraphSwitcherGroup[]>(
+    []
+  )
+  createEffect(() => {
+    const next = groupGraphSwitcherGraphs(list().filter(matches))
+    // The outer For is keyed by group object identity and each group wraps its
+    // rows. Keep each existing items array when reconciling groups: an outer
+    // reconcile keyed by `key` would otherwise recursively reconcile those
+    // alias-only items by index before the alias-keyed update below.
+    const groupsWithRetainedItems = next.map((group) => ({
+      ...group,
+      items:
+        retainedGroups.find((retained) => retained.key === group.key)?.items ??
+        [],
+    }))
+    setRetainedGroups(reconcile(groupsWithRetainedItems, { key: "key" }))
+    next.forEach((group, index) =>
+      setRetainedGroups(
+        index,
+        "items",
+        reconcile(group.items, { key: "alias" })
+      )
+    )
   })
+  const groups = () => retainedGroups
 
   // Flat, keyboard-navigable list: every visible graph, then the create actions.
   const flat = createMemo<PaletteItem[]>(() => {
@@ -335,13 +389,11 @@ export default function GraphSwitcher(props: {
     { ignoreInputs: false }
   )
 
-  // Always render the switcher (even when the user only has their Main graph) so
-  // the Graphs concept is discoverable and a new graph is creatable. We wait for
-  // the accessible list to load so the trigger shows the real active graph.
-  const showSwitcher = createMemo(() => !accessible.isPending)
-
   return (
-    <Show when={showSwitcher()}>
+    // Keep the trigger mounted through an ACL refresh. Its label already
+    // distinguishes loading from an unavailable graph, and unmounting this
+    // shell would reset both the open palette and the sidebar's fixed height.
+    <>
       {/* No visible "Graphs" heading — the network icon + active graph name in
           the trigger make it self-evident. The aria-label below carries the
           "Graphs" semantics for screen readers, including the active graph. */}
@@ -700,6 +752,6 @@ export default function GraphSwitcher(props: {
           </div>
         </Portal>
       </Show>
-    </Show>
+    </>
   )
 }

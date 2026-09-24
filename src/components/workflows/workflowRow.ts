@@ -14,8 +14,29 @@ export type WorkflowRow =
       id: string
       updatedAt: string
       automation: Automation
+      // The recipe this scheduled workflow drives, when it is multi-step. The
+      // automation row is only a TRIGGER — its own lastRunStatus is the ~25ms
+      // dispatch, which reads "completed" even while the real run is still
+      // executing or parked for approval. Carry the recipe so the row can show
+      // what actually happened.
+      recipe?: Recipe
     }
   | { kind: "recipe"; id: string; updatedAt: string; recipe: Recipe }
+
+/** A declared input signature must be collected before a workflow can run. */
+export function recipeNeedsInputs(
+  recipe: Pick<Recipe, "inputSchema">
+): boolean {
+  return recipe.inputSchema.length > 0
+}
+
+export function dispatchRecipeRun(
+  recipe: Pick<Recipe, "id" | "inputSchema">,
+  actions: { run: (id: string) => void; collectInputs: (id: string) => void }
+): void {
+  const action = recipeNeedsInputs(recipe) ? actions.collectInputs : actions.run
+  action(recipe.id)
+}
 
 /**
  * buildWorkflowRows merges automations + recipes into one deduplicated list.
@@ -39,12 +60,17 @@ export function buildWorkflowRows(
       .filter((a) => a.executionMode === "recipe" && a.recipeId)
       .map((a) => a.recipeId)
   )
+  const byRecipeId = new Map(recipes.map((r) => [r.id, r]))
   const rows: WorkflowRow[] = [
     ...automations.map((a) => ({
       kind: "automation" as const,
       id: a.id,
       updatedAt: a.updatedAt,
       automation: a,
+      recipe:
+        a.executionMode === "recipe" && a.recipeId
+          ? byRecipeId.get(a.recipeId)
+          : undefined,
     })),
     ...recipes
       .filter((r) => !referencedRecipeIds.has(r.id))

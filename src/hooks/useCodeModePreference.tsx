@@ -5,6 +5,7 @@ import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { useRetainedUserTools } from "@/hooks/useRetainedUserTools"
 import { msg, useT } from "@/i18n"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
@@ -32,10 +33,7 @@ export function useCodeModePreference(): {
   const queryClient = useQueryClient()
   const t = useT()
 
-  const safeTools = () => {
-    if (userQuery.isPending) return undefined
-    return userQuery.data?.preferences?.tools
-  }
+  const safeTools = useRetainedUserTools(userQuery)
   // Default off in the UI. An explicit value (true/false) reflects the user's
   // choice; undefined ("never set") displays as off.
   const codeMode = () => safeTools()?.codeMode ?? false
@@ -45,6 +43,9 @@ export function useCodeModePreference(): {
   const fullTools = (patch: CodeModePatch) => {
     const t = safeTools()
     return {
+      // Preserve provider-specific and future tool preferences the current app
+      // version does not know about yet.
+      ...t,
       imageGeneration: t?.imageGeneration ?? true,
       googleSearch: t?.googleSearch ?? true,
       readLinks: t?.readLinks ?? true,
@@ -107,6 +108,7 @@ export function useCodeModePreference(): {
   return {
     codeMode,
     setCodeMode: (enabled) => mutation.mutate({ codeMode: enabled }),
-    isPending: () => userQuery.isPending || mutation.isPending,
+    isPending: () =>
+      (safeTools() === undefined && userQuery.isPending) || mutation.isPending,
   }
 }

@@ -16,7 +16,7 @@
  */
 
 import type { QueryKey } from "@tanstack/solid-query"
-import type { TokenUsage } from "@/api/LLM"
+import type { PromptV2Content, TokenUsage } from "@/api/LLM"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -243,26 +243,111 @@ export function eventTargetsScope(
   )
 }
 
+/** The (graph, thread) a finalized pair/message frame belongs to. */
+export interface FinalizedEventScope {
+  /** kg_id of the thread's graph ("" = main graph, matching the feed key). */
+  graphID: string
+  /** Resolved session id ("main" for the default thread). */
+  sessionId: string
+}
+
+/**
+ * Resolve WHICH thread a finalized frame is about, so the bridge can refresh
+ * that thread's cache and leave every other thread alone. Queue `message`
+ * frames ride the user topic and carry `agentID` (the thread id) + `graphID`
+ * (the thread's kg_id); stream terminals carry a thread topic; prompt.status
+ * carries sessionID/graphID in its payload. Returns the local ACTIVE scope only
+ * when the frame names no thread at all (legacy frame tolerance) — that keeps
+ * the old "refresh what I'm looking at" behavior as the fallback rather than
+ * dropping the refresh.
+ */
+export function finalizedEventScope(
+  event: ChatSocketEvent,
+  scope: ChatBridgeScope
+): FinalizedEventScope {
+  const sessionId = streamSessionIDForEvent(event)
+  if (!sessionId) return { graphID: scope.kgID, sessionId: scope.sessionId }
+  // A frame that names the thread the user is viewing but omits the graph
+  // (legacy prompt.status on the thread topic) is about the active feed.
+  const graphID =
+    eventGraphID(event) || (sessionId === scope.sessionId ? scope.kgID : "")
+  return { graphID, sessionId }
+}
+
+function eventGraphID(event: ChatSocketEvent): string {
+  if (event.graphID) return event.graphID
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const value = (container as Record<string, unknown>).graphID
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
 /**
  * Map a server event to the query keys to invalidate (possibly none).
- * Triggers: finalized pair/message events and sync.required (missed events →
- * rehydrate via REST). Suppressed entirely while the local device has an
- * active pending message (see ChatBridgeScope.hasActivePendingMessage).
+ * Triggers: finalized pair/message events, sync.required (missed events →
+ * rehydrate via REST), and durable connector thread updates. Connector updates
+ * refresh only their graph's session list, so a background WhatsApp sync can
+ * replace phone-number titles with newly resolved contact names without
+ * disturbing the active conversation feed.
+ *
+ * Finalized frames are THREAD-SCOPED: a turn completing in a background thread
+ * (a queued agent, another device, a connector) marks THAT thread's feed stale
+ * and never refetches the feed the user is reading. Before this, every
+ * user-topic terminal refetched the active feed + the whole sessions list, which
+ * is what made the app feel slow once the socket started delivering every
+ * completion in real time. The sessions-list key is still returned so the caller
+ * can reorder the list; the caller prefers a cache write-through and falls back
+ * to this refetch only when the thread is not in the cached list yet.
  */
 export function chatEventInvalidations(
   event: ChatSocketEvent,
   scope: ChatBridgeScope
 ): QueryKey[] {
   if (!scope.selfUid) return []
-  if (event.type !== "sync.required" && !isPairFinalizedEvent(event)) return []
+
+  if (event.type === "connector.threads.updated") {
+    if (event.topic !== userTopic(scope.selfUid)) return []
+    // graphID follows the chat_threads convention: "" (omitted on the wire) is
+    // the owner's MAIN graph, which is also where connector threads live today.
+    // Do NOT fall back to the active graph — a user viewing an app graph would
+    // refetch that graph's list while the stale main-graph rows stayed cached.
+    return [["sessions", event.graphID]]
+  }
+
   if (!eventTargetsScope(event, scope)) return []
-  if (scope.hasActivePendingMessage) return []
+
+  if (event.type === "sync.required") {
+    // Preserve a truly live local/remote turn: a mid-stream refetch can expose
+    // the just-persisted pair under its durable id while the synthetic slot is
+    // still present. Durably completed recovery slots report `false` here, so
+    // sync.required remains able to repair the stranded-turn case.
+    return [
+      // Active conversation feed — must match conversationKeys.list exactly.
+      // Suppress only this key while its synthetic pair is genuinely live.
+      ...(scope.hasActivePendingMessage
+        ? []
+        : [["conversations", scope.selfUid, scope.kgID, scope.sessionId]]),
+      // Sessions list for the active graph (prefix-matches ["sessions", kgID,
+      // uid] — useDittoQuery appends the uid segment). This cache is independent
+      // of the optimistic feed row and remains safe to repair mid-stream.
+      ["sessions", scope.kgID],
+    ]
+  }
+
+  if (!isPairFinalizedEvent(event)) return []
+  const target = finalizedEventScope(event, scope)
+  const targetsActiveFeed =
+    target.graphID === scope.kgID && target.sessionId === scope.sessionId
+  // Mid-stream on THIS device, a refetch of the active feed would drop the
+  // optimistic pair; the local finalize path refreshes it when the stream ends.
+  // A background thread's completion is unaffected by that and still lands.
+  if (targetsActiveFeed && scope.hasActivePendingMessage) return []
   return [
-    // Active conversation feed — must match conversationKeys.list exactly.
-    ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
-    // Sessions list for the active graph (prefix-matches ["sessions", kgID,
-    // uid] — useDittoQuery appends the uid segment).
-    ["sessions", scope.kgID],
+    ["conversations", scope.selfUid, target.graphID, target.sessionId],
+    ["sessions", target.graphID],
   ]
 }
 
@@ -313,6 +398,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.usage",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -351,6 +437,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
 export interface StreamEventIdentity {
   streamID?: string
   turnID?: string
+  sourceContext?: string
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -365,6 +452,12 @@ export type StreamEventPlan =
       sessionId: string
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
+      /**
+       * stream.start only: the turn's full user side when the producer sent
+       * one (text plus stored attachments — an inference endpoint turn with
+       * images). Renders as the user bubble instead of the text-only content.
+       */
+      input?: PromptV2Content[]
     } & StreamIdentityPlan)
   | ({
       kind: "stream"
@@ -385,6 +478,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "compaction"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -487,7 +581,20 @@ function tokenUsageFromData(data: unknown): TokenUsage | null {
 function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
   const streamID = event.streamID || undefined
   const turnID = event.turnID || event.messageID || undefined
-  return streamID || turnID ? { identity: { streamID, turnID } } : {}
+  const data = event.data as Record<string, unknown> | undefined
+  const sourceContext =
+    event.type === "stream.start" && typeof data?.sourceContext === "string"
+      ? data.sourceContext
+      : undefined
+  return streamID || turnID || sourceContext
+    ? {
+        identity: {
+          streamID,
+          turnID,
+          ...(sourceContext ? { sourceContext } : {}),
+        },
+      }
+    : {}
 }
 
 function pairIDForEvent(event: ChatSocketEvent): string {
@@ -557,23 +664,25 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "seed.memories"
-      ? "seed-memories"
-      : event.type === "tool.call.progress"
-        ? "tool-call-progress"
-        : event.type === "tool.call.completed"
-          ? "tool-call-completed"
-          : event.type === "tool.result"
-            ? "tool-result"
-            : event.type === "image.partial"
-              ? "image-partial"
-              : event.type === "image.completed"
-                ? "image-completed"
-                : event.type === "artifact.present"
-                  ? "artifact-present"
-                  : event.type === "prompt.moderation"
-                    ? "prompt-moderation"
-                    : null
+    event.type === "chat.compaction"
+      ? "compaction"
+      : event.type === "seed.memories"
+        ? "seed-memories"
+        : event.type === "tool.call.progress"
+          ? "tool-call-progress"
+          : event.type === "tool.call.completed"
+            ? "tool-call-completed"
+            : event.type === "tool.result"
+              ? "tool-result"
+              : event.type === "image.partial"
+                ? "image-partial"
+                : event.type === "image.completed"
+                  ? "image-completed"
+                  : event.type === "artifact.present"
+                    ? "artifact-present"
+                    : event.type === "prompt.moderation"
+                      ? "prompt-moderation"
+                      : null
   if (dataPhase) {
     return {
       kind: "stream",
@@ -592,6 +701,8 @@ export function planStreamEvent(
         : event.type === "reasoning.content"
           ? "reasoning-content"
           : "reasoning-complete"
+  const input =
+    event.type === "stream.start" ? streamStartInput(event.data) : undefined
   return {
     kind: "stream",
     graphId,
@@ -601,8 +712,37 @@ export function planStreamEvent(
       event.type === "stream.start"
         ? eventPayloadText(event, ["content", "input", "message", "prompt"])
         : eventPayloadText(event),
+    ...(input ? { input } : {}),
     ...identity,
   }
+}
+
+/**
+ * The user-side content parts a stream.start frame may carry in
+ * `data.input` (text, image, file parts — the backend's memory Content
+ * shape). Only well-formed parts with a string type and content survive;
+ * absent or empty input yields undefined so the text fallback applies.
+ */
+function streamStartInput(data: unknown): PromptV2Content[] | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined
+  const raw = (data as Record<string, unknown>).input
+  if (!Array.isArray(raw)) return undefined
+  const parts: PromptV2Content[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const part = item as Record<string, unknown>
+    if (typeof part.type !== "string" || typeof part.content !== "string")
+      continue
+    if (!part.content) continue
+    parts.push({
+      type: part.type as PromptV2Content["type"],
+      content: part.content,
+      ...(typeof part.originalFilename === "string"
+        ? { originalFilename: part.originalFilename }
+        : {}),
+    })
+  }
+  return parts.length > 0 ? parts : undefined
 }
 
 // ---------------------------------------------------------------------------
@@ -867,7 +1007,9 @@ export function planQueueSnapshot(
  * Upsert a single LIVE `message` frame into an agent's queue state:
  * - queued/running   → upsert the row (match by any shared identifier,
  *   last-status-wins, keep first-seen position).
- * - completed/failed/canceled (terminal) → REMOVE the row (it left the queue).
+ * - failed           → KEEP the row so its saved prompt, failure detail, and
+ *   retry action survive both live updates and reloads.
+ * - completed/canceled → REMOVE the row (it left the actionable queue state).
  * Recomputes counts. Also an initializer when `state` is undefined.
  */
 export function applyQueueMessageEvent(
@@ -877,10 +1019,19 @@ export function applyQueueMessageEvent(
 ): ChatQueueState {
   const prevItems = state?.items ?? []
   const index = prevItems.findIndex((row) => isSameQueueMessage(row, message))
-  const isTerminal = TERMINAL_MESSAGE_STATUSES.has(message.status)
+  const shouldRemove =
+    message.status === "completed" || message.status === "canceled"
+  // A stream.error precedes the durable queue-row transition and may carry a
+  // raw provider error. Keep the last queued/running row until the sanitized
+  // `message { status: failed }` frame arrives rather than exposing that raw
+  // detail in the recoverable prompt card.
+  const isPendingDurableFailure =
+    message.status === "failed" && message.type !== "message"
   let items: ChatSocketEvent[]
-  if (isTerminal) {
+  if (shouldRemove) {
     items = index >= 0 ? prevItems.filter((_, i) => i !== index) : prevItems
+  } else if (isPendingDurableFailure) {
+    items = prevItems
   } else if (index >= 0) {
     items = prevItems.slice()
     items[index] = message

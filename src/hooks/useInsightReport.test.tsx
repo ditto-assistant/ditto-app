@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
       refetch: vi.fn(),
     },
     queryClient: {
+      getQueryData: vi.fn(),
       setQueryData: vi.fn(),
       invalidateQueries: vi.fn(),
     },
@@ -57,7 +58,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => "kg-1",
+  useActiveGraphKgID: () => () => "kg-1",
 }))
 
 vi.mock("@/api/insights", () => ({

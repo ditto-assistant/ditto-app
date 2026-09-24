@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   Component,
@@ -27,6 +27,7 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js/store"
 import { z } from "zod"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
 import {
@@ -463,7 +464,7 @@ const KeyRow: Component<{
 
 // ===== keys management =====
 
-const AdminKeysManager: Component<{ appId: string }> = (props) => {
+export const AdminKeysManager: Component<{ appId: string }> = (props) => {
   const t = useT()
   const scopeCatalog = useAdminScopeCatalog()
   const keysQuery = useAdminKeysList(() => props.appId)
@@ -471,6 +472,8 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
   const updateKey = useUpdateAdminKey()
   const revokeKey = useRevokeAdminKey()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   const confirmRevoke = (key: AdminKey) => {
     showConfirmationDialog({
@@ -492,18 +495,68 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
     })
   }
 
-  // Guard .data reads with isLoading||isPending so a pending-idle query doesn't
-  // suspend the Settings surface and reset scroll/focus.
-  const catalog = createMemo<AdminScope[]>(() =>
-    scopeCatalog.isLoading || scopeCatalog.isPending
-      ? []
-      : (scopeCatalog.data?.scopes ?? [])
-  )
-  const keys = createMemo<AdminKey[]>(() =>
-    keysQuery.isLoading || keysQuery.isPending
-      ? []
-      : (keysQuery.data?.keys ?? [])
-  )
+  const [catalogStore, setCatalogStore] = createStore<{ items: AdminScope[] }>({
+    items: [],
+  })
+  const [keyStore, setKeyStore] = createStore<{ items: AdminKey[] }>({
+    items: [],
+  })
+  const [catalogResolved, setCatalogResolved] = createSignal(false)
+  const [keysResolved, setKeysResolved] = createSignal(false)
+  let dataScope = `${user()?.uid ?? ""}:${props.appId}`
+
+  createEffect(() => {
+    void scopeCatalog.dataUpdatedAt
+    void keysQuery.dataUpdatedAt
+    const nextScope = `${user()?.uid ?? ""}:${props.appId}`
+    const catalogError = scopeCatalog.error
+    const keysError = keysQuery.error
+    if (
+      nextScope !== dataScope ||
+      !user()?.uid ||
+      hasErrorStatus(catalogError, 401) ||
+      hasErrorStatus(catalogError, 403) ||
+      hasErrorStatus(keysError, 401) ||
+      hasErrorStatus(keysError, 403)
+    ) {
+      dataScope = nextScope
+      setCatalogStore("items", [])
+      setKeyStore("items", [])
+      setCatalogResolved(false)
+      setKeysResolved(false)
+      if (
+        !user()?.uid ||
+        hasErrorStatus(catalogError, 401) ||
+        hasErrorStatus(catalogError, 403) ||
+        hasErrorStatus(keysError, 401) ||
+        hasErrorStatus(keysError, 403)
+      )
+        return
+    }
+    if (scopeCatalog.isSuccess && !scopeCatalog.isPlaceholderData) {
+      const catalogData = queryClient.getQueryData<{
+        scopes: AdminScope[]
+        all: string
+      }>(["adminScopes", user()?.uid])
+      if (catalogData !== undefined) {
+        setCatalogStore("items", reconcile(catalogData.scopes, { key: "key" }))
+        setCatalogResolved(true)
+      }
+    }
+    if (keysQuery.isSuccess && !keysQuery.isPlaceholderData) {
+      const keysData = queryClient.getQueryData<{ keys: AdminKey[] }>([
+        "adminKeys",
+        props.appId,
+        user()?.uid,
+      ])
+      if (keysData !== undefined) {
+        setKeyStore("items", reconcile(keysData.keys, { key: "id" }))
+        setKeysResolved(true)
+      }
+    }
+  })
+  const catalog = () => catalogStore.items
+  const keys = () => keyStore.items
 
   const [newName, setNewName] = createSignal("")
   const [newScopes, setNewScopes] = createSignal<Set<string>>(new Set())
@@ -604,7 +657,7 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
                 </Button>
               </div>
             </Match>
-            <Match when={scopeCatalog.isPending}>
+            <Match when={!catalogResolved() && scopeCatalog.isPending}>
               <p class="text-xs text-muted-foreground">
                 <T>Loading scopes…</T>
               </p>
@@ -640,7 +693,11 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
               onRetry={() => keysQuery.refetch()}
             />
           </Match>
-          <Match when={keysQuery.isLoading || keysQuery.isPending}>
+          <Match
+            when={
+              !keysResolved() && (keysQuery.isLoading || keysQuery.isPending)
+            }
+          >
             <p class="text-sm text-muted-foreground">
               <T>Loading keys…</T>
             </p>
@@ -809,9 +866,11 @@ function usePublishRequestStrict(appId: Accessor<string>) {
 // KG is never pre-checked); they freeze after the first redemption.
 export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
   const linkQuery = useTryoutLinkStrict(() => props.appId)
   const putLink = usePutTryoutLink()
   const [copied, setCopied] = createSignal(false)
+  const queryClient = useQueryClient()
 
   // Writes may only derive from a SETTLED read: success, which includes the
   // legit 404 → "none" sentinel. While pending (no data yet) or errored (data
@@ -822,9 +881,37 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
   // isPending guards the suspense-hazard read; in the error state .data is
   // safe to read and keeps any stale link rendered (read-only) during a
   // failed background refetch.
-  const link = createMemo(() =>
-    linkQuery.isPending ? undefined : linkQuery.data?.tryoutLink
-  )
+  const [resolvedLink, setResolvedLink] = createSignal<TryoutLinkResponse>()
+  let linkScope = `${user()?.uid ?? ""}:${props.appId}`
+  createEffect(() => {
+    void linkQuery.dataUpdatedAt
+    const nextScope = `${user()?.uid ?? ""}:${props.appId}`
+    const error = linkQuery.error
+    if (
+      nextScope !== linkScope ||
+      !user()?.uid ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      linkScope = nextScope
+      setResolvedLink(undefined)
+      if (
+        !user()?.uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      )
+        return
+    }
+    if (linkQuery.isSuccess) {
+      const data = queryClient.getQueryData<TryoutLinkResponse>([
+        "appTryoutLink",
+        props.appId,
+        user()?.uid,
+      ])
+      if (data !== undefined) setResolvedLink(data)
+    }
+  })
+  const link = () => resolvedLink()?.tryoutLink
   const exists = createMemo(() => !!link()?.token)
   const enabled = createMemo(() => !!link()?.enabled)
   const scopes = createMemo<string[]>(() => link()?.requestedScopes ?? [])
@@ -922,7 +1009,7 @@ export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
             onRetry={() => linkQuery.refetch()}
           />
         </Match>
-        <Match when={linkQuery.isPending}>
+        <Match when={linkQuery.isPending && !link()}>
           <p class="text-xs text-muted-foreground">
             <T>Loading tryout link…</T>
           </p>
@@ -1086,6 +1173,8 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
   props
 ) => {
   const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
   const req = usePublishRequestStrict(() => props.appId)
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
@@ -1096,18 +1185,49 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
   // unseeded blank form.
   const settled = () => req.isSuccess
 
-  const current = createMemo(() => (req.isPending ? undefined : req.data))
+  const [current, setCurrent] = createSignal<PublishRequest>()
   // The store listing always uses the app's own name (props.appName) — there's
   // a single editable name, at the app level. Only the listing extras live here.
   const [tagline, setTagline] = createSignal("")
   const [description, setDescription] = createSignal("")
   const [iconURL, setIconURL] = createSignal("")
+  const [seeded, setSeeded] = createSignal(false)
   let fileInput: HTMLInputElement | undefined
+
+  let requestScope = `${user()?.uid ?? ""}:${props.appId}`
+  createEffect(() => {
+    void req.dataUpdatedAt
+    const nextScope = `${user()?.uid ?? ""}:${props.appId}`
+    const error = req.error
+    if (
+      nextScope !== requestScope ||
+      !user()?.uid ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      requestScope = nextScope
+      setCurrent(undefined)
+      setSeeded(false)
+      if (
+        !user()?.uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      )
+        return
+    }
+    if (req.isSuccess) {
+      const data = queryClient.getQueryData<PublishRequest>([
+        "appPublishRequest",
+        props.appId,
+        user()?.uid,
+      ])
+      if (data !== undefined) setCurrent(data)
+    }
+  })
 
   // Seed the form from the existing request once it loads (one-way; the dev
   // edits freely after). Seeding mutates signals, so it must live in a
   // createEffect, not a createMemo — side effects in a memo can loop/misbehave.
-  const [seeded, setSeeded] = createSignal(false)
   createEffect(() => {
     const c = current()
     if (c && c.status !== "none" && !seeded() && c.name) {
@@ -1189,7 +1309,7 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
             onRetry={() => req.refetch()}
           />
         </Match>
-        <Match when={req.isPending}>
+        <Match when={req.isPending && !current()}>
           <p class="text-xs text-muted-foreground">
             <T>Loading listing…</T>
           </p>
@@ -1270,16 +1390,19 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
 }
 
 // ===== my apps: list + create + per-app expand into publish + keys =====
-const MyAppsSection: Component<{ companyId: string }> = (props) => {
+export const MyAppsSection: Component<{ companyId: string }> = (props) => {
   const t = useT()
-  const apps = useApps(() => props.companyId)
+  // The parent company query returns fresh objects. Memoize the primitive ID
+  // so an unchanged company does not rebuild this query observer/resource and
+  // wake the Settings Suspense boundary after an unrelated company refresh.
+  const companyId = createMemo(() => props.companyId)
+  const apps = useApps(companyId)
   const createApp = useCreateApp()
   const updateApp = useUpdateApp()
   const deleteApp = useDeleteApp()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const list = createMemo<AppResponse[]>(() =>
-    apps.isLoading || apps.isPending ? [] : (apps.data?.apps ?? [])
-  )
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   // App entitlement (DB-configured tier limit). Used to show "X of Y" and
   // pre-disable Create at the cap; the backend still enforces (402). On free
@@ -1298,6 +1421,46 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
 
   const [expandedAppId, setExpandedAppId] = createSignal("")
   const [newAppName, setNewAppName] = createSignal("")
+  const [appStore, setAppStore] = createStore<{ items: AppResponse[] }>({
+    items: [],
+  })
+  const [appsResolved, setAppsResolved] = createSignal(false)
+  let appScope = `${user()?.uid ?? ""}:${props.companyId}`
+  createEffect(() => {
+    void apps.dataUpdatedAt
+    const nextScope = `${user()?.uid ?? ""}:${props.companyId}`
+    const error = apps.error
+    if (
+      nextScope !== appScope ||
+      !user()?.uid ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      appScope = nextScope
+      setAppStore("items", [])
+      setAppsResolved(false)
+      setExpandedAppId("")
+      setNewAppName("")
+      if (
+        !user()?.uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      )
+        return
+    }
+    if (apps.isSuccess && !apps.isPlaceholderData) {
+      const appsData = queryClient.getQueryData<{ apps: AppResponse[] }>([
+        "adminApps",
+        props.companyId,
+        user()?.uid,
+      ])
+      if (appsData !== undefined) {
+        setAppStore("items", reconcile(appsData.apps, { key: "appID" }))
+        setAppsResolved(true)
+      }
+    }
+  })
+  const list = () => appStore.items
 
   const onCreateApp = async () => {
     const name = newAppName().trim()
@@ -1392,7 +1555,12 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
           </p>
         }
       >
-        <Match when={apps.isError && list().length === 0}>
+        <Match when={!appsResolved() && (apps.isLoading || apps.isPending)}>
+          <p class="text-sm text-muted-foreground">
+            <T>Loading apps…</T>
+          </p>
+        </Match>
+        <Match when={!appsResolved() && apps.isError}>
           <ErrorState
             title={t(msg("Couldn't load apps"))}
             message={t(msg("Something went wrong loading your apps."))}
@@ -1538,17 +1706,51 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
 const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
 
+  // A focus refetch can briefly report this query as pending even after it
+  // already resolved. Keep the last authoritative company list so the parent
+  // Developer surface does not dispose endpoint editors during that refresh.
+  const [resolvedCompanies, setResolvedCompanies] = createSignal<Company[]>([])
+  const [hasResolvedCompanies, setHasResolvedCompanies] = createSignal(false)
+  let resolvedCompanyScope = ""
+  createEffect(() => {
+    void companies.dataUpdatedAt
+    const scope = user()?.uid ?? ""
+    const error = companies.error
+    // Never carry a prior account's developer/company data over a re-auth
+    // boundary while the new scoped query is still pending.
+    if (
+      scope !== resolvedCompanyScope ||
+      !scope ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      resolvedCompanyScope = scope
+      setResolvedCompanies([])
+      setHasResolvedCompanies(false)
+      if (!scope || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+    }
+    if (!companies.isSuccess) return
+    const data = queryClient.getQueryData<{ companies: Company[] }>([
+      "companies",
+      scope,
+    ])
+    if (data !== undefined) {
+      setResolvedCompanies(data.companies)
+      setHasResolvedCompanies(true)
+    }
+  })
   const developerCompanies = createMemo<Company[]>(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter(
-          (company) =>
-            company.kind === "personal" ||
-            company.role === "owner" ||
-            company.role === "admin"
-        )
+    resolvedCompanies().filter(
+      (company) =>
+        company.kind === "personal" ||
+        company.role === "owner" ||
+        company.role === "admin"
+    )
   )
 
   const selectedCompany = createMemo(() => {
@@ -1572,7 +1774,7 @@ const AdminTabContent: Component = () => {
 
   return (
     <Show
-      when={!companies.isLoading && !companies.isPending}
+      when={hasResolvedCompanies() || companies.isError}
       fallback={
         <div class="p-6 text-sm text-muted-foreground">
           <T>Loading…</T>

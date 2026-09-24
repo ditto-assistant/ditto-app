@@ -63,6 +63,7 @@ simulator/snapshots/*.html
 simulator/docs-screens/
 .playwright-mcp/
 pglite-debug.log
+/artifacts/
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/

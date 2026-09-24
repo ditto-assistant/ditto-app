@@ -1,6 +1,7 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
+import { toast } from "sonner-solid"
 import {
   Accessor,
   batch,
@@ -15,7 +16,9 @@ import {
   beginAddAccountSession,
   getActiveAccountID,
   getActiveAuth,
+  hydrateAccountSession,
   listAccountSessions,
+  listSignedInUsers,
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
@@ -24,17 +27,29 @@ import {
 } from "../lib/firebase"
 import type { DittoAccountSession } from "../lib/firebase"
 import {
+  enrollAccount,
+  mirrorRemove,
+  mirrorSignIn,
+  mirrorSwitch,
+  readSharedSession,
+  requestHandoff,
+  sharedSessionSupported,
+} from "../lib/sharedSession"
+import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
-import { clearQueryCaches } from "../lib/queryClient"
+import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
+import { msg, useT } from "@/i18n"
+import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -97,6 +112,7 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const t = useT()
   const initialAuth = getActiveAuth()
   const initialUser = initialAuth.currentUser
   const [user, setUser] = createSignal<User | null>(initialUser)
@@ -112,6 +128,32 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   let unsubscribeAuth: (() => void) | undefined
   let authSubscriptionVersion = 0
+
+  /**
+   * Pushes a changed email address through to the backend.
+   *
+   * An email change completes out of band: the user opens a link in their
+   * mail client, possibly on another device, so the app never observes the
+   * moment it happens. What it can observe is that the stored session
+   * address for this slot no longer matches Firebase.
+   *
+   * Requests fetch the ID token without forcing a refresh, so its `email`
+   * claim — which is what the backend reconciles `users.email` from — can
+   * lag the real change by up to an hour. Forcing one refresh and refetching
+   * the profile closes that window immediately.
+   */
+  const reconcileChangedEmail = async (firebaseUser: User) => {
+    try {
+      await firebaseUser.getIdToken(true)
+      // Scoped to this uid on purpose: another signed-in account's cached
+      // profile is unaffected by this one's email changing.
+      await queryClient.invalidateQueries({
+        queryKey: userQueryKey(firebaseUser.uid),
+      })
+    } catch (err) {
+      console.error("Failed to reconcile a changed email address:", err)
+    }
+  }
 
   const subscribeToAuth = (nextAuth: Auth) => {
     const subscribedAccountID = getActiveAccountID()
@@ -133,7 +175,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
           setIsLoading(false)
         })
         if (firebaseUser) {
+          // Read the stored address before syncActiveAccountSession
+          // overwrites it, so a change is still detectable here.
+          const storedEmail =
+            listAccountSessions().find(
+              (account) => account.id === subscribedAccountID
+            )?.email ?? null
           syncActiveAccountSession(firebaseUser, subscribedAccountID)
+          if (storedEmail && firebaseUser.email !== storedEmail) {
+            void reconcileChangedEmail(firebaseUser)
+          }
+          // A sign-in that just happened also becomes the active shared
+          // session, so the consoles and share pages follow this account.
+          void mirrorSignIn(firebaseUser)
           if (firebaseUser.photoURL) {
             preloadAvatar(firebaseUser.photoURL)
           }
@@ -159,6 +213,59 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const unsubscribeAccountSessions = onAccountSessionsChanged((accounts) => {
     setAccountSessions(accounts)
+  })
+
+  // Accounts signed in on other HeyDitto sites (via the shared cookie roster)
+  // are hydrated into the app once per page load, so both consoles and the
+  // app agree on which accounts this browser holds. Active account unchanged
+  // unless the app had nobody signed in.
+  // Reconciliation runs in both directions: accounts signed in here but
+  // missing from the roster are enrolled first (accounts that pre-date the
+  // roster, or whose sign-in mirror failed), then roster accounts missing
+  // here are hydrated.
+  let hydrated = false
+  const hydrateSharedAccounts = async () => {
+    if (hydrated || !sharedSessionSupported()) return
+    hydrated = true
+    let shared = await readSharedSession()
+    const rosterUIDs = new Set(
+      (shared?.accounts ?? []).map((account) => account.userID)
+    )
+    let enrolled = 0
+    for (const { user: signedInUser } of await listSignedInUsers()) {
+      if (rosterUIDs.has(signedInUser.uid)) continue
+      if (await enrollAccount(signedInUser)) {
+        rosterUIDs.add(signedInUser.uid)
+        enrolled += 1
+      }
+    }
+    if (enrolled > 0) shared = await readSharedSession()
+    if (!shared || shared.accounts.length === 0) return
+    const known = new Set(listAccountSessions().map((account) => account.uid))
+    const currentUser = getActiveAuth().currentUser
+    if (currentUser) known.add(currentUser.uid)
+    let firstHydratedID: string | null = null
+    for (const account of shared.accounts) {
+      if (known.has(account.userID)) continue
+      const token = await requestHandoff(account.userID)
+      if (!token) continue
+      try {
+        const session = await hydrateAccountSession(token)
+        firstHydratedID ??= session.id
+        known.add(account.userID)
+      } catch (err) {
+        console.warn("[sharedSession] could not hydrate account", err)
+      }
+    }
+    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+      setActiveAccountSession(firstHydratedID)
+      resetAccountScopedState()
+    }
+  }
+
+  createEffect(() => {
+    if (isLoading()) return
+    void hydrateSharedAccounts()
   })
 
   createEffect(() => {
@@ -215,16 +322,21 @@ export const AuthProvider = (props: AuthProviderProps) => {
     resetAccountScopedState()
   }
 
+  const uidForAccount = (accountID: string) =>
+    listAccountSessions().find((account) => account.id === accountID)?.uid ?? ""
+
   const switchAccount = async (accountID: string) => {
     if (accountID === activeAccountID()) return
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
     setActiveAccountSession(accountID)
     resetAccountScopedState()
+    void mirrorSwitch(uidForAccount(accountID))
   }
 
   const removeAccount = async (accountID: string) => {
     const removingActiveAccount = accountID === activeAccountID()
+    const removedUID = uidForAccount(accountID)
     if (removingActiveAccount) {
       await logOutNativePurchases("while removing account")
     }
@@ -233,6 +345,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
     }
@@ -241,6 +354,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const signOut = async () => {
     clearLogoutStorage()
     const accountID = activeAccountID()
+    const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
     if (Capacitor.isNativePlatform()) {
       await logOutRevenueCatPurchases()
@@ -248,9 +362,37 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+    void mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
   }
+
+  /**
+   * Signs an account out once Firebase confirms its credential was revoked.
+   *
+   * The everyday cause is the user changing their password on another device:
+   * from that moment this browser's token is dead, every request 401s, and
+   * without this the tab keeps rendering a signed-in shell over an account it
+   * can no longer reach. Firebase already revokes the session — the app's job
+   * is to stop pretending otherwise.
+   */
+  const handleRevokedCredential = (uid: string) => {
+    const accountID = listAccountSessions().find(
+      (account) => account.uid === uid
+    )?.id
+    const isActiveUser = user()?.uid === uid
+    if (!accountID && !isActiveUser) return
+    toast.error(
+      t(
+        msg("You were signed out. Your password was changed on another device.")
+      )
+    )
+    void (accountID ? removeAccount(accountID) : signOut())
+      .then(clearQueryCachesIfFullySignedOut)
+      .catch((err) => console.error("Failed to remove revoked account:", err))
+  }
+
+  onCleanup(onCredentialRevoked(handleRevokedCredential))
 
   const getToken = async (): Promise<string | undefined> => {
     const currentUser = user()

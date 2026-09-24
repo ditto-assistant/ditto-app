@@ -1,6 +1,11 @@
 import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import type { RecipeProposedAction, RecipeStepRun } from "@/api/recipes"
+import type {
+  RecipeProposedAction,
+  RecipeRunEvent,
+  RecipeStepRun,
+} from "@/api/recipes"
+import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
 import {
@@ -47,6 +52,24 @@ export const RecipeRunDetail: Component<{
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  // The run timeline. Recipe runs previously emitted NO events at all, so even a
+  // healthy workflow showed nothing about what it did; the backend now records
+  // each model turn, tool call and parked action against the step that produced
+  // it. Grouped by step below — recipe events carry stepRunId, which the
+  // automation timeline has no equivalent for.
+  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
+  const eventsByStep = createMemo(() => {
+    const m = new Map<string, RecipeRunEvent[]>()
+    for (const e of events()) {
+      const k = e.stepRunId ?? ""
+      const list = m.get(k)
+      if (list) list.push(e)
+      else m.set(k, [e])
+    }
+    return m
+  })
+  // Run-level events (no stepRunId) have no step to nest under.
+  const runLevelEvents = () => eventsByStep().get("") ?? []
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
   // times, for loops), which failed, and which edges the executor followed.
@@ -245,10 +268,30 @@ export const RecipeRunDetail: Component<{
             }
           >
             <div class="flex flex-col gap-2">
-              <For each={steps()}>{(sr) => <StepRunCard step={sr} />}</For>
+              <For each={steps()}>
+                {(sr) => (
+                  <StepRunCard
+                    step={sr}
+                    events={eventsByStep().get(sr.id) ?? []}
+                  />
+                )}
+              </For>
             </div>
           </Show>
         </section>
+
+        <Show when={runLevelEvents().length > 0}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Run timeline</T>
+            </h4>
+            <ul class="flex flex-col gap-1.5">
+              <For each={runLevelEvents()}>
+                {(e) => <RunEventRow event={e} />}
+              </For>
+            </ul>
+          </section>
+        </Show>
 
         <Show when={resolved().length > 0}>
           <section>
@@ -272,9 +315,42 @@ export const RecipeRunDetail: Component<{
   )
 }
 
-const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
+/**
+ * RunEventRow renders one timeline entry. An agent_turn gets the rich shared
+ * renderer (input context, output text, chosen tool calls); everything else —
+ * tool_call, action_parked, action_auto_applied — is a compact line.
+ */
+const RunEventRow: Component<{ event: RecipeRunEvent }> = (props) => {
+  const e = () => props.event
+  return (
+    <Show
+      when={e().type === "agent_turn"}
+      fallback={
+        <li class="flex items-baseline gap-2 text-xs">
+          <span class="shrink-0 tabular-nums text-muted-foreground">
+            {new Date(e().createdAt).toLocaleTimeString()}
+          </span>
+          <span class="font-medium">{e().type}</span>
+          <Show when={e().payload}>
+            <span class="truncate text-muted-foreground">
+              {JSON.stringify(e().payload)}
+            </span>
+          </Show>
+        </li>
+      }
+    >
+      <AgentTurnEvent createdAt={e().createdAt} payload={e().payload} />
+    </Show>
+  )
+}
+
+const StepRunCard: Component<{
+  step: RecipeStepRun
+  events: RecipeRunEvent[]
+}> = (props) => {
   const s = () => props.step
   const [open, setOpen] = createSignal(false)
+  const [showEvents, setShowEvents] = createSignal(false)
   const outputText = createMemo(() => {
     const o = s().output
     if (o == null) return ""
@@ -342,6 +418,32 @@ const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
           <pre class="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded border border-border bg-background/60 p-2 text-xs">
             {outputText()}
           </pre>
+        </Show>
+      </Show>
+      {/* What this step actually did, collapsed by default so the step list stays
+          scannable. Before the backend recorded these, a step showed only a
+          status and a token count — a run that did real work and one that did
+          nothing looked the same. */}
+      <Show when={props.events.length > 0}>
+        <button
+          type="button"
+          class="mt-1 text-[11px] font-medium text-primary hover:underline"
+          onClick={() => setShowEvents((v) => !v)}
+        >
+          {showEvents() ? (
+            <T>
+              Hide activity (<Var>{String(props.events.length)}</Var>)
+            </T>
+          ) : (
+            <T>
+              Show activity (<Var>{String(props.events.length)}</Var>)
+            </T>
+          )}
+        </button>
+        <Show when={showEvents()}>
+          <ul class="mt-1 flex flex-col gap-1.5 rounded border border-border bg-background/60 p-1.5">
+            <For each={props.events}>{(e) => <RunEventRow event={e} />}</For>
+          </ul>
         </Show>
       </Show>
     </div>

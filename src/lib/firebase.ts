@@ -6,6 +6,7 @@ import {
   browserLocalPersistence,
   getAuth,
   initializeAuth,
+  signInWithCustomToken,
   User,
 } from "firebase/auth"
 import { firebaseConfig } from "@/firebaseConfig"
@@ -157,10 +158,16 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
 }
 
 function createAccountID() {
+  // Account ids name Firebase Auth instances that hold real sessions, so
+  // they always come from the Web Crypto API (available in every browser and
+  // WebView we ship to), never from Math.random.
+  const webCrypto = globalThis.crypto
   const suffix =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    typeof webCrypto.randomUUID === "function"
+      ? webCrypto.randomUUID()
+      : Array.from(webCrypto.getRandomValues(new Uint8Array(16)), (b) =>
+          b.toString(16).padStart(2, "0")
+        ).join("")
   return `ditto-account-${suffix}`
 }
 
@@ -248,6 +255,65 @@ export function syncActiveAccountSession(
   persistAccountSessions()
   safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, accountID)
   notifyAccountSessionsChanged()
+}
+
+/**
+ * Adds or refreshes an account in the registry WITHOUT making it active. Used
+ * when accounts arrive from the shared browser session rather than from a
+ * sign-in the user just performed in this tab.
+ */
+export function registerAccountSession(user: User, accountID: string) {
+  const nextAccount: DittoAccountSession = {
+    id: accountID,
+    uid: user.uid,
+    email: user.email ?? null,
+    displayName: user.displayName ?? null,
+    photoURL: user.photoURL ?? null,
+    lastActiveAt: 0,
+  }
+  accountSessions = [
+    ...accountSessions.filter(
+      (account) => account.id !== accountID && account.uid !== user.uid
+    ),
+    nextAccount,
+  ]
+  persistAccountSessions()
+  notifyAccountSessionsChanged()
+  return nextAccount
+}
+
+/**
+ * Signs an account into a fresh named Firebase Auth instance from a backend
+ * custom token (see lib/sharedSession.requestHandoff) and registers it. The
+ * active account is left unchanged; callers decide whether to switch.
+ */
+/**
+ * Every account in the registry whose Firebase Auth instance is signed in,
+ * waiting for each instance to finish restoring persisted state first.
+ */
+export async function listSignedInUsers(): Promise<
+  Array<{ accountID: string; user: User }>
+> {
+  const signedIn: Array<{ accountID: string; user: User }> = []
+  for (const account of dedupeAccountSessions(accountSessions)) {
+    const targetAuth = getOrCreateAuthForAccount(account.id)
+    try {
+      await targetAuth.authStateReady()
+    } catch {
+      // Fall through to whatever currentUser holds.
+    }
+    if (targetAuth.currentUser) {
+      signedIn.push({ accountID: account.id, user: targetAuth.currentUser })
+    }
+  }
+  return signedIn
+}
+
+export async function hydrateAccountSession(customToken: string) {
+  const accountID = createAccountID()
+  const targetAuth = getOrCreateAuthForAccount(accountID)
+  const { user } = await signInWithCustomToken(targetAuth, customToken)
+  return registerAccountSession(user, accountID)
 }
 
 export async function removeAccountSession(accountID: string) {

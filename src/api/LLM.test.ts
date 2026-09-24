@@ -356,6 +356,20 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("serializes connected integration mentions for backend resolution", async () => {
+    await promptFn({
+      input: [{ type: "text", content: "Use @app:notion" }],
+      contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.contextMentions).toEqual([
+      { type: "app", id: "notion", token: "@app:notion" },
+    ])
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 
@@ -808,7 +822,7 @@ describe("prompt SSE events", () => {
     expect(onToolResult).not.toHaveBeenCalled()
   })
 
-  it("does not invoke onToolResult when output is empty", async () => {
+  it("invokes onToolResult for empty outputs so the call still completes", async () => {
     const onToolResult = vi.fn()
     simulateSSE([
       {
@@ -818,7 +832,9 @@ describe("prompt SSE events", () => {
     ])
 
     await promptFn({ input: [makeInput()], onToolResult })
-    expect(onToolResult).not.toHaveBeenCalled()
+    // An empty output is still a completion — dropping it left the tool call
+    // spinning forever in the UI.
+    expect(onToolResult).toHaveBeenCalledWith({ id: "tc-1", output: "" })
   })
 
   it("does not invoke onToolResult when data is null", async () => {

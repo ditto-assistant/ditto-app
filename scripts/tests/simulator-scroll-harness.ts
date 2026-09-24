@@ -274,6 +274,12 @@ async function waitForSimulator(page: Page) {
 
 async function openLongThread(page: Page) {
   trace("openLongThread: opening sim-history-long")
+  // A dev-server reload can land after the scenario-level readiness check.
+  // Wait for the simulator controller again at the point where we use it so
+  // setup does not race module evaluation under a loaded validation run.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS,
+  })
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -510,6 +516,63 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "inference-thousand-tools-bounded",
+        run: async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("external:inference-sim-named")
+          )
+          const activity = page.getByRole("region", {
+            name: "Agent activity browser",
+          })
+          await activity.waitFor({ state: "visible" })
+          const rows = activity.getByTestId("trace-activity-row")
+          if ((await rows.count()) !== 25)
+            throw new Error("Initial activity DOM is not bounded to 25 rows")
+          if ((await activity.locator("pre").count()) !== 0)
+            throw new Error("Unselected tool bodies mounted eagerly")
+          const start = Date.now()
+          await activity
+            .getByRole("button", { name: "Latest", exact: true })
+            .click()
+          await rows.last().click()
+          await activity
+            .getByText('"command":"inspect fixture 997"', { exact: false })
+            .waitFor()
+          const selectionMs = Date.now() - start
+          if ((await activity.locator("pre").count()) !== 2)
+            throw new Error("Expected only selected arguments and result")
+          await activity
+            .getByRole("button", { name: "First", exact: true })
+            .click()
+          await rows.nth(1).click()
+          await activity
+            .getByText('"file_path":"src/auth/callback.ts"', { exact: false })
+            .waitFor()
+          if (
+            await activity
+              .getByText("Fixture 997 completed.", { exact: false })
+              .count()
+          )
+            throw new Error("Previous tool detail retained")
+          await activity
+            .getByRole("textbox", { name: "Filter activity" })
+            .fill("Bash")
+          if ((await rows.count()) !== 25)
+            throw new Error("Filtered rows accumulated")
+          const horizontalOverflow = await activity.evaluate(
+            (element) => element.scrollWidth > element.clientWidth + 1
+          )
+          if (horizontalOverflow)
+            throw new Error("Activity overflows horizontally")
+          return {
+            calls: 1000,
+            mountedRows: await rows.count(),
+            selectedTextNodes: await activity.locator("pre").count(),
+            latestSelectionMs: selectionMs,
+          }
+        },
+      },
+      {
         id: "invalidate-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
@@ -604,13 +667,13 @@ async function main() {
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTasks()
           })
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Close" }).last().click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -637,15 +700,15 @@ async function main() {
           })
           await page
             .locator(".widescreen-sidebar-view-header")
-            .getByRole("button", { name: /^Agent Tasks/ })
+            .getByRole("button", { name: /^Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -810,6 +873,17 @@ async function main() {
           }
 
           const sidebar = page.getByTestId("agent-sidebar-scroll")
+          // The sidebar initially loads a bounded page. Explicitly page in the
+          // large fixture before exercising the long-list fast-scroll invariant.
+          const loadMore = sidebar.getByRole("button", {
+            name: "Load older chats",
+            exact: true,
+          })
+          for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+            if (!(await loadMore.isVisible())) break
+            await loadMore.click()
+            await page.waitForTimeout(300)
+          }
           await page.waitForFunction(
             () => {
               const element = document.querySelector<HTMLElement>(
@@ -1033,7 +1107,9 @@ async function main() {
             { timeout: 45_000 }
           )
           await page.locator('button[aria-label="Open menu"]').last().click()
-          await page.getByRole("button", { name: "Launch" }).click()
+          await page
+            .getByRole("button", { name: "Launch", exact: true })
+            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -1228,12 +1304,12 @@ async function main() {
               return { left, right, top, bottom, width, height }
             }
             const actionRow = button.parentElement
-            const buttons = actionRow?.querySelectorAll("button") ?? []
+            const buttons = actionRow?.querySelectorAll("button")
             return {
               actionRow: rect(actionRow),
               approvalCard: rect(button.closest(".my-2")),
-              createButton: rect(buttons.item(0)),
-              editButton: rect(buttons.item(1)),
+              createButton: rect(buttons?.item(0) ?? null),
+              editButton: rect(buttons?.item(1) ?? null),
               dismissButton: rect(button),
             }
           })
@@ -1360,6 +1436,147 @@ async function main() {
           return {
             fractionFromTop: after.fractionFromTop,
             wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        // Switching back to a thread whose feed is already cached must paint
+        // at the bottom on its FIRST frame. Regression: the feed-ready latch
+        // reset on the key change but never re-armed (message count and
+        // loading state were unchanged between two cached threads), so the
+        // ready scroll never fired and the thread sat at scrollTop 0 until
+        // something else nudged it — the "top then jump to bottom" flash.
+        id: "thread-switch-cached-starts-at-bottom",
+        run: async () => {
+          await openLongThread(page)
+          await openImageGalleryThread(page)
+          await page.waitForTimeout(400)
+          const samples = await page.evaluate(
+            () =>
+              new Promise<
+                Array<{
+                  frame: number
+                  scrollTop: number
+                  maxScroll: number
+                  rows: number
+                }>
+              >((resolve) => {
+                const out: Array<{
+                  frame: number
+                  scrollTop: number
+                  maxScroll: number
+                  rows: number
+                }> = []
+                const read = (frame: number) => {
+                  const el = document.querySelector(
+                    ".messages-scroll-view"
+                  ) as HTMLElement | null
+                  out.push({
+                    frame,
+                    scrollTop: el?.scrollTop ?? -1,
+                    maxScroll: el
+                      ? Math.max(0, el.scrollHeight - el.clientHeight)
+                      : 0,
+                    rows: el
+                      ? el.querySelectorAll(".message-pair[data-message-id]")
+                          .length
+                      : 0,
+                  })
+                }
+                window.__dittoSimulator!.openThread("sim-history-long")
+                read(0)
+                let frame = 0
+                const tick = () => {
+                  frame += 1
+                  read(frame)
+                  if (frame < 30) requestAnimationFrame(tick)
+                  else resolve(out)
+                }
+                requestAnimationFrame(tick)
+              })
+          )
+          const topFrames = samples.filter(
+            (s) =>
+              s.frame > 0 && s.rows > 0 && s.maxScroll > 100 && s.scrollTop < 50
+          )
+          if (topFrames.length > 0) {
+            throw new Error(
+              `cached thread switch painted at the top on frame(s) ${topFrames
+                .map((s) => s.frame)
+                .join(",")}: ${JSON.stringify(topFrames[0])}`
+            )
+          }
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after cached thread switch, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            firstFrame: samples[0],
+            secondFrame: samples[1],
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        // Home/End belong to the caret, not the feed. On Apple platforms the
+        // native binding scrolls the document instead of moving the caret, so
+        // the composer claims the keys; everywhere else the browser already
+        // moves the caret. Either way the reader's position must not move.
+        id: "composer-line-boundary-keys-keep-chat-scroll",
+        run: async () => {
+          await openLongThread(page)
+          await setScrollFraction(page, 0.45)
+
+          const composer = page.getByTestId("message-textarea")
+          await composer.waitFor({ state: "visible", timeout: 15_000 })
+          await composer.click()
+          const draft = "first line of the draft\nsecond line of the draft"
+          const lineStart = draft.indexOf("\n") + 1
+          await composer.fill(draft)
+          await composer.evaluate(
+            (node, caret) =>
+              (node as HTMLTextAreaElement).setSelectionRange(caret, caret),
+            lineStart + 7
+          )
+          // Baseline after the composer has grown, so only the keystrokes are
+          // under test.
+          const before = await readScroll(page)
+
+          const readCaret = () =>
+            composer.evaluate((node) => ({
+              start: (node as HTMLTextAreaElement).selectionStart,
+              end: (node as HTMLTextAreaElement).selectionEnd,
+            }))
+
+          await page.keyboard.press("Home")
+          const home = await readCaret()
+          if (home.start !== lineStart || home.end !== lineStart) {
+            throw new Error(
+              `Home left the caret at ${home.start}-${home.end}, expected ${lineStart}`
+            )
+          }
+
+          await page.keyboard.press("End")
+          const end = await readCaret()
+          if (end.start !== draft.length || end.end !== draft.length) {
+            throw new Error(
+              `End left the caret at ${end.start}-${end.end}, expected ${draft.length}`
+            )
+          }
+
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 8)
+          await composer.fill("")
+
+          return {
+            caretAfterHome: home.start,
+            caretAfterEnd: end.start,
+            scrollTopBefore: before.scrollTop,
+            scrollTopAfter: after.scrollTop,
           }
         },
       },
