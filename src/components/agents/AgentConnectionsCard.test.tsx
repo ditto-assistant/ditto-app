@@ -177,4 +177,33 @@ describe("MCP connections loading and recovery", () => {
     setUid("user-2")
     expect(screen.queryByText("Claude Desktop")).toBeNull()
   })
+
+  it("renders and sorts dates restored as strings from the query cache", () => {
+    const { setKeys, setGrants } = setup()
+    setKeys({
+      data: {
+        keys: [
+          {
+            ...key,
+            createdAt: "2026-09-01T12:00:00Z",
+            lastUsedAt: "2026-09-20T12:00:00Z",
+            expiresAt: "2026-10-01T12:00:00Z",
+          },
+        ],
+      },
+    })
+    setGrants({
+      data: {
+        grants: [{ ...grant, createdAt: "2026-09-10T12:00:00Z" }],
+      },
+    })
+
+    render(() => <AgentConnectionsCard />)
+
+    const rows = screen.getAllByTestId("agent-connection-row")
+    expect(rows).toHaveLength(2)
+    expect(rows[0].textContent).toContain("Codex key")
+    expect(rows[0].textContent).toContain("2026")
+    expect(rows[1].textContent).toContain("Claude Desktop")
+  })
 })
