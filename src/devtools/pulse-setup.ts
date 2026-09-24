@@ -65,6 +65,9 @@ function parseArgs(a: Record<string, unknown>): unknown[] {
 }
 
 export default function setup(pulse: Pulse) {
+  // Keep routine query activity in Pulse's event log and Query tab. Developers
+  // can explicitly enable queryOverlay in the panel when inspecting a query.
+  pulse.controller.setFeature("queryOverlay", false)
   attachQueryClient(pulse, queryClient)
 
   if (import.meta.env.VITE_SIMULATOR) {
