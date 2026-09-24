@@ -459,16 +459,18 @@ describe("Studio sidebar live navigation", () => {
           "/api/v5/users/sidebar-user/connectors/telegram/avatars/chat:84?cache=avatar-v2",
         ])
       )
-      expect(
-        within(telegram)
-          .getByRole("button", { name: "Alex on telegram" })
-          .querySelector("img")
-      ).toHaveAttribute("src", "blob:telegram-dm")
-      expect(
-        within(telegram)
-          .getByRole("button", { name: "Project group on telegram" })
-          .querySelector("img")
-      ).toHaveAttribute("src", "blob:telegram-group")
+      await waitFor(() => {
+        expect(
+          within(telegram)
+            .getByRole("button", { name: "Alex on telegram" })
+            .querySelector("img")
+        ).toHaveAttribute("src", "blob:telegram-dm")
+        expect(
+          within(telegram)
+            .getByRole("button", { name: "Project group on telegram" })
+            .querySelector("img")
+        ).toHaveAttribute("src", "blob:telegram-group")
+      })
 
       await fireEvent.click(
         within(telegram).getByRole("button", {
