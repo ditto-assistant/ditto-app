@@ -138,7 +138,11 @@ const ProviderMark: Component<{ providerID: string }> = (props) => (
   </span>
 )
 
-const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
+const APIKeysTabContent: Component<{
+  embedded?: boolean
+  focusProvider?: string
+  onProviderReady?: (provider: string) => void
+}> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const providersQuery = useKeyStorageProviders()
@@ -163,6 +167,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   }>({ templateParams: {}, baseUrlOverride: "" })
   const detailID = createUniqueId()
   let detailHeading: HTMLHeadingElement | undefined
+  let focusedProviderID = ""
 
   const [retained, setRetained] = createStore<{
     providers: KeyStorageProvider[]
@@ -237,6 +242,24 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   })
 
   createEffect(() => {
+    const requested = props.focusProvider
+    if (
+      requested &&
+      providers().some((provider) => provider.id === requested)
+    ) {
+      setActiveCategory("llm")
+      setSelectedProviderID(requested)
+      if (focusedProviderID !== requested) {
+        focusedProviderID = requested
+        requestAnimationFrame(() => {
+          detailHeading
+            ?.closest(".v2-usage-provider-disclosure")
+            ?.scrollIntoView({ block: "start" })
+          detailHeading?.focus({ preventScroll: true })
+        })
+      }
+      return
+    }
     const first = visibleProviders()[0]
     if (!selectedProviderID() && first) {
       setSelectedProviderID(first.id)
@@ -389,10 +412,20 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         toast.success(
           t(msg("{{name}} key saved"), { name: provider.displayName })
         )
+        if (
+          enabledDraft() &&
+          saved.keys.some(
+            (status) =>
+              status.provider === provider.id &&
+              status.configured &&
+              status.enabled
+          )
+        )
+          props.onProviderReady?.(provider.id)
         return
       }
       if (selectedStatus()?.configured) {
-        await updateMutation.mutateAsync([
+        const updated = await updateMutation.mutateAsync([
           {
             provider: provider.id,
             enabled: enabledDraft(),
@@ -401,6 +434,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         toast.success(
           t(msg("{{name}} updated"), { name: provider.displayName })
         )
+        if (
+          enabledDraft() &&
+          updated.keys.some(
+            (status) =>
+              status.provider === provider.id &&
+              status.configured &&
+              status.enabled
+          )
+        )
+          props.onProviderReady?.(provider.id)
         return
       }
       toast.error(t(msg("Paste an API key first")))
@@ -442,7 +485,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   return (
     <V2SettingsGroup
-      class="v2-api-keys-settings min-w-0"
+      class={cn(
+        "v2-api-keys-settings min-w-0",
+        props.focusProvider && "is-harness-setup"
+      )}
       bodyClass={cn(
         "flex min-w-0 flex-col overflow-hidden",
         props.embedded ? "min-h-0" : "h-full min-h-0"
