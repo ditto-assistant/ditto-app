@@ -150,6 +150,14 @@
   background: var(--v2-surface);
   content: "";
 }
+/* Native settings panels use --background. Carry that same canvas through
+   the content gutters instead of exposing a lighter strip on either edge. */
+body.platform-native
+  .v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-studio-settings-content::before {
+  background: var(--background);
+}
 .v2-studio-shell .v2-studio-settings-content > .settings-surface-content,
 .v2-studio-shell
   .v2-studio-settings-content
