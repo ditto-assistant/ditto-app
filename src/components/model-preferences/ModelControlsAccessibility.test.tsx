@@ -6,11 +6,26 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, For, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FilterValues } from "@/hooks/useAllServices"
 import type { LLMModel } from "@/api/services"
+import type { ModelCurationResponse } from "@/api/modelCuration"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+
+interface CatalogState {
+  models: LLMModel[]
+  loading: boolean
+  error: boolean
+  hasNext: boolean
+  fetchingNext: boolean
+}
+
+interface CurationState {
+  isPending: boolean
+  isError: boolean
+  data: ModelCurationResponse | undefined
+}
 
 const mocks = vi.hoisted(() => ({
   filters: {
@@ -33,6 +48,13 @@ const mocks = vi.hoisted(() => ({
   readFusion: (): boolean => false,
   desktop: false,
   setEnabled: vi.fn(),
+  readCatalog: undefined as undefined | (() => CatalogState),
+  writeCatalog: undefined as undefined | ((value: CatalogState) => void),
+  readCuration: undefined as undefined | (() => CurationState),
+  writeCuration: undefined as undefined | ((value: CurationState) => void),
+  fetchNext: vi.fn(),
+  refetchCuration: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
 }))
 
 vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
@@ -43,19 +65,19 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
-    promptModels: () =>
-      [
-        { catalogProvider: "openrouter" },
-        { catalogProvider: "openrouter" },
-        { catalogProvider: "engy" },
-      ] as LLMModel[],
-    filteredPromptModels: () => [],
-    isLoadingPromptModels: () => false,
-    isErrorPromptModels: () => false,
+    filteredPromptModels: () =>
+      mocks.readCatalog!().models.filter(
+        (model) =>
+          model.catalogProvider === mocks.readFilters!().catalogProvider &&
+          (mocks.readFilters!().capability !== "reasoning" ||
+            (model.maxReasoningLevel ?? 0) > 0)
+      ),
+    isLoadingPromptModels: () => mocks.readCatalog!().loading,
+    isErrorPromptModels: () => mocks.readCatalog!().error,
     refetchPromptModels: vi.fn(),
-    hasNextPromptModels: () => false,
-    isFetchingNextPromptModels: () => false,
-    fetchNextPromptModels: vi.fn(),
+    hasNextPromptModels: () => mocks.readCatalog!().hasNext,
+    isFetchingNextPromptModels: () => mocks.readCatalog!().fetchingNext,
+    fetchNextPromptModels: (...args: unknown[]) => mocks.fetchNext(...args),
     filterOptions: () => ({
       providers: [{ id: "anthropic", label: "Anthropic", count: 2 }],
       capabilities: [{ id: "reasoning", label: "Reasoning", count: 1 }],
@@ -94,9 +116,74 @@ vi.mock("@/lib/haptics", () => ({
   triggerHaptic: vi.fn(),
 }))
 
+vi.mock("@/hooks/useModelCuration", () => ({
+  useModelCuration: () => ({
+    get isPending() {
+      return mocks.readCuration!().isPending
+    },
+    get isError() {
+      return mocks.readCuration!().isError
+    },
+    get data() {
+      return mocks.readCuration!().data
+    },
+    refetch: (...args: unknown[]) => mocks.refetchCuration(...args),
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  setSettingsSurfaceTab: (...args: unknown[]) =>
+    mocks.setSettingsSurfaceTab(...args),
+}))
+
+vi.mock("@/lib/vendor-utils", () => ({ getModelIcon: () => null }))
+
+vi.mock("@/lib/brand-icons", () => {
+  const Icon = (props: JSX.HTMLAttributes<HTMLSpanElement>) => (
+    <span {...props} />
+  )
+  return {
+    SiAnthropic: Icon,
+    SiChutes: Icon,
+    SiEngy: Icon,
+    SiGM: Icon,
+    SiGoogleColor: Icon,
+    SiOpenai: Icon,
+    SiOpenrouter: Icon,
+  }
+})
+
 vi.mock("./ModelList", () => ({
-  ModelList: (props: { paginationKey: string }) => (
-    <div data-testid="model-list" data-pagination-key={props.paginationKey} />
+  ModelList: (props: {
+    paginationKey: string
+    models: LLMModel[]
+    isCatalogLoading: boolean
+    onToggleCompare: (model: LLMModel) => void
+    isCompared: (model: LLMModel) => boolean
+    comparisonFull: boolean
+  }) => (
+    <div
+      data-testid="model-list"
+      data-pagination-key={props.paginationKey}
+      data-loading={props.isCatalogLoading}
+    >
+      <For each={props.models}>
+        {(model) => (
+          <div>
+            <span>{model.displayName}</span>
+            <button
+              type="button"
+              aria-label={`Compare ${model.displayName}`}
+              aria-pressed={props.isCompared(model)}
+              disabled={props.comparisonFull && !props.isCompared(model)}
+              onClick={() => props.onToggleCompare(model)}
+            >
+              Compare
+            </button>
+          </div>
+        )}
+      </For>
+    </div>
   ),
 }))
 
@@ -106,8 +193,52 @@ vi.mock("./SelectedModel", () => ({
 
 import { ModelPreferencesModal } from "./ModelPreferencesModal"
 
+function model(name: string, extra: Partial<LLMModel> = {}): LLMModel {
+  return {
+    name,
+    openrouterName: `anthropic/${name}`,
+    displayName: name,
+    provider: "anthropic",
+    catalogProvider: "openrouter",
+    modelFamilyDisplayName: name,
+    ...extra,
+  } as LLMModel
+}
+
+function setCatalog(value: Partial<CatalogState>) {
+  mocks.writeCatalog!({ ...mocks.readCatalog!(), ...value })
+}
+
+function setCuration(value: Partial<ModelCurationResponse>) {
+  mocks.writeCuration!({
+    isPending: false,
+    isError: false,
+    data: {
+      starredModelIds: [],
+      dittoPicks: [],
+      ...mocks.readCuration!().data,
+      ...value,
+    },
+  })
+}
+
+function makeVisibleForFocus(element: HTMLElement) {
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+    width: 100,
+    height: 44,
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 100,
+    bottom: 44,
+    toJSON: () => ({}),
+  })
+}
+
 describe("Models settings controls", () => {
   beforeEach(() => {
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined)
     mocks.desktop = false
     mocks.filters = {
       search: "",
@@ -133,49 +264,73 @@ describe("Models settings controls", () => {
     const [fusion, setFusion] = createSignal(false)
     mocks.readFusion = fusion
     mocks.setEnabled.mockImplementation(setFusion)
+    const [catalog, writeCatalog] = createSignal<CatalogState>({
+      models: [],
+      loading: false,
+      error: false,
+      hasNext: false,
+      fetchingNext: false,
+    })
+    mocks.readCatalog = catalog
+    mocks.writeCatalog = writeCatalog
+    const [curation, writeCuration] = createSignal<CurationState>({
+      isPending: false,
+      isError: false,
+      data: { starredModelIds: [], dittoPicks: [] },
+    })
+    mocks.readCuration = curation
+    mocks.writeCuration = writeCuration
+    mocks.fetchNext.mockReset().mockResolvedValue(undefined)
+    mocks.refetchCuration.mockReset().mockResolvedValue(undefined)
   })
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    vi.restoreAllMocks()
   })
 
-  it("separates current setup from browsing and exposes routing on mobile", () => {
-    mocks.desktop = false
-    render(() => <ModelPreferencesModal />)
-    const setup = screen.getByRole("region", { name: "Current model setup" })
-    expect(setup).toContainElement(screen.getByTestId("selected-model"))
-    expect(
-      within(setup).queryByRole("button", { name: "Model routing" })
-    ).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
-    const routing = within(setup).getByRole("button", { name: "Model routing" })
-    expect(routing).not.toHaveClass("hidden")
-    expect(routing).toHaveClass("min-h-11")
-    const search = screen.getByRole("searchbox", { name: "Search models" })
-    expect(search).toBeVisible()
-    expect(setup).not.toContainElement(search)
-    expect(screen.queryByRole("heading", { name: "Browse models" })).toBeNull()
-    expect(setup).not.toContainElement(
-      screen.getByRole("button", { name: "Model catalog" })
-    )
-    expect(screen.getByRole("button", { name: "List view" })).toHaveClass(
-      "size-11"
-    )
-    expect(screen.getByRole("button", { name: "Card view" })).toHaveClass(
-      "size-11"
-    )
-    expect(mocks.setEnabled).not.toHaveBeenCalled()
-  })
+  it.each([false, true])(
+    "keeps setup options collapsed until requested (desktop=%s)",
+    (desktop) => {
+      mocks.desktop = desktop
+      render(() => <ModelPreferencesModal />)
+      const setup = screen.getByRole("region", { name: "Current model setup" })
+      const options = screen.getByRole("button", { name: "Model options" })
+      const payment = screen.getByTestId("billing-source")
+      const search = screen.getByRole("searchbox", { name: "Search models" })
+      expect(setup).toContainElement(screen.getByTestId("selected-model"))
+      expect(options).toHaveAttribute("aria-expanded", "false")
+      expect(payment).not.toBeVisible()
+      expect(screen.queryByRole("button", { name: "Model routing" })).toBeNull()
+      expect(
+        screen.queryByRole("switch", { name: "Toggle Fusion mode" })
+      ).toBeNull()
+      expect(setup).not.toContainElement(search)
+      expect(
+        screen.queryByRole("complementary", { name: "Model filters" })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Show free models" })
+      ).toBeNull()
 
-  it("shows payment controls on mobile without opening model options", () => {
-    render(() => <ModelPreferencesModal />)
-    const payment = screen.getByTestId("billing-source")
-    expect(payment).toBeVisible()
-    expect(payment).toHaveAttribute("data-provider", "openrouter")
-    mocks.writeFilters!({ ...mocks.filters, catalogProvider: "engy" })
-    expect(payment).toHaveAttribute("data-provider", "engy")
-    expect(screen.queryByRole("button", { name: "Model routing" })).toBeNull()
-  })
+      fireEvent.click(options)
+      expect(options).toHaveAttribute("aria-expanded", "true")
+      expect(payment).toBeVisible()
+      expect(payment).toHaveAttribute("data-provider", "openrouter")
+      const routing = within(setup).getByRole("button", {
+        name: "Model routing",
+      })
+      fireEvent.click(routing)
+      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("endpoints")
+      mocks.writeFilters!({ ...mocks.filters, catalogProvider: "engy" })
+      expect(payment).toHaveAttribute("data-provider", "engy")
+
+      fireEvent.click(options)
+      expect(payment).not.toBeVisible()
+      expect(search).toBeVisible()
+      expect(mocks.setEnabled).not.toHaveBeenCalled()
+    }
+  )
 
   it("renders each named action as one semantic button without nested buttons", () => {
     const { container } = render(() => <ModelPreferencesModal />)
@@ -245,10 +400,10 @@ describe("Models settings controls", () => {
       pricing: "free",
       vendor: "anthropic",
     })
-    const { container } = render(() => <ModelPreferencesModal />)
+    render(() => <ModelPreferencesModal />)
     const trigger = screen.getByRole("button", { name: "Model catalog" })
     const list = screen.getByTestId("model-list")
-    expect(container.querySelector("select")).toBeNull()
+    expect(screen.getByRole("combobox", { name: "Sort models" })).toBeVisible()
 
     trigger.focus()
     fireEvent.keyDown(trigger, { key: "ArrowDown" })
@@ -257,10 +412,10 @@ describe("Models settings controls", () => {
     })
     expect(selected).toHaveAttribute("aria-checked", "true")
     expect(selected).toHaveTextContent("Default")
-    expect(selected).toHaveTextContent("2")
+    expect(selected.textContent).not.toMatch(/\d/)
     expect(
-      screen.getByRole("menuitemradio", { name: "Engy" })
-    ).toHaveTextContent("1")
+      screen.getByRole("menuitemradio", { name: "Engy" }).textContent
+    ).toBe("Engy")
     for (const label of [
       "OpenRouter",
       "Engy",
@@ -305,34 +460,25 @@ describe("Models settings controls", () => {
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
-  it("exposes mobile pricing, newest and ZDR controls without opening filters", () => {
+  it("keeps release sorting separate from filters and preserves it on reset", () => {
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
     const initialKey = list.getAttribute("data-pagination-key")
-    const free = screen.getByRole("button", { name: "Show free models" })
-    fireEvent.click(free)
-    expect(free).toHaveAttribute("aria-pressed", "true")
-    expect(mocks.filters.pricing).toBe("free")
+    const sort = screen.getByRole("combobox", { name: "Sort models" })
+    fireEvent.change(sort, { target: { value: "release_asc" } })
+    expect(mocks.filters.releaseSort).toBe("release_asc")
     expect(list.getAttribute("data-pagination-key")).not.toBe(initialKey)
-    fireEvent.click(screen.getByRole("button", { name: "Show paid models" }))
-    expect(mocks.filters.pricing).toBe("paid")
-    expect(free).toHaveAttribute("aria-pressed", "false")
-    const zdr = screen.getByRole("button", {
-      name: "Show zero data retention models",
-    })
-    fireEvent.click(zdr)
-    expect(zdr).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(zdr)
-    expect(mocks.filters.zdrOnly).toBe(false)
-    mocks.writeFilters!({ ...mocks.filters, releaseSort: "release_asc" })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Sort by newest models" })
-    )
-    expect(mocks.filters.releaseSort).toBe("release_desc")
-    expect(
-      screen.queryByRole("heading", { name: "Filter models" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByTestId("model-list")).toBe(list)
+    const filters = screen.getByRole("button", { name: "Filters" })
+    expect(filters.textContent).toBe("Filters")
+    expect(screen.queryByRole("button", { name: /Clear filters/ })).toBeNull()
+
+    fireEvent.click(filters)
+    fireEvent.click(screen.getByRole("button", { name: "Free" }))
+    expect(filters.textContent).toBe("Filters1")
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
+    expect(mocks.filters.pricing).toBeNull()
+    expect(mocks.filters.releaseSort).toBe("release_asc")
+    expect(sort).toHaveValue("release_asc")
     const requestKey = list.getAttribute("data-pagination-key")
     mocks.writeFilters!(
       Object.fromEntries(
@@ -340,21 +486,28 @@ describe("Models settings controls", () => {
       ) as unknown as FilterValues
     )
     expect(list.getAttribute("data-pagination-key")).toBe(requestKey)
+    expect(screen.getByTestId("model-list")).toBe(list)
   })
 
-  it("opens desktop filters by default and keeps the full filter set accessible", () => {
+  it("discloses desktop filters without remounting the catalog", () => {
     mocks.desktop = true
     render(() => <ModelPreferencesModal />)
     const list = screen.getByTestId("model-list")
+    expect(
+      screen.queryByRole("complementary", { name: "Model filters" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
     const panel = screen.getByRole("complementary", { name: "Model filters" })
     expect(panel).toBeVisible()
-    fireEvent.click(within(panel).getByRole("button", { name: "Oldest" }))
+    expect(
+      within(panel).queryByRole("button", { name: /Oldest|Newest/ })
+    ).toBeNull()
     fireEvent.click(within(panel).getByRole("button", { name: "128k+" }))
     fireEvent.click(within(panel).getByRole("button", { name: /^Anthropic/ }))
     fireEvent.click(within(panel).getByRole("button", { name: /^Reasoning/ }))
     fireEvent.click(within(panel).getByRole("button", { name: /^Image/ }))
     expect(mocks.filters).toMatchObject({
-      releaseSort: "release_asc",
+      releaseSort: "release_desc",
       minContextLength: "128000",
       vendor: "anthropic",
       capability: "reasoning",
@@ -367,7 +520,7 @@ describe("Models settings controls", () => {
     expect(screen.getByTestId("model-list")).toBe(list)
   })
 
-  it("toggles Fusion directly and keeps list view selected until Fusion is off", () => {
+  it("keeps Fusion in list view and disables incompatible catalog choices", async () => {
     render(() => <ModelPreferencesModal />)
     const cardView = screen.getByRole("button", { name: "Card view" })
     const listView = screen.getByRole("button", { name: "List view" })
@@ -379,8 +532,281 @@ describe("Models settings controls", () => {
     expect(fusion).toHaveAttribute("aria-checked", "true")
     expect(cardView).toBeDisabled()
     expect(listView).toHaveAttribute("aria-pressed", "true")
+    const catalog = screen.getByRole("button", { name: "Model catalog" })
+    catalog.focus()
+    fireEvent.keyDown(catalog, { key: "ArrowDown" })
+    const engy = await screen.findByRole("menuitemradio", { name: "Engy" })
+    expect(engy).toHaveAttribute("aria-disabled", "true")
+    expect(engy).toHaveTextContent("Unavailable in Fusion")
+    fireEvent.click(engy)
+    expect(mocks.filters.catalogProvider).toBe("openrouter")
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    await waitFor(() =>
+      expect(catalog).toHaveAttribute("aria-expanded", "false")
+    )
     fireEvent.click(fusion)
     expect(cardView).toBeEnabled()
     expect(fusion).toHaveAttribute("aria-checked", "false")
+  })
+
+  it("combines Ditto picks with Reasoning and preserves the capability when returning to All models", () => {
+    setCatalog({
+      models: [
+        model("Picked reasoning", { recommended: true, maxReasoningLevel: 3 }),
+        model("Curated reasoning", { maxReasoningLevel: 2 }),
+        model("Picked basic", { recommended: true, maxReasoningLevel: 0 }),
+        model("Other reasoning", { maxReasoningLevel: 1 }),
+      ],
+    })
+    setCuration({
+      dittoPicks: [{ modelId: "anthropic/Curated reasoning", rank: 1 }],
+    })
+    render(() => <ModelPreferencesModal />)
+    const list = screen.getByTestId("model-list")
+
+    fireEvent.click(screen.getByRole("button", { name: "Ditto picks" }))
+    expect(screen.getByText("Picked basic")).toBeVisible()
+    expect(screen.queryByText("Other reasoning")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Reasoning/ }))
+
+    expect(mocks.filters.capability).toBe("reasoning")
+    expect(screen.getByRole("button", { name: "Ditto picks" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByText("Picked reasoning")).toBeVisible()
+    expect(screen.getByText("Curated reasoning")).toBeVisible()
+    expect(screen.queryByText("Picked basic")).toBeNull()
+    expect(screen.queryByText("Other reasoning")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "All models" }))
+    expect(mocks.filters.capability).toBe("reasoning")
+    expect(screen.getByText("Other reasoning")).toBeVisible()
+    expect(screen.queryByText("Picked basic")).toBeNull()
+    expect(screen.getByTestId("model-list")).toBe(list)
+  })
+
+  it("finds a favorite beyond the first catalog page", async () => {
+    const first = model("First page")
+    const favorite = model("Saved favorite")
+    setCatalog({ models: [first], hasNext: true })
+    setCuration({ starredModelIds: [favorite.openrouterName!] })
+    mocks.fetchNext.mockImplementation(async () => {
+      setCatalog({ fetchingNext: true })
+      await Promise.resolve()
+      setCatalog({
+        models: [first, favorite],
+        hasNext: true,
+        fetchingNext: false,
+      })
+    })
+    render(() => <ModelPreferencesModal />)
+    expect(mocks.fetchNext).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    await waitFor(() =>
+      expect(screen.getByText("Saved favorite")).toBeVisible()
+    )
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText("First page")).toBeNull()
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-loading",
+      "false"
+    )
+  })
+
+  it("does not load the entire catalog or show a spinner when there are no favorites", () => {
+    setCatalog({ models: [model("Unstarred model")], hasNext: true })
+    render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+
+    expect(mocks.fetchNext).not.toHaveBeenCalled()
+    expect(screen.queryByText("Unstarred model")).toBeNull()
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-loading",
+      "false"
+    )
+  })
+
+  it.each([
+    { collection: "Favorites", stars: ["another-catalog/unloaded"] },
+    { collection: "Ditto picks", stars: [] },
+  ])(
+    "bounds background paging for $collection and offers manual continuation",
+    async ({ collection, stars }) => {
+      setCatalog({ models: [model("First page")], hasNext: true })
+      setCuration({ starredModelIds: stars })
+      mocks.fetchNext.mockImplementation(async () => {
+        const next = mocks.fetchNext.mock.calls.length
+        setCatalog({
+          models: [...mocks.readCatalog!().models, model(`Page ${next}`)],
+          hasNext: true,
+        })
+      })
+      render(() => <ModelPreferencesModal />)
+      fireEvent.click(screen.getByRole("button", { name: collection }))
+
+      await waitFor(() => expect(mocks.fetchNext).toHaveBeenCalledTimes(3))
+      expect(
+        screen.getByRole("button", { name: "Load more collection results" })
+      ).toBeVisible()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Load more collection results" })
+      )
+      expect(mocks.fetchNext).toHaveBeenCalledTimes(4)
+    }
+  )
+
+  it("stops loading on a pagination failure and retries the selected collection", async () => {
+    const favorite = model("Saved favorite")
+    setCatalog({ models: [], hasNext: true })
+    setCuration({ starredModelIds: [favorite.openrouterName!] })
+    mocks.fetchNext.mockRejectedValueOnce(new Error("Offline"))
+    render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+
+    const retry = await screen.findByRole("button", {
+      name: "Retry loading models",
+    })
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-loading",
+      "false"
+    )
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
+    mocks.fetchNext.mockImplementationOnce(async () => {
+      setCatalog({ models: [favorite], hasNext: false })
+    })
+    fireEvent.click(retry)
+    await waitFor(() =>
+      expect(screen.getByText("Saved favorite")).toBeVisible()
+    )
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole("button", { name: "Favorites" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("shows a recoverable collections error without blocking All models", async () => {
+    const favorite = model("Saved favorite")
+    setCatalog({ models: [favorite], hasNext: true })
+    mocks.writeCuration!({ isPending: false, isError: true, data: undefined })
+    render(() => <ModelPreferencesModal />)
+    expect(screen.getByText("Saved favorite")).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't load your model collections. Try again."
+    )
+    expect(mocks.fetchNext).not.toHaveBeenCalled()
+    mocks.refetchCuration.mockImplementationOnce(async () => {
+      setCatalog({ hasNext: false })
+      setCuration({ starredModelIds: [favorite.openrouterName!] })
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() =>
+      expect(screen.getByText("Saved favorite")).toBeVisible()
+    )
+    expect(mocks.refetchCuration).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("ignores a late Favorites pagination error after leaving the collection", async () => {
+    let rejectPage: ((reason?: unknown) => void) | undefined
+    setCatalog({ models: [model("All model")], hasNext: true })
+    setCuration({ starredModelIds: ["anthropic/Unloaded favorite"] })
+    mocks.fetchNext.mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectPage = reject
+        })
+    )
+    render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "All models" }))
+    rejectPage!(new Error("Late network failure"))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(screen.getByText("All model")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Retry loading models" })
+    ).toBeNull()
+    expect(screen.getByTestId("model-list")).toHaveAttribute(
+      "data-loading",
+      "false"
+    )
+  })
+
+  it("preserves already loaded favorites when a background curation refresh fails", () => {
+    const favorite = model("Saved favorite")
+    setCatalog({ models: [favorite] })
+    setCuration({ starredModelIds: [favorite.openrouterName!] })
+    render(() => <ModelPreferencesModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }))
+    const list = screen.getByTestId("model-list")
+    mocks.writeCuration!({ ...mocks.readCuration!(), isError: true })
+    expect(screen.getByText("Saved favorite")).toBeVisible()
+    expect(screen.getByTestId("model-list")).toBe(list)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("wires comparison selection, the three-model limit, removal, and focus return", async () => {
+    setCatalog({
+      models: [model("Alpha"), model("Beta"), model("Gamma"), model("Delta")],
+    })
+    render(() => <ModelPreferencesModal />)
+    for (const name of ["Alpha", "Beta", "Gamma"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Compare ${name}` }))
+    }
+    expect(screen.getByRole("button", { name: "Compare Delta" })).toBeDisabled()
+    const compare = screen.getByRole("button", { name: /Compare\s*\(3\/3\)/ })
+    makeVisibleForFocus(compare)
+    compare.focus()
+    fireEvent.click(compare)
+    const dialog = await screen.findByRole("dialog", { name: "Compare models" })
+    expect(within(dialog).getByRole("table")).toBeVisible()
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Remove Alpha from comparison",
+      })
+    )
+    expect(
+      within(dialog).queryByRole("button", {
+        name: "Remove Alpha from comparison",
+      })
+    ).toBeNull()
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByRole("button", { name: "Compare Delta" })).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Compare Alpha" })
+    ).toHaveAttribute("aria-pressed", "false")
+    await waitFor(() => expect(compare).toHaveFocus())
+
+    const options = screen.getByRole("button", { name: "Model options" })
+    makeVisibleForFocus(options)
+    fireEvent.click(compare)
+    const reopened = await screen.findByRole("dialog")
+    for (const name of ["Beta", "Gamma"]) {
+      fireEvent.click(
+        within(reopened).getByRole("button", {
+          name: `Remove ${name} from comparison`,
+        })
+      )
+    }
+    expect(
+      within(reopened).getByText(
+        "Choose up to three variants using Compare beside a model."
+      )
+    ).toBeVisible()
+    fireEvent.keyDown(reopened, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(options).toHaveFocus())
   })
 })

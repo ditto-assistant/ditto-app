@@ -1,6 +1,4 @@
 import {
-  ArrowDownWideNarrow,
-  ArrowUpWideNarrow,
   AudioLines,
   BadgeDollarSign,
   Brain,
@@ -26,6 +24,7 @@ import {
 } from "@/hooks/useAllServices"
 import { msg, T, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { normalizeProviderFilterOptions } from "@/lib/model-filter-options"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -68,8 +67,21 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   }
 
   const orientation = () => props.orientation ?? "vertical"
-  const providerOptions = () => props.filterOptions.providers
-  const capabilityOptions = () => props.filterOptions.capabilities
+  const providerOptions = createMemo(() =>
+    normalizeProviderFilterOptions(props.filterOptions.providers)
+  )
+  const capabilityOptions = createMemo(() =>
+    props.filterOptions.capabilities.filter(
+      (option) =>
+        ![
+          "free",
+          "image",
+          "audio",
+          "zero_data_retention",
+          "recommended",
+        ].includes(option.id)
+    )
+  )
   const inputModalityOptions = () => props.filterOptions.inputModalities
   const [filtersExpanded, setFiltersExpanded] = createSignal(false)
   const contextOptions = [
@@ -81,7 +93,12 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     let count = 0
     if (props.activeFilters.vendor) count += 1
     if (props.activeFilters.minContextLength) count += 1
-    if (props.activeFilters.capability) count += 1
+    if (
+      capabilityOptions().some(
+        (option) => option.id === props.activeFilters.capability
+      )
+    )
+      count += 1
     return count
   })
 
@@ -90,20 +107,16 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       <Sparkles class="w-4 h-4" />
     )
 
+  const filterOptionLabel = (option: ModelFilterOption) =>
+    t(msg("{{label}}, {{count}} models"), {
+      label: option.label,
+      count: option.count,
+    })
+
   const renderCapabilityIcon = (id: string) => {
     switch (id) {
-      case "free":
-        return <BadgeDollarSign class="w-4 h-4" />
-      case "recommended":
-        return <Sparkles class="w-4 h-4" />
-      case "image":
-        return <Image class="w-4 h-4" />
-      case "audio":
-        return <AudioLines class="w-4 h-4" />
       case "reasoning":
         return <Brain class="w-4 h-4" />
-      case "zero_data_retention":
-        return <ShieldCheck class="w-4 h-4" />
       default:
         return <Sparkles class="w-4 h-4" />
     }
@@ -237,48 +250,6 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CompactFilterGroup label={t(msg("Release order"))}>
-                  <CompactSegment
-                    selected={
-                      props.activeFilters.releaseSort === "release_desc"
-                    }
-                    onClick={() =>
-                      props.setActiveFilters({
-                        ...props.activeFilters,
-                        releaseSort: "release_desc",
-                      })
-                    }
-                    ariaLabel={t(msg("Sort by newest models"))}
-                  >
-                    <Show when={orientation() !== "quick"}>
-                      <ArrowDownWideNarrow class="h-3.5 w-3.5" />
-                    </Show>
-                    <Show
-                      when={orientation() === "quick"}
-                      fallback={<T>New</T>}
-                    >
-                      <T>Newest</T>
-                    </Show>
-                  </CompactSegment>
-                  <Show when={orientation() !== "quick"}>
-                    <CompactSegment
-                      selected={
-                        props.activeFilters.releaseSort === "release_asc"
-                      }
-                      onClick={() =>
-                        props.setActiveFilters({
-                          ...props.activeFilters,
-                          releaseSort: "release_asc",
-                        })
-                      }
-                      ariaLabel={t(msg("Sort by oldest models"))}
-                    >
-                      <ArrowUpWideNarrow class="h-3.5 w-3.5" />
-                      <T>Old</T>
-                    </CompactSegment>
-                  </Show>
-                </CompactFilterGroup>
-
                 <CompactFilterGroup label={t(msg("Privacy"))}>
                   <Show when={orientation() !== "quick"}>
                     <CompactSegment
@@ -375,6 +346,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                           <button
                             type="button"
                             onClick={() => toggleFilter("vendor", provider.id)}
+                            aria-label={filterOptionLabel(provider)}
                             aria-pressed={
                               !!(props.activeFilters.vendor === provider.id)
                             }
@@ -384,7 +356,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                                 : undefined
                             }
                             class={cn(
-                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
                               "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                               "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
                             )}
@@ -424,8 +396,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                         {(item) => (
                           <button
                             type="button"
+                            aria-label={filterOptionLabel(item)}
                             class={cn(
-                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
                               "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                               "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
                             )}
@@ -503,64 +476,6 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           </div>
         </div>
 
-        <div class="space-y-2 px-4">
-          <h3 class="text-sm font-semibold text-foreground">
-            <T>Release</T>
-          </h3>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              aria-pressed={
-                !!(props.activeFilters.releaseSort === "release_desc")
-              }
-              data-selected={
-                props.activeFilters.releaseSort === "release_desc"
-                  ? ""
-                  : undefined
-              }
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_desc",
-                })
-              }
-              class={cn(
-                "flex items-center justify-center gap-2 min-h-11 rounded-full border px-3 py-2 text-sm transition-colors",
-                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
-              )}
-            >
-              <ArrowDownWideNarrow class="h-4 w-4" />
-              <T>Newest</T>
-            </button>
-            <button
-              type="button"
-              aria-pressed={
-                !!(props.activeFilters.releaseSort === "release_asc")
-              }
-              data-selected={
-                props.activeFilters.releaseSort === "release_asc"
-                  ? ""
-                  : undefined
-              }
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_asc",
-                })
-              }
-              class={cn(
-                "flex items-center justify-center gap-2 min-h-11 rounded-full border px-3 py-2 text-sm transition-colors",
-                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
-              )}
-            >
-              <ArrowUpWideNarrow class="h-4 w-4" />
-              <T>Oldest</T>
-            </button>
-          </div>
-        </div>
-
         <Show when={inputModalityOptions().length > 0}>
           <div class="space-y-1">
             <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
@@ -571,6 +486,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => toggleFilter("inputModality", option.id)}
+                  aria-label={filterOptionLabel(option)}
                   aria-pressed={
                     !!(props.activeFilters.inputModality === option.id)
                   }
@@ -643,7 +559,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           >
             <ShieldCheck class="h-4 w-4" />
             <span class="min-w-0 flex-1 text-left">
-              <T>ZDR only</T>
+              <T>Zero data retention</T>
             </span>
           </button>
         </div>
@@ -656,7 +572,9 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <For each={providerOptions()}>
             {(provider) => (
               <button
+                type="button"
                 onClick={() => toggleFilter("vendor", provider.id)}
+                aria-label={filterOptionLabel(provider)}
                 aria-pressed={!!(props.activeFilters.vendor === provider.id)}
                 data-selected={
                   props.activeFilters.vendor === provider.id ? "" : undefined
@@ -687,6 +605,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => toggleFilter("capability", option.id)}
+                  aria-label={filterOptionLabel(option)}
                   aria-pressed={
                     !!(props.activeFilters.capability === option.id)
                   }

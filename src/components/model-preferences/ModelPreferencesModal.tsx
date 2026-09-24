@@ -31,6 +31,8 @@ import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useModelCuration } from "@/hooks/useModelCuration"
+import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
@@ -57,6 +59,7 @@ import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
+import { ModelComparison } from "./ModelComparison"
 
 const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   openrouter: SiOpenrouter,
@@ -67,22 +70,29 @@ const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
   anthropic: SiAnthropic,
   "google-ai": SiGoogleColor,
 }
+const MAX_COLLECTION_AUTO_PAGES = 3
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const isDesktop = useMediaQuery("(min-width: 1024px)")
-  const [filtersOverride, setFiltersOpen] = createSignal<boolean>()
-  const filtersOpen = () => filtersOverride() ?? isDesktop()
+  const [filtersOpen, setFiltersOpen] = createSignal(false)
+  const [collection, setCollection] = createSignal<
+    "all" | "recommended" | "favorites"
+  >("all")
+  const [comparison, setComparison] = createSignal<LLMModel[]>([])
+  const [comparisonOpen, setComparisonOpen] = createSignal(false)
+  let comparisonTrigger: HTMLButtonElement | undefined
+  let optionsTrigger: HTMLButtonElement | undefined
   const [setupOpen, setSetupOpen] = createSignal(false)
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const fusion = useFusionModels()
+  const curation = useModelCuration({ fallbackOnError: false })
 
   const {
-    promptModels,
     filteredPromptModels,
     isLoadingPromptModels,
     isErrorPromptModels,
@@ -99,10 +109,88 @@ export const ModelPreferencesModal: Component = () => {
   })
   const keyStorageQuery = useUserKeyStorage()
 
-  const allModels = promptModels
-  const filteredModels = filteredPromptModels
+  const favoriteIds = createMemo(
+    () =>
+      new Set(curation.isPending ? [] : (curation.data?.starredModelIds ?? []))
+  )
+  const pickIds = createMemo(
+    () =>
+      new Set(
+        curation.isPending
+          ? []
+          : (curation.data?.dittoPicks ?? []).map((pick) => pick.modelId)
+      )
+  )
+  const filteredModels = createMemo(() =>
+    filteredPromptModels().filter((model) => {
+      const id = model.openrouterName || model.name
+      return collection() === "favorites"
+        ? favoriteIds().has(id)
+        : collection() === "recommended"
+          ? model.recommended || pickIds().has(id)
+          : true
+    })
+  )
   const filters = promptFilters
   const setFilters = setPromptFilters
+  const selectCollection = (value: "all" | "recommended" | "favorites") => {
+    setFavoriteLoadError(false)
+    setCollection(value)
+  }
+  const isCompared = (model: LLMModel) =>
+    comparison().some(
+      (item) =>
+        item.name === model.name &&
+        item.catalogProvider === model.catalogProvider
+    )
+  const collectionLoadError = () =>
+    collection() !== "all" && curation.isError && !curation.data
+  createEffect(() => {
+    const loaded = filteredPromptModels()
+    const current = comparison()
+    const refreshed = current.map(
+      (selected) =>
+        loaded.find(
+          (model) =>
+            model.name === selected.name &&
+            model.catalogProvider === selected.catalogProvider
+        ) || selected
+    )
+    if (refreshed.some((model, index) => model !== current[index]))
+      setComparison(refreshed)
+  })
+  const toggleCompare = (model: LLMModel) =>
+    setComparison((items) =>
+      isCompared(model)
+        ? items.filter(
+            (item) =>
+              item.name !== model.name ||
+              item.catalogProvider !== model.catalogProvider
+          )
+        : items.length < 3
+          ? [...items, model]
+          : items
+    )
+  // Favorites and picks can live beyond the first page. Bound background scans
+  // because a saved ID may belong to another catalog or be excluded by filters.
+  const [favoriteLoadError, setFavoriteLoadError] = createSignal(false)
+  const [autoScannedPages, setAutoScannedPages] = createSignal(0)
+  const missingFavorite = () => {
+    const loaded = new Set(
+      filteredPromptModels().map((model) => model.openrouterName || model.name)
+    )
+    return [...favoriteIds()].some((id) => !loaded.has(id))
+  }
+  const shouldScanCollection = () =>
+    autoScannedPages() < MAX_COLLECTION_AUTO_PAGES &&
+    (collection() === "recommended" ||
+      (collection() === "favorites" &&
+        favoriteIds().size > 0 &&
+        missingFavorite()))
+  const hasMoreCollectionResults = () =>
+    hasNextPromptModels() &&
+    (collection() !== "favorites" || favoriteIds().size > 0)
+  let lastScanRequest = ""
   // The request identity changes with user filters, never with result objects.
   const paginationKey = createMemo(() => {
     const current = filters()
@@ -111,6 +199,47 @@ export const ModelPreferencesModal: Component = () => {
         .sort()
         .map((key) => [key, current[key]])
     )
+  })
+
+  let lastScanIdentity = ""
+  createEffect(() => {
+    const identity = `${paginationKey()}:${collection()}`
+    if (lastScanIdentity !== identity) {
+      lastScanIdentity = identity
+      lastScanRequest = ""
+      setFavoriteLoadError(false)
+      setAutoScannedPages(0)
+    }
+    const scanKey = `${identity}:${filteredPromptModels().length}`
+    if (
+      !shouldScanCollection() ||
+      curation.isPending ||
+      curation.isError ||
+      isLoadingPromptModels() ||
+      isErrorPromptModels() ||
+      isFetchingNextPromptModels() ||
+      !hasNextPromptModels() ||
+      favoriteLoadError() ||
+      scanKey === lastScanRequest
+    )
+      return
+    lastScanRequest = scanKey
+    setAutoScannedPages((pages) => pages + 1)
+    const count = filteredPromptModels().length
+    void fetchNextPromptModels()
+      .then(() => {
+        if (
+          `${paginationKey()}:${collection()}` === identity &&
+          lastScanRequest === scanKey &&
+          hasNextPromptModels() &&
+          filteredPromptModels().length === count
+        )
+          setFavoriteLoadError(true)
+      })
+      .catch(() => {
+        if (`${paginationKey()}:${collection()}` === identity)
+          setFavoriteLoadError(true)
+      })
   })
 
   // Group models by family for the grid view
@@ -129,14 +258,6 @@ export const ModelPreferencesModal: Component = () => {
   })
 
   const catalogOptions = createMemo(() => {
-    const counts = new Map<ProviderCatalogID, number>()
-    for (const model of allModels()) {
-      const catalog = (model.catalogProvider || "openrouter") as
-        | ProviderCatalogID
-        | undefined
-      if (!catalog) continue
-      counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
-    }
     const keys = keyStorageQuery.isPending
       ? undefined
       : keyStorageQuery.data?.keys
@@ -148,7 +269,6 @@ export const ModelPreferencesModal: Component = () => {
     return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
       id,
       label: providerCatalogLabel(id),
-      count: counts.get(id),
     }))
   })
 
@@ -166,6 +286,7 @@ export const ModelPreferencesModal: Component = () => {
   })
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
+    if (fusion.enabled() && catalogProvider !== "openrouter") return
     setFilters({
       ...filters(),
       catalogProvider,
@@ -186,7 +307,6 @@ export const ModelPreferencesModal: Component = () => {
       current.vendor,
       current.modelFamily,
       current.capability,
-      current.releaseSort === "release_asc",
     ].filter(Boolean).length
   })
   const resetFilters = () =>
@@ -199,7 +319,7 @@ export const ModelPreferencesModal: Component = () => {
       zdrOnly: false,
       minContextLength: null,
       inputModality: null,
-      releaseSort: "release_desc",
+      releaseSort: filters().releaseSort,
       catalogProvider: filters().catalogProvider || "openrouter",
       vendor: null,
       modelFamily: null,
@@ -208,37 +328,42 @@ export const ModelPreferencesModal: Component = () => {
 
   return (
     <div
-      class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-foreground"
+      class="flex h-full min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground lg:overflow-hidden"
       data-model-preferences="true"
+      data-model-browser="true"
     >
       <section
-        class="shrink-0 border-b px-4 py-2 md:px-6 lg:flex lg:items-center lg:gap-6"
+        class="shrink-0 border-b px-4 py-2 md:px-6"
         aria-label={t(msg("Current model setup"))}
       >
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
             <SelectedModel compact />
           </div>
-          <Show when={!isDesktop()}>
-            <Button
-              type="button"
-              variant="ghost"
-              class="size-11 shrink-0 rounded-full"
-              aria-label={t(msg("Model options"))}
-              aria-expanded={setupOpen()}
-              aria-controls="model-setup-options"
-              onClick={() => setSetupOpen(!setupOpen())}
-            >
-              <SlidersHorizontal class="size-4" aria-hidden="true" />
-            </Button>
-          </Show>
+          <Button
+            type="button"
+            variant="ghost"
+            class="h-11 min-w-11 shrink-0 gap-2 rounded-lg px-3"
+            ref={(element) => {
+              optionsTrigger = element
+            }}
+            aria-label={t(msg("Model options"))}
+            aria-expanded={setupOpen()}
+            aria-controls="model-setup-options"
+            onClick={() => setSetupOpen(!setupOpen())}
+          >
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <span class="hidden sm:inline">
+              <T>Options</T>
+            </span>
+          </Button>
         </div>
         <div
           id="model-setup-options"
-          hidden={!isDesktop() && !setupOpen()}
-          inert={!isDesktop() && !setupOpen()}
-          style={{ display: !isDesktop() && !setupOpen() ? "none" : undefined }}
-          class="flex flex-wrap items-center justify-between gap-2 lg:shrink-0"
+          hidden={!setupOpen()}
+          inert={!setupOpen()}
+          style={{ display: !setupOpen() ? "none" : undefined }}
+          class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
         >
           <Show
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
@@ -248,20 +373,27 @@ export const ModelPreferencesModal: Component = () => {
               enabled={fusion.enabled()}
               count={fusion.count()}
               onToggle={() => fusion.setEnabled(!fusion.enabled())}
-              class="min-w-0 flex-1 lg:w-56"
+              class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
-          <Show when={!isDesktop()}>
-            <Button
-              type="button"
-              variant="ghost"
-              class="inline-flex h-11 min-h-11 gap-2 rounded-full"
-              onClick={() => setSettingsSurfaceTab("endpoints")}
-            >
-              <V2Icon name="connections-settings" size={18} />
-              <T>Model routing</T>
-            </Button>
-          </Show>
+          <Button
+            type="button"
+            variant="ghost"
+            class="inline-flex h-11 min-h-11 gap-2 rounded-full"
+            onClick={() => setSettingsSurfaceTab("endpoints")}
+          >
+            <V2Icon name="connections-settings" size={18} />
+            <T>Model routing</T>
+          </Button>
+          <div class="w-full">
+            <ModelBillingSource
+              compact
+              provider={filters().catalogProvider || "openrouter"}
+            />
+          </div>
+          <p class="w-full text-sm text-muted-foreground">
+            <T>Changes apply to future messages in your chats.</T>
+          </p>
         </div>
       </section>
       <div class="flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
@@ -349,6 +481,7 @@ export const ModelPreferencesModal: Component = () => {
                     {(id) => (
                       <DropdownMenuRadioItem
                         value={id}
+                        disabled={fusion.enabled() && id !== "openrouter"}
                         aria-label={providerCatalogLabel(id)}
                         aria-describedby={`${catalogLabelId}-${id}-metadata`}
                         textValue={providerCatalogLabel(id)}
@@ -373,19 +506,9 @@ export const ModelPreferencesModal: Component = () => {
                               <T>Default</T>
                             </span>
                           </Show>
-                          <Show
-                            when={
-                              catalogOptions().find(
-                                (option) => option.id === id
-                              )?.count !== undefined
-                            }
-                          >
-                            <span class="tabular-nums">
-                              {
-                                catalogOptions().find(
-                                  (option) => option.id === id
-                                )?.count
-                              }
+                          <Show when={fusion.enabled() && id !== "openrouter"}>
+                            <span>
+                              <T>Unavailable in Fusion</T>
                             </span>
                           </Show>
                         </span>
@@ -439,22 +562,124 @@ export const ModelPreferencesModal: Component = () => {
           </div>
         </div>
       </div>
-      <div class="shrink-0 border-b px-4 py-2 md:px-6">
-        <ModelBillingSource
-          compact
-          provider={filters().catalogProvider || "openrouter"}
-        />
+      <div class="model-browser-collections">
+        <div
+          role="group"
+          aria-label={t(msg("Model collections"))}
+          class="flex min-w-0 items-center"
+        >
+          <button
+            type="button"
+            aria-pressed={collection() === "all"}
+            onClick={() => selectCollection("all")}
+          >
+            <T>All models</T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={collection() === "recommended"}
+            onClick={() => selectCollection("recommended")}
+          >
+            <T>Ditto picks</T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={collection() === "favorites"}
+            onClick={() => selectCollection("favorites")}
+          >
+            <T>Favorites</T>
+          </button>
+        </div>
+        <label class="model-browser-sort">
+          <span class="sr-only">
+            <T>Sort models</T>
+          </span>
+          <select
+            aria-label={t(msg("Sort models"))}
+            value={filters().releaseSort}
+            onChange={(event) =>
+              setFilters({
+                ...filters(),
+                releaseSort: event.currentTarget
+                  .value as FilterValues["releaseSort"],
+              })
+            }
+          >
+            <option value="release_desc">{t(msg("Newest first"))}</option>
+            <option value="release_asc">{t(msg("Oldest first"))}</option>
+          </select>
+        </label>
+        <Show when={comparison().length > 0}>
+          <Button
+            ref={(element) => {
+              comparisonTrigger = element
+            }}
+            variant="outline"
+            class="h-11 gap-1 rounded-lg"
+            onClick={() => setComparisonOpen(true)}
+          >
+            <T>Compare</T> ({comparison().length}/3)
+          </Button>
+          <Button
+            variant="ghost"
+            class="h-11 rounded-lg"
+            onClick={() => setComparison([])}
+          >
+            <T>Clear comparison</T>
+          </Button>
+        </Show>
       </div>
-      <Show when={!isDesktop() && !filtersOpen()}>
-        <div class="shrink-0 border-b">
-          <ModelFilters
-            activeFilters={filters()}
-            setActiveFilters={setFilters}
-            filterType="prompt"
-            groupedModels={groupedModels()}
-            filterOptions={filterOptions()}
-            orientation="quick"
-          />
+      <Show when={activeFilterCount() > 0 || collection() !== "all"}>
+        <div
+          class="flex shrink-0 flex-wrap items-center gap-x-3 px-4 py-1 text-sm text-muted-foreground md:px-6"
+          role="status"
+        >
+          <span>
+            {filteredModels().length} <T>matching variants loaded</T>
+            <Show when={hasMoreCollectionResults()}>
+              {" "}
+              · <T>More available</T>
+            </Show>
+          </span>
+          <Show when={activeFilterCount() > 0}>
+            <button
+              type="button"
+              class="min-h-11 underline underline-offset-4"
+              onClick={resetFilters}
+            >
+              <T>Clear filters</T> ({activeFilterCount()})
+            </button>
+          </Show>
+          <Show when={favoriteLoadError()}>
+            <button
+              type="button"
+              class="min-h-11 underline"
+              onClick={() => {
+                lastScanRequest = ""
+                setAutoScannedPages(0)
+                setFavoriteLoadError(false)
+              }}
+            >
+              <T>Retry loading models</T>
+            </button>
+          </Show>
+          <Show
+            when={
+              collection() !== "all" &&
+              hasMoreCollectionResults() &&
+              !shouldScanCollection() &&
+              (collection() === "recommended" || favoriteIds().size > 0)
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 underline underline-offset-4"
+              disabled={isFetchingNextPromptModels()}
+              onClick={() => void fetchNextPromptModels()}
+            >
+              <T>Load more collection results</T>
+            </button>
+          </Show>
         </div>
       </Show>
       <Show when={region.regionNotice}>
@@ -465,7 +690,7 @@ export const ModelPreferencesModal: Component = () => {
           </p>
         </div>
       </Show>
-      <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div class="flex min-h-64 flex-1 shrink-0 flex-col lg:min-h-0 lg:shrink lg:flex-row">
         <Show when={filtersOpen()}>
           <aside
             id="model-filter-panel"
@@ -496,9 +721,9 @@ export const ModelPreferencesModal: Component = () => {
             />
           </aside>
         </Show>
-        <div class="relative min-h-[180px] min-w-0 flex-1">
+        <div class="relative min-h-0 min-w-0 flex-1">
           <Show
-            when={!isErrorPromptModels()}
+            when={!isErrorPromptModels() && !collectionLoadError()}
             fallback={
               <div
                 class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
@@ -506,14 +731,21 @@ export const ModelPreferencesModal: Component = () => {
               >
                 <CircleAlert class="size-6 text-muted-foreground" />
                 <p class="text-sm text-muted-foreground">
-                  <T>
-                    Couldn't load models. Check your connection and try again.
-                  </T>
+                  {collection() !== "all" && curation.isError
+                    ? t(msg("Couldn't load your model collections. Try again."))
+                    : t(
+                        msg(
+                          "Couldn't load models. Check your connection and try again."
+                        )
+                      )}
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => refetchPromptModels()}
+                  onClick={() => {
+                    refetchPromptModels()
+                    if (collection() !== "all") void curation.refetch()
+                  }}
                 >
                   <RefreshCw class="mr-1.5 size-4" />
                   <T>Retry</T>
@@ -526,11 +758,18 @@ export const ModelPreferencesModal: Component = () => {
               activeTab="main"
               groupedModels={groupedModels()}
               viewMode={viewMode()}
-              isCatalogLoading={isLoadingPromptModels()}
-              hasMore={hasNextPromptModels()}
+              isCatalogLoading={
+                isLoadingPromptModels() ||
+                (collection() !== "all" && curation.isPending) ||
+                (shouldScanCollection() &&
+                  hasNextPromptModels() &&
+                  !filteredModels().length &&
+                  !favoriteLoadError())
+              }
+              hasMore={hasMoreCollectionResults()}
               isFetchingMore={isFetchingNextPromptModels()}
               onLoadMore={fetchNextPromptModels}
-              paginationKey={paginationKey()}
+              paginationKey={`${paginationKey()}:${collection()}`}
               fusionEnabled={fusion.enabled()}
               isInFusion={(model) =>
                 fusion.isModelInFusion(model.openrouterName || model.name)
@@ -538,7 +777,11 @@ export const ModelPreferencesModal: Component = () => {
               onToggleFusionModel={(model) =>
                 fusion.toggleModel(model.openrouterName || model.name)
               }
+              onToggleCompare={toggleCompare}
+              isCompared={isCompared}
+              comparisonFull={comparison().length >= 3}
               onResetFilters={() => {
+                selectCollection("all")
                 resetFilters()
                 setFilters({ ...filters(), search: "" })
               }}
@@ -546,6 +789,13 @@ export const ModelPreferencesModal: Component = () => {
           </Show>
         </div>
       </div>
+      <ModelComparison
+        models={comparison()}
+        open={comparisonOpen()}
+        onOpenChange={setComparisonOpen}
+        onRemove={toggleCompare}
+        returnFocusTo={comparison().length ? comparisonTrigger : optionsTrigger}
+      />
     </div>
   )
 }
