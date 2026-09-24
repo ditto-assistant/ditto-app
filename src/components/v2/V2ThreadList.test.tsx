@@ -6,6 +6,10 @@ import {
   shortcutAriaKeyShortcuts,
 } from "@/lib/keyboardShortcuts"
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "thread-list-test-user" }) }),
+}))
+
 const BASE_SESSIONS = [
   {
     id: "chat-1",

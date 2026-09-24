@@ -431,6 +431,45 @@ describe("V2ConnectorChatSurface initial scroll", () => {
 })
 
 describe("V2ConnectorChatSurface attachments", () => {
+  it("does not leave a URL-less Telegram MP4 in a loading state", () => {
+    render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "video", name: "demo.mp4", url: "" }}
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "demo.mp4 · Attachment unavailable"
+    )
+    expect(screen.queryByLabelText("Loading attachment")).toBeNull()
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+  })
+
+  it("plays an authenticated Telegram MP4 when the backend supplies its media URL", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:telegram-mp4")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    mocks.attachmentFetch.mockResolvedValue({
+      ok: new Blob(["video"], { type: "video/mp4" }),
+    })
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{
+          type: "video",
+          name: "demo.mp4",
+          url: "/api/telegram-mp4",
+        }}
+      />
+    ))
+    await waitFor(() =>
+      expect(screen.getByLabelText("demo.mp4")).toHaveAttribute(
+        "src",
+        "blob:telegram-mp4"
+      )
+    )
+    expect(screen.getByLabelText("demo.mp4").tagName).toBe("VIDEO")
+    view.unmount()
+    vi.restoreAllMocks()
+  })
+
   it("groups a message's images into a stable collage and opens the selected gallery image", async () => {
     const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
       {

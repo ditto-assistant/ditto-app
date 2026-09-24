@@ -401,6 +401,11 @@ export const simulatorSessions: Session[] = [
         logoKey: "telegram",
         connector: "Telegram",
         chat,
+        ...(index === 0 &&
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).has("telegramAvatarQA")
+          ? { threadId: "chat:5152192324", threadKind: "group" }
+          : {}),
       },
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
@@ -1735,6 +1740,21 @@ export const simulatorConnectorThreadMessages = new Map<
         },
       ]),
       cm("tg", "U-maya", "Maya Chen", "🚀🚀🚀", daysAgoAt(0, 11, 4)),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "Video update",
+        daysAgoAt(0, 11, 5),
+        false,
+        [
+          {
+            type: "video",
+            name: "telegram-demo.mp4",
+            url: "/assets/simulator/telegram-demo.mp4",
+          },
+        ]
+      ),
     ],
   ],
   [
