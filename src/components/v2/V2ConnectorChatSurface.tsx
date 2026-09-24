@@ -575,7 +575,13 @@ export const ConnectorAttachmentView: Component<{
         root = element
       }}
       class="v2-connector-attachment"
-      classList={{ "is-file": props.attachment.type === "file" }}
+      classList={{
+        "is-file": props.attachment.type === "file",
+        "is-image":
+          props.attachment.type === "image" &&
+          !!props.attachment.url &&
+          state() !== "error",
+      }}
     >
       <Switch>
         <Match when={state() === "ready" && props.attachment.type === "image"}>
