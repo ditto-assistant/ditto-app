@@ -420,6 +420,16 @@ describe("progressive graph requests", () => {
     expect(url).not.toContain("limit=2000")
   })
 
+  it("revalidates a stale overview instead of reusing the browser cache", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { clusters: [] } })
+    await getKGGraphOverview("app_team_owner", "no-cache")
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      expect.any(Function),
+      KGGraphOverviewSchema,
+      { cache: "no-cache" }
+    )
+  })
+
   it("guards cluster detail with the selected overview fingerprint", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
     await getKGGraphCluster("app_team_owner", 17, "build:17/2")

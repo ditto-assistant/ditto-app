@@ -91,16 +91,21 @@ function graphParams(kg?: string): URLSearchParams {
 }
 
 export function getKGGraphOverview(
-  kg?: string
+  kg?: string,
+  cache?: RequestCache
 ): Promise<Result<KGGraphOverview>> {
-  return fetchDittoAPI((userId) => {
-    const params = graphParams(kg)
-    params.set("mode", "overview")
-    // Older backends may ignore the mode and return a legacy subject graph.
-    params.set("limit", "80")
-    params.set("maxEdges", "300")
-    return `/api/v4/users/${userId}/kg/graph?${params}`
-  }, KGGraphOverviewSchema)
+  return fetchDittoAPI(
+    (userId) => {
+      const params = graphParams(kg)
+      params.set("mode", "overview")
+      // Older backends may ignore the mode and return a legacy subject graph.
+      params.set("limit", "80")
+      params.set("maxEdges", "300")
+      return `/api/v4/users/${userId}/kg/graph?${params}`
+    },
+    KGGraphOverviewSchema,
+    { cache }
+  )
 }
 
 export function getKGGraphCluster(
