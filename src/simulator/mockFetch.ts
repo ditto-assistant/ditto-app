@@ -242,6 +242,12 @@ export async function fetchWithDittoHeadersForUser(
       parsedURL.pathname
     )
   ) {
+    if (new URLSearchParams(window.location.search).has("telegramAvatarQA")) {
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><circle cx="128" cy="128" r="128" fill="#1f9bd1"/><text x="128" y="168" text-anchor="middle" font-size="128" fill="white">T</text></svg>',
+        { headers: { "Content-Type": "image/svg+xml" } }
+      )
+    }
     return simulatorRawResponse({ error: "not found" }, { status: 404 })
   }
   if (

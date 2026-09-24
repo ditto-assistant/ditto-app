@@ -272,6 +272,7 @@ jobs:
       - name: QA shared session across app and consoles
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
+          FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}

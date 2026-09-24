@@ -1,12 +1,10 @@
 import {
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   type JSX,
   Match,
-  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -18,7 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
-import { fetchConnectorAvatar } from "@/api/connectors"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
@@ -971,26 +969,12 @@ function ConnectorChatAvatar(props: {
   threadId: string | undefined
   logoKey: string
 }) {
-  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
-  createEffect(() => {
+  const avatarUrl = useConnectorAvatar(() => {
     const tid = props.threadId
-    if (!tid || !/^(user|chat|channel):/.test(tid)) {
-      setAvatarUrl(null)
-      return
-    }
-    let cancelled = false
-    let current: string | null = null
-    fetchConnectorAvatar(
-      (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
-    ).then((result) => {
-      if (result.err) return
-      current = URL.createObjectURL(result.ok)
-      if (!cancelled) setAvatarUrl(current)
-    })
-    onCleanup(() => {
-      cancelled = true
-      if (current) URL.revokeObjectURL(current)
-    })
+    return tid && /^(user|chat|channel):/.test(tid)
+      ? (uid: string) =>
+          `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}?cache=avatar-v2`
+      : undefined
   })
   return (
     <Show
@@ -1001,8 +985,8 @@ function ConnectorChatAvatar(props: {
         class="v2-thread-avatar-photo"
         src={avatarUrl() ?? undefined}
         alt=""
-        width={14}
-        height={14}
+        width={34}
+        height={34}
         style={{ "border-radius": "50%", "object-fit": "cover" }}
       />
     </Show>

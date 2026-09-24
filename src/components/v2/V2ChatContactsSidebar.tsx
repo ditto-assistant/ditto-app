@@ -26,7 +26,7 @@ import {
 } from "lucide-solid"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { fetchConnectorAvatar } from "@/api/connectors"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
@@ -1822,29 +1822,12 @@ function ScopedChatsPanel(props: {
  * generic mark.
  */
 function ConnectorChatAvatar(props: { threadId: string }) {
-  // Deliberately a signal, not createResource: a pending resource read inside
-  // a <Suspense> boundary suspends the whole boundary — the sidebar showed a
-  // bare "Loading…" while one avatar fetched. The signal fills in place.
-  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
-  createEffect(() => {
+  const avatarUrl = useConnectorAvatar(() => {
     const tid = props.threadId
-    if (!tid || !/^(user|chat|channel):/.test(tid)) {
-      setAvatarUrl(null)
-      return
-    }
-    let cancelled = false
-    let current: string | null = null
-    fetchConnectorAvatar(
-      (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
-    ).then((result) => {
-      if (result.err) return
-      current = URL.createObjectURL(result.ok)
-      if (!cancelled) setAvatarUrl(current)
-    })
-    onCleanup(() => {
-      cancelled = true
-      if (current) URL.revokeObjectURL(current)
-    })
+    return tid && /^(user|chat|channel):/.test(tid)
+      ? (uid: string) =>
+          `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}?cache=avatar-v2`
+      : undefined
   })
   return (
     <Show when={avatarUrl()} fallback={<MessageCircle size={17} />}>

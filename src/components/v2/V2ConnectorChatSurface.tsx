@@ -589,6 +589,18 @@ export const ConnectorAttachmentView: Component<{
       }}
     >
       <Switch>
+        <Match when={!props.attachment.url}>
+          <span
+            class="v2-connector-attachment-chip"
+            role="status"
+            title={t(msg("Attachment unavailable"))}
+          >
+            <AttachmentIcon type={props.attachment.type} />
+            <span>
+              {label()} · {t(msg("Attachment unavailable"))}
+            </span>
+          </span>
+        </Match>
         <Match when={state() === "ready" && props.attachment.type === "image"}>
           {/* The viewer, not a new tab: a chat photo opens over the thread the
               same way a Ditto-thread image does, so you can look at it and
