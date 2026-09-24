@@ -820,9 +820,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
-        <Show when={group.collapsible && !group.pinned}>
-          <small>{group.total ?? group.rows.length}</small>
-        </Show>
         <Show when={group.collapsible}>
           <V2Icon name="down" size={20} />
         </Show>
