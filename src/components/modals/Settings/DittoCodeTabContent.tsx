@@ -170,15 +170,15 @@ function ModelRow(props: {
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "flex w-full shrink-0 flex-col items-stretch gap-1 rounded-md border px-3 py-2 text-left transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3",
         props.selected
           ? "border-primary bg-primary/5 ring-1 ring-primary"
           : "border-border hover:border-border-strong hover:bg-muted/50"
       )}
     >
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <span class="truncate text-sm font-medium text-foreground">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="min-w-0 text-sm font-medium text-foreground sm:truncate">
             {props.model.displayName}
           </span>
           <Show when={isRecommendedPick(props.model)}>
@@ -198,7 +198,7 @@ function ModelRow(props: {
           : {props.model.name}
         </div>
       </div>
-      <span class="shrink-0 text-xs text-muted-foreground">
+      <span class="shrink-0 self-end text-xs text-muted-foreground sm:self-auto">
         {priceLabel(props.model)}
       </span>
     </button>

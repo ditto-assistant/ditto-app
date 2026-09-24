@@ -116,6 +116,13 @@ function mount() {
   return input
 }
 describe("Ditto Code settings query resets", () => {
+  it("keeps model rows from shrinking inside the scrollable catalog", () => {
+    mount()
+    const model = screen.getByRole("button", { name: /Test model/ })
+    expect(model).toHaveClass("shrink-0")
+    expect(model.parentElement).toHaveClass("flex-col", "overflow-auto")
+  })
+
   it.each(["user", "keyStorage", "features"])(
     "preserves instructions and harness controls through %s reset",
     async (key) => {
