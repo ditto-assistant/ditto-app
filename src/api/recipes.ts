@@ -180,8 +180,29 @@ export const RecipeSchema = z.object({
     .number()
     .nullish()
     .transform((v) => v ?? 0),
+  // Authoring problems the backend found by reading the workflow — each one
+  // fails at run time with certainty. Detail view only; absent on older backends.
+  issues: z
+    .array(
+      z.object({
+        // A plain string: an older client must not reject a kind a newer
+        // backend adds. "script_gated_tool" is the one this client can fix.
+        kind: z.string(),
+        step: z.number(),
+        stepId: z.string().default(""),
+        stepName: z.string().default(""),
+        message: z.string().default(""),
+        tools: z
+          .array(z.string())
+          .nullish()
+          .transform((v) => v ?? []),
+      })
+    )
+    .nullish()
+    .transform((v) => v ?? []),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
+export type RecipeIssue = Recipe["issues"][number]
 
 export const RecipeListResponseSchema = z.object({
   recipes: z
@@ -525,14 +546,37 @@ export function listPendingRecipeActions(
   )
 }
 
+// `always` also pre-authorizes this tool on the step that parked it, so the
+// workflow stops asking: future runs go straight through, and the other calls to
+// the same tool this step is already waiting on are approved with it.
 export function applyRecipeAction(
   userId: string,
-  actionId: string
+  actionId: string,
+  opts: { always?: boolean } = {}
 ): Promise<Result<RecipeProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/apply`,
     RecipeProposedActionSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      body: { always: opts.always ?? false },
+    }
+  )
+}
+
+// Let a step run the named approval-gated tools unattended (appends to its
+// autoApproveTools). Narrow on purpose: round-tripping the whole workflow
+// through a client-side spec just to add one tool name risks dropping a field.
+export function preauthorizeRecipeStep(
+  userId: string,
+  recipeId: string,
+  stepId: string,
+  tools: string[]
+): Promise<Result<Recipe>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipes/${encodeURIComponent(recipeId)}/steps/${encodeURIComponent(stepId)}/preauthorize`,
+    RecipeSchema,
+    { method: "POST", body: { tools } }
   )
 }
 

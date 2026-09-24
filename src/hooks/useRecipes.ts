@@ -10,6 +10,7 @@ import {
   type PendingRecipeAction,
   PendingRecipeActionsResponseSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
+  preauthorizeRecipeStep,
   type Recipe,
   RecipeListResponseSchema,
   type RecipeRun,
@@ -244,6 +245,31 @@ export function useUpdateRecipe() {
   )
 }
 
+/** Let a step run approval-gated tools unattended (the workflow fix-it). */
+export function usePreauthorizeRecipeStep() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    Recipe,
+    Error,
+    { recipeId: string; stepId: string; tools: string[] }
+  >(() => ({
+    mutationFn: async ({ recipeId, stepId, tools }) =>
+      unwrap(
+        await preauthorizeRecipeStep(user()!.uid, recipeId, stepId, tools)
+      ),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
+      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      toast.success(t(msg("Step can now run on its own")))
+    },
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to update workflow"))),
+  }))
+}
+
 export function useDeleteRecipe() {
   const t = useT()
   const { user } = useAuth()
@@ -288,12 +314,12 @@ export function useResolveRecipeAction() {
   return useMutation<
     unknown,
     Error,
-    { actionId: string; apply: boolean; runId?: string }
+    { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply }) =>
+    mutationFn: async ({ actionId, apply, always }) =>
       unwrap(
         await (apply
-          ? applyRecipeAction(user()!.uid, actionId)
+          ? applyRecipeAction(user()!.uid, actionId, { always })
           : rejectRecipeAction(user()!.uid, actionId))
       ),
     onSuccess: (_r, vars) => {
@@ -309,7 +335,11 @@ export function useResolveRecipeAction() {
         context: vars.runId ?? "",
       })
       toast.success(
-        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+        !vars.apply
+          ? t(msg("Action rejected"))
+          : vars.always
+            ? t(msg("Approved. This step won't ask again"))
+            : t(msg("Action applied"))
       )
     },
     onError: (e) =>
