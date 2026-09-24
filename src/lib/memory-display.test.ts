@@ -83,7 +83,7 @@ describe("connector memory display", () => {
       metadata: "Slack · #pricing · Priya, Marcus",
     })
     expect(connectorMemoryDisplay(memory)?.messages[0].text).toBe(
-      "see the plan"
+      "see [the plan](<https://example.com>)"
     )
   })
 

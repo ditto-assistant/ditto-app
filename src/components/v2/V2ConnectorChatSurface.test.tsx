@@ -1577,6 +1577,34 @@ describe("V2ConnectorChatSurface message actions", () => {
     isFromSelf: true,
   }
 
+  it.each([
+    [
+      "slack",
+      "<https://example.com|the plan>",
+      "[the plan](<https://example.com>)",
+    ],
+    ["discord", "<@123> <:wave:456>", "@123 :wave:"],
+    [
+      "telegram",
+      "[the plan](https://example.com)",
+      "[the plan](https://example.com)",
+    ],
+    ["custom", "Keep <@123> literal", "Keep <@123> literal"],
+  ])(
+    "formats %s messages for display without changing stored text",
+    (provider, text, rendered) => {
+      const message = { ...theirMessage, text }
+      mocks.messages = [message]
+      render(() => (
+        <V2ConnectorChatSurface session={session({ metadata: { provider } })} />
+      ))
+      expect(
+        document.querySelector(".connector-bubble")?.textContent
+      ).toContain(rendered)
+      expect(message.text).toBe(text)
+    }
+  )
+
   it("opens message actions at a right-click and replies to the selected provider message", async () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
