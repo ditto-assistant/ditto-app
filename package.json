@@ -157,6 +157,7 @@
     "@babel/helper-module-imports": "7.27.1",
     "@exodus/bytes": "1.12.0",
     "@grpc/grpc-js": "1.9.16",
+    "@xmldom/xmldom": "0.8.15",
     "fast-uri": "3.1.8",
     "fsevents": "2.3.3",
     "minipass": "7.1.3",
