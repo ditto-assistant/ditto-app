@@ -602,6 +602,31 @@ describe("remote stream ingestion", () => {
     ).toBe(false)
   })
 
+  it("keeps recalled-memory events in arrival order with streamed activity", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Research this")
+    get().appendRemoteReasoning("main", "First thought")
+    get().completeRemoteReasoning("main")
+    const first = { memories: [{ pairID: "first", preview: "First source" }] }
+    const second = {
+      memories: [{ pairID: "second", preview: "Second source" }],
+    }
+    get().addRemoteSeedMemories("main", first)
+    get().appendRemoteReasoning("main", "Second thought")
+    get().addRemoteSeedMemories("main", second)
+
+    expect(
+      get()
+        .streamingAssistant()!
+        .output.map((part) => part.content)
+    ).toEqual([
+      "First thought",
+      JSON.stringify(first),
+      "Second thought",
+      JSON.stringify(second),
+    ])
+  })
+
   it("re-arms the live browser for a queued turn the composer never touched", () => {
     // A command-scheduled or dequeued turn never calls addOptimisticMessage, so
     // without this the user's close during one turn would suppress auto-open

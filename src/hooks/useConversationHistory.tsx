@@ -538,7 +538,10 @@ const appendSeedMemoriesOutput = (
   if (!seedMemories || typeof seedMemories !== "object") return
   const memories = (seedMemories as Record<string, unknown>).memories
   if (!Array.isArray(memories) || memories.length === 0) return
-  output.unshift({
+  // This event is part of the streamed activity timeline. Prepending it makes
+  // a later retrieval appear before earlier reasoning/tools and can also join
+  // reasoning deltas that were separated by the retrieval.
+  output.push({
     type: "seed_memories",
     content: JSON.stringify(seedMemories),
   })
