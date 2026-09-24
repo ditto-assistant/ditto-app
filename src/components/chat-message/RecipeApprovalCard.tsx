@@ -325,6 +325,22 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  // Declining is a real choice for an agentic step, which pauses and waits. A
+  // SCRIPT step cannot pause mid-execution, so a gated tool it calls without the
+  // permission fails on every run. This warning is advisory and deliberately
+  // over-matches: the client cannot classify tool tiers, so it cannot tell a
+  // gated name (read_links) from one that never needs approval (save_artifact).
+  // Create stays enabled; if a gated tool truly needs consent, the backend
+  // refuses the save and says which one, and that error surfaces on this card.
+  const scriptStepsNeedingIt = createMemo(() =>
+    steps()
+      .filter(
+        (st) => st.kind === "script" && (st.autoApproveTools ?? []).length > 0
+      )
+      .map((st) => st.name)
+  )
+  const declinedWhatScriptsNeed = () =>
+    !preauthorize() && scriptStepsNeedingIt().length > 0
   // A scheduled workflow that pre-authorizes nothing will pause on its first
   // gated call and stay paused between runs. Say so rather than let them find
   // out from a run that reports "completed" having done nothing.
@@ -688,7 +704,32 @@ export const RecipeApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={willPauseUnattended()}>
+            <Show when={declinedWhatScriptsNeed()}>
+              <p
+                class="mt-2 flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300"
+                role="status"
+              >
+                <AlertTriangle size={14} class="mt-0.5 shrink-0" />
+                <span>
+                  <span class="font-medium">
+                    {scriptStepsNeedingIt().join(", ")}
+                  </span>{" "}
+                  <Plural
+                    n={scriptStepsNeedingIt().length}
+                    one="is a script step."
+                    other="are script steps."
+                  />{" "}
+                  <T>
+                    A script can't pause to ask for approval, so a tool it calls
+                    that needs approval will fail without this permission. Keep
+                    the box checked, or ask Ditto to make the step agentic
+                    instead.
+                  </T>
+                </span>
+              </p>
+            </Show>
+
+            <Show when={willPauseUnattended() && !declinedWhatScriptsNeed()}>
               <div class="mt-3 flex items-start gap-1.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
                 <span>
