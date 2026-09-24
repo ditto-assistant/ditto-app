@@ -1468,6 +1468,7 @@ describe("ThreadProvider", () => {
           .find((candidate) => candidate.id === "thread-1")?.readToken
       ).toBe("new-token")
     )
+    threads().setActiveThreadId("other")
     resolveResponse({
       ok: true,
       json: async () => ({
@@ -1485,6 +1486,58 @@ describe("ThreadProvider", () => {
     expect(session?.unread).toBe(true)
     expect(session?.unreadMessages).toBe(2)
     expect(session?.readToken).toBe("new-token")
+  })
+
+  it("keeps a successful Slack read after switching to another chat", async () => {
+    const unread = {
+      ...makeSession("slack-dm"),
+      type: "external",
+      metadata: { provider: "slack" },
+      unread: true,
+      unreadMessages: 1,
+      readToken: "slack-read-token",
+    } as Session
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread, makeSession("other")])],
+      pageParams: [""],
+    })
+    let resolveResponse!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve
+      })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("slack-dm")
+    const mark = threads().acknowledgeSelectedThreadRead("slack-dm")
+    threads().setActiveThreadId("other")
+    resolveResponse({
+      ok: true,
+      json: async () => ({
+        id: "slack-dm",
+        provider: "slack",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+        unreadMessages: 0,
+      }),
+    })
+    await mark
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "slack-dm")?.unread
+    ).toBe(false)
+    threads().setActiveThreadId("slack-dm")
+    expect(threads().selectedReadState()?.unread).toBe(false)
+
+    // A metadata GET launched before the POST may still report the old unread
+    // bit with the same token. The durable local frontier must win that race.
+    threadMocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      item: unread,
+      agents: [],
+    })
+    await threads().refreshSelectedThreadMetadata("slack-dm", "", "user-1")
+    expect(threads().selectedReadState()?.unread).toBe(false)
   })
 
   it("applies the authoritative mark-read item instead of blindly clearing unread", async () => {
