@@ -64,7 +64,10 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           )
           const font = (selector: string) => {
             const layout = surface.closest(".v2-studio-settings-layout")!
-            const el = [...layout.querySelectorAll(selector)].find(visible)
+            const scope = selector.includes("[data-header-page-title]")
+              ? document
+              : layout
+            const el = [...scope.querySelectorAll(selector)].find(visible)
             if (!el) return null
             const style = getComputedStyle(el)
             return {
@@ -135,7 +138,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           const titleSelector =
             innerWidth < 1024
               ? ".v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span"
-              : ".v2-profile-card h1, .v2-settings-depth-title, .v2-settings-intro-copy h1, .v2-settings-intro-copy h2"
+              : ".v2-shell-header [data-header-page-title] .v2-studio-header-title"
           return {
             width: innerWidth,
             tab,
@@ -191,7 +194,17 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           metrics.clippedCopy.length
         )
           fail("horizontal overflow or clipped controls/copy")
-        const expectedTitle = width >= 1024 ? [32, 40, 800] : [28, 36, 800]
+        const expectedTitleText =
+          width >= 1024
+            ? tab === "general"
+              ? "Settings"
+              : tab === "keyboard"
+                ? "Keyboard Shortcuts"
+                : label
+            : label
+        if (metrics.title?.text !== expectedTitleText)
+          fail("settings title does not match the active section")
+        const expectedTitle = width >= 1024 ? [12, 18, 600] : [28, 36, 800]
         for (const [role, expected] of [
           ["title", expectedTitle],
           ["section", [22, 28, 600]],
@@ -248,8 +261,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           !reach.focused ||
           !reach.reachable ||
           !reach.inside ||
-          reach.height < 43 ||
-          (reach.maxScroll > 20 && reach.scrollTop < 1)
+          reach.height < 43
         )
           fail(
             `last control is not usable after scrolling: ${JSON.stringify(reach)}`

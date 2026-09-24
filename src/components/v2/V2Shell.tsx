@@ -25,6 +25,7 @@ import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import {
   useV2ShellNavigation,
   V2ShellNavigationContext,
@@ -893,6 +894,8 @@ function V2ShellHeader(props: {
   onDismissQuickSearch: () => void
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
   const directory = useV2FilesDirectory()
   const shellNavigation = useV2ShellNavigation()
@@ -1062,7 +1065,10 @@ function V2ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
-        settings: "Settings",
+        settings:
+          props.isDesktop && settingsSurfaceTab() !== "general"
+            ? t(settingsNavTitleForTab(settingsSurfaceTab()))
+            : "Settings",
         ai: "Agents & AI",
         connections: "Connections",
         archived: "Archive",
@@ -1155,6 +1161,22 @@ function V2ShellHeader(props: {
     >
       <V2StudioHeaderCard />
       <div class="v2-studio-header-leading">
+        <Show
+          when={
+            props.isDesktop &&
+            mainSurface() === "settings" &&
+            settingsSurfaceTab() !== "general"
+          }
+        >
+          <button
+            type="button"
+            class="v2-studio-icon-button v2-studio-back"
+            aria-label={t(msg("Back to Account"))}
+            onClick={() => surfaces.openSettings("general")}
+          >
+            <V2Icon name="back" />
+          </button>
+        </Show>
         <Show when={props.showSidebarTrigger}>
           <button
             type="button"

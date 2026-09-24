@@ -389,7 +389,7 @@ describe("V2AccountSurface", () => {
     vi.clearAllMocks()
   })
 
-  it("gives desktop Settings details a visible route back to Account", async () => {
+  it("lets the desktop shell own the Settings detail title and back control", () => {
     render(() => (
       <V2ShellNavigationContext.Provider
         value={{
@@ -402,20 +402,11 @@ describe("V2AccountSurface", () => {
       </V2ShellNavigationContext.Provider>
     ))
 
+    expect(screen.getByText("Storage settings")).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Private Storage" })
-    ).toHaveClass("v2-settings-depth-title")
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open settings navigation" })
-    )
-    expect(mocks.openSidebar).toHaveBeenCalledOnce()
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Account" })
-    )
-
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
-    expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      screen.queryByRole("heading", { name: "Private Storage" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
   })
 
   it.each(["pointer", "keyboard"])(

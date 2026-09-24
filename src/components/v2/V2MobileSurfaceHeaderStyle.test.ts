@@ -3,10 +3,6 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
-const connectorStyles = readFileSync(
-  resolve("src/components/v2/V2ConnectorChat.css"),
-  "utf8"
-)
 const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 describe("V2 mobile surface header rhythm", () => {
@@ -57,9 +53,6 @@ describe("V2 mobile surface header rhythm", () => {
     expect(connectorHeaderContract).toContain("> .v2-card-indicator-anchor")
     expect(styles).toMatch(
       /\.v2-shell-header \{[\s\S]*?min-height: calc\(64px \+ env\(safe-area-inset-top\)\);[\s\S]*?padding: env\(safe-area-inset-top\) 16px 0;/
-    )
-    expect(connectorStyles).toMatch(
-      /@media \(max-width: 1023px\) \{[\s\S]*?\.v2-connector-chat-header \{\s*display: none;/
     )
   })
 })

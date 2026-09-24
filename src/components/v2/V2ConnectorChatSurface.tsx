@@ -2345,22 +2345,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (fieldRef && !draft()) fieldRef.style.height = ""
     },
   })
-  // The thread peer's cached photo, when the newest incoming message carries
-  // one. DM and group chats alike: the header shows WHO the conversation is
-  // with, the provider glyph alone only says WHERE it is.
-  const threadAvatarUrl = createMemo(() => {
-    const list = thread.messages()
-    for (let i = list.length - 1; i >= 0; i--) {
-      const message = list[i]
-      if (!message.isFromSelf && message.senderAvatarUrl) {
-        return message.senderAvatarUrl
-      }
-    }
-    return ""
-  })
-  // Authenticated fetch + blob URL: a bare <img src="/api/..."> cannot carry
-  // the bearer token the avatar route requires.
-  const threadAvatarBlob = useConnectorAvatar(threadAvatarUrl)
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
@@ -3182,31 +3166,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="v2-connector-chat"
     >
-      <header class="v2-connector-chat-header">
-        <ConnectorLogo
-          logoKey={props.session.metadata?.logoKey}
-          provider={props.session.metadata?.provider}
-          size={22}
-          avatar
-          avatarSize={36}
-          aria-label={providerLabel()}
-        />
-        <Show when={threadAvatarBlob()}>
-          <img
-            class="v2-connector-chat-peer-avatar"
-            src={threadAvatarBlob() ?? undefined}
-            alt=""
-            draggable={false}
-          />
-        </Show>
-        <div class="v2-connector-chat-heading">
-          <h2 class="v2-connector-chat-title">{chatLabel()}</h2>
-          <p class="v2-connector-chat-subtitle">
-            <span class="v2-connector-chat-provider">{providerLabel()}</span>
-          </p>
-        </div>
-      </header>
-
       <Show when={props.privateMode}>
         <div
           class="flex shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground"

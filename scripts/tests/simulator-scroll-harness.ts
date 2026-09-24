@@ -7621,7 +7621,6 @@ async function main() {
                   !memoryCaret ||
                   !notifications ||
                   !heading ||
-                  !innerHeader ||
                   !scroll ||
                   !composer
                 ) {
@@ -7701,7 +7700,7 @@ async function main() {
                   ),
                   memoryShouldBeCentered: window.innerWidth >= 1024,
                   visibleMatchingTitles,
-                  innerHeaderDisplay: getComputedStyle(innerHeader).display,
+                  hasInnerHeader: !!innerHeader,
                   controlsInsideViewport: controlRects.every(
                     (box) =>
                       box.left >= 0 &&
@@ -7730,10 +7729,7 @@ async function main() {
                 `${connector.provider} accessible title or simplified header is incorrect: ${JSON.stringify(metrics)}`
               )
             }
-            if (
-              metrics.visibleMatchingTitles !== 1 ||
-              metrics.innerHeaderDisplay !== "none"
-            ) {
+            if (metrics.visibleMatchingTitles !== 1 || metrics.hasInnerHeader) {
               throw new Error(
                 `${connector.provider} rendered duplicate mobile headers: ${JSON.stringify(metrics)}`
               )
