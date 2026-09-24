@@ -488,8 +488,8 @@ export const INFERENCE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/
 export const INFERENCE_MAX_MEMORY_DEPTH = 25
 export const INFERENCE_DEFAULT_MEMORY_DEPTH = 5
 export const INFERENCE_UNLIMITED = -1
-/** The backend's default model for new endpoints (GPT Luna). */
-export const INFERENCE_DEFAULT_MODEL = "openai/gpt-5.6-luna"
+/** The backend's default model for new endpoints (GPT-6 Luna). */
+export const INFERENCE_DEFAULT_MODEL = "openai/gpt-6-luna"
 export const INFERENCE_MAX_ALIASES = 32
 
 /** Derives a slug from a display name ("Fable · Work" → "fable-work"). */

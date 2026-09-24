@@ -594,6 +594,16 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toHaveLength(2)
+    // A genuinely live turn suppresses only the active feed repair to avoid
+    // rendering the durable pair beside its synthetic slot. The independent
+    // sessions list can still repair. Completed recovery slots expose
+    // hasActivePendingMessage=false and therefore take the full path above.
+    expect(
+      chatEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
     // sync.required for some other thread's topic is not our scope.
     expect(
       chatEventInvalidations(

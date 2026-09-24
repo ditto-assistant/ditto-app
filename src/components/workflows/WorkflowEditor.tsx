@@ -43,6 +43,7 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
+import { toRecipeSteps } from "./workflowSteps"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -61,6 +62,12 @@ interface WFStep {
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
+  // outputKey names this step's result for later steps; inputMapping says which
+  // earlier results this step reads. Neither is editable here, so both are
+  // carried through verbatim — rewriting or dropping them breaks every workflow
+  // that threads data between steps.
+  outputKey?: string
+  inputMapping?: unknown
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -113,6 +120,8 @@ export const WorkflowEditor: Component<{
     name?: string
     autoApproveTools?: string[]
     allowedTools?: string[]
+    outputKey?: string
+    inputMapping?: unknown
   }[]
   seedSchedule?: {
     runMode: RunMode
@@ -145,6 +154,8 @@ export const WorkflowEditor: Component<{
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
+        outputKey: s.outputKey,
+        inputMapping: s.inputMapping,
       }))
     return [blankStep()]
   }
@@ -281,9 +292,12 @@ export const WorkflowEditor: Component<{
         "steps",
         d.steps.map((s) => ({
           id: nextStepId++,
-          type: s.kind === "script" ? "script" : "agentic",
+          type: s.kind === "script" ? "script" : ("agentic" as const),
           goal: s.goal ?? "",
           script: s.script ?? "",
+          // A drafted flow can thread data between steps; keep the keys it chose.
+          outputKey: s.outputKey || undefined,
+          inputMapping: s.inputMapping ?? undefined,
         }))
       )
     } catch {
@@ -317,19 +331,7 @@ export const WorkflowEditor: Component<{
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
     status: "active",
-    steps: f.steps.map((s, i) => ({
-      // Preserve identity and the settings this editor does not expose, so a
-      // simple edit cannot recreate the step or strip its pre-authorized tools.
-      id: s.backendId,
-      name: s.name ?? `Step ${i + 1}`,
-      kind: s.type,
-      goal: s.type === "agentic" ? s.goal.trim() : undefined,
-      script: s.type === "script" ? s.script : undefined,
-      outputKey: `step${i + 1}`,
-      onError: "stop" as const,
-      autoApproveTools: s.autoApproveTools,
-      allowedTools: s.allowedTools,
-    })),
+    steps: toRecipeSteps(f.steps),
     edges: [],
     inputSchema: [],
   })
