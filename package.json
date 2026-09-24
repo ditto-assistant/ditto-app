@@ -38,6 +38,7 @@
     "test:preview-ws-smoke": "bun scripts/tests/preview-ws-smoke.ts",
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",

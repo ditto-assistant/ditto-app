@@ -37,6 +37,7 @@ import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -241,14 +242,42 @@ const MemoryMapView: Component = () => {
   // under the original owner's kg_id, so the alias would resolve to the caller's
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
-  const [data] = createResource<KGGraph, string>(activeKgID, (kg) =>
-    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-      (res) => {
-        if (res.err) throw res.err
-        return res.ok ?? { nodes: [], edges: [] }
-      }
-    )
+  const memoryCount = useMemoryCount()
+  const [data, { refetch }] = createResource<KGGraph, string>(
+    activeKgID,
+    (kg) =>
+      getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
+        (res) => {
+          if (res.err) throw res.err
+          return res.ok ?? { nodes: [], edges: [] }
+        }
+      )
   )
+  // Subject generation finishes in a background job, without changing the
+  // active KG or sending an event to this mounted view. Recheck an empty atlas
+  // while saved memories exist so its first subjects appear without navigation.
+  createEffect(() => {
+    if (
+      memoryCount.loading ||
+      memoryCount.count === 0 ||
+      data.loading ||
+      data.error ||
+      (data()?.nodes.length ?? 0) > 0
+    ) {
+      return
+    }
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible" && !data.loading) {
+        void refetch()
+      }
+    }
+    const interval = window.setInterval(refreshIfVisible, 30_000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+    onCleanup(() => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    })
+  })
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
@@ -1418,15 +1447,33 @@ const MemoryMapView: Component = () => {
             </div>
           </Match>
 
+          <Match
+            when={memoryCount.loading && (data()?.nodes.length ?? 0) === 0}
+          >
+            <div class="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 class="h-5 w-5 animate-spin" />
+            </div>
+          </Match>
+
           <Match when={(data()?.nodes.length ?? 0) === 0}>
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
-                <T>
-                  Your memory atlas is empty for now. As you chat with Ditto or
-                  import memories, subjects and their connections will appear
-                  here.
-                </T>
+                <Show
+                  when={memoryCount.count > 0}
+                  fallback={
+                    <T>
+                      Your memory atlas is empty for now. As you chat with Ditto
+                      or import memories, subjects and their connections will
+                      appear here.
+                    </T>
+                  }
+                >
+                  <T>
+                    Your memories are saved. Their topics will appear here when
+                    they are ready. This view checks for updates automatically.
+                  </T>
+                </Show>
               </p>
             </div>
           </Match>

@@ -90,16 +90,20 @@ export function getKGGraph({
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
 } = {}): Promise<Result<KGGraph>> {
-  return fetchDittoAPI((userId) => {
-    const params = new URLSearchParams({
-      limit: String(limit),
-      minWeight: String(minWeight),
-      maxEdges: String(maxEdges),
-    })
-    if (edgeType) params.set("edgeType", edgeType)
-    if (kg && kg !== "main") params.set("kg", kg)
-    return `/api/v4/users/${userId}/kg/graph?${params}`
-  }, KGGraphResponseSchema)
+  return fetchDittoAPI(
+    (userId) => {
+      const params = new URLSearchParams({
+        limit: String(limit),
+        minWeight: String(minWeight),
+        maxEdges: String(maxEdges),
+      })
+      if (edgeType) params.set("edgeType", edgeType)
+      if (kg && kg !== "main") params.set("kg", kg)
+      return `/api/v4/users/${userId}/kg/graph?${params}`
+    },
+    KGGraphResponseSchema,
+    { cache: "no-store" }
+  )
 }
 
 // --- Atlas ingestion status (chat -> memory -> subject -> edge pipeline) ---
