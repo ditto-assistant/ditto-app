@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   threadReact: vi.fn(),
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
+  threadRefresh: vi.fn(() => Promise.resolve()),
+  backfillWhatsAppThread: vi.fn(() => Promise.resolve({ ok: { imported: 0 } })),
   reactionOptions: {
     reactions: [
       { emoji: "👍", title: "Thumbs up" },
@@ -175,6 +177,7 @@ vi.mock("@/hooks/useComposerDraft", async () => {
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   fetchConnectorAttachment: mocks.attachmentFetch,
+  backfillWhatsAppThread: mocks.backfillWhatsAppThread,
   setConnectorTyping: mocks.setTyping,
 }))
 
@@ -207,6 +210,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     mocks.threadOnSendError = opts?.onSendError
     return {
       messages: () => mocks.messagesSource?.() ?? mocks.messages,
+      refresh: mocks.threadRefresh,
       hasMore: () => false,
       fetchOlder: () => Promise.resolve(),
       isFetchingOlder: () => false,
@@ -315,6 +319,9 @@ beforeEach(() => {
   mocks.threadReact.mockClear()
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
+  mocks.threadRefresh.mockClear()
+  mocks.backfillWhatsAppThread.mockReset()
+  mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 0 } })
   mocks.participants = [
     {
       id: "1",
@@ -623,6 +630,46 @@ describe("V2ConnectorChatSurface attachments", () => {
  * their next keystroke goes, so it is unconditional by contract: no message
  * state, capability, or in-flight send may remove it from the composer.
  */
+describe("V2ConnectorChatSurface WhatsApp history recovery", () => {
+  const whatsappSession = () =>
+    session({
+      metadata: {
+        provider: "whatsapp",
+        threadId: "15551234567@s.whatsapp.net",
+        threadKind: "dm",
+        connector: "WhatsApp",
+      },
+    })
+
+  it("explains when a listed chat has no recoverable messages", async () => {
+    mocks.messages = []
+    const selected = whatsappSession()
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    await waitFor(() =>
+      expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
+        selected.id,
+        "15551234567@s.whatsapp.net"
+      )
+    )
+    expect(
+      await screen.findByText(
+        /WhatsApp may not provide messages from before this connection/
+      )
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Try importing history" })
+    ).toBeTruthy()
+  })
+
+  it("refreshes the transcript when WhatsApp supplies history", async () => {
+    mocks.messages = []
+    mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 2 } })
+    const selected = whatsappSession()
+    render(() => <V2ConnectorChatSurface session={selected} />)
+    await waitFor(() => expect(mocks.threadRefresh).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe("V2ConnectorChatSurface mode toggle is always visible", () => {
   const expectToggleVisible = () => {
     expect(screen.getByRole("group", { name: "Send to" })).toBeTruthy()
