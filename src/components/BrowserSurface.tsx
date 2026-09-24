@@ -8,7 +8,15 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { Maximize2, Minimize2, Minus, Monitor, X } from "lucide-solid"
+import {
+  Clipboard,
+  ClipboardPaste,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Monitor,
+  X,
+} from "lucide-solid"
 import {
   activateBrowserTab,
   type BrowserSession,
@@ -16,6 +24,7 @@ import {
   browserViewURL,
   createBrowserSession,
   listBrowserTabs,
+  transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { closeBrowser } from "@/hooks/useHomeScreen"
@@ -28,6 +37,7 @@ const WINDOW_SHADOW =
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
+  const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
   let disposed = false
   const [generation, setGeneration] = createSignal(1)
@@ -40,6 +50,7 @@ export default function BrowserSurface() {
   const [switchingTab, setSwitchingTab] = createSignal(false)
   const [minimized, setMinimized] = createSignal(false)
   const [maximized, setMaximized] = createSignal(false)
+  const [clipboardStatus, setClipboardStatus] = createSignal("")
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [session] = createResource(generation, async () => {
     setConnectionError(false)
@@ -127,6 +138,46 @@ export default function BrowserSurface() {
 
   const retry = () => {
     setGeneration((value) => value + 1)
+  }
+
+  const pasteClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText)
+        throw new Error("Clipboard access unavailable")
+      // Read on the user's click, then forward directly to the focused remote
+      // page. The value is never placed in app state, logs, or chat history.
+      const text = await navigator.clipboard.readText()
+      if (!text) {
+        setClipboardStatus("Clipboard is empty")
+        return
+      }
+      // The toolbar takes focus away from the cross-origin view. Restore it
+      // before inserting so the remote page's focused field receives the text.
+      liveViewFrame()?.focus()
+      await transferBrowserClipboard("paste", text)
+      setClipboardStatus("Pasted into remote browser")
+    } catch {
+      setClipboardStatus(
+        "Couldn’t paste. Check clipboard permission and focus a field first."
+      )
+    }
+  }
+
+  const copySelection = async () => {
+    try {
+      if (!navigator.clipboard?.writeText)
+        throw new Error("Clipboard access unavailable")
+      const { text } = await transferBrowserClipboard("copy")
+      if (!text) {
+        setClipboardStatus("Select text in the remote browser first")
+        return
+      }
+      await navigator.clipboard.writeText(text)
+      liveViewFrame()?.focus()
+      setClipboardStatus("Copied from remote browser")
+    } catch {
+      setClipboardStatus("Couldn’t copy. Check clipboard permission.")
+    }
   }
 
   const handleMessage = (event: MessageEvent) => {
@@ -273,6 +324,28 @@ export default function BrowserSurface() {
           </div>
         </Show>
         <div class="flex shrink-0 items-center text-muted-foreground/60 transition-colors hover:text-foreground motion-reduce:transition-none">
+          <Show when={!minimized() && viewSession()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-7 text-current"
+              aria-label="Paste from clipboard into remote browser"
+              title="Paste from clipboard"
+              onClick={pasteClipboard}
+            >
+              <ClipboardPaste size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-7 text-current"
+              aria-label="Copy selected remote browser text"
+              title="Copy selected text"
+              onClick={copySelection}
+            >
+              <Clipboard size={14} />
+            </Button>
+          </Show>
           <Button
             variant="ghost"
             size="icon"
@@ -331,6 +404,15 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
+      <Show when={!minimized() && clipboardStatus()}>
+        <div
+          role="status"
+          class="absolute bottom-2 left-2 z-10 rounded-md bg-background/95 px-2 py-1 text-xs shadow"
+        >
+          {clipboardStatus()}
+        </div>
+      </Show>
+
       <Show when={viewSession()} keyed>
         {(value) => (
           <div
@@ -345,6 +427,7 @@ export default function BrowserSurface() {
             }
           >
             <iframe
+              ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
               title="Remote browser control"

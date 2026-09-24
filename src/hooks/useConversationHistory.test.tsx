@@ -400,6 +400,47 @@ describe("memory deletion cache scope", () => {
 })
 
 describe("remote stream ingestion", () => {
+  it("keeps ordered immutable compaction parts and rejects stale stream identities", () => {
+    const get = renderProvider()
+    const identity = { streamID: "stream-1", turnID: "turn-1" }
+    get().startRemoteStream("main", "Question", undefined, identity)
+    const snapshot = {
+      id: "fold-1",
+      createdAt: "2026-09-17T20:00:00Z",
+      stage: "fold",
+      turn: 4,
+      foldedMessages: 8,
+      charsBefore: 9000,
+      charsAfter: 1000,
+      summary: "First",
+    }
+    get().addRemoteCompaction("main", snapshot, undefined, identity)
+    get().appendRemoteStream("main", "Between", undefined, identity)
+    get().addRemoteCompaction(
+      "main",
+      { ...snapshot, id: "fold-2", summary: "Second" },
+      undefined,
+      identity
+    )
+    get().addRemoteCompaction(
+      "main",
+      { ...snapshot, summary: "Replay changed" },
+      undefined,
+      identity
+    )
+    get().addRemoteCompaction("main", { ...snapshot, id: "wrong" }, undefined, {
+      streamID: "stale",
+      turnID: "stale",
+    })
+    expect(
+      get()
+        .streamingAssistant()!
+        .output.map((p) => p.type)
+    ).toEqual(["compaction", "text", "compaction"])
+    expect(get().streamingAssistant()!.output[0].content).toContain(
+      '"summary":"First"'
+    )
+  })
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
     const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
@@ -723,6 +764,220 @@ describe("remote stream ingestion", () => {
         }),
       ])
     )
+  })
+
+  it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-recover", turnID: "turn-recover" }
+    const durablePair = {
+      id: "pair-recovered",
+      input: [{ type: "text" as const, content: "question" }],
+      output: [{ type: "text" as const, content: "durable answer" }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    let resolveHydration!: (value: {
+      items: (typeof durablePair)[]
+      nextCursor: string
+    }) => void
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "streamed answer", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveHydration = resolve
+        })
+    )
+
+    get().confirmRemoteStreamCompletion("main", "", identity)
+
+    await vi.waitFor(() => expect(resolveHydration).toBeDefined())
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pendingID)
+    ).toBe(true)
+
+    resolveHydration({ items: [durablePair], nextCursor: "" })
+
+    await vi.waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "pair-recovered",
+          output: [{ type: "text", content: "durable answer" }],
+        }),
+      ])
+    )
+  })
+
+  it("does not delete a completed queued turn when durable hydration fails", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-offline", turnID: "turn-offline" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "answer so far", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+
+    get().confirmRemoteStreamCompletion("main", "", identity)
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pendingID)
+    ).toBe(true)
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+  })
+
+  it("does not let a failed recovery retire the next local send", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-stale", turnID: "turn-stale" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const pairID = get().addOptimisticMessage([
+      { type: "text" as const, content: "a fresh local send" },
+    ])
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pairID)
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pairID)
+    ).toBe(true)
+  })
+
+  it("does not let a failed recovery mark the next remote turn completed", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const staleIdentity = { streamID: "stream-stale", turnID: "turn-stale" }
+    const freshIdentity = { streamID: "stream-fresh", turnID: "turn-fresh" }
+
+    get().startRemoteStream("main", "stale question", "", staleIdentity)
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+    get().confirmRemoteStreamCompletion("main", "", staleIdentity)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    get().startRemoteStream("main", "fresh question", "", freshIdentity)
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-turn-fresh"
+    )
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
+  })
+
+  it("hydrates and retires a completed background turn without opening it", async () => {
+    const [activeThread, setActiveThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = activeThread
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = {
+      streamID: "stream-background",
+      turnID: "turn-background",
+    }
+    const durablePair = {
+      id: "pair-background",
+      input: [{ type: "text" as const, content: "background question" }],
+      output: [{ type: "text" as const, content: "background answer" }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    fetchMock.mockResolvedValueOnce({ items: [durablePair], nextCursor: "" })
+
+    get().startRemoteStream("agent-b", "background question", "", identity)
+    expect(get().isSessionStreaming("agent-b")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
+
+    get().confirmRemoteStreamCompletion("agent-b", "", identity)
+
+    // Recovery placeholders never keep the sidebar/app-wide queue busy while
+    // the background hydration is in flight.
+    expect(get().isSessionStreaming("agent-b")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const backgroundURL = fetchMock.mock.calls[1]?.[0] as () => string
+    expect(backgroundURL()).toContain("session_id=agent-b")
+
+    // Opening the thread after the background fetch sees only the durable pair,
+    // proving its synthetic slot was retired without needing activation first.
+    setActiveThread("agent-b")
+    await vi.waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "pair-background" }),
+      ])
+    )
+  })
+
+  it("does not recover a terminal frame that has no turn identity", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-current", turnID: "turn-current" }
+
+    get().startRemoteStream("main", "current question", "", identity)
+    get().confirmRemoteStreamCompletion("main", "", {})
+
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().hasActivePendingMessage()).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("retains compactions when a saved interrupted turn is finalized", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "failed-stream", turnID: "failed-turn" }
+    get().startRemoteStream("main", "question", "", identity)
+    const snapshot = {
+      id: "failed-fold",
+      createdAt: "2026-09-17T20:00:00Z",
+      stage: "fold",
+      turn: 4,
+      foldedMessages: 8,
+      charsBefore: 9000,
+      charsAfter: 1000,
+      summary: "Preserved before provider failure",
+    }
+    get().addRemoteCompaction("main", snapshot, "", identity)
+    get().setRemotePairID("main", "failed-pair", "", identity)
+    // stream.error uses the same finalization path, with no explicit pair ID.
+    get().finishRemoteStream("main", undefined, "", identity)
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .some((message) =>
+          message.output?.some(
+            (part) =>
+              part.type === "compaction" &&
+              JSON.parse(part.content).id === snapshot.id
+          )
+        )
+    ).toBe(true)
   })
 
   it("does not append to a session with no live slot", () => {

@@ -73,7 +73,7 @@ const PROVIDER_ORDER = [
 const DEFAULT_DITTO_PICK_IDS = [
   "google/gemini-3.1-flash-lite",
   "google/gemini-3.1-pro-preview-customtools",
-  "openai/gpt-5.6-luna",
+  "openai/gpt-6-luna",
   "kimi-k2.6",
   "grok-4.3",
   "openai/gpt-5.4",

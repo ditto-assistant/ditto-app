@@ -181,6 +181,16 @@ const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
 export const simulatorSessions: Session[] = [
+  {
+    id: "sim-compaction-parts",
+    type: "chat",
+    title: "Compaction History QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
   ...Array.from(
     { length: 12 },
     (_, index): Session => ({
@@ -324,7 +334,7 @@ export const simulatorSessions: Session[] = [
       inference: {
         endpointId: "sim-endpoint-2",
         slug: "endpoint-2",
-        model: "openai/gpt-5.6-luna",
+        model: "openai/gpt-6-luna",
         session: "",
       },
     },
@@ -363,7 +373,7 @@ export const simulatorSessions: Session[] = [
         inference: {
           endpointId: "sim-endpoint-2",
           slug: "endpoint-2",
-          model: "openai/gpt-5.6-luna",
+          model: "openai/gpt-6-luna",
           session: `${tag}-8886-4f4e-9462-ca5a0978cc5b`,
           harness,
           parentThreadId: "external:inference-sim-ep",
@@ -455,6 +465,48 @@ const askUserQuestionParts: ContentV2[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-compaction-parts",
+    [
+      makeSimulatorPartsMemory(
+        "sim-compaction-history",
+        [makeText("Keep working through compaction.")],
+        [
+          makeText("Before compaction."),
+          {
+            type: "compaction",
+            content: JSON.stringify({
+              id: "sim-fold-1",
+              createdAt: simulatorTimestamp,
+              stage: "fold",
+              turn: 4,
+              foldedMessages: 8,
+              charsBefore: 24000,
+              charsAfter: 4000,
+              summary:
+                "First snapshot: COPPER-ORCHID-731. Batches 1 through 4 complete.",
+            }),
+          },
+          makeText("Continued with the next batches."),
+          {
+            type: "compaction",
+            content: JSON.stringify({
+              id: "sim-fold-2",
+              createdAt: simulatorTimestamp,
+              stage: "fold",
+              turn: 9,
+              foldedMessages: 10,
+              charsBefore: 25000,
+              charsAfter: 4200,
+              summary:
+                "Second snapshot: COPPER-ORCHID-731. Batches 1 through 9 complete.",
+            }),
+          },
+          makeText("Finished with both snapshots retained."),
+        ]
+      ),
+    ],
+  ],
   [
     "external:inference-sim-named",
     [
