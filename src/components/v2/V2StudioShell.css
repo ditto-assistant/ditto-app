@@ -249,16 +249,6 @@
 .v2-studio-group-name > :is(svg, .v2-icon, img) {
   flex: 0 0 auto;
 }
-.v2-studio-group-name small {
-  display: inline-grid;
-  min-width: 18px;
-  height: 18px;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--v2-raised);
-  color: var(--v2-muted);
-  font-size: 10px;
-}
 .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 28px;
@@ -267,7 +257,7 @@
 }
 .v2-studio-app-group-toggle {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) minmax(24px, max-content) 20px;
+  grid-template-columns: 18px minmax(0, 1fr) 20px;
   gap: 8px;
   width: 100%;
   min-height: 36px;
@@ -287,11 +277,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.v2-studio-app-group-toggle small {
-  min-width: 24px;
-  height: 20px;
-  font-size: 12px;
 }
 @media (pointer: coarse) {
   .v2-studio-app-group-toggle {
