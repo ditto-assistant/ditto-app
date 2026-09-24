@@ -735,13 +735,12 @@ export function ThreadProvider(props: {
         queryKey: selectedSessionKey(kgID, uid, sessionId),
         exact: true,
       })
-      if (
-        user()?.uid !== uid ||
-        activeKgID() !== kgID ||
-        selectedSessionId() !== sessionId
-      ) {
+      if (user()?.uid !== uid || activeKgID() !== kgID) {
         return
       }
+      // The server persisted this read even if the user switched chats while
+      // the request was in flight. Update that row's cache by identity so a
+      // quick return cannot show the stale unread state again.
       const latest = cachedSessionById(sessionId)
       if (latest?.readToken !== readToken) {
         queryClient.invalidateQueries({
