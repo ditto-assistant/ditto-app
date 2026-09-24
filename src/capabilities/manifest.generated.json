@@ -1770,7 +1770,7 @@
     },
     {
       "id": "settings.agents",
-      "title": "Agents",
+      "title": "Agent integrations",
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
       "category": "integrations",
       "kind": "settings-tab",
@@ -1781,13 +1781,15 @@
         "create an API key for an agent"
       ],
       "howTo": [
-        "Open Agents & AI → Agents",
+        "Open Agents & AI → Agent integrations",
         "Pick an integration and follow setup"
       ],
       "keywords": [
+        "agent integrations",
         "agents",
         "bots",
         "assistants",
+        "integrations",
         "claude code",
         "openclaw",
         "hermes",
