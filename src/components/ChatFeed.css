@@ -51,6 +51,18 @@
 }
 
 @media (max-width: 1023px) {
+  /* The private context row expands to 52px above the input. Reserve its
+     8px clearance in both destinations before that transition starts. */
+  .v2-product-shell .has-inline-connector .v2-connector-composer,
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    min-height: max(
+      var(--connector-composer-space, 86px),
+      calc(var(--connector-toggle-space, 86px) + 60px)
+    );
+  }
+
   .v2-product-shell .has-inline-connector .v2-connector-composer {
     padding-bottom: 16px;
   }

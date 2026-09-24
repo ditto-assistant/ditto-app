@@ -10761,7 +10761,41 @@ async function main() {
                 throw new Error(
                   `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
                 )
+              await page.getByTestId("chat-composer-textarea").click()
+              if (viewport.id !== "desktop")
+                await page.waitForFunction(() => {
+                  const form = document.querySelector(
+                    ".v2-primary-compose-shell .composer-form-body"
+                  )
+                  return (
+                    form?.getAttribute("data-v2-composer-layout") ===
+                      "context" &&
+                    Number.parseFloat(
+                      getComputedStyle(form).gridTemplateRows
+                    ) >= 50
+                  )
+                })
+              const focusedPrivateTranscript = await transcript.boundingBox()
+              if (
+                viewport.id !== "desktop" &&
+                before &&
+                focusedPrivateTranscript &&
+                Math.abs(focusedPrivateTranscript.height - before.height) > 1
+              )
+                throw new Error(
+                  `${provider} focused private context moved transcript: ${before.height} -> ${focusedPrivateTranscript.height}`
+                )
               await page.getByTestId("composer-mode-thread").click()
+              const returnedThreadTranscript = await transcript.boundingBox()
+              if (
+                viewport.id !== "desktop" &&
+                before &&
+                returnedThreadTranscript &&
+                Math.abs(returnedThreadTranscript.height - before.height) > 1
+              )
+                throw new Error(
+                  `${provider} returning to thread moved transcript: ${before.height} -> ${returnedThreadTranscript.height}`
+                )
             }
           } finally {
             await page.goto(baseUrl)
