@@ -170,12 +170,20 @@ export const ModelPreferencesModal: Component = () => {
           ? [...items, model]
           : items
     )
-  // Favorites can live beyond the first page. Continue the existing catalog
-  // pagination instead of presenting a false empty state for an unloaded star.
+  // Favorites can live beyond the first page. Stop once every starred ID is
+  // loaded; Ditto picks still scan for server-recommended models on later pages.
   const [favoriteLoadError, setFavoriteLoadError] = createSignal(false)
+  const missingFavorite = () => {
+    const loaded = new Set(
+      filteredPromptModels().map((model) => model.openrouterName || model.name)
+    )
+    return [...favoriteIds()].some((id) => !loaded.has(id))
+  }
   const shouldScanCollection = () =>
     collection() === "recommended" ||
-    (collection() === "favorites" && favoriteIds().size > 0)
+    (collection() === "favorites" &&
+      favoriteIds().size > 0 &&
+      missingFavorite())
   let lastScanRequest = ""
   // The request identity changes with user filters, never with result objects.
   const paginationKey = createMemo(() => {

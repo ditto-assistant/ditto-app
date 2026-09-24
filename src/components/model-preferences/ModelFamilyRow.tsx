@@ -1,6 +1,12 @@
 import { Bot, Check, Columns2, Info, Loader2, Lock, Star } from "lucide-solid"
 import { Component, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { msg, T, useT } from "@/i18n"
 import {
   Tooltip,
@@ -375,26 +381,67 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           </button>
         </Show>
         <Show when={props.onToggleCompare}>
-          <button
-            type="button"
-            class="model-family-secondary-action model-family-compare"
-            aria-label={t(msg("Compare {{name}}"), {
-              name: displayModel().displayName,
-            })}
-            aria-pressed={props.isCompared?.(displayModel()) ?? false}
-            disabled={
-              props.comparisonFull && !props.isCompared?.(displayModel())
+          <Show
+            when={hasFlavors()}
+            fallback={
+              <button
+                type="button"
+                class="model-family-secondary-action model-family-compare"
+                aria-label={t(msg("Compare {{name}}"), {
+                  name: displayModel().displayName,
+                })}
+                aria-pressed={props.isCompared?.(displayModel()) ?? false}
+                disabled={
+                  props.comparisonFull && !props.isCompared?.(displayModel())
+                }
+                onClick={(event) => {
+                  event.stopPropagation()
+                  props.onToggleCompare?.(displayModel())
+                }}
+              >
+                <Columns2 class="h-4 w-4" aria-hidden="true" />
+                <span>
+                  <T>Compare</T>
+                </span>
+              </button>
             }
-            onClick={(event) => {
-              event.stopPropagation()
-              props.onToggleCompare?.(displayModel())
-            }}
           >
-            <Columns2 class="h-4 w-4" aria-hidden="true" />
-            <span>
-              <T>Compare</T>
-            </span>
-          </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                class="model-family-secondary-action model-family-compare"
+                aria-label={t(msg("Compare variants of {{name}}"), {
+                  name: props.family.name,
+                })}
+                onClick={(event: MouseEvent) => event.stopPropagation()}
+              >
+                <Columns2 class="h-4 w-4" aria-hidden="true" />
+                <span>
+                  <T>Compare</T>
+                </span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <For each={props.family.flavors}>
+                  {(flavor) => (
+                    <DropdownMenuItem
+                      disabled={
+                        props.comparisonFull && !props.isCompared?.(flavor)
+                      }
+                      onSelect={() => props.onToggleCompare?.(flavor)}
+                    >
+                      <Check
+                        class={cn(
+                          "h-4 w-4",
+                          !props.isCompared?.(flavor) && "invisible"
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span>{flavor.displayName}</span>
+                    </DropdownMenuItem>
+                  )}
+                </For>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Show>
         </Show>
         <button
           type="button"

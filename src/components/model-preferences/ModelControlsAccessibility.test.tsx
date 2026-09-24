@@ -597,7 +597,7 @@ describe("Models settings controls", () => {
       await Promise.resolve()
       setCatalog({
         models: [first, favorite],
-        hasNext: false,
+        hasNext: true,
         fetchingNext: false,
       })
     })
@@ -608,6 +608,8 @@ describe("Models settings controls", () => {
     await waitFor(() =>
       expect(screen.getByText("Saved favorite")).toBeVisible()
     )
+    expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
     expect(mocks.fetchNext).toHaveBeenCalledTimes(1)
     expect(screen.queryByText("First page")).toBeNull()
     expect(screen.getByTestId("model-list")).toHaveAttribute(
