@@ -41,12 +41,12 @@ describe("V2 activity island styles", () => {
     )
   })
 
-  it("grows a compact ripple-free preview from the software island", () => {
-    expect(styles).toMatch(
-      /\.v2-island-anchor\.has-liquid-notification\.is-software[\s\S]*?\.v2-card-indicator-toggle \{[\s\S]*?border-color: transparent;[\s\S]*?border-radius: 22px 22px 12px 12px;/
+  it("detaches the software alert from the bell and aligns it inward", () => {
+    expect(styles).not.toContain(
+      ".v2-island-anchor.has-liquid-notification.is-software"
     )
     expect(styles).toMatch(
-      /\.v2-island-notification\[data-island-presentation="software"\] \{[\s\S]*?top: 36px;/
+      /\.v2-island-notification\[data-island-presentation="software"\] \{[^}]*top: calc\(100% \+ 8px\);[^}]*right: 0;[^}]*left: auto;[^}]*transform: none;/
     )
     expect(styles).toMatch(
       /\.v2-island-notification\[data-island-phase="growing"\][\s\S]*?\.v2-island-notification-preview \{[\s\S]*?animation: v2-island-ink-grow/
@@ -56,6 +56,12 @@ describe("V2 activity island styles", () => {
     )
     expect(styles).not.toContain("v2-island-ripple")
     expect(overlay).not.toContain("v2-island-ripple")
+  })
+
+  it("hides only software banners while the notification drawer owns the header", () => {
+    expect(styles).toMatch(
+      /\.v2-island-anchor\.has-notification-drawer\s+\.v2-island-notification\[data-island-presentation="software"\] \{\s*display: none;/
+    )
   })
 
   it("joins every phase with smoothly outlined, underlapping liquid shoulders", () => {
