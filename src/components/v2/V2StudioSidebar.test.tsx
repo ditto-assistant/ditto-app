@@ -544,12 +544,22 @@ describe("Studio sidebar live navigation", () => {
         agentId: "research",
         threadKind: "normal",
       }),
+      session("research-mcp-recent", {
+        title: "Research MCP recent",
+        agentId: "research",
+        threadKind: "mcp_session",
+      }),
     ]
     mocks.scopedRows.research = [
       session("research-old", {
         title: "Research old",
         agentId: "research",
         threadKind: "normal",
+      }),
+      session("research-mcp-scoped", {
+        title: "Research MCP scoped",
+        agentId: "research",
+        threadKind: "mcp_session",
       }),
     ]
     render(() => <V2StudioSidebar />)
@@ -591,6 +601,12 @@ describe("Studio sidebar live navigation", () => {
     expect(
       within(research).getByRole("button", { name: "Research old" })
     ).toBeVisible()
+    expect(
+      within(research).queryByRole("button", { name: "Research MCP recent" })
+    ).toBeNull()
+    expect(
+      within(research).queryByRole("button", { name: "Research MCP scoped" })
+    ).toBeNull()
     expect(mocks.scopedCalls).toContain("research")
     expect(
       within(mainAgent).queryByRole("button", { name: "Research old" })

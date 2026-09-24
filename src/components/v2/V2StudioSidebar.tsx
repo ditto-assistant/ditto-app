@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { fetchConnectorAvatar } from "@/api/connectors"
-import type { Session } from "@/api/sessions"
+import { isMCPSession, type Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -310,7 +310,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       .sessions()
       .filter(
         (session) =>
-          session.status !== "archived" && session.status !== "deleted"
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !isMCPSession(session)
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
@@ -567,6 +569,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
+          !isMCPSession(session) &&
           !(
             contact.kind === "ditto" &&
             mainThreadId === null &&
