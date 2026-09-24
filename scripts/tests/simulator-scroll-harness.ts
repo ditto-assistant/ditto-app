@@ -10776,14 +10776,26 @@ async function main() {
                   )
                 })
               const focusedPrivateTranscript = await transcript.boundingBox()
+              const focusedPrivateToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
               if (
                 viewport.id !== "desktop" &&
                 before &&
                 focusedPrivateTranscript &&
-                Math.abs(focusedPrivateTranscript.height - before.height) > 1
+                Math.abs(focusedPrivateTranscript.height - before.height) > 0.25
               )
                 throw new Error(
                   `${provider} focused private context moved transcript: ${before.height} -> ${focusedPrivateTranscript.height}`
+                )
+              if (
+                viewport.id !== "desktop" &&
+                toggle &&
+                focusedPrivateToggle &&
+                Math.abs(focusedPrivateToggle.y - toggle.y) > 0.25
+              )
+                throw new Error(
+                  `${provider} focused private context moved toggle: ${toggle.y} -> ${focusedPrivateToggle.y}`
                 )
               await page.getByTestId("composer-mode-thread").click()
               const returnedThreadTranscript = await transcript.boundingBox()
@@ -10791,7 +10803,7 @@ async function main() {
                 viewport.id !== "desktop" &&
                 before &&
                 returnedThreadTranscript &&
-                Math.abs(returnedThreadTranscript.height - before.height) > 1
+                Math.abs(returnedThreadTranscript.height - before.height) > 0.25
               )
                 throw new Error(
                   `${provider} returning to thread moved transcript: ${before.height} -> ${returnedThreadTranscript.height}`

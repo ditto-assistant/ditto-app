@@ -1501,9 +1501,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (connectorDittoSession()) privateInputHeight = clearance
         else nativeInputHeight = clearance
       }
+      // The effect restarts when the destination changes. Keep the mobile
+      // clearance at the thread input's 73px even when private measures 72px,
+      // so the shared dock and destination toggle stay on the same pixel.
       root.style.setProperty(
         "--connector-toggle-space",
-        `${Math.max(isDesktop() ? 86 : 72, nativeInputHeight, privateInputHeight)}px`
+        `${Math.max(isDesktop() ? 86 : 73, nativeInputHeight, privateInputHeight)}px`
       )
     }
     const observer = new ResizeObserver(measure)
