@@ -41,6 +41,14 @@ vi.mock("./usePinnedFolders", () => ({
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))
+vi.mock("./V2ChatContactsSidebar", () => ({
+  default: () => (
+    <nav aria-label="Dittos and chats">
+      <button>Main Ditto</button>
+      <button>Research agent</button>
+    </nav>
+  ),
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -50,8 +58,11 @@ const mocks = vi.hoisted(() => ({
   openArchive: vi.fn(),
   returnFromSettings: vi.fn(),
   openTemporaryChats: vi.fn(),
+  showAllChats: vi.fn(),
   search: vi.fn(),
   refetchThreads: vi.fn(),
+  scopedCalls: [] as string[],
+  scopedRows: {} as Record<string, Session[]>,
   rows: (() => []) as () => Session[],
   surface: "chat",
   pending: false,
@@ -72,6 +83,29 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => mocks,
+}))
+vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
+  showAllV2Chats: mocks.showAllChats,
+}))
+vi.mock("@/hooks/useAppScopedThreads", () => ({
+  useAppScopedThreads: (options: {
+    provider: () => string
+    enabled?: () => boolean
+  }) => ({
+    sessions: () => {
+      if (!options.enabled?.()) return []
+      const provider = options.provider()
+      mocks.scopedCalls.push(provider)
+      return mocks.scopedRows[provider] ?? []
+    },
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    refetch: vi.fn(),
+    isSearchPending: () => false,
+  }),
 }))
 vi.mock("./V2ShellNavigationContext", () => ({
   useV2ShellNavigation: () => ({ openQuickSearch: mocks.search }),
@@ -128,6 +162,8 @@ beforeEach(() => {
   mocks.pending = false
   mocks.error = false
   mocks.counts = () => null
+  mocks.scopedCalls = []
+  mocks.scopedRows = {}
   mocks.rows = () => [
     session("pinned", { pinned: true }),
     session("recent"),
@@ -245,8 +281,18 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
-  it("keeps apps beyond the recent page visible from provider totals", () => {
+  it("loads chats for apps beyond the recent page when they are expanded", async () => {
     mocks.rows = () => [session("recent")]
+    mocks.scopedRows = {
+      slack: [
+        session("cold-slack", {
+          title: "Cold Slack conversation",
+          type: "external",
+          metadata: { provider: "slack" },
+        }),
+      ],
+      ditto: [session("cold-ditto", { title: "Older Ditto chat" })],
+    }
     const [counts, setCounts] =
       createSignal<ReturnType<typeof mocks.counts>>(null)
     mocks.counts = counts
@@ -269,6 +315,12 @@ describe("Studio sidebar live navigation", () => {
     })
 
     expect(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "Expand Ditto chats" }
+      )
+    ).toHaveTextContent("67")
+    expect(
       within(screen.getByRole("region", { name: "Slack" })).getByRole(
         "button",
         { name: "Expand Slack chats" }
@@ -281,6 +333,45 @@ describe("Studio sidebar live navigation", () => {
       )
     ).toHaveTextContent("2")
     expect(screen.queryByRole("region", { name: "Inference" })).toBeNull()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Slack chats" })
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "Cold Slack conversation on slack",
+      })
+    ).toBeVisible()
+    expect(mocks.scopedCalls).toContain("slack")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Older Ditto chat" })
+    ).toBeVisible()
+    expect(mocks.scopedCalls).toContain("ditto")
+  })
+  it("opens All chats in the agent-inclusive directory view", async () => {
+    render(() => <V2StudioSidebar />)
+
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Chat navigation options" }),
+      { pointerType: "mouse", button: 0 }
+    )
+    const allChats = await screen.findByRole("menuitem", { name: "All chats" })
+    await fireEvent.pointerDown(allChats, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(allChats, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(allChats)
+
+    expect(mocks.showAllChats).toHaveBeenCalledOnce()
+    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(
+      screen.getByRole("navigation", { name: "Dittos and chats" })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Main Ditto" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Research agent" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)

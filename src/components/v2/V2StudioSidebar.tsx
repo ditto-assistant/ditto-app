@@ -7,10 +7,12 @@ import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import { createMemo, createSignal, For, Show, Suspense } from "solid-js"
+import { dedupeSessions } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
+import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
@@ -27,9 +29,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
+import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   isChatSidebarConnectorProvider,
@@ -229,7 +233,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps">("apps")
+  const [view, setView] = createSignal<"recent" | "apps" | "all">("apps")
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -282,17 +286,21 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         : []
     for (const count of providerCounts) {
       const provider = normalizeChatSidebarProvider(count.provider)
-      if (count.total <= 0 || !isChatSidebarConnectorProvider(provider))
+      const id = provider === "ditto" ? "ditto" : provider
+      if (
+        count.total <= 0 ||
+        (id !== "ditto" && !isChatSidebarConnectorProvider(provider))
+      )
         continue
-      const group = groups.get(provider) ?? {
-        id: provider,
-        label: appLabel(provider),
-        provider,
+      const group = groups.get(id) ?? {
+        id,
+        label: id === "ditto" ? "Ditto" : appLabel(provider),
+        provider: id === "ditto" ? undefined : provider,
         rows: [],
         total: 0,
       }
       group.total = Math.max(group.total, count.total)
-      groups.set(provider, group)
+      groups.set(id, group)
     }
     return [...groups.values()].sort(
       (left, right) =>
@@ -344,6 +352,10 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
+            // "All chats" must undo an app-only directory view; otherwise
+            // Main Ditto and the user's agents disappear from the directory.
+            showAllV2Chats()
+            setView("all")
             surfaces.openChatDirectory()
             props.onNavigate?.()
           }}
@@ -378,9 +390,23 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     id?: string
     collapsible?: boolean
     total?: number
+    scoped?: boolean
   }) => {
     const isCollapsed = () =>
       !!group.collapsible && !!group.id && !expandedApps().has(group.id)
+    const lane = useAppScopedThreads({
+      provider: () =>
+        group.scoped
+          ? (group.provider ?? (group.id === "ditto" ? "ditto" : ""))
+          : "",
+      search: () => "",
+      enabled: () => !!group.scoped && !isCollapsed(),
+    })
+    const visibleRows = createMemo(() =>
+      group.scoped
+        ? dedupeSessions([...group.rows, ...lane.sessions()])
+        : group.rows
+    )
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
@@ -434,7 +460,28 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             </span>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
-            <Key each={group.rows} by="id">
+            <Show
+              when={group.scoped && lane.isPending() && !visibleRows().length}
+            >
+              <p class="v2-studio-sidebar-status" role="status">
+                Loading {group.label} chats…
+              </p>
+            </Show>
+            <Show
+              when={group.scoped && lane.isError() && !visibleRows().length}
+            >
+              <p class="v2-studio-sidebar-status" role="status">
+                Couldn’t load {group.label} chats.
+              </p>
+              <button
+                type="button"
+                class="v2-studio-sidebar-retry"
+                onClick={() => void lane.refetch()}
+              >
+                Try again
+              </button>
+            </Show>
+            <Key each={visibleRows()} by="id">
               {(session) => (
                 <div
                   class="v2-studio-recent-row"
@@ -485,6 +532,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 </div>
               )}
             </Key>
+            <Show when={group.scoped}>
+              <InfiniteListSentinel
+                hasMore={lane.hasNextPage}
+                isFetching={lane.isFetching}
+                isError={lane.isError}
+                fetchNext={() => void lane.fetchNextPage()}
+                label={`older ${group.label} chats`}
+                quiet
+              />
+            </Show>
           </div>
         </section>
       </Show>
@@ -524,44 +581,61 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         />
       </Show>
       <Show
-        when={view() === "apps"}
+        when={view() === "all"}
         fallback={
-          <>
-            <Group
-              label="Recent chats"
-              rows={recent()}
-              options={!pinned().length}
-            />
-            <Group
-              label="Connected conversations"
-              rows={connected()}
-              options={!pinned().length && !recent().length}
-            />
-          </>
+          <Show
+            when={view() === "apps"}
+            fallback={
+              <>
+                <Group
+                  label="Recent chats"
+                  rows={recent()}
+                  options={!pinned().length}
+                />
+                <Group
+                  label="Connected conversations"
+                  rows={connected()}
+                  options={!pinned().length && !recent().length}
+                />
+              </>
+            }
+          >
+            <Key each={appGroups()} by="id">
+              {(group) => (
+                <Group
+                  label={group().label}
+                  rows={group().rows}
+                  provider={group().provider}
+                  id={group().id}
+                  collapsible
+                  scoped
+                  total={group().total}
+                  options={
+                    !pinned().length && group().id === appGroups()[0]?.id
+                  }
+                />
+              )}
+            </Key>
+          </Show>
         }
       >
-        <Key each={appGroups()} by="id">
-          {(group) => (
-            <Group
-              label={group().label}
-              rows={group().rows}
-              provider={group().provider}
-              id={group().id}
-              collapsible
-              total={group().total}
-              options={!pinned().length && group().id === appGroups()[0]?.id}
-            />
-          )}
-        </Key>
+        <Show when={!pinned().length && rows().length}>
+          <div class="v2-studio-chats-tools">
+            <ChatOptions />
+          </div>
+        </Show>
+        <V2ChatContactsSidebar onNavigate={props.onNavigate} />
       </Show>
-      <InfiniteListSentinel
-        hasMore={threads.hasNextPage}
-        isFetching={threads.isFetchingNextPage}
-        isError={threads.isError}
-        fetchNext={() => void threads.fetchNextPage()}
-        label="older chats"
-        quiet
-      />
+      <Show when={view() !== "all"}>
+        <InfiniteListSentinel
+          hasMore={threads.hasNextPage}
+          isFetching={threads.isFetchingNextPage}
+          isError={threads.isError}
+          fetchNext={() => void threads.fetchNextPage()}
+          label="older chats"
+          quiet
+        />
+      </Show>
     </>
   )
 }
