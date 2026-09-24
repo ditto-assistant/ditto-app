@@ -137,6 +137,11 @@
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
+  .v2-studio-settings-content {
+  padding-inline-end: 32px;
+}
+.v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
   .v2-studio-settings-content::before {
   position: absolute;
   z-index: -1;
@@ -208,10 +213,10 @@
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-page {
   width: 100%;
-  max-width: none;
+  max-width: 760px;
   margin: 0;
   padding: 0 0 32px;
-  gap: 18px;
+  gap: 32px;
   grid-template-columns: minmax(0, 1fr);
 }
 .v2-studio-shell
@@ -222,7 +227,7 @@
   .v2-settings-route
   > :first-child {
   width: 100%;
-  max-width: none;
+  max-width: 760px;
   margin-inline: 0;
 }
 .v2-studio-shell
@@ -237,9 +242,9 @@
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-intro-copy
   :is(h1, h2) {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 2.5rem;
   letter-spacing: -0.025em;
 }
 .v2-studio-shell
@@ -247,9 +252,9 @@
   .v2-settings-intro-copy
   p {
   max-width: 55ch;
-  font-size: 12px;
-  line-height: 1.5;
-  margin-top: 6px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  margin-top: 8px;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
@@ -262,7 +267,7 @@
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-group-heading {
-  padding: 0 0 6px;
+  padding: 0 0 16px;
   background: transparent;
   border: 0;
 }
@@ -270,16 +275,16 @@
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-group-heading
   h3 {
-  font-size: 13px;
+  font-size: 1.375rem;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.75rem;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-group-heading
   p {
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
@@ -293,8 +298,8 @@
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-row {
   min-height: 60px;
-  padding: 12px 0;
-  gap: 14px;
+  padding: 16px 0;
+  gap: 16px;
   border-top: 0;
   border-bottom: 1px solid var(--v2-line);
   border-radius: 0;
@@ -302,16 +307,16 @@
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-row-title {
-  font-size: 13px;
+  font-size: 1rem;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.5rem;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
   .v2-settings-row-description {
-  font-size: 11px;
-  line-height: 1.5;
-  margin-top: 2px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  margin-top: 0;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
@@ -504,7 +509,7 @@
   .settings-surface-scroll[data-settings-tab="preferences"]
   .v2-personalization-settings {
   width: 100%;
-  max-width: none;
+  max-width: 760px;
   margin: 0;
   padding: 0 0 32px;
 }
@@ -560,14 +565,15 @@
    its navigation instead of reserving another full-width title row. */
 @media (min-width: 1024px) {
   .v2-studio-shell .v2-studio-settings-layout[data-space="settings"] {
-    padding-block-start: 28px;
+    padding-block-start: 32px;
   }
   .v2-studio-shell
     .v2-studio-settings-layout[data-space="settings"]
     .v2-studio-settings-content {
-    margin-block-start: -28px;
-    padding-block-start: 28px;
-    padding-inline-start: 32px;
+    margin-block-start: -32px;
+    padding-block-start: 32px;
+    /* Leave a 32px content gutter beyond the surface's 32px start inset. */
+    padding-inline-start: 64px;
   }
   .v2-studio-shell
     .v2-studio-settings-layout[data-space="settings"]
@@ -605,7 +611,7 @@
 }
 @media (max-width: 1023px) {
   .v2-studio-shell .v2-studio-settings-layout[data-space="settings"] {
-    padding: 16px 0 0 22px;
+    padding: 16px 0 0;
   }
   .v2-studio-shell .v2-studio-settings-heading {
     display: none;
@@ -630,7 +636,7 @@
   .v2-studio-shell .v2-studio-settings-content .v2-account-scroll,
   .v2-studio-shell .v2-studio-settings-content .v2-interface-settings {
     padding-right: 0;
-    max-width: none;
+    max-width: 760px;
   }
 }
 @media (max-width: 1023px) {
@@ -642,7 +648,7 @@
 }
 @media (max-width: 559px) {
   .v2-studio-shell .v2-studio-settings-layout[data-space="settings"] {
-    padding-inline: 16px;
+    padding-inline: 0;
   }
   .v2-studio-shell .v2-studio-settings-heading h1 {
     font-size: 26px;
@@ -650,7 +656,7 @@
   .v2-studio-shell
     .v2-studio-settings-layout[data-space="settings"]
     .v2-settings-row {
-    gap: 14px;
+    gap: 16px;
   }
   .v2-studio-shell
     .v2-studio-settings-layout[data-space="settings"]
@@ -673,29 +679,22 @@
 /* Dev is one form: backend choices and their commit action stay together;
    connection diagnostics are available without dominating the page. */
 .v2-studio-shell
-  .v2-studio-settings-layout[data-space="settings"]:has(
-    .settings-surface-scroll[data-settings-tab="dev"]
-  ) {
-  padding-top: 28px;
-  padding-right: 0;
-}
-.v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]
   .settings-surface-scroll[data-settings-tab="dev"]
   .v2-settings-route
   > :first-child.v2-settings-page.v2-settings-dev-page {
   width: 100%;
-  max-width: none;
+  max-width: 760px;
   margin: 0;
-  padding: 16px 20px 32px;
-  gap: 24px;
+  padding: 0 0 32px;
+  gap: 32px;
   container-type: inline-size;
 }
 .v2-studio-shell
   .v2-studio-settings-layout[data-space="settings"]:has(.v2-settings-dev-page)
   .v2-settings-depth-header {
   margin: 0;
-  padding: 0 20px;
+  padding: 0 0 16px;
   border: 0;
 }
 .v2-studio-shell
@@ -1347,5 +1346,387 @@ html[data-interface-input="keyboard"]
     content: "";
     position: absolute;
     inset: -9px -4px;
+  }
+}
+
+/* Settings presentation contract. The layout and primitives also serve AI and
+   Connections, so this scale stays inside the Settings navigation space. */
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"] {
+  --v2-settings-panel-gutter: 0px;
+  --v2-radius-control: 8px;
+  --v2-radius-panel: 12px;
+  font-family: var(--font-brand);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5rem;
+  font-synthesis: none;
+  letter-spacing: normal;
+
+  & .v2-settings-panel-system {
+    --v2-settings-panel-gutter: 0px;
+  }
+
+  & .v2-studio-settings-content {
+    container: settings-pane / inline-size;
+  }
+
+  & :is(.v2-account-scroll, .v2-settings-depth-header, .v2-usage-settings) {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: 0;
+  }
+
+  &
+    :is(
+      .v2-settings-page,
+      .v2-account-scroll,
+      .v2-settings-stack,
+      .v2-interface-settings-list
+    ) {
+    gap: 32px;
+  }
+
+  & :is(.v2-settings-depth-header, .v2-personalization-intro) {
+    margin-block-end: 32px;
+    padding-block-end: 16px;
+  }
+
+  & :is(h2, h3, .v2-interface-settings-group-title, .v2-dev-backends legend) {
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.75rem;
+    letter-spacing: normal;
+    text-align: start;
+  }
+
+  &
+    :is(
+      .v2-settings-depth-title,
+      .v2-profile-card h1,
+      .v2-settings-intro-copy h1,
+      .v2-settings-intro-copy h2,
+      .v2-settings-mobile-section.is-page-title
+        .v2-settings-section-trigger
+        > span
+    ) {
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 2.5rem;
+    letter-spacing: -0.025em;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  &
+    :is(
+      button,
+      label,
+      summary,
+      select,
+      input,
+      textarea,
+      .v2-settings-row-title,
+      .v2-interface-setting-copy h3,
+      .v2-personalization-theme-card-label,
+      .v2-dev-option-name,
+      .v2-studio-company-trigger > .font-medium,
+      .v2-person-copy strong,
+      .v2-profile-links a,
+      .v2-dev-details dt,
+      kbd,
+      .text-sm:not(h2, h3, p)
+    ) {
+    font-size: 1rem;
+    line-height: 1.5rem;
+    letter-spacing: normal;
+  }
+
+  &
+    :is(
+      button,
+      label,
+      summary,
+      .v2-settings-row-title,
+      .v2-interface-setting-copy h3,
+      .v2-personalization-theme-card-label,
+      .v2-person-copy strong,
+      .v2-profile-links a,
+      .v2-dev-details dt,
+      kbd,
+      .font-medium,
+      .font-semibold
+    ) {
+    font-weight: 600;
+  }
+
+  & :is(input, select, textarea) {
+    font-family: inherit;
+    font-weight: 400;
+  }
+
+  &
+    :is(
+      p,
+      small,
+      .v2-studio-settings-nav-label,
+      .v2-dev-active,
+      .v2-voice-choice-recommended,
+      .v2-personalization-theme-selected,
+      :where(.v2-account-plan > span:last-child),
+      .v2-settings-row-description,
+      .v2-voice-choice-detail,
+      .v2-profile-handle,
+      .v2-profile-description,
+      .v2-profile-links,
+      .v2-personalization-save-status,
+      .text-xs,
+      [class~="text-[11px]"]
+    ) {
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.25rem;
+    letter-spacing: normal;
+  }
+
+  &
+    :is(
+      p:is(.font-medium, .font-semibold),
+      .v2-settings-field-label,
+      .v2-settings-empty-title
+    ) {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+  }
+
+  & .v2-interface-settings-group-body {
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  &
+    :is(
+      .v2-profile-service-row,
+      .v2-account-plan,
+      .v2-account-links > button,
+      .v2-studio-company-trigger
+    ) {
+    border-radius: 0 !important;
+  }
+
+  & .v2-studio-profile-form div.text-sm.text-muted-foreground {
+    font-size: 0.875rem;
+    font-weight: 400;
+    line-height: 1.25rem;
+  }
+
+  & :is(.v2-settings-row-copy, .v2-interface-setting-copy) {
+    gap: 8px;
+  }
+
+  & .v2-interface-setting-copy p {
+    margin-block-start: 8px;
+  }
+
+  & :is(.v2-settings-group-heading, .v2-profile-section-heading) {
+    gap: 16px;
+    padding-block-end: 16px;
+  }
+
+  & .v2-interface-settings-group-title {
+    margin-block-end: 16px;
+  }
+
+  & .v2-interface-settings-row {
+    padding-block: 16px;
+    gap: 16px;
+  }
+
+  &
+    :is(
+      .v2-settings-intro-action,
+      .v2-settings-group-action,
+      .v2-settings-row-action
+    ) {
+    max-width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Keep the native switch/radio geometry and stretched row hit areas. */
+  &
+    :is(
+      button:not([role="switch"]):not(.ditto-switch-hit):not(
+          .v2-settings-row-open
+        ),
+      [data-slot="select-trigger"],
+      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+          [type="file"]
+        ),
+      select,
+      textarea,
+      summary
+    ) {
+    min-height: 44px !important;
+    border-radius: 8px !important;
+  }
+
+  &
+    :is(
+      [data-slot="button"],
+      [data-slot="select-trigger"],
+      .v2-interface-segment,
+      .v2-personalization-language
+    ) {
+    height: auto;
+    padding: 9px 12px;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  &
+    :is(
+      .v2-interface-segmented,
+      .v2-personalization-preview,
+      [data-slot="card"]
+    ) {
+    border-radius: 12px !important;
+  }
+
+  &
+    button:not([role="switch"]):not(.ditto-switch-hit):not(
+      .v2-settings-row-open
+    ) {
+    min-width: 44px;
+  }
+
+  & [data-slot="button"]:is([data-button-size="icon"], .p-0) {
+    padding: 0;
+  }
+
+  & .v2-profile-links a {
+    min-height: 44px;
+  }
+
+  & [data-slot="card-title"] {
+    font-size: 1.375rem !important;
+    font-weight: 600;
+    line-height: 1.75rem !important;
+  }
+
+  & [data-slot="card-description"] {
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+  }
+
+  /* Fields use the same rhythm even when supplied by the legacy profile form. */
+  & .v2-studio-profile-form > :not(:last-child) {
+    margin-block-end: 16px;
+  }
+
+  & .v2-studio-profile-form :is(.grid.gap-3, .grid.gap-4) {
+    gap: 16px;
+  }
+
+  & .v2-studio-profile-form .space-y-1\.5 > :not(:last-child) {
+    margin-block-end: 8px;
+  }
+
+  & .v2-studio-profile-form > div:last-child {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block-start: 0;
+  }
+
+  & .v2-studio-settings-link {
+    min-height: 44px;
+  }
+
+  & .v2-settings-group-body > [data-slot="card"] {
+    border-radius: 0 !important;
+  }
+}
+
+/* Respond to the usable pane, including a narrow pane beside desktop nav. */
+@container settings-pane (max-width: 560px) {
+  html
+    .v2-product-shell.v2-studio-shell
+    .v2-studio-settings-layout[data-space="settings"] {
+    & .v2-settings-intro {
+      flex-wrap: wrap;
+    }
+
+    &
+      .v2-settings-row:not(.v2-settings-action-row):has(
+        > .v2-settings-row-action
+      ):not(:has(.ditto-switch-hit, [role="switch"])) {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
+
+    &
+      .v2-settings-row:not(.v2-settings-action-row)
+      > .v2-settings-row-action:not(:has(.ditto-switch-hit, [role="switch"])) {
+      width: 100%;
+      max-width: none;
+      margin-inline-start: 0;
+    }
+
+    &
+      .v2-settings-row-action
+      > :is([data-slot="select-trigger"], input, select, textarea) {
+      width: 100%;
+      max-width: 100%;
+    }
+
+    & .v2-interface-settings-row {
+      grid-template-columns: 32px minmax(0, 1fr);
+    }
+
+    & .v2-interface-setting-control {
+      grid-column: 2;
+    }
+
+    &
+      .v2-interface-settings-row:has(.v2-personalization-primary-themes)
+      .v2-interface-setting-control {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (max-width: 1023px) {
+  html
+    .v2-product-shell.v2-studio-shell
+    .v2-studio-settings-layout[data-space="settings"] {
+    & .v2-studio-settings-content {
+      padding-inline: 16px;
+    }
+
+    & .v2-studio-settings-content::before {
+      inset-inline-start: 0;
+    }
+
+    & .v2-studio-settings-picker {
+      padding-inline: 16px;
+    }
+
+    &
+      :is(
+        .v2-settings-depth-title,
+        .v2-profile-card h1,
+        .v2-settings-intro-copy h1,
+        .v2-settings-intro-copy h2,
+        .v2-settings-mobile-section.is-page-title
+          .v2-settings-section-trigger
+          > span
+      ) {
+      font-size: 1.75rem;
+      line-height: 2.25rem;
+    }
   }
 }
