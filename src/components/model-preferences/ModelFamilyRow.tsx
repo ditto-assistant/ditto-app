@@ -17,6 +17,7 @@ import {
   modelFamilyFlavorForProMode,
   modelFamilyFlavorLabel,
 } from "@/lib/model-families"
+import { getProviderFilterLabel } from "@/lib/model-filter-options"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
@@ -274,7 +275,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             </div>
             <Show when={props.presentation === "card"}>
               <div class="model-family-subtitle">
-                <span>{displayModel().provider}</span>
+                <span>
+                  {getProviderFilterLabel({
+                    id: displayModel().provider,
+                    label: displayModel().provider,
+                  })}
+                </span>
                 <Show when={hasFlavors()}>
                   <span>
                     {modelFamilyFlavorLabel(props.family, displayModel())}
