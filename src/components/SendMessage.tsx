@@ -1869,7 +1869,17 @@ export default function SendMessage(props: SendMessageProps) {
     setMentionActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
-    scheduleMentionTextareaFocus({ force: true, caretPosition })
+    if (isPhoneComposer()) {
+      // Keep the keyboard open through the touch selection gesture. Waiting for
+      // a frame loses the user activation needed to focus on iOS WebKit.
+      const textarea = textAreaRef
+      if (canFocusTextareaNode(textarea)) {
+        textarea.focus({ preventScroll: true })
+        textarea.setSelectionRange(caretPosition, caretPosition)
+      }
+    } else {
+      scheduleMentionTextareaFocus({ force: true, caretPosition })
+    }
   }
 
   const openMobileMentionMenu = () => {
@@ -6099,11 +6109,14 @@ export default function SendMessage(props: SendMessageProps) {
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     const rect = textAreaRef.getBoundingClientRect()
+    const viewport = window.visualViewport
+    const visibleTop = viewport?.offsetTop ?? 0
+    const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight)
     // The composer is sticky and normally already visible. Avoid issuing a
     // redundant scrollIntoView on every focus event, which otherwise competes
     // with the feed's streaming scroll. Still adjust when a virtual keyboard or
     // viewport resize genuinely leaves the textarea outside the viewport.
-    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
+    if (rect.top >= visibleTop && rect.bottom <= visibleBottom) return
     textAreaRef.scrollIntoView({
       block: "nearest",
       inline: "nearest",

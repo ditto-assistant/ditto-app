@@ -2314,6 +2314,7 @@ describe("SendMessage", () => {
 
       await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
       expect(textarea.selectionStart).toBe("Check @GitHub ".length)
+      expect(document.activeElement).toBe(textarea)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
