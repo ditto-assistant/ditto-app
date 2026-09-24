@@ -169,6 +169,33 @@ function isNoiseEvent(event: AgentJobEvent): boolean {
   return false
 }
 
+/**
+ * Collapse replayed tool starts without hiding intentional retries.
+ *
+ * Pi can persist the same agent_action twice before a single result even when
+ * the runner's call-id guard is active (the replay rows have distinct database
+ * ids). A real second execution is separated by its agent_observation, so only
+ * adjacent, byte-identical action rows are safe to collapse here.
+ */
+export function collapseAdjacentDuplicateActions(
+  events: AgentJobEvent[]
+): AgentJobEvent[] {
+  const collapsed: AgentJobEvent[] = []
+  for (const event of events) {
+    const previous = collapsed.at(-1)
+    if (
+      previous?.eventType === "agent_action" &&
+      event.eventType === "agent_action" &&
+      previous.payload.label === event.payload.label &&
+      previous.payload.content === event.payload.content
+    ) {
+      continue
+    }
+    collapsed.push(event)
+  }
+  return collapsed
+}
+
 function classifyEvent(event: AgentJobEvent): StepKind {
   const type = event.eventType
   const label =
@@ -695,7 +722,9 @@ export function AgentEventLog(props: AgentEventLogProps) {
   })
 
   const filteredEvents = createMemo(() =>
-    seenEvents().filter((e) => !isNoiseEvent(e))
+    collapseAdjacentDuplicateActions(
+      seenEvents().filter((e) => !isNoiseEvent(e))
+    )
   )
 
   // Snapped-to-bottom tracking: starts true, becomes false when user scrolls up,

@@ -49,7 +49,7 @@ jobs:
 
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase(\.v2)?\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
@@ -113,6 +113,12 @@ jobs:
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
+      # PRs targeting v2 must use the same dedicated Hosting site as the V2
+      # app. The default firebase.json deploys to the V1/main site instead.
+      - name: Select V2 Hosting site for V2 pull requests
+        if: github.event.pull_request.base.ref == 'v2'
+        run: cp firebase.v2.json firebase.json
+
       - uses: omniaura/firebase-action-hosting-deploy@v1
         id: firebase_deploy
         with:
@@ -148,6 +154,51 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      # The raw Firebase origin is not an allowed browser origin for an
+      # isolated backend. Point the check and the deploy action's sticky comment
+      # at the canonical origin previewctl just linked, so clicking "Preview"
+      # does not produce a signed-in shell whose API calls are blocked by CORS.
+      - name: Point branch preview links at the canonical app origin
+        if: steps.backend_alias.outputs.kind == 'branch'
+        uses: actions/github-script@v7
+        env:
+          FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          CANONICAL_PREVIEW_URL: https://pr-${{ github.event.pull_request.number }}-app.heyditto.ai
+        with:
+          script: |
+            const raw = process.env.FIREBASE_PREVIEW_URL;
+            const canonical = process.env.CANONICAL_PREVIEW_URL;
+            const checks = await github.rest.checks.listForRef({
+              ...context.repo,
+              ref: context.payload.pull_request.head.sha,
+              per_page: 100,
+            });
+            for (const check of checks.data.check_runs.filter(
+              item => item.name === 'Deploy Preview'
+            )) {
+              await github.rest.checks.update({
+                ...context.repo,
+                check_run_id: check.id,
+                details_url: canonical,
+              });
+            }
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...context.repo, issue_number: context.issue.number, per_page: 100 }
+            );
+            for (const comment of comments.filter(item =>
+              item.body?.startsWith('Visit the preview URL for this PR')
+            )) {
+              const body = comment.body.split(raw).join(canonical);
+              if (body !== comment.body) {
+                await github.rest.issues.updateComment({
+                  ...context.repo,
+                  comment_id: comment.id,
+                  body,
+                });
+              }
+            }
+
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step. Firebase users are per-PR (deleted on close); every
       # previewctl-managed backend (PR previews and compatibility lanes, which
@@ -160,6 +211,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
+          BACKEND_SHA: ${{ steps.backend_alias.outputs.backend_sha }}
           DATABASE_MODE: ${{ steps.backend_alias.outputs.database_mode }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
