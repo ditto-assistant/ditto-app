@@ -46,11 +46,17 @@ describe("welcome suggestion time buckets", () => {
       }
     })
 
-    expect(options.queryKey()).toEqual(["welcome-suggestions", 240, "morning"])
+    expect(options.queryKey()).toEqual([
+      "welcome-suggestions",
+      "useful-v2",
+      240,
+      "morning",
+    ])
     timeMocks.timezoneOffset = 300
     vi.advanceTimersByTime(500)
     expect(options.queryKey()).toEqual([
       "welcome-suggestions",
+      "useful-v2",
       300,
       "afternoon",
     ])

@@ -3,8 +3,9 @@ import { getUserTimezoneOffset } from "@/lib/time"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createSignal, onCleanup } from "solid-js"
 
-const FOUR_HOURS = 4 * 60 * 60 * 1000
+const FIFTEEN_MINUTES = 15 * 60 * 1000
 const ONE_DAY = 24 * 60 * 60 * 1000
+const WELCOME_SUGGESTION_CONTRACT = "useful-v2"
 
 export type WelcomePeriod = "morning" | "afternoon" | "evening" | "night"
 
@@ -65,13 +66,14 @@ export function useWelcomeSuggestions() {
   return useDittoQuery({
     queryKey: () => [
       "welcome-suggestions",
+      WELCOME_SUGGESTION_CONTRACT,
       clock().timezoneOffset,
       clock().period,
     ],
     url: (userId) =>
       `/api/v4/users/${encodeURIComponent(userId)}/welcome-suggestions?timezoneOffset=${clock().timezoneOffset}`,
     schema: WelcomeSuggestionsResponseSchema,
-    staleTime: FOUR_HOURS,
+    staleTime: FIFTEEN_MINUTES,
     gcTime: ONE_DAY,
     refetchOnWindowFocus: true,
     retry: 1,
