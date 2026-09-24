@@ -114,3 +114,9 @@ fi
 for viewport_report in "${SCROLL_VIEWPORT_REPORTS[@]}"; do
   grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed' "$viewport_report"
 done
+
+# Reuse the same built simulator and browser installation for the Atlas's
+# delayed first-subject and failed-poll regressions. Pipefail preserves failures.
+SIMULATOR_URL="$SIMULATOR_URL" \
+  bun run test:simulator-atlas-refresh 2>&1 \
+  | tee artifacts/simulator-atlas-refresh-report.txt
