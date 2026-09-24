@@ -1704,7 +1704,7 @@ html
     .v2-product-shell.v2-studio-shell
     .v2-studio-settings-layout[data-space="settings"] {
     & .v2-studio-settings-content {
-      padding-inline: 16px;
+      padding-inline: clamp(20px, 4vw, 28px);
     }
 
     & .v2-studio-settings-content::before {
@@ -1712,7 +1712,7 @@ html
     }
 
     & .v2-studio-settings-picker {
-      padding-inline: 16px;
+      padding-inline: clamp(20px, 4vw, 28px);
     }
 
     &

@@ -19,7 +19,8 @@ import {
   v2NotificationsPopoverOpen,
 } from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
@@ -34,7 +35,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -68,7 +69,7 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { shouldShowV2ChatHistory, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   clampDesktopSidebarWidth,
   desktopSidebarMaxWidth,
@@ -235,6 +236,19 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarCloseTimer = undefined
   }
   const openSidebar = (returnFocusTo?: HTMLElement): void => {
+    if (isDesktop()) {
+      if (desktopSidebarCollapsed()) {
+        setDesktopSidebarCollapsed(false)
+        persistDesktopSidebarCollapsed(false)
+      }
+      queueMicrotask(() => {
+        const target = shellRef?.querySelector<HTMLElement>(
+          `#studio-settings-tab-${settingsSurfaceTab()}`
+        )
+        target?.focus({ preventScroll: true })
+      })
+      return
+    }
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -283,6 +297,10 @@ export default function V2Shell(props: V2ShellProps) {
   })
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed()
+  const desktopSidebarHasChatHistory = (): boolean =>
+    shouldShowV2ChatHistory(mainSurface())
+  const desktopSidebarCanResize = (): boolean =>
+    desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
     const collapsed = !desktopSidebarCollapsed()
     const container = shellRef?.querySelector<HTMLElement>(
@@ -399,14 +417,16 @@ export default function V2Shell(props: V2ShellProps) {
   // The captured handle can disappear before it receives pointerup (for
   // example, when a resized window switches to the mobile drawer).
   createEffect(() => {
-    if (!isDesktop() || !desktopContextPaneVisible())
-      finishDesktopSidebarResize()
+    if (!isDesktop() || !desktopSidebarCanResize()) finishDesktopSidebarResize()
   })
 
   // Re-clamping here rather than rewriting storage means shrinking the window
   // borrows width from the panel without discarding the user's preference —
   // widening it again restores the width they chose.
   const desktopSidebarTrackWidth = createMemo(() => {
+    // Navigation-only screens use a compact width without overwriting the
+    // user's chat-history width, which returns when they open Chats again.
+    if (!desktopSidebarHasChatHistory()) return V2_DESKTOP_SIDEBAR_MIN_WIDTH
     const preferred = desktopSidebarWidth()
     if (preferred === null) return null
     return clampDesktopSidebarWidth(preferred, desktopSidebarBounds().viewport)
@@ -723,7 +743,7 @@ export default function V2Shell(props: V2ShellProps) {
               collapsed={desktopSidebarCollapsed()}
               onToggle={toggleDesktopSidebar}
             />
-            <Show when={desktopContextPaneVisible()}>
+            <Show when={desktopSidebarCanResize()}>
               <div
                 class="v2-desktop-sidebar-resizer"
                 data-testid="v2-desktop-sidebar-resizer"
@@ -1025,11 +1045,9 @@ function V2ShellHeader(props: {
     if (!id) return null
     return sessions().find((entry) => entry.id === id) ?? null
   })
-  const mobileConnectorSession = createMemo(() => {
+  const connectorSession = createMemo(() => {
     const session = activeSession()
-    return !props.isDesktop &&
-      session?.type === "external" &&
-      session.metadata?.provider
+    return session?.type === "external" && session.metadata?.provider
       ? session
       : null
   })
@@ -1130,7 +1148,7 @@ function V2ShellHeader(props: {
       classList={{ "is-search-open": headerSearchOpen() }}
       data-device={props.isDesktop ? "desktop" : "mobile"}
       data-mobile-thread-layout={
-        mobileConnectorSession() ? "connector" : "standard"
+        !props.isDesktop && connectorSession() ? "connector" : "standard"
       }
       data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
@@ -1169,11 +1187,25 @@ function V2ShellHeader(props: {
           </button>
         </Show>
         <div class="v2-studio-breadcrumbs">
-          <Show when={isThread()}>
-            <span>Chats</span>
-            <V2Icon name="forward" size={12} />
-          </Show>
-          <h1 data-header-page-title>{headerTitle()}</h1>
+          <h1 data-header-page-title>
+            <Show when={isThread()}>
+              <span class="v2-studio-chat-logo" aria-hidden="true">
+                <Show
+                  when={connectorSession()}
+                  fallback={<V2AppMark size={24} />}
+                >
+                  {(session) => (
+                    <ConnectorLogo
+                      logoKey={session().metadata?.logoKey}
+                      provider={session().metadata?.provider}
+                      size={24}
+                    />
+                  )}
+                </Show>
+              </span>
+            </Show>
+            <span class="v2-studio-header-title">{headerTitle()}</span>
+          </h1>
         </div>
       </div>
       <button

@@ -9,6 +9,8 @@ import {
 import { createResource, createSignal, type JSX, Suspense } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { visibleNavigationSpaceItems } from "./settingsNav"
+import V2StudioSettingsNav from "@/components/v2/V2StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
 
 async function press(element: HTMLElement) {
@@ -765,11 +767,19 @@ describe("Studio settings navigation", () => {
 
   it("keeps the grouped Settings rail separate from AI and connection configuration", () => {
     render(() => (
-      <SettingsSurfaceContent
-        studioNavigation
-        showDesktopSidebar={false}
-        space="settings"
-      />
+      <>
+        <V2StudioSettingsNav
+          space="settings"
+          activeTab="general"
+          items={visibleNavigationSpaceItems("settings", () => true)}
+          onSelect={vi.fn()}
+        />
+        <SettingsSurfaceContent
+          studioNavigation
+          showDesktopSidebar={false}
+          space="settings"
+        />
+      </>
     ))
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
@@ -794,12 +804,11 @@ describe("Studio settings navigation", () => {
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("companies")
     render(() => (
-      <SettingsSurfaceContent
-        studioNavigation
-        showDesktopSidebar={false}
+      <V2StudioSettingsNav
         space="settings"
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
+        activeTab={activeTab()}
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={setActiveTab}
       />
     ))
     const navigation = screen.getByRole("tablist", {
