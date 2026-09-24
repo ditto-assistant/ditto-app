@@ -51,6 +51,11 @@ vi.mock("./V2ChatContactsSidebar", () => ({
     </nav>
   ),
 }))
+vi.mock("./V2AgentRowMenu", () => ({
+  default: (props: { agentName: string }) => (
+    <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
+  ),
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -558,6 +563,9 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(ditto).getByRole("button", { name: "Expand Ditto chats" })
     )
+    expect(
+      screen.getByRole("button", { name: "Ditto actions for Research" })
+    ).toBeVisible()
 
     const mainAgent = within(ditto).getByRole("region", {
       name: "Main Ditto threads",

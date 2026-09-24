@@ -739,7 +739,7 @@ describe("Studio settings navigation", () => {
     })
     expect(navigation).toHaveAttribute("aria-orientation", "horizontal")
     for (const label of [
-      "Agents",
+      "Agent integrations",
       "Memory settings",
       "Workflows",
       "Models",
@@ -758,7 +758,7 @@ describe("Studio settings navigation", () => {
     expect(activeTab()).toBe("agents")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Agents" })
+        within(navigation).getByRole("tab", { name: "Agent integrations" })
       ).toHaveFocus()
     )
   })

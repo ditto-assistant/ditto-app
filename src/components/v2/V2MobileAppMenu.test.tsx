@@ -4,12 +4,6 @@ import V2MobileAppMenu from "./V2MobileAppMenu"
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
-  closeContactSurface: vi.fn(),
-}))
-vi.mock("./V2ShellNavigationContext", () => ({
-  useV2ShellNavigation: () => ({
-    closeContactSurface: mocks.closeContactSurface,
-  }),
 }))
 vi.mock("./V2StudioSidebar", () => ({
   default: (props: {
@@ -33,23 +27,18 @@ describe("mobile Studio navigation ownership", () => {
       screen.getByRole("navigation", { name: "Shared Studio navigation" })
     ).toHaveAttribute("data-mobile", "true")
   })
-  it("closes the menu without dismissing the contact page when cancelled", async () => {
+  it("closes the menu when cancelled", async () => {
     render(() => <V2MobileAppMenu onClose={mocks.close} />)
     await fireEvent.click(
       screen.getByRole("button", { name: "Close app menu" })
     )
     expect(mocks.close).toHaveBeenCalledOnce()
-    expect(mocks.closeContactSurface).not.toHaveBeenCalled()
   })
-  it("dismisses the foreground contact page before closing after navigation", async () => {
+  it("closes after navigation", async () => {
     render(() => <V2MobileAppMenu onClose={mocks.close} />)
     await fireEvent.click(
       screen.getByRole("button", { name: "Open destination" })
     )
-    expect(mocks.closeContactSurface).toHaveBeenCalledOnce()
     expect(mocks.close).toHaveBeenCalledOnce()
-    expect(mocks.closeContactSurface.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.close.mock.invocationCallOrder[0]
-    )
   })
 })

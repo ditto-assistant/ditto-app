@@ -24,6 +24,7 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import V2AgentRowMenu from "./V2AgentRowMenu"
 import { buildV2ChatContacts } from "./v2ChatContacts"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
@@ -588,21 +589,32 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         aria-label={`${props.contact().name} threads`}
         data-chat-agent-id={props.contact().agentId}
       >
-        <button
-          type="button"
-          class="v2-studio-agent-toggle"
-          aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
-          aria-expanded={expanded()}
-          aria-controls={listId()}
-          onClick={() => toggleAgent(props.contact().id)}
-        >
-          <V2Icon
-            name="down"
-            size={13}
-            class={expanded() ? "" : "is-collapsed"}
-          />
-          <span>{props.contact().name}</span>
-        </button>
+        <div class="v2-studio-agent-head">
+          <button
+            type="button"
+            class="v2-studio-agent-toggle"
+            aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
+            aria-expanded={expanded()}
+            aria-controls={listId()}
+            onClick={() => toggleAgent(props.contact().id)}
+          >
+            <V2Icon
+              name="down"
+              size={13}
+              class={expanded() ? "" : "is-collapsed"}
+            />
+            <span>{props.contact().name}</span>
+          </button>
+          <Show when={props.contact().agentId}>
+            {(agentId) => (
+              <V2AgentRowMenu
+                agentId={agentId()}
+                agentName={props.contact().name}
+                mainThreadId={props.contact().mainThreadId}
+              />
+            )}
+          </Show>
+        </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
           <Show
             when={

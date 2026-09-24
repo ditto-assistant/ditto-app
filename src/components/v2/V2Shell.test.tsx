@@ -451,16 +451,6 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
-vi.mock("@/components/v2/V2ContactSheet", () => ({
-  default: (props: { contactId: string }) => (
-    <div
-      role="dialog"
-      aria-label="Contact details"
-      data-contact-id={props.contactId}
-    />
-  ),
-}))
-
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
@@ -1868,7 +1858,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it("keeps shared-source details selected across the navigation into its owning chat", async () => {
+  it("returns shared-source chats to the Chats drawer", async () => {
     setIsDesktop(false)
     mocks.agents = [
       ChatAgentSchema.parse({
@@ -1909,14 +1899,13 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open source chat" })
     )
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Shared tools chats" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
     expect(
-      screen.getByRole("region", {
-        name: "connection:mcp_key:shared-key chats",
-      })
-    ).toHaveAttribute("data-details-presentation", "surface")
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeVisible()
+    expect(
+      document.querySelector('[data-main-surface="chat-contact"]')
+    ).toBeNull()
   })
 
   it("keeps mobile shell controls without redundant connector identity", () => {
@@ -1944,7 +1933,7 @@ describe("V2Shell desktop sidebar", () => {
       within(header).getByRole("button", { name: "Open app menu" })
     ).toBeInTheDocument()
     expect(
-      within(header).getByRole("button", { name: "Back to Slack chats" })
+      within(header).getByRole("button", { name: "Back to chats" })
     ).toBeInTheDocument()
     expect(
       within(header).getByRole("heading", { name: "#launch-week" })
@@ -1975,9 +1964,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       screen.getByRole("button", { name: "Show chat details" })
     ).toBeVisible()
-    expect(
-      screen.getByRole("button", { name: "Back to Slack chats" })
-    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Back to chats" })).toBeVisible()
   })
 
   it("opens a plain drawer without decorative canvas or replacing the current chat surface", async () => {
@@ -2055,7 +2042,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
 
-  it("opens a selected mobile contact as the foreground surface, not inside the app menu", async () => {
+  it("opens the Chats drawer without replacing the current chat surface", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "external:whatsapp"
@@ -2076,23 +2063,18 @@ describe("V2Shell desktop sidebar", () => {
     const main = screen.getByRole("main")
     const draft = screen.getByRole("textbox", { name: "Draft" })
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to WhatsApp chats" })
-    )
-    expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
-    const surface = container.querySelector<HTMLElement>(
-      '[data-main-surface="chat-contact"]'
-    )!
-    expect(surface).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
     expect(
-      within(surface).getByRole("region", { name: "app:whatsapp chats" })
-    ).toHaveAttribute("data-details-presentation", "surface")
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeVisible()
+    expect(
+      container.querySelector('[data-main-surface="chat-contact"]')
+    ).toBeNull()
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     expect(main.querySelector("textarea")).toBe(draft)
     expect(draft).toHaveAttribute("data-draft", "keep-me")
-    expect(main.querySelector(".v2-shell-main-layer")).toHaveAttribute(
-      "aria-hidden",
-      "true"
+    expect(main.querySelector(".v2-shell-main-layer")).not.toHaveAttribute(
+      "aria-hidden"
     )
   })
 
