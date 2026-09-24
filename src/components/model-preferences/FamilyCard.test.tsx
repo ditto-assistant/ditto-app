@@ -1,19 +1,10 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { groupIntoFamilies } from "@/lib/model-families"
 import { FamilyCard } from "./FamilyCard"
 
-vi.mock("./ModelQuickPeek", () => ({
-  ModelQuickPeek: (props: { children: JSX.Element }) => <>{props.children}</>,
-}))
 vi.mock("./ModelDetailSheet", () => ({ ModelDetailSheet: () => null }))
 
 function model(
@@ -91,15 +82,19 @@ describe("FamilyCard", () => {
     select.focus()
     expect(select).toHaveFocus()
     fireEvent.click(select)
-    expect(handlers.onSelectDefault).toHaveBeenCalledTimes(1)
-    fireEvent.click(
-      screen.getByRole("button", { name: "View details for GPT-5.6 Luna" })
-    )
+    expect(handlers.onSelectModel).toHaveBeenCalledWith(base.name)
+    expect(handlers.onShowDetails).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(select.closest('[data-slot="popover-trigger"]')).toBeNull()
+    const info = screen.getByRole("button", {
+      name: "View details for GPT-5.6 Luna",
+    })
+    fireEvent.click(info)
     fireEvent.click(
       screen.getByRole("button", { name: "Add GPT-5.6 Luna to favorites" })
     )
-    expect(handlers.onSelectDefault).toHaveBeenCalledTimes(1)
-    expect(handlers.onShowDetails).toHaveBeenCalledWith(base)
+    expect(handlers.onSelectModel).toHaveBeenCalledTimes(1)
+    expect(handlers.onShowDetails).toHaveBeenCalledWith(base, info)
     expect(handlers.onToggleStar).toHaveBeenCalledWith(base)
   })
 
@@ -120,9 +115,7 @@ describe("FamilyCard", () => {
         {...callbacks()}
       />
     ))
-    expect(
-      within(screen.getByText("ZDR").parentElement!).getByText("OpenRouter")
-    ).toBeVisible()
+    expect(screen.queryByText("OpenRouter")).not.toBeInTheDocument()
     expect(screen.getByText("ZDR")).toBeInTheDocument()
     expect(screen.getByText("$1/M in · $60/M out")).toBeInTheDocument()
     expect(screen.getByText("High cost")).toBeInTheDocument()
