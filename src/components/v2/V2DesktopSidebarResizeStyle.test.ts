@@ -59,7 +59,7 @@ describe("V2 desktop sidebar resize contract", () => {
     expect(keyboard).toContain("event.shiftKey")
     // A collapsed rail has no split to drag.
     expect(shellSource).toContain(
-      '<Show when={desktopContextPaneVisible()}>\n              <div\n                class="v2-desktop-sidebar-resizer"'
+      '<Show when={desktopSidebarCanResize()}>\n              <div\n                class="v2-desktop-sidebar-resizer"'
     )
   })
 

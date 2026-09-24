@@ -1,13 +1,6 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
+import { cleanup, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
 import V2StudioSettingsLayout from "./V2StudioSettingsLayout"
 
@@ -44,54 +37,51 @@ describe("Studio Settings keyboard navigation", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("reveals End and Home targets in the section list without moving content", async () => {
-    const [active, setActive] = createSignal<SettingsSurfaceTab>("preferences")
+  it("leaves desktop Settings navigation to the app sidebar", () => {
     render(() => (
       <V2StudioSettingsLayout
         enabled
         space="settings"
-        activeTab={active()}
+        activeTab="preferences"
         items={visibleNavigationSpaceItems("settings", () => true)}
-        onSelect={setActive}
+        onSelect={() => {}}
       >
-        <div data-testid="settings-content-scroll" />
+        <input aria-label="Setting value" />
       </V2StudioSettingsLayout>
     ))
-    const navigation = screen.getByRole("tablist", {
-      name: "Settings sections",
-    })
-    const tabs = screen.getAllByRole("tab")
-    const first = tabs[0]
-    const last = tabs[tabs.length - 1]
-    const content = screen.getByTestId("settings-content-scroll")
-    content.scrollTop = 250
-    Object.defineProperties(navigation, {
-      clientHeight: { configurable: true, value: 200 },
-      clientWidth: { configurable: true, value: 220 },
-    })
-    vi.spyOn(navigation, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(0, 100, 220, 200)
-    )
-    vi.spyOn(first, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(10, 120 - navigation.scrollTop, 200, 42)
-    )
-    vi.spyOn(last, "getBoundingClientRect").mockImplementation(
-      () => new DOMRect(10, 600 - navigation.scrollTop, 200, 42)
-    )
-    const lastFocus = vi.spyOn(last, "focus")
-    const appearance = screen.getByRole("tab", { name: "Appearance" })
-    appearance.focus()
-    await fireEvent.keyDown(appearance, { key: "End" })
-    await waitFor(() => expect(last).toHaveFocus())
-    expect(lastFocus).toHaveBeenCalledWith({ preventScroll: true })
-    expect(navigation.scrollTop).toBe(345)
-    expect(last.getBoundingClientRect().bottom).toBeLessThan(300)
-    expect(content.scrollTop).toBe(250)
 
-    await fireEvent.keyDown(last, { key: "Home" })
-    await waitFor(() => expect(first).toHaveFocus())
-    expect(navigation.scrollTop).toBe(17)
-    expect(first.getBoundingClientRect().top).toBeGreaterThan(100)
-    expect(content.scrollTop).toBe(250)
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Settings section" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      "studio-settings-tab-preferences"
+    )
+    expect(
+      screen.getByRole("textbox", { name: "Setting value" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps desktop configuration navigation local to AI and Connections", () => {
+    const [space, setSpace] = createSignal<"ai" | "connections">("ai")
+    render(() => (
+      <V2StudioSettingsLayout
+        enabled
+        space={space()}
+        activeTab={space() === "ai" ? "agents" : "apps"}
+        items={visibleNavigationSpaceItems(space(), () => true)}
+        onSelect={() => {}}
+      >
+        <div />
+      </V2StudioSettingsLayout>
+    ))
+    expect(
+      screen.getByRole("tablist", { name: "Agents & AI sections" })
+    ).toHaveAttribute("aria-orientation", "horizontal")
+    setSpace("connections")
+    expect(
+      screen.getByRole("tablist", { name: "Connections sections" })
+    ).toHaveAttribute("aria-orientation", "horizontal")
   })
 })

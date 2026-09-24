@@ -10,8 +10,9 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-scroll-harness.ts
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
+import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import {
   navigateMobilePrimary,
   openAgentChatDirectory,
@@ -714,12 +715,33 @@ async function navigateChatSurfaceRoundTrip(
     await menu.waitFor({ state: "detached" })
     return
   }
+  const exitSettings = page.getByRole("button", {
+    name: "Exit settings",
+    exact: true,
+  })
+  if (direction === "return" && (await exitSettings.isVisible())) {
+    await exitSettings.click()
+    return
+  }
   const tab = page
     .getByRole("navigation", { name: "Primary navigation", exact: true })
     .getByRole("link", { name: label, exact: true })
     .filter({ visible: true })
   await tab.waitFor({ state: "visible", timeout: 15_000 })
   await tab.click()
+}
+
+/** Studio app groups start collapsed; select Recents when testing the flat list. */
+async function selectStudioRecents(page: Page, sidebar: Locator) {
+  await sidebar
+    .getByRole("button", { name: "Chat navigation options", exact: true })
+    .click()
+  const recents = page.getByRole("menuitemradio", {
+    name: "Recents",
+    exact: true,
+  })
+  await recents.click()
+  await recents.waitFor({ state: "hidden" })
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -1224,6 +1246,12 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   const openPrimary = async (label: string) => {
     const studioShell = (await page.locator(".v2-studio-shell").count()) > 0
     if (desktop) {
+      const exitSettings = page.getByRole("button", {
+        name: "Exit settings",
+        exact: true,
+      })
+      if (label !== "Settings" && (await exitSettings.isVisible()))
+        await exitSettings.click()
       const navigation =
         label === "Settings"
           ? page.locator(".v2-studio-sidebar-footer")
@@ -2292,6 +2320,269 @@ async function main() {
         },
       },
       {
+        id: "v2-desktop-sidebar-width-follows-chat-history",
+        run: async () => {
+          if (viewport.id !== "desktop")
+            return { skipped: "desktop sidebar surface widths" }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const handle = page.getByRole("separator", { name: "Resize sidebar" })
+          await handle.waitFor({ state: "visible" })
+          const panelBox = await sidebar.boundingBox()
+          const handleBox = await handle.boundingBox()
+          if (!panelBox || !handleBox)
+            throw new Error("sidebar resize bounds missing")
+          const dragX = handleBox.x + handleBox.width / 2
+          const dragY = handleBox.y + handleBox.height / 2
+          await page.mouse.move(dragX, dragY)
+          await page.mouse.down()
+          await page.mouse.move(dragX + 373 - panelBox.width, dragY, {
+            steps: 8,
+          })
+          await page.mouse.up()
+
+          const measure = () =>
+            sidebar.evaluate((element) => {
+              const logo = element
+                .querySelector(".v2-studio-brand")!
+                .getBoundingClientRect()
+              const toggle = element
+                .querySelector(".v2-studio-sidebar-toggle")!
+                .getBoundingClientRect()
+              return {
+                width: element.getBoundingClientRect().width,
+                storedWidth: localStorage.getItem(
+                  "ditto.v2.desktopSidebarWidth"
+                ),
+                logo: { x: logo.x, y: logo.y },
+                toggle: { x: toggle.x, y: toggle.y },
+              }
+            })
+          const waitForWidth = async (width: number) => {
+            await page.waitForFunction((width) => {
+              const sidebar = document.querySelector(".v2-desktop-sidebar")
+              return (
+                !!sidebar &&
+                Math.abs(sidebar.getBoundingClientRect().width - width) <= 1
+              )
+            }, width)
+            const state = await measure()
+            if (state.storedWidth !== "373")
+              throw new Error(
+                `navigation replaced the chat width: ${JSON.stringify(state)}`
+              )
+            return state
+          }
+          const chat = await waitForWidth(373)
+          const appGroups = sidebar.locator(".v2-studio-app-group-toggle")
+          await appGroups.first().waitFor({ state: "visible" })
+          if (
+            (await appGroups.count()) < 2 ||
+            !(await appGroups.evaluateAll((groups) =>
+              groups.every(
+                (group) => group.getAttribute("aria-expanded") === "false"
+              )
+            ))
+          )
+            throw new Error(
+              "Apps must start with at least two collapsed fixture groups"
+            )
+          const waitForArrow = (expanded: boolean) =>
+            page.waitForFunction(
+              (expanded) => {
+                const toggle = document.querySelector(
+                  ".v2-desktop-sidebar .v2-studio-app-group-toggle"
+                )
+                const arrow = toggle?.querySelector('[data-v2-icon="down"]')
+                if (
+                  !arrow ||
+                  toggle?.getAttribute("aria-expanded") !== String(expanded)
+                )
+                  return false
+                const transform = getComputedStyle(arrow).transform
+                const matrix = new DOMMatrixReadOnly(
+                  transform === "none" ? undefined : transform
+                )
+                const expected = expanded ? [1, 0, 0, 1] : [0, -1, 1, 0]
+                return [matrix.a, matrix.b, matrix.c, matrix.d].every(
+                  (value, index) => Math.abs(value - expected[index]) < 0.01
+                )
+              },
+              expanded,
+              { timeout: 5_000 }
+            )
+          await waitForArrow(false)
+          await appGroups.nth(0).click()
+          await waitForArrow(true)
+          await appGroups.nth(0).click()
+          await waitForArrow(false)
+          await appGroups.nth(0).click()
+          await waitForArrow(true)
+          await appGroups.nth(1).click()
+          const appGroupState = await sidebar.evaluateHandle((element) =>
+            [
+              ...element.querySelectorAll<HTMLElement>(
+                ".v2-studio-app-group-toggle"
+              ),
+            ]
+              .slice(0, 2)
+              .map((toggle) => {
+                const content = document.getElementById(
+                  toggle.getAttribute("aria-controls")!
+                )!
+                const row = content.querySelector<HTMLButtonElement>(
+                  "button[data-chat-thread-id]"
+                )!
+                if (!row)
+                  throw new Error("Expanded app group has no fixture chat")
+                return { toggle, content, row }
+              })
+          )
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this draft while the navigation becomes compact"
+          await textarea.fill(draft)
+          await setScrollFraction(page, 0.45)
+          await page.waitForTimeout(150)
+          const before = await readScroll(page)
+          if (!before.anchor || before.wasAtBottom || before.wasAtTop)
+            throw new Error("surface width fixture needs a mid-history reader")
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")!
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes)
+                  if (node === main || node.contains(main)) removals += 1
+            })
+            observer.observe(document.getElementById("root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return { main, removals: () => removals, observer }
+          })
+          const visits: Array<Record<string, unknown>> = []
+          try {
+            for (const destination of ["Settings", "Folders"] as const) {
+              if (destination === "Settings") {
+                await sidebar
+                  .getByRole("button", { name: "Settings", exact: true })
+                  .click()
+                await page
+                  .locator(
+                    '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+                  )
+                  .first()
+                  .waitFor({ state: "visible" })
+                await sidebar
+                  .getByRole("tab", { name: "Appearance", exact: true })
+                  .click()
+                await page
+                  .locator(
+                    '.settings-surface-scroll[data-settings-tab="preferences"]'
+                  )
+                  .waitFor({ state: "visible" })
+                if (await appGroups.filter({ visible: true }).count())
+                  throw new Error("Settings left the Apps chat groups visible")
+              } else {
+                await navigateChatSurfaceRoundTrip(page, "away")
+                await page
+                  .locator('[data-main-surface="files"]')
+                  .waitFor({ state: "visible" })
+              }
+              const compact = await waitForWidth(224)
+              if (await handle.count())
+                throw new Error(
+                  `${destination} retained a nonfunctional resize handle`
+                )
+              await sidebar
+                .getByRole("button", { name: "Collapse sidebar", exact: true })
+                .click()
+              const rail = await waitForWidth(56)
+              await sidebar
+                .getByRole("button", { name: "Expand sidebar", exact: true })
+                .click()
+              const reopened = await waitForWidth(224)
+              for (const state of [compact, rail, reopened]) {
+                if (
+                  Math.abs(state.logo.x - chat.logo.x) > 1 ||
+                  Math.abs(state.logo.y - chat.logo.y) > 1 ||
+                  Math.abs(state.toggle.x - chat.toggle.x) > 1 ||
+                  Math.abs(state.toggle.y - chat.toggle.y) > 1
+                )
+                  throw new Error(
+                    `surface width moved the logo or toggle: ${JSON.stringify({ chat, state })}`
+                  )
+              }
+              await navigateChatSurfaceRoundTrip(page, "return")
+              await page
+                .locator('[data-message-id="sim-long-40"]')
+                .waitFor({ state: "attached" })
+              const restored = await waitForWidth(373)
+              await handle.waitFor({ state: "visible" })
+              await page.waitForTimeout(400)
+              const after = await readScroll(page)
+              if (after.anchor?.messageId !== before.anchor.messageId)
+                throw new Error(
+                  `${destination} return changed the reading anchor`
+                )
+              assertAnchorPreserved(before, after, 3)
+              if ((await textarea.inputValue()) !== draft)
+                throw new Error(`${destination} return lost the draft`)
+              const restoredGroups = await appGroupState.evaluate((groups) =>
+                groups.map(({ toggle, content, row }) => ({
+                  name: toggle.getAttribute("aria-label"),
+                  sameNodes:
+                    toggle.isConnected &&
+                    document.getElementById(content.id) === content &&
+                    content.contains(row),
+                  expanded: toggle.getAttribute("aria-expanded") === "true",
+                  rowVisible:
+                    row.getClientRects().length > 0 && !content.hidden,
+                }))
+              )
+              if (
+                restoredGroups.some(
+                  (group) =>
+                    !group.sameNodes || !group.expanded || !group.rowVisible
+                )
+              )
+                throw new Error(
+                  `${destination} return reset Apps groups: ${JSON.stringify(restoredGroups)}`
+                )
+              visits.push({
+                restoredAppGroups: restoredGroups,
+                destination,
+                compactWidth: compact.width,
+                railWidth: rail.width,
+                restoredWidth: restored.width,
+                anchorOffsetDelta:
+                  after.anchor!.offsetTop - before.anchor.offsetTop,
+              })
+            }
+            const stable = await identity.evaluate((probe) => ({
+              sameMain: document.querySelector("#main-content") === probe.main,
+              removals: probe.removals(),
+            }))
+            if (!stable.sameMain || stable.removals)
+              throw new Error(
+                `surface width navigation detached main-content: ${JSON.stringify(stable)}`
+              )
+            return {
+              chatWidth: chat.width,
+              visits,
+              ...stable,
+              draftPreserved: true,
+            }
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+            await appGroupState.dispose()
+            await page.evaluate(() =>
+              localStorage.removeItem("ditto.v2.desktopSidebarWidth")
+            )
+          }
+        },
+      },
+      {
         id: "v2-desktop-compact-shell-continuous-edge",
         run: async () => {
           if (viewport.id !== "desktop")
@@ -2349,6 +2640,15 @@ async function main() {
             observer.observe(document.body, { childList: true, subtree: true })
             const measure = () => {
               const sidebarBox = sidebar.getBoundingClientRect()
+              const toggle = sidebar.querySelector<HTMLButtonElement>(
+                ".v2-studio-sidebar-toggle"
+              )
+              if (!toggle) throw new Error("sidebar toggle is missing")
+              const toggleBox = toggle.getBoundingClientRect()
+              const logo =
+                sidebar.querySelector<HTMLElement>(".v2-studio-brand")
+              if (!logo) throw new Error("sidebar logo is missing")
+              const logoBox = logo.getBoundingClientRect()
               const headerBox = header.getBoundingClientRect()
               const backing = header.querySelector(".v2-studio-header-card")
               const backingBox = backing?.getBoundingClientRect()
@@ -2366,6 +2666,31 @@ async function main() {
               return {
                 sidebarState: sidebar.getAttribute("data-sidebar-state"),
                 sidebarWidth: sidebarBox.width,
+                toggle: {
+                  x: toggleBox.x,
+                  y: toggleBox.y,
+                  width: toggleBox.width,
+                  height: toggleBox.height,
+                },
+                logo: {
+                  x: logoBox.x,
+                  y: logoBox.y,
+                  width: logoBox.width,
+                  height: logoBox.height,
+                  visible:
+                    logoBox.width > 0 &&
+                    logoBox.height > 0 &&
+                    logoBox.left >= sidebarBox.left &&
+                    logoBox.right <= sidebarBox.right &&
+                    logoBox.top >= sidebarBox.top &&
+                    logoBox.bottom <= sidebarBox.bottom &&
+                    logo.contains(
+                      document.elementFromPoint(
+                        logoBox.x + logoBox.width / 2,
+                        logoBox.y + logoBox.height / 2
+                      )
+                    ),
+                },
                 headerHeight: headerBox.height,
                 joinDelta: headerBox.left - sidebarBox.right,
                 headerTop: headerBox.top,
@@ -2511,6 +2836,35 @@ async function main() {
           const metrics: Record<string, unknown> = {}
           try {
             const original = await probe.evaluate((probe) => probe.measure())
+            const logoDelta = (logo: typeof original.logo) =>
+              Math.max(
+                Math.abs(logo.x - original.logo.x),
+                Math.abs(logo.y - original.logo.y),
+                Math.abs(logo.height - original.logo.height)
+              )
+            const toggleDelta = (toggle: typeof original.toggle) =>
+              Math.max(
+                Math.abs(toggle.x - original.toggle.x),
+                Math.abs(toggle.y - original.toggle.y),
+                Math.abs(toggle.width - original.toggle.width),
+                Math.abs(toggle.height - original.toggle.height)
+              )
+            if (
+              original.toggle.x < 0 ||
+              original.toggle.y < 0 ||
+              original.toggle.width < 44 ||
+              original.toggle.height < 44
+            )
+              throw new Error(
+                `sidebar toggle is clipped or too small: ${JSON.stringify(original.toggle)}`
+              )
+            // Keep the pointer fixed across both actions: opening or closing the
+            // sidebar must leave its reverse action under the same pointer.
+            const toggleAtSamePosition = () =>
+              page.mouse.click(
+                original.toggle.x + original.toggle.width / 2,
+                original.toggle.y + original.toggle.height / 2
+              )
             const edge = original.edge
             const corner = original.outerCorner
             const cornerExtent = corner.radius + 1
@@ -2541,17 +2895,25 @@ async function main() {
               throw new Error(
                 `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
               )
-            await collapse()
+            await toggleAtSamePosition()
             await expand.waitFor({ state: "visible" })
             const collapsed = await probe.evaluate((probe) => probe.measure())
+            if (toggleDelta(collapsed.toggle) > 1)
+              throw new Error(
+                `collapsing moved or resized the sidebar toggle: ${JSON.stringify({ original: original.toggle, collapsed: collapsed.toggle })}`
+              )
             if (Math.abs(collapsed.sidebarWidth - 56) > 1)
               throw new Error(
                 `collapsed desktop rail is ${collapsed.sidebarWidth}px, expected 56px`
               )
             await assertStable("collapsed")
-            await expand.click()
+            await toggleAtSamePosition()
             await resizer.waitFor({ state: "visible" })
             const expanded = await probe.evaluate((probe) => probe.measure())
+            if (toggleDelta(expanded.toggle) > 1)
+              throw new Error(
+                `expanding moved or resized the sidebar toggle: ${JSON.stringify({ original: original.toggle, expanded: expanded.toggle })}`
+              )
             if (Math.abs(expanded.sidebarWidth - original.sidebarWidth) > 1)
               throw new Error("expanding discarded the original sidebar width")
             await assertStable("expanded")
@@ -2629,6 +2991,28 @@ async function main() {
             await assertStable("memory-final-closed")
 
             const samples = await probe.evaluate((probe) => probe.samples)
+            const brokenLogos = [
+              original,
+              collapsed,
+              expanded,
+              ...samples,
+            ].filter(
+              (sample) =>
+                !sample.logo.visible ||
+                logoDelta(sample.logo) > 1 ||
+                sample.logo.y + sample.logo.height > sample.toggle.y + 1
+            )
+            if (brokenLogos.length)
+              throw new Error(
+                `sidebar logo moved, clipped, or lost its position above the toggle: ${JSON.stringify({ original: original.logo, samples: brokenLogos.slice(0, 3).map((sample) => sample.logo) })}`
+              )
+            const movedToggles = samples.filter(
+              (sample) => toggleDelta(sample.toggle) > 1
+            )
+            if (movedToggles.length)
+              throw new Error(
+                `sidebar toggle moved on ${movedToggles.length} painted frames: ${JSON.stringify({ original: original.toggle, samples: movedToggles.slice(0, 3).map((sample) => sample.toggle) })}`
+              )
             const broken = samples.filter(
               (sample) =>
                 Math.abs(sample.joinDelta) > 1 ||
@@ -2678,6 +3062,12 @@ async function main() {
               open,
               paintedFrames: samples.length,
               movingFrames,
+              maximumToggleDelta: Math.max(
+                ...samples.map((sample) => toggleDelta(sample.toggle))
+              ),
+              maximumLogoDelta: Math.max(
+                ...samples.map((sample) => logoDelta(sample.logo))
+              ),
               maximumJoinDelta: Math.max(
                 ...samples.map((sample) => Math.abs(sample.joinDelta))
               ),
@@ -2686,6 +3076,56 @@ async function main() {
           } finally {
             await probe.evaluate((probe) => probe.stop())
             await probe.dispose()
+          }
+          const fullViewport = page.viewportSize()!
+          try {
+            await page.setViewportSize({
+              width: fullViewport.width,
+              height: 450,
+            })
+            await sidebar.locator(".v2-studio-primary-nav").hover()
+            await page.mouse.wheel(0, 300)
+            await page.waitForFunction(() => {
+              const panel = document.querySelector(
+                ".v2-desktop-sidebar .v2-studio-sidebar"
+              )
+              return !!panel && panel.scrollTop > 0
+            })
+            const account = sidebar.locator(".v2-studio-account")
+            await sidebar.locator(".v2-studio-footer-settings").focus()
+            await page.keyboard.press("Tab")
+            const shortViewport = await account.evaluate((element) => {
+              const panel = element.closest(".v2-studio-sidebar")!
+              const bounds = panel.getBoundingClientRect()
+              const footer = element.closest("footer")!.getBoundingClientRect()
+              const account = element.getBoundingClientRect()
+              return {
+                expanded: !panel.classList.contains("is-collapsed"),
+                scrollTop: panel.scrollTop,
+                footerVisible:
+                  footer.top >= bounds.top &&
+                  footer.bottom <= Math.min(bounds.bottom, window.innerHeight),
+                accountFocused: document.activeElement === element,
+                accountReachable: element.contains(
+                  document.elementFromPoint(
+                    account.x + account.width / 2,
+                    account.y + account.height / 2
+                  )
+                ),
+              }
+            })
+            if (
+              !shortViewport.expanded ||
+              !shortViewport.footerVisible ||
+              !shortViewport.accountFocused ||
+              !shortViewport.accountReachable
+            )
+              throw new Error(
+                `short desktop sidebar footer is unreachable: ${JSON.stringify(shortViewport)}`
+              )
+            metrics.shortViewport = shortViewport
+          } finally {
+            await page.setViewportSize(fullViewport)
           }
           return metrics
         },
@@ -2883,39 +3323,52 @@ async function main() {
         },
       },
       {
-        // Chat navigation now opens the all-chats directory on demand. Verify
-        // both directory filters remain reachable from the attached menu.
+        // Studio keeps Apps / Recents in the chat menu; All chats opens Chats home.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
           await page.evaluate(() =>
             window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
-          const options = page.getByRole("button", {
+          const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
+          const options = sidebar.getByRole("button", {
             name: "Chat navigation options",
             exact: true,
           })
-          await options.first().waitFor({ state: "visible", timeout: 15_000 })
-          await options.first().click()
-          const allChats = page.getByRole("menuitem", {
-            name: "All chats",
+          await options.waitFor({ state: "visible", timeout: 15_000 })
+          await options.click()
+          const apps = page.getByRole("menuitemradio", {
+            name: "Apps",
             exact: true,
           })
-          await allChats.waitFor({ state: "visible", timeout: 15_000 })
-          await allChats.click()
-          const contacts = page.getByRole("region", {
-            name: "Dittos and chats",
-            exact: true,
-          })
-          await contacts
-            .getByRole("button", { name: /^Filter chats:/ })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          await selectChatFilter(page, contacts, "Recents")
-          await contacts
-            .getByRole("button", { name: "Filter chats: Recents", exact: true })
+          if ((await apps.getAttribute("aria-checked")) !== "true")
+            throw new Error("Apps is not the default chat menu selection")
+          await page
+            .getByRole("menuitemradio", { name: "Recents", exact: true })
+            .click()
+          await sidebar
+            .getByRole("region", { name: "Recent chats", exact: true })
             .waitFor({ state: "visible" })
-          await selectChatFilter(page, contacts, "Dittos")
-          return { allChatsMenu: true, filterChoices: ["Recents", "Dittos"] }
+          await options.click()
+          await apps.click()
+          await sidebar
+            .locator(".v2-studio-app-group-toggle")
+            .first()
+            .waitFor({ state: "visible" })
+          if (
+            await sidebar
+              .getByRole("region", { name: "Recent chats", exact: true })
+              .count()
+          )
+            throw new Error("Apps did not replace the flat Recents view")
+          await options.click()
+          await page
+            .getByRole("menuitem", { name: "All chats", exact: true })
+            .click()
+          await page
+            .getByRole("region", { name: "Chats home", exact: true })
+            .waitFor({ state: "visible" })
+          return { allChatsMenu: true, filterChoices: ["Recents", "Apps"] }
         },
       },
       {
@@ -5500,6 +5953,10 @@ async function main() {
         run: () => runPersonalSettingsLayout(page, viewport.id),
       },
       {
+        id: "v2-desktop-settings-sidebar-owns-navigation",
+        run: () => runDesktopSettingsSidebar(page, viewport.id),
+      },
+      {
         id: "v2-settings-back-preserves-active-chat",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -5520,11 +5977,7 @@ async function main() {
               .getByRole("button", { name: "Settings", exact: true })
               .click()
             await sidebar
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Exit settings", exact: true })
               .click()
           } else {
             await openMobileAppMenu(page)
@@ -7340,6 +7793,11 @@ async function main() {
                       )
                     return control.getBoundingClientRect()
                   })
+                  const title = header.querySelector<HTMLElement>(
+                    ".v2-studio-header-title"
+                  )
+                  if (!title || title.getBoundingClientRect().width < 32)
+                    throw new Error("320px header hides the chat title")
                   const label = header.querySelector<HTMLElement>(
                     ".v2-workspace-trigger-label"
                   )
@@ -8518,6 +8976,7 @@ async function main() {
           })
           const sidebar = menu.locator(".v2-studio-sidebar-scroll")
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
+          await selectStudioRecents(page, sidebar)
           const recent = sidebar.getByRole("region", {
             name: "Recent chats",
             exact: true,
@@ -9134,6 +9593,14 @@ async function main() {
                 "mobile Studio recent-chat list is not present on desktop",
             }
           }
+          // Start in a different chat so selecting the recent row below
+          // exercises a real thread switch, not a same-ID reselection.
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached" })
           await setScrollFraction(page, 0.35)
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
@@ -9163,6 +9630,7 @@ async function main() {
               .click()
             await menu.waitFor({ state: "detached", timeout: 15_000 })
             await openMobileAppMenu(page)
+            await selectStudioRecents(page, menu)
             const recent = page
               .locator("#v2-mobile-sidebar")
               .getByRole("region", { name: "Recent chats", exact: true })

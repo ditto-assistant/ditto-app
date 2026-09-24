@@ -42,7 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -55,8 +55,11 @@ import {
   isChatSidebarConnectorProvider,
   normalizeChatSidebarProvider,
 } from "@/lib/chatSidebarProviders"
-import { V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
+import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
+import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import "./V2StudioSidebar.css"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
 export default function V2StudioSidebar(props: {
@@ -69,8 +72,8 @@ export default function V2StudioSidebar(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
-  const showChatHistory = () =>
-    ["chat", "new-chat", "temporary", "archived"].includes(mainSurface())
+  const desktopSettingsActive = () => settingsActive() && !props.mobile
+  const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -81,6 +84,7 @@ export default function V2StudioSidebar(props: {
       classList={{
         "is-collapsed": !!props.collapsed,
         "is-mobile": !!props.mobile,
+        "is-settings": desktopSettingsActive(),
       }}
     >
       <header class="v2-studio-brand-row">
@@ -112,6 +116,7 @@ export default function V2StudioSidebar(props: {
       <button
         type="button"
         class="v2-studio-create"
+        hidden={desktopSettingsActive()}
         title={t(msg("New chat"))}
         onClick={() => navigate(() => surfaces.openNewChat())}
       >
@@ -125,6 +130,7 @@ export default function V2StudioSidebar(props: {
       </button>
       <nav
         class="v2-studio-primary-nav"
+        hidden={desktopSettingsActive()}
         aria-label={t(msg("Primary navigation"))}
       >
         <button
@@ -154,8 +160,11 @@ export default function V2StudioSidebar(props: {
       <div
         id={props.mobile ? undefined : "v2-desktop-context-pane"}
         class="v2-studio-sidebar-scroll"
-        inert={props.collapsed}
-        aria-hidden={props.collapsed ? "true" : undefined}
+        hidden={desktopSettingsActive()}
+        inert={props.collapsed || desktopSettingsActive()}
+        aria-hidden={
+          props.collapsed || desktopSettingsActive() ? "true" : undefined
+        }
       >
         <V2PinnedFolders onNavigate={props.onNavigate} />
         <div hidden={!showChatHistory()}>
@@ -183,15 +192,23 @@ export default function V2StudioSidebar(props: {
           </Suspense>
         </div>
       </div>
+      <Show when={desktopSettingsActive()}>
+        <V2StudioSidebarSettings
+          collapsed={props.collapsed}
+          onNavigate={props.onNavigate}
+        />
+      </Show>
       <footer class="v2-studio-sidebar-footer">
         <V2QuickTheme />
         <button
           type="button"
           class="v2-studio-footer-settings"
           aria-label={
-            settingsActive() ? t(msg("Back from settings")) : t(msg("Settings"))
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
-          title={settingsActive() ? t(msg("Back")) : t(msg("Settings"))}
+          title={
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
+          }
           onClick={() =>
             navigate(() =>
               settingsActive()
@@ -203,7 +220,7 @@ export default function V2StudioSidebar(props: {
           <V2Icon name={settingsActive() ? "back" : "sliders"} />
           <span>
             <Show when={settingsActive()} fallback={<T>Settings</T>}>
-              <T>Back</T>
+              <T>Exit settings</T>
             </Show>
           </span>
         </button>
@@ -216,6 +233,28 @@ export default function V2StudioSidebar(props: {
         </Suspense>
       </footer>
     </div>
+  )
+}
+
+/** Mount the Settings query projection only while its desktop navigation is used. */
+function V2StudioSidebarSettings(props: {
+  collapsed?: boolean
+  onNavigate?: () => void
+}) {
+  const items = useStudioSettingsItems(() => "settings")
+  const surfaces = useSurfaceCoordinator()
+  return (
+    <V2StudioSettingsNav
+      class="v2-studio-sidebar-settings-nav"
+      space="settings"
+      activeTab={settingsSurfaceTab()}
+      items={items()}
+      collapsed={props.collapsed}
+      onSelect={(tab) => {
+        surfaces.openSettings(tab)
+        props.onNavigate?.()
+      }}
+    />
   )
 }
 
@@ -770,19 +809,22 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
       <>
-        <Show when={group.provider}>
-          {(provider) => <ConnectorLogo provider={provider()} size={14} />}
+        <Show
+          when={group.provider}
+          fallback={
+            <Show when={group.id === "ditto"}>
+              <V2AppMark size={18} />
+            </Show>
+          }
+        >
+          {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
-        <span>{group.label}</span>
+        <span class="v2-studio-group-title">{group.label}</span>
         <Show when={group.collapsible && !group.pinned}>
           <small>{group.total ?? group.rows.length}</small>
         </Show>
         <Show when={group.collapsible}>
-          <V2Icon
-            name="down"
-            size={12}
-            class={isCollapsed() ? "is-collapsed" : ""}
-          />
+          <V2Icon name="down" size={20} />
         </Show>
       </>
     )
