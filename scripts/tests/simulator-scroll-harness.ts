@@ -10691,6 +10691,27 @@ async function main() {
               const toggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
+              const hint = page
+                .locator(".v2-connector-composer-hint:visible")
+                .first()
+              if (toggle && (await hint.count())) {
+                const hintBox = await hint.boundingBox()
+                if (hintBox && hintBox.x < toggle.x + toggle.width + 8)
+                  throw new Error(
+                    `${provider} read-only status overlaps destination toggle: ${JSON.stringify(hintBox)} / ${JSON.stringify(toggle)}`
+                  )
+              }
+              const threadFrameStyle = await page
+                .locator(".v2-connector-composer-row")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return [
+                    style.borderTopColor,
+                    style.borderTopWidth,
+                    style.borderTopLeftRadius,
+                    style.backgroundColor,
+                  ]
+                })
               await page.getByTestId("composer-mode-ditto").click()
               await page
                 .getByTestId("chat-composer-textarea")
@@ -10702,6 +10723,17 @@ async function main() {
               const privateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
+              const privateFrameStyle = await page
+                .locator(".v2-primary-compose-shell .composer-form-body")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return [
+                    style.borderTopColor,
+                    style.borderTopWidth,
+                    style.borderTopLeftRadius,
+                    style.backgroundColor,
+                  ]
+                })
               if (
                 !before ||
                 !after ||
@@ -10717,6 +10749,17 @@ async function main() {
               )
                 throw new Error(
                   `${provider} moved on private toggle: transcript ${JSON.stringify(before)} -> ${JSON.stringify(after)}, composer ${JSON.stringify(threadComposer)} -> ${JSON.stringify(privateComposer)}, toggle ${JSON.stringify(toggle)} -> ${JSON.stringify(privateToggle)}`
+                )
+              if (
+                viewport.id === "desktop" &&
+                (Math.abs(privateComposer.y - threadComposer.y) > 0.5 ||
+                  Math.abs(privateComposer.height - threadComposer.height) >
+                    0.5 ||
+                  JSON.stringify(privateFrameStyle) !==
+                    JSON.stringify(threadFrameStyle))
+              )
+                throw new Error(
+                  `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
                 )
               await page.getByTestId("composer-mode-thread").click()
             }

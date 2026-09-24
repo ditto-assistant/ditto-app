@@ -78,6 +78,7 @@ import {
 } from "@/components/v2/v2ConnectorScrollMemory"
 import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
 import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
+import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
@@ -3821,7 +3822,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             </>
           }
         >
-          <div class="v2-connector-composer-row">
+          <V2ComposerFrame class="v2-connector-composer-row">
             {/* The same attach control the main composer uses. */}
             <ComposerAttachMenu
               trigger="plus"
@@ -3944,7 +3945,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 <Loader2 size={18} class="animate-spin" aria-hidden="true" />
               </Show>
             </button>
-          </div>
+          </V2ComposerFrame>
         </Show>
       </div>
       <Show when={recoveryOpen()}>

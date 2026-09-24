@@ -58,6 +58,11 @@
   padding-left: 112px;
 }
 
+/* The destination switch sits in this row, including on read-only threads. */
+.v2-product-shell .has-inline-connector .v2-connector-composer-meta {
+  padding-left: calc(2 * var(--v2-composer-control, 48px) + 18px);
+}
+
 @media (min-width: 1024px) {
   /* Match the native composer card's vertical footprint and command rail.
      The private composer otherwise gives the transcript a different viewport
@@ -88,11 +93,23 @@
     padding-inline: 0;
   }
 
-  .v2-product-shell .has-inline-connector .v2-connector-composer-row {
-    border: 1px solid var(--v2-line);
+  .v2-product-shell .has-inline-connector .v2-composer-frame {
+    border: 1px solid var(--v2-line) !important;
     border-radius: 28px;
-    padding: 5px 7px;
-    background: var(--v2-surface);
+    padding: 5px 7px !important;
+    background: var(--v2-surface) !important;
+    box-shadow: none !important;
+  }
+
+  .v2-product-shell .has-inline-connector .v2-composer-frame:focus-within {
+    border-color: var(--v2-line) !important;
+  }
+
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
+    row-gap: 0;
+    margin-bottom: 5px;
   }
 }
 
