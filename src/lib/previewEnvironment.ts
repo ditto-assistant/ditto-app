@@ -35,7 +35,7 @@ export function canonicalPreviewAppURL(
 ): string | null {
   const channel = current.hostname
     .toLowerCase()
-    .match(/^ditto-app-dev--pr([1-9]\d*)-[a-z0-9-]+\.web\.app$/)
+    .match(/^(?:ditto-app-dev|ditto-v2)--pr([1-9]\d*)-[a-z0-9-]+\.web\.app$/)
   const api = pinnedAPIBase?.match(
     /^https:\/\/pr-([1-9]\d*)-api\.heyditto\.ai$/
   )

@@ -14,6 +14,14 @@ describe("unified preview services", () => {
     expect(canonicalPreviewAppURL(raw, "https://pr-2968-api.heyditto.ai")).toBe(
       "https://pr-2968-app.heyditto.ai/login?next=%2Fchats#messages"
     )
+    expect(
+      canonicalPreviewAppURL(
+        new URL(
+          "https://ditto-v2--pr2968-codex-telegram-emoji-og3jbw6c.web.app/login"
+        ),
+        "https://pr-2968-api.heyditto.ai"
+      )
+    ).toBe("https://pr-2968-app.heyditto.ai/login")
   })
   it("does not redirect another PR or an unpinned Firebase channel", () => {
     const raw = new URL(
