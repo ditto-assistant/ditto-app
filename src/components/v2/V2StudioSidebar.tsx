@@ -7,6 +7,7 @@ import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import { createMemo, createSignal, For, Show, Suspense } from "solid-js"
+import { dedupeSessions } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -27,9 +28,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
+import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   isChatSidebarConnectorProvider,
@@ -348,6 +351,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
+            // "All chats" must undo an app-only directory view; otherwise
+            // Main Ditto and the user's agents disappear from the directory.
+            showAllV2Chats()
             surfaces.openChatDirectory()
             props.onNavigate?.()
           }}
@@ -382,9 +388,23 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     id?: string
     collapsible?: boolean
     total?: number
+    scoped?: boolean
   }) => {
     const isCollapsed = () =>
       !!group.collapsible && !!group.id && !expandedApps().has(group.id)
+    const lane = useAppScopedThreads({
+      provider: () =>
+        group.scoped
+          ? (group.provider ?? (group.id === "ditto" ? "ditto" : ""))
+          : "",
+      search: () => "",
+      enabled: () => !!group.scoped && !isCollapsed(),
+    })
+    const visibleRows = createMemo(() =>
+      group.scoped
+        ? dedupeSessions([...group.rows, ...lane.sessions()])
+        : group.rows
+    )
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
@@ -438,7 +458,28 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             </span>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
-            <Key each={group.rows} by="id">
+            <Show
+              when={group.scoped && lane.isPending() && !visibleRows().length}
+            >
+              <p class="v2-studio-sidebar-status" role="status">
+                Loading {group.label} chats…
+              </p>
+            </Show>
+            <Show
+              when={group.scoped && lane.isError() && !visibleRows().length}
+            >
+              <p class="v2-studio-sidebar-status" role="status">
+                Couldn’t load {group.label} chats.
+              </p>
+              <button
+                type="button"
+                class="v2-studio-sidebar-retry"
+                onClick={() => void lane.refetch()}
+              >
+                Try again
+              </button>
+            </Show>
+            <Key each={visibleRows()} by="id">
               {(session) => (
                 <div
                   class="v2-studio-recent-row"
@@ -489,6 +530,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 </div>
               )}
             </Key>
+            <Show when={group.scoped}>
+              <InfiniteListSentinel
+                hasMore={lane.hasNextPage}
+                isFetching={lane.isFetching}
+                isError={lane.isError}
+                fetchNext={() => void lane.fetchNextPage()}
+                label={`older ${group.label} chats`}
+                quiet
+              />
+            </Show>
           </div>
         </section>
       </Show>
@@ -552,6 +603,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               provider={group().provider}
               id={group().id}
               collapsible
+              scoped
               total={group().total}
               options={!pinned().length && group().id === appGroups()[0]?.id}
             />
