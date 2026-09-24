@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { ModelList } from "./ModelList"
 
+const detailsState = vi.hoisted(() => ({
+  readReturnFocus: (): HTMLElement | null | undefined => undefined,
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isPending: false, data: { planTier: 4 } }),
 }))
@@ -39,15 +43,25 @@ vi.mock("@/lib/haptics", () => ({
   VibrationPatterns: { Success: [], Warning: [] },
 }))
 vi.mock("./ModelFamilyRow", () => ({
-  getBestAccessibleFlavor: (family: { flavors: LLMModel[] }) =>
-    family.flavors[0],
   isExpensiveModel: () => false,
-  ModelFamilyRow: () => null,
+  ModelFamilyRow: (props: {
+    family: { flavors: LLMModel[] }
+    onShowDetails: (model: LLMModel, returnFocusTo: HTMLElement) => void
+  }) => (
+    <button
+      type="button"
+      onClick={(event) =>
+        props.onShowDetails(props.family.flavors[0], event.currentTarget)
+      }
+    >
+      Details
+    </button>
+  ),
 }))
 vi.mock("./FamilyCard", () => ({
   FamilyCard: (props: {
     family: { name: string; provider: string; flavors: LLMModel[] }
-    onShowDetails: (model: LLMModel) => void
+    onShowDetails: (model: LLMModel, returnFocusTo: HTMLElement) => void
   }) => (
     <article
       data-testid={`family-${props.family.provider}-${props.family.name}`}
@@ -57,7 +71,9 @@ vi.mock("./FamilyCard", () => ({
       </span>
       <button
         type="button"
-        onClick={() => props.onShowDetails(props.family.flavors[0])}
+        onClick={(event) =>
+          props.onShowDetails(props.family.flavors[0], event.currentTarget)
+        }
       >
         Details
       </button>
@@ -69,13 +85,17 @@ vi.mock("./ModelDetails", () => ({
     model: LLMModel | null
     isOpen: boolean
     onClose: () => void
-  }) => (
-    <Show when={props.isOpen}>
-      <div role="dialog" aria-label="Model details">
-        {props.model?.displayName}:{props.model?.description}
-      </div>
-    </Show>
-  ),
+    returnFocusTo?: HTMLElement | null
+  }) => {
+    detailsState.readReturnFocus = () => props.returnFocusTo
+    return (
+      <Show when={props.isOpen}>
+        <div role="dialog" aria-label="Model details">
+          {props.model?.displayName}:{props.model?.description}
+        </div>
+      </Show>
+    )
+  },
 }))
 
 afterEach(cleanup)
@@ -176,32 +196,38 @@ describe("ModelList identity", () => {
     expect(loadMore).toHaveBeenCalledTimes(3)
   })
 
-  it("retains open details through a cold catalog and adopts fresh metadata", async () => {
-    const initial = model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")
-    const [models, setModels] = createSignal<LLMModel[]>([initial])
-    const [loading, setLoading] = createSignal(false)
-    render(() => (
-      <ModelList
-        {...baseProps}
-        models={models()}
-        isCatalogLoading={loading()}
-      />
-    ))
+  it.each(["grid", "list"] as const)(
+    "retains %s details through a cold catalog with their focus return target",
+    async (viewMode) => {
+      const initial = model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")
+      const [models, setModels] = createSignal<LLMModel[]>([initial])
+      const [loading, setLoading] = createSignal(false)
+      render(() => (
+        <ModelList
+          {...baseProps}
+          viewMode={viewMode}
+          models={models()}
+          isCatalogLoading={loading()}
+        />
+      ))
 
-    await fireEvent.click(screen.getByRole("button", { name: "Details" }))
-    const dialog = screen.getByRole("dialog", { name: "Model details" })
-    expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
+      const trigger = screen.getByRole("button", { name: "Details" })
+      await fireEvent.click(trigger)
+      expect(detailsState.readReturnFocus()).toBe(trigger)
+      const dialog = screen.getByRole("dialog", { name: "Model details" })
+      expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
 
-    setLoading(true)
-    setModels([])
-    expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
-    expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
+      setLoading(true)
+      setModels([])
+      expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
+      expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
 
-    setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
-    setLoading(false)
-    expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
-    expect(dialog).toHaveTextContent("GPT-5.6 Luna refreshed:Fresh")
-  })
+      setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
+      setLoading(false)
+      expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
+      expect(dialog).toHaveTextContent("GPT-5.6 Luna refreshed:Fresh")
+    }
+  )
 
   it("retains a family owner when fresh data removes one flavor", () => {
     const luna = model("gpt-5.6-luna", "GPT-5.6 Luna", "Luna")
