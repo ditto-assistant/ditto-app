@@ -29,6 +29,7 @@ import {
   liquidActivityIslandAlertsEnabled,
   setLiquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
+import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import {
   isNativeAndroidPlatform,
@@ -202,7 +203,13 @@ const NotificationsTabContent: Component = () => {
             )
           )}
           action={
-            <Show when={nativeIOS && liquidActivityIslandAlertsEnabled()}>
+            <Show
+              when={
+                nativeIOS &&
+                activityIslandPresentationMode() === "physical" &&
+                liquidActivityIslandAlertsEnabled()
+              }
+            >
               <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
                 {t(msg("Preview liquid alert"))}
               </Button>
@@ -285,12 +292,16 @@ const NotificationsTabContent: Component = () => {
                 </Show>
               }
             />
+          </Show>
+          <Show
+            when={nativeIOS && activityIslandPresentationMode() === "physical"}
+          >
             <V2SettingsRow
               icon={<Info aria-hidden="true" />}
               title={t(msg("Liquid in-app alerts"))}
               description={t(
                 msg(
-                  "Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
+                  "Grow alerts below the physical Dynamic Island while the app is open."
                 )
               )}
               action={

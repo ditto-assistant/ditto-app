@@ -1,3 +1,5 @@
+import { TranslationProvider } from "solid-translate"
+import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import { render, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import NativeNotificationsController from "./NativeNotificationsController"
@@ -38,6 +40,7 @@ vi.mock("@capacitor-firebase/messaging", () => ({
   Visibility: {},
 }))
 vi.mock("@/lib/platform", () => ({
+  getPlatformString: () => "ios",
   isNativePlatform: () => true,
   isNativeIOSPlatform: () => true,
   isNativeAndroidPlatform: () => false,
@@ -67,13 +70,18 @@ vi.mock("@/lib/dittoLiveActivity", () => ({
 
 beforeEach(() => {
   mocks.listeners.clear()
+  resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
   resetActivityIslandNotificationsForTests()
 })
 
 async function mount() {
-  render(() => <NativeNotificationsController />)
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NativeNotificationsController />
+    </TranslationProvider>
+  ))
   await waitFor(() =>
     expect(mocks.listeners.has("notificationReceived")).toBe(true)
   )

@@ -3,6 +3,7 @@ import {
   enqueueActivityIslandNotification,
   liquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
+import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   isViewedTurnCompletion,
@@ -73,6 +74,7 @@ export function presentForegroundNotification(
   if (
     notification.preferLiquid !== false &&
     isNativeIOSPlatform() &&
+    activityIslandPresentationMode() === "physical" &&
     liquidActivityIslandAlertsEnabled()
   ) {
     enqueueActivityIslandNotification({

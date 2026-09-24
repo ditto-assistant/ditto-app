@@ -11,6 +11,7 @@ import {
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
+import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import { markNotificationRead } from "@/api/notifications"
 import {
   registerLiveActivityToken,
@@ -53,6 +54,10 @@ import {
   setNativeNotificationAppActive,
   suppressForegroundNotification,
 } from "@/lib/foregroundNotifications"
+import {
+  nativeNotificationPermission,
+  refreshNativeNotificationPermission,
+} from "@/lib/nativeNotificationPermission"
 import { resolveNativeNotificationHref } from "@/lib/nativeNotificationNavigation"
 import {
   isNativeAndroidPlatform,
@@ -61,64 +66,18 @@ import {
 } from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export type NativeNotificationPermission =
-  | "unavailable"
-  | "prompt"
-  | "granted"
-  | "denied"
 export type NativeNotificationRegistrationState =
   | "idle"
   | "registering"
   | "registered"
   | "error"
 
-const [nativeNotificationPermission, setNativeNotificationPermission] =
-  createSignal<NativeNotificationPermission>("unavailable")
 const [nativeNotificationRegistrationState, setRegistrationState] =
   createSignal<NativeNotificationRegistrationState>("idle")
 const [dittoLiveActivityCapabilities, setDittoLiveActivityCapabilities] =
   createSignal<DittoLiveActivityCapabilities>(
     UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
   )
-
-function normalizePermission(permission: string): NativeNotificationPermission {
-  if (permission === "granted") return "granted"
-  if (permission === "denied") return "denied"
-  return "prompt"
-}
-
-export async function refreshNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativePlatform()) {
-    setNativeNotificationPermission("unavailable")
-    return "unavailable"
-  }
-
-  try {
-    const permission = normalizePermission(
-      (await FirebaseMessaging.checkPermissions()).receive
-    )
-    setNativeNotificationPermission(permission)
-    return permission
-  } catch (error) {
-    console.warn("[notifications] Unable to check native permission", error)
-    setNativeNotificationPermission("unavailable")
-    return "unavailable"
-  }
-}
-
-export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativePlatform()) return "unavailable"
-  try {
-    const permission = normalizePermission(
-      (await FirebaseMessaging.requestPermissions()).receive
-    )
-    setNativeNotificationPermission(permission)
-    return permission
-  } catch (error) {
-    console.warn("[notifications] Unable to request native permission", error)
-    return refreshNativeNotificationPermission()
-  }
-}
 
 export async function refreshDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   const capabilities = await getDittoLiveActivityCapabilities()
@@ -686,11 +645,17 @@ export default function NativeNotificationsController() {
     void liveActivityListener?.remove()
   })
 
-  return null
+  return <NativeNotificationPermissionPrompt enabled={!!auth.user()?.uid} />
 }
 
 export {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
   nativeNotificationRegistrationState,
+  refreshNativeNotificationPermission,
 }
+
+export {
+  requestNativeNotificationPermission,
+  type NativeNotificationPermission,
+} from "@/lib/nativeNotificationPermission"
