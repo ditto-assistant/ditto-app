@@ -1,0 +1,74 @@
+name: Depot Preview Cleanup
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  # A native stack merge can omit an upper layer's closed-event run. The push
+  # contains every landed commit, whose associated PRs are resolved via GitHub.
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Closed frontend PR to reconcile
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  discover:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      prs: ${{ steps.candidates.outputs.prs }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - id: candidates
+        run: bun scripts/ci/preview-cleanup.ts discover
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+  cleanup:
+    needs: discover
+    if: needs.discover.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      # Firebase Auth domains are one shared read/modify/write list.
+      max-parallel: 1
+      matrix:
+        pr: ${{ fromJSON(needs.discover.outputs.prs) }}
+    # Same Depot lock as preview deployment, including across workflow files.
+    concurrency:
+      group: frontend-preview-${{ matrix.pr }}
+      cancel-in-progress: false
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          # A stack's intermediate base ref may already have been deleted.
+          # Cleanup never checks out PR-controlled code.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun scripts/ci/preview-cleanup.ts cleanup
+        env:
+          PR_NUMBER: ${{ matrix.pr }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_PROJECT_ID: ditto-app-dev
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}

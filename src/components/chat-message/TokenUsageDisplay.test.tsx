@@ -19,17 +19,18 @@ const baseUsage: TokenUsage = {
 }
 
 describe("TokenUsageDisplay", () => {
-  it("shows a compact summary line with total tokens, cost, and steps", () => {
+  it("shows only the cost until the user expands usage details", () => {
     render(() => <TokenUsageDisplay usage={baseUsage} />)
     const trigger = screen.getByRole("button")
-    expect(trigger.textContent).toContain("122.5K tokens")
-    expect(trigger.textContent).toContain("$0.0083")
-    expect(trigger.textContent).toContain("3 steps")
+    expect(trigger.textContent).toBe("$0.0083")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByText("Total tokens")).toBeNull()
   })
 
   it("expands to the exact breakdown including cache and reasoning shares", () => {
     render(() => <TokenUsageDisplay usage={baseUsage} />)
     fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByText("122,500")).toBeTruthy()
     expect(screen.getByText("120,000")).toBeTruthy()
     expect(screen.getByText("2,500")).toBeTruthy()
     expect(screen.getByText("350")).toBeTruthy()
@@ -38,6 +39,12 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByText("Embedding billable characters")).toBeTruthy()
     expect(screen.getByText("anthropic/claude-sonnet-5")).toBeTruthy()
     expect(screen.getByText(/3 model calls, with input re-sent/)).toBeTruthy()
+    const trigger = screen.getByRole("button")
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(trigger.textContent).toBe("$0.0083")
+    expect(screen.queryByText("Total tokens")).toBeNull()
   })
 
   it("labels BYOK messages instead of showing a platform cost", () => {
@@ -56,7 +63,7 @@ describe("TokenUsageDisplay", () => {
       "Billed by your provider"
     )
     fireEvent.click(screen.getByRole("button"))
-    expect(screen.getByText("Billed by your provider")).toBeTruthy()
+    expect(screen.getAllByText("Billed by your provider")).toHaveLength(2)
   })
 
   it("does not fabricate a zero cost when a billed cost is unavailable", () => {
@@ -167,13 +174,15 @@ describe("TokenUsageDisplay", () => {
         }}
       />
     ))
-    expect(screen.getByRole("button").textContent).toContain("2 tries")
+    expect(screen.getByRole("button").textContent).toBe("$0.0083")
+    expect(screen.queryByText("2 tries")).toBeNull()
     fireEvent.click(screen.getByRole("button"))
     expect(
       screen.getByText(
         /Requested openai\/gpt-5.6-luna; completed with openai\/gpt-5.4-mini/
       )
     ).toBeTruthy()
+    expect(screen.getByText("2 tries")).toBeTruthy()
     expect(screen.getByText(/Try 1/)).toBeTruthy()
     expect(screen.getByText(/Try 2 · Final billed attempt/)).toBeTruthy()
     expect(

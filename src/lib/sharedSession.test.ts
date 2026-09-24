@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 
+const authMocks = vi.hoisted(() => ({ currentUser: null as User | null }))
+vi.mock("@/lib/firebase", () => ({ getActiveAuth: () => authMocks }))
+
 const capacitorMocks = vi.hoisted(() => ({ isNativePlatform: false }))
 
 vi.mock("@capacitor/core", () => ({
@@ -15,6 +18,7 @@ vi.mock("@/lib/apiBase", () => ({
 
 import {
   enrollAccount,
+  remintActiveSession,
   mirrorRemove,
   mirrorSignIn,
   mirrorSwitch,
@@ -164,5 +168,27 @@ describe("switch, remove and handoff", () => {
   it("returns null when the account is not on this browser", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: "not found" }, 404))
     expect(await requestHandoff("uid-zzz")).toBeNull()
+  })
+})
+
+describe("remintActiveSession", () => {
+  it("renews the active account with a freshly forced token", async () => {
+    const user = fakeUser(new Date().toISOString())
+    authMocks.currentUser = user
+    fetchMock.mockResolvedValueOnce(jsonResponse(undefined, 204))
+    expect(await remintActiveSession(user)).toBe(true)
+    expect(user.getIdToken).toHaveBeenCalledWith(true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it("does not replace the newly selected account while refreshing", async () => {
+    const user = fakeUser(new Date().toISOString())
+    authMocks.currentUser = user
+    vi.mocked(user.getIdToken).mockImplementationOnce(async () => {
+      authMocks.currentUser = fakeUser(new Date().toISOString())
+      return "old-account-token"
+    })
+    expect(await remintActiveSession(user)).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
