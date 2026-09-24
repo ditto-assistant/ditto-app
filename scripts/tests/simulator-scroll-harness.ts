@@ -7302,43 +7302,8 @@ async function main() {
           const usageFooter = latestPair.locator(
             'button[title="Token usage and billing for this message"]'
           )
-          const details = latestPair.locator(
-            ".chat-response-details .chat-activity-group-trigger"
-          )
-          try {
-            await details
-              .filter({ hasText: /^Details/ })
-              .waitFor({ state: "visible", timeout: 45_000 })
-          } catch (error) {
-            const state = await page.evaluate(() => ({
-              url: location.href,
-              composer: document.querySelector<HTMLTextAreaElement>(
-                '[data-testid="chat-composer-textarea"]'
-              )?.value,
-              pairs: Array.from(document.querySelectorAll(".message-pair"))
-                .slice(-3)
-                .map((pair) => ({
-                  id: pair.getAttribute("data-message-id"),
-                  text: pair.textContent?.slice(-1200),
-                  details: pair.querySelector(".chat-response-details")
-                    ?.outerHTML,
-                })),
-            }))
-            throw new Error(
-              `${String(error)}; response state: ${JSON.stringify(state)}`
-            )
-          }
+          await usageFooter.waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(500)
-          if (await usageFooter.isVisible()) {
-            throw new Error("completed usage should stay inside closed Details")
-          }
-          await details.scrollIntoViewIfNeeded()
-          const beforeDetails = await readScroll(page)
-          await details.click()
-          await usageFooter.waitFor({ state: "visible", timeout: 5_000 })
-          await page.waitForTimeout(200)
-          const afterDetails = await readScroll(page)
-          assertAnchorPreserved(beforeDetails, afterDetails, 3)
 
           const rendered = await latestPair.evaluate((pair, expected) => {
             const messageParts = pair.querySelector<HTMLElement>(
@@ -7351,11 +7316,21 @@ async function main() {
               ).length,
               footerIsLast:
                 children.length > 0 &&
-                !!children
-                  .at(-1)
-                  ?.querySelector(
-                    '.chat-response-details button[title="Token usage and billing for this message"]'
-                  ),
+                !!children.at(-1)?.matches(".chat-token-usage"),
+              answerBeforePricing: (() => {
+                const answer = pair.querySelector(".markdown-content")
+                const pricing = pair.querySelector(".chat-token-usage")
+                return (
+                  !!answer &&
+                  !!pricing &&
+                  !!(
+                    answer.compareDocumentPosition(pricing) &
+                    Node.DOCUMENT_POSITION_FOLLOWING
+                  )
+                )
+              })(),
+              detailsCount: pair.querySelectorAll(".chat-response-details")
+                .length,
               continuousTextBlock: children.some(
                 (child) => child.textContent?.trim() === expected
               ),
@@ -7370,7 +7345,12 @@ async function main() {
           }
           if (!rendered.footerIsLast) {
             throw new Error(
-              `usage did not appear once in final Details: ${JSON.stringify(rendered.parts)}`
+              `pricing did not appear once beneath the answer: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+          if (!rendered.answerBeforePricing || rendered.detailsCount !== 0) {
+            throw new Error(
+              "a plain reply should lead to pricing without empty Details"
             )
           }
           if (!rendered.continuousTextBlock) {
