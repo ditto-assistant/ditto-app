@@ -1,5 +1,5 @@
-import { Component, createEffect, createSignal, For, Show } from "solid-js"
-import { ChevronDown, CircleAlert, ShieldCheck } from "lucide-solid"
+import { Component, Show } from "solid-js"
+import { CircleAlert, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { hasReliableModelStats } from "@/lib/model-metadata"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 
 interface ModelDetailsProps {
@@ -36,93 +35,37 @@ const formatReleaseDate = (timestamp?: number): string => {
   }).format(new Date(millis))
 }
 
-// Meter colors are theme-aware to keep model details readable in both themes.
-const SPEED_COLORS: Record<number, string> = {
-  1: "var(--destructive)",
-  2: "var(--status-warning)",
-  3: "var(--status-positive)",
-  4: "var(--primary)",
-  5: "var(--primary)",
-  6: "var(--primary)",
-  7: "var(--primary)",
-  8: "var(--primary)",
-  9: "var(--primary)",
-  10: "var(--primary)",
-}
-
-// Function to get model stats
-const getModelStats = (model: LLMModel | ImageModel) => {
-  return [
-    {
-      name: msg("Speed"),
-      value: model.speedLevel,
-      color: SPEED_COLORS[model.speedLevel] || "var(--primary)",
-    },
-    {
-      name: msg("Intelligence"),
-      value: model.intelligenceLevel,
-      color: "var(--primary)",
-    },
-    {
-      name: msg("Creativity"),
-      value: model.creativityLevel,
-      color: "var(--muted-foreground)",
-    },
-    {
-      name: msg("Stamina"),
-      value: model.staminaLevel,
-      color: "var(--foreground)",
-    },
-  ]
-}
-
 export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const t = useT()
-  const modelStats = () => (props.model ? getModelStats(props.model) : [])
-  const hasStats = () => props.model && hasReliableModelStats(props.model)
-  const isLLMModel = () =>
+  const llmModel = () =>
     props.model && "costPerMillionInputTokens" in props.model
-
-  // Animation state - starts at 0, animates to actual value when modal opens
-  const [animatedValues, setAnimatedValues] = createSignal<number[]>([
-    0, 0, 0, 0,
-  ])
-
-  // Track previous open state to detect when modal opens
-  let wasOpen = false
-
-  // Use createEffect to reliably trigger animation when modal opens
-  createEffect(() => {
-    const isOpen = props.isOpen
-    const model = props.model
-
-    if (isOpen && model && hasReliableModelStats(model) && !wasOpen) {
-      // Modal just opened - reset and animate
-      setAnimatedValues([0, 0, 0, 0])
-
-      // Stagger animate each stat bar
-      const stats = getModelStats(model)
-      stats.forEach((stat, index) => {
-        setTimeout(
-          () => {
-            setAnimatedValues((prev) => {
-              const newValues = [...prev]
-              newValues[index] = stat.value
-              return newValues
-            })
-          },
-          150 + index * 100
-        ) // 100ms stagger between each bar
-      })
+      ? props.model
+      : undefined
+  const isLLMModel = () => !!llmModel()
+  const inputDescription = () => {
+    const model = llmModel()
+    if (!model) return ""
+    // Older catalog rows expose attachment limits instead of modality metadata.
+    // Video is advertised only when the provider explicitly supplies it.
+    const modalities = model.inputModalities ?? [
+      "text",
+      ...(model.attachableImageCount > 0 ? ["image"] : []),
+      ...((model.attachableFileCount ?? 0) > 0 ? ["file"] : []),
+      ...((model.attachableAudioFiles ?? 0) > 0 ? ["audio"] : []),
+    ]
+    const labels: Record<string, string> = {
+      text: t(msg("Text")),
+      image: t(msg("Images")),
+      video: t(msg("Video")),
+      audio: t(msg("Audio")),
+      file: t(msg("Files")),
     }
-
-    if (!isOpen && wasOpen) {
-      // Modal just closed - reset
-      setAnimatedValues([0, 0, 0, 0])
-    }
-
-    wasOpen = isOpen
-  })
+    return (
+      [...new Set(modalities)]
+        .map((modality) => labels[modality] ?? formatDescription(modality))
+        .join(", ") || t(msg("Not specified"))
+    )
+  }
 
   return (
     <Show when={props.model}>
@@ -138,7 +81,12 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
         >
           <DialogContent
             class="sm:max-w-[600px] max-h-[85vh] overflow-y-auto"
+            onEscapeKeyDown={(event) => {
+              // The dialog owns Escape; the surrounding route stays open.
+              event.stopPropagation()
+            }}
             onCloseAutoFocus={(event) => {
+              if (!props.returnFocusTo) return
               event.preventDefault()
               restoreFocusAfterModalClose(props.returnFocusTo)
             }}
@@ -164,30 +112,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         <T>Input</T>
                       </dt>
                       <dd class="m-0 text-muted-foreground">
-                        <T>Text</T>
-                        <Show
-                          when={(model() as LLMModel).attachableImageCount > 0}
-                        >
-                          {", "}
-                          <T>Images</T>
-                        </Show>
-                        <Show
-                          when={
-                            ((model() as LLMModel).attachableFileCount ?? 0) > 0
-                          }
-                        >
-                          {", "}
-                          <T>Files</T>
-                        </Show>
-                        <Show
-                          when={
-                            ((model() as LLMModel).attachableAudioFiles ?? 0) >
-                            0
-                          }
-                        >
-                          {", "}
-                          <T>Audio</T>
-                        </Show>
+                        {inputDescription()}
                       </dd>
                     </div>
                     <Show when={((model() as LLMModel).contextLength ?? 0) > 0}>
@@ -255,16 +180,6 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         )}
                       </span>
                     </div>
-                    <Show when={(model() as LLMModel).openrouterName}>
-                      <div class="grid grid-cols-[96px_1fr] gap-2 text-muted-foreground">
-                        <span>
-                          <T>OpenRouter ID</T>
-                        </span>
-                        <span class="break-all font-mono text-xs">
-                          {(model() as LLMModel).openrouterName}
-                        </span>
-                      </div>
-                    </Show>
                   </div>
                 </div>
               </Show>
@@ -273,7 +188,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 when={
                   isLLMModel() &&
                   "costPerMillionInputTokens" in model() &&
-                  (model() as LLMModel).costPerMillionInputTokens > 0
+                  (model() as LLMModel).hasCatalogPricing !== false
                 }
               >
                 <div class="border-t border-border pt-5">
@@ -336,118 +251,41 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 </div>
               </Show>
 
-              <details class="group border-t border-border pt-2" open>
-                <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-lg py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  <T>Additional model information</T>
-                  <ChevronDown
-                    class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div class="space-y-6 pt-3 pb-2">
-                  <Show when={hasStats()}>
-                    <h3 class="text-sm font-medium mb-4">
-                      <T>Stats</T>
-                    </h3>
-                    <div class="space-y-4">
-                      <For each={modelStats()}>
-                        {(stat, index) => {
-                          const animatedValue = () => animatedValues()[index()]
-                          const isHighStat = () => stat.value >= 8
-                          // Use animated value if available, fall back to actual value
-                          const displayValue = () => {
-                            const animated = animatedValue()
-                            return animated !== undefined
-                              ? animated
-                              : stat.value
-                          }
-
-                          return (
-                            <div class="space-y-1">
-                              <div class="flex justify-between text-sm">
-                                <span>{t(stat.name)}</span>
-                                <span>
-                                  <T>
-                                    <Var>{stat.value}</Var>/10
-                                  </T>
-                                </span>
-                              </div>
-                              <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
-                                <div
-                                  class="h-full rounded-full transition-all duration-500 ease-out"
-                                  style={{
-                                    width: `${displayValue() * 10}%`,
-                                    background: stat.color,
-                                    "box-shadow": isHighStat()
-                                      ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
-                                      : "none",
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          )
-                        }}
-                      </For>
-                    </div>
-                  </Show>
-
-                  <div class="grid grid-cols-2 gap-4">
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Class</T>
-                      </h4>
-                      <p class="text-sm">{model().characterClass}</p>
-                    </div>
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Personality</T>
-                      </h4>
-                      <p class="text-sm">{model().personality}</p>
-                    </div>
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Special Ability</T>
-                      </h4>
-                      <p class="text-sm">{model().specialAbility}</p>
-                    </div>
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Version</T>
-                      </h4>
-                      <p class="text-sm">{model().version}</p>
-                    </div>
-                    <Show
-                      when={
-                        "releaseTimestamp" in model() &&
-                        formatReleaseDate(
-                          (model() as LLMModel).releaseTimestamp
-                        )
-                      }
-                    >
-                      {(releaseDate) => (
-                        <div>
-                          <h4 class="text-sm font-medium">
-                            <T>Release Date</T>
-                          </h4>
-                          <p class="text-sm">{releaseDate()}</p>
-                        </div>
-                      )}
-                    </Show>
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Strengths</T>
-                      </h4>
-                      <p class="text-sm">{model().strengths}</p>
-                    </div>
-                    <div>
-                      <h4 class="text-sm font-medium">
-                        <T>Weaknesses</T>
-                      </h4>
-                      <p class="text-sm">{model().weaknesses}</p>
-                    </div>
-                  </div>
+              <dl class="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 text-sm">
+                <div class="col-span-2">
+                  <dt class="mb-1 font-medium">
+                    <T>Model ID</T>
+                  </dt>
+                  <dd class="m-0 break-all font-mono text-xs text-muted-foreground">
+                    {model().name}
+                  </dd>
                 </div>
-              </details>
+                <Show
+                  when={
+                    model().openrouterName &&
+                    model().openrouterName !== model().name
+                  }
+                >
+                  <div class="col-span-2">
+                    <dt class="mb-1 font-medium">
+                      <T>OpenRouter ID</T>
+                    </dt>
+                    <dd class="m-0 break-all font-mono text-xs text-muted-foreground">
+                      {model().openrouterName}
+                    </dd>
+                  </div>
+                </Show>
+                <Show when={formatReleaseDate(llmModel()?.releaseTimestamp)}>
+                  {(releaseDate) => (
+                    <div>
+                      <dt class="mb-1 font-medium">
+                        <T>Release Date</T>
+                      </dt>
+                      <dd class="m-0 text-muted-foreground">{releaseDate()}</dd>
+                    </div>
+                  )}
+                </Show>
+              </dl>
             </div>
           </DialogContent>
         </Dialog>

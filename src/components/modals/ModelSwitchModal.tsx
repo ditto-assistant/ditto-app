@@ -679,7 +679,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               )}
             </For>
           </div>
-          <ModelBillingSource provider={activeProviderFilter()} class="mt-3" />
+          <ModelBillingSource
+            provider={activeProviderFilter()}
+            class="mt-3"
+            onConfigureKey={props.onClose}
+          />
           <Show when={activeProviderFilter() === "openrouter"}>
             <FusionModeControl
               class="mt-2"
