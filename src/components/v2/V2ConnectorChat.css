@@ -65,6 +65,14 @@
   line-height: inherit;
 }
 
+.v2-connector-chat-stream .connector-bubble .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
 .v2-connector-author-line {
   display: flex;
   align-items: baseline;
@@ -126,6 +134,16 @@
   .connector-message.is-own
   .v2-connector-reactions {
   justify-content: flex-start;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  :is(
+    .v2-connector-attachment,
+    .v2-connector-attachment-image,
+    .v2-connector-attachment-chip
+  ) {
+  margin-left: 0;
 }
 
 .v2-connector-chat[data-conversation-layout="channel"]

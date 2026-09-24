@@ -7643,6 +7643,13 @@ async function main() {
               state: "visible",
               timeout: 45_000,
             })
+            if (fixture.provider === "telegram")
+              await stream
+                .locator(".is-own .v2-connector-attachment-image")
+                .waitFor({
+                  state: "visible",
+                  timeout: 15_000,
+                })
             await page.waitForTimeout(250)
             const layout = await surface.evaluate((element, providerName) => {
               const rail = element.querySelector<HTMLElement>(
@@ -7662,9 +7669,66 @@ async function main() {
                   .querySelector(".connector-bubble-column")!
                   .getBoundingClientRect().left,
               }))
-              const bodySizes = [
+              const bodies = [
                 ...rail.querySelectorAll(".connector-bubble .markdown-content"),
-              ].map((body) => parseFloat(getComputedStyle(body).fontSize))
+              ]
+              const bodySizes = bodies.map((body) =>
+                parseFloat(getComputedStyle(body).fontSize)
+              )
+              const blockEdges = bodies.flatMap((body) => {
+                const first = body.firstElementChild
+                const last = body.lastElementChild
+                if (!first || !last) return []
+                return [
+                  {
+                    firstMargin: parseFloat(
+                      getComputedStyle(first).marginBlockStart
+                    ),
+                    lastMargin: parseFloat(
+                      getComputedStyle(last).marginBlockEnd
+                    ),
+                  },
+                ]
+              })
+              if (
+                !blockEdges.length ||
+                blockEdges.some(
+                  ({ firstMargin, lastMargin }) =>
+                    firstMargin !== 0 || lastMargin !== 0
+                )
+              )
+                throw new Error(
+                  `Markdown adds leading/trailing space to channel rows: ${JSON.stringify(blockEdges)}`
+                )
+              const attachments = [
+                ...rail.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment, .v2-connector-attachment-image, .v2-connector-attachment-video, .v2-connector-attachment-audio, .v2-connector-attachment-chip"
+                ),
+              ].map((attachment) => {
+                const column = attachment.closest(".connector-bubble-column")!
+                const row = attachment.closest(".connector-message")!
+                const box = attachment.getBoundingClientRect()
+                const leftDelta = box.left - column.getBoundingClientRect().left
+                if (box.width <= 0 || Math.abs(leftDelta) > 1)
+                  throw new Error(
+                    `${row.getAttribute("data-message-id")}: ${attachment.className} is not aligned with its channel column (${leftDelta}px)`
+                  )
+                return {
+                  own: row.classList.contains("is-own"),
+                  image: attachment.matches(".v2-connector-attachment-image"),
+                  leftDelta,
+                }
+              })
+              if (
+                !attachments.length ||
+                (providerName === "Telegram" &&
+                  !attachments.some(
+                    (attachment) => attachment.own && attachment.image
+                  ))
+              )
+                throw new Error(
+                  `${providerName}: attachment alignment fixture is missing`
+                )
               const labels = [
                 ["composer-mode-thread", `Reply in ${providerName}`],
                 ["composer-mode-ditto", "Ask Ditto privately"],
@@ -7752,6 +7816,8 @@ async function main() {
                 own,
                 incoming,
                 bodyMin: Math.min(...bodySizes),
+                blockEdges,
+                attachments,
                 railWidth: railBox.width,
                 labels,
               }

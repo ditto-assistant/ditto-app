@@ -1731,7 +1731,16 @@ export const simulatorConnectorThreadMessages = new Map<
         "Jordan Avery",
         "launch page is live — shipping the announcement now",
         daysAgoAt(0, 11, 2),
-        true
+        true,
+        // An own image catches channel layouts accidentally retaining the
+        // direct-message attachment alignment, without changing row IDs.
+        [
+          {
+            type: "image",
+            name: "launch-preview.png",
+            url: simulatorAttachmentImageURL,
+          },
+        ]
       ),
       // Attachment-only (text "") image with a url: the inline-image branch,
       // and the no-empty-bubble rule.
