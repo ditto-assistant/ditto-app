@@ -37,6 +37,7 @@ import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -241,14 +242,56 @@ const MemoryMapView: Component = () => {
   // under the original owner's kg_id, so the alias would resolve to the caller's
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
-  const [data] = createResource<KGGraph, string>(activeKgID, (kg) =>
-    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-      (res) => {
-        if (res.err) throw res.err
-        return res.ok ?? { nodes: [], edges: [] }
-      }
-    )
+  const memoryCount = useMemoryCount()
+  const [data, { refetch }] = createResource<KGGraph, string>(
+    activeKgID,
+    (kg) =>
+      getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
+        (res) => {
+          if (res.err) throw res.err
+          return res.ok ?? { nodes: [], edges: [] }
+        }
+      )
   )
+  // Reading an errored resource throws into the nearest error boundary. Keep
+  // ordinary load and retry failures inside this view's own error state.
+  const graphData = (): KGGraph | undefined => {
+    if (
+      data.state === "unresolved" ||
+      data.state === "pending" ||
+      data.state === "errored"
+    ) {
+      return undefined
+    }
+    // `data()` registers an in-flight refresh with Solid Suspense even when it
+    // already has a value, which can unmount the Memories surface every poll.
+    return data.latest
+  }
+  // Subject generation finishes in a background job, without changing the
+  // active KG or sending an event to this mounted view. Recheck an empty atlas
+  // while saved memories exist so its first subjects appear without navigation.
+  createEffect(() => {
+    if (
+      memoryCount.loading ||
+      memoryCount.count === 0 ||
+      data.loading ||
+      data.error ||
+      (graphData()?.nodes.length ?? 0) > 0
+    ) {
+      return
+    }
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible" && !data.loading) {
+        void refetch()
+      }
+    }
+    const interval = window.setInterval(refreshIfVisible, 30_000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+    onCleanup(() => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    })
+  })
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
@@ -309,7 +352,7 @@ const MemoryMapView: Component = () => {
 
   // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload || payload.nodes.length === 0) return null
     const graph = new Graph({ type: "undirected", multi: true })
     const count = payload.nodes.length
@@ -947,7 +990,7 @@ const MemoryMapView: Component = () => {
     })
 
     sigma.on("clickNode", ({ node }) => {
-      const subject = data()?.nodes.find((n) => n.id === node)
+      const subject = graphData()?.nodes.find((n) => n.id === node)
       if (subject) setSelected(subject)
     })
     sigma.on("enterNode", ({ node }) => {
@@ -1197,7 +1240,7 @@ const MemoryMapView: Component = () => {
   }
 
   const filteredNodes = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return [] as GraphNode[]
     const q = query().trim().toLowerCase()
     return payload.nodes
@@ -1206,14 +1249,14 @@ const MemoryMapView: Component = () => {
   })
 
   const renderedEdgeCount = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return 0
     return payload.edges.filter((e) => !isWeakSemanticEdge(e)).length
   })
 
   // Subjects present in the graph but still ingesting (edges not built yet).
   const pendingNodeCount = createMemo(
-    () => data()?.nodes.filter((n) => n.pending).length ?? 0
+    () => graphData()?.nodes.filter((n) => n.pending).length ?? 0
   )
 
   // Live search → refresh reducers.
@@ -1271,7 +1314,7 @@ const MemoryMapView: Component = () => {
   const selectedNeighbors = createMemo<NeighborLink[]>(() => {
     const model = graphModel()
     const sel = selected()
-    const payload = data()
+    const payload = graphData()
     if (!model || !sel || !payload || !model.graph.hasNode(sel.id)) return []
     const g = model.graph
     const byId = new Map(payload.nodes.map((n) => [n.id, n]))
@@ -1374,11 +1417,11 @@ const MemoryMapView: Component = () => {
           </Show>
         </div>
         <div class="flex-1" />
-        <Show when={(data()?.nodes.length ?? 0) > 0}>
+        <Show when={(graphData()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
               <T>
-                <Var>{data()!.nodes.length}</Var> subjects ·{" "}
+                <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
                 <Var>{renderedEdgeCount()}</Var> links
               </T>
             </span>
@@ -1406,33 +1449,58 @@ const MemoryMapView: Component = () => {
 
       <div class="relative min-h-0 flex-1">
         <Switch>
-          <Match when={data.loading}>
+          <Match when={data.state === "pending"}>
             <div class="flex h-full items-center justify-center text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
             </div>
           </Match>
 
           <Match when={data.error}>
-            <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+            <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
               <T>Couldn't load your memory atlas.</T>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                class="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+              >
+                <T>Try again</T>
+              </button>
             </div>
           </Match>
 
-          <Match when={(data()?.nodes.length ?? 0) === 0}>
+          <Match
+            when={memoryCount.loading && (graphData()?.nodes.length ?? 0) === 0}
+          >
+            <div class="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 class="h-5 w-5 animate-spin" />
+            </div>
+          </Match>
+
+          <Match when={(graphData()?.nodes.length ?? 0) === 0}>
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
-                <T>
-                  Your memory atlas is empty for now. As you chat with Ditto or
-                  import memories, subjects and their connections will appear
-                  here.
-                </T>
+                <Show
+                  when={memoryCount.count > 0}
+                  fallback={
+                    <T>
+                      Your memory atlas is empty for now. As you chat with Ditto
+                      or import memories, subjects and their connections will
+                      appear here.
+                    </T>
+                  }
+                >
+                  <T>
+                    Your memories are saved. Their topics will appear here when
+                    they are ready. This view checks for updates automatically.
+                  </T>
+                </Show>
               </p>
             </div>
           </Match>
 
           {/* Graph view */}
-          <Match when={(data()?.nodes.length ?? 0) > 0}>
+          <Match when={(graphData()?.nodes.length ?? 0) > 0}>
             <div class="flex h-full">
               <div class="relative h-full min-w-0 flex-1">
                 {/* Cluster blob-net overlay. Sits behind the Sigma canvas (both
@@ -1575,8 +1643,8 @@ const MemoryMapView: Component = () => {
                   >
                     <T>
                       Showing top <Var>{visibleNodes().toLocaleString()}</Var>{" "}
-                      of <Var>{data()!.nodes.length.toLocaleString()}</Var> ·
-                      zoom in for more
+                      of <Var>{graphData()!.nodes.length.toLocaleString()}</Var>{" "}
+                      · zoom in for more
                     </T>
                   </div>
                 </Show>
