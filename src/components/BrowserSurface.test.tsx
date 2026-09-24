@@ -8,13 +8,18 @@ import {
 import { ErrorBoundary } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
-import { createBrowserSession, listBrowserTabs } from "@/api/browserSessions"
+import {
+  createBrowserSession,
+  listBrowserTabs,
+  transferBrowserClipboard,
+} from "@/api/browserSessions"
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
   browserViewURL: (path: string) => path,
+  transferBrowserClipboard: vi.fn(),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
 
@@ -28,6 +33,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   vi.mocked(listBrowserTabs).mockResolvedValue([])
+  vi.mocked(transferBrowserClipboard).mockReset()
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -89,6 +95,35 @@ describe("BrowserSurface connection failures", () => {
 })
 
 describe("BrowserSurface chrome", () => {
+  it("forwards a user-requested local paste without rendering its contents", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "https://example.com/login", title: "Login" },
+    })
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue("private-password") },
+    })
+    vi.mocked(transferBrowserClipboard).mockResolvedValue({ text: "" })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+
+    await waitFor(() =>
+      expect(transferBrowserClipboard).toHaveBeenCalledWith(
+        "paste",
+        "private-password"
+      )
+    )
+    expect(document.body.textContent).not.toContain("private-password")
+  })
+
   it("carries no chrome beyond the window controls", async () => {
     vi.mocked(createBrowserSession).mockResolvedValueOnce({
       id: "qa",
