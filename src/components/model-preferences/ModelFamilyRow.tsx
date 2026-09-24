@@ -1,4 +1,4 @@
-import { Check, Info, Loader2, Lock, Star } from "lucide-solid"
+import { Bot, Check, Columns2, Info, Loader2, Lock, Star } from "lucide-solid"
 import { Component, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { msg, T, useT } from "@/i18n"
@@ -19,10 +19,6 @@ import {
 } from "@/lib/model-families"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { getPlatformInfo } from "@/lib/platform"
-import {
-  ProviderCatalogID,
-  providerCatalogLabel,
-} from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -37,6 +33,7 @@ export interface ModelFamilyRowProps {
   keyboardHighlighted?: boolean
   currentModelName: string | undefined
   recommendedModelName: string | undefined
+  recommendationLabel?: string
   userTier: number
   isModelAccessible: (model: LLMModel) => boolean
   isPending: boolean
@@ -49,9 +46,12 @@ export interface ModelFamilyRowProps {
   onToggleStar: (model: LLMModel) => void
   onReasoningChange: (effort: string) => void
   onSelectPill: (name: string) => void
-  onSelectDefault: () => void
+  onSelectDefault?: () => void
   onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
-  onShowDetails?: (model: LLMModel) => void
+  onShowDetails?: (model: LLMModel, returnFocusTo: HTMLElement) => void
+  onToggleCompare?: (model: LLMModel) => void
+  isCompared?: (model: LLMModel) => boolean
+  comparisonFull?: boolean
   /** Gallery callers retain their existing default-flavor policy. */
   displayModelOverride?: LLMModel
   showReasoningControls?: boolean
@@ -177,7 +177,38 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       isLongPress = false
       return
     }
-    props.onSelectDefault()
+    props.onSelectPill(displayModel().name)
+  }
+
+  const handleVariantKeyDown = (
+    event: KeyboardEvent & {
+      currentTarget: HTMLDivElement
+    }
+  ) => {
+    if (props.fusionEnabled) return
+    const direction = ["ArrowRight", "ArrowDown"].includes(event.key)
+      ? 1
+      : ["ArrowLeft", "ArrowUp"].includes(event.key)
+        ? -1
+        : 0
+    if (!direction && event.key !== "Home" && event.key !== "End") return
+    const radios = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        'button[role="radio"]'
+      )
+    )
+    const index = radios.indexOf(event.target as HTMLButtonElement)
+    if (index < 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? radios.length - 1
+          : (index + direction + radios.length) % radios.length
+    radios[nextIndex].focus({ preventScroll: true })
+    radios[nextIndex].click()
   }
 
   onCleanup(clearLongPress)
@@ -224,7 +255,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               props.family.flavors[0].displayName,
               provider(),
               "text-foreground"
-            )}
+            ) ?? <Bot class="h-5 w-5" />}
           </div>
 
           <div class="min-w-0 flex-1">
@@ -232,7 +263,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               <span class="model-family-name">{props.family.name}</span>
               <Show when={isRecommendedFamily()}>
                 <span class="model-family-recommendation">
-                  <T>Recommended</T>
+                  {props.recommendationLabel || <T>Recommended</T>}
                 </span>
               </Show>
               <Show when={isExpensiveModel(displayModel())}>
@@ -244,21 +275,38 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             <Show when={props.presentation === "card"}>
               <div class="model-family-subtitle">
                 <span>{displayModel().provider}</span>
-                <Show when={activeFlavor()}>
-                  {(flavor) => (
-                    <span>
-                      {modelFamilyFlavorLabel(props.family, flavor())}
-                    </span>
-                  )}
+                <Show when={hasFlavors()}>
+                  <span>
+                    {modelFamilyFlavorLabel(props.family, displayModel())}
+                  </span>
                 </Show>
               </div>
             </Show>
             <div class="model-family-metadata">
+              <Show when={hasFlavors() && props.presentation !== "card"}>
+                <span>
+                  {modelFamilyFlavorLabel(props.family, displayModel())}
+                </span>
+              </Show>
               <For each={modelBadges(displayModel())}>
                 {(badge) => <span>{t(badge)}</span>}
               </For>
+              <Show when={(displayModel().contextLength ?? 0) > 0}>
+                <span>
+                  {t(msg("{{count}} context"), {
+                    count: new Intl.NumberFormat(undefined, {
+                      notation: "compact",
+                      maximumFractionDigits: 1,
+                    }).format(displayModel().contextLength!),
+                  })}
+                </span>
+              </Show>
               <Show when={modelCostLabel(displayModel(), t)}>
-                {(costLabel) => <span class="tabular-nums">{costLabel()}</span>}
+                {(costLabel) => (
+                  <span class="model-family-cost tabular-nums">
+                    {costLabel()}
+                  </span>
+                )}
               </Show>
             </div>
 
@@ -314,10 +362,32 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             })}
             onClick={(event) => {
               event.stopPropagation()
-              props.onShowDetails?.(displayModel())
+              props.onShowDetails?.(displayModel(), event.currentTarget)
             }}
           >
             <Info class="h-4 w-4" />
+          </button>
+        </Show>
+        <Show when={props.onToggleCompare}>
+          <button
+            type="button"
+            class="model-family-secondary-action model-family-compare"
+            aria-label={t(msg("Compare {{name}}"), {
+              name: displayModel().displayName,
+            })}
+            aria-pressed={props.isCompared?.(displayModel()) ?? false}
+            disabled={
+              props.comparisonFull && !props.isCompared?.(displayModel())
+            }
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onToggleCompare?.(displayModel())
+            }}
+          >
+            <Columns2 class="h-4 w-4" aria-hidden="true" />
+            <span>
+              <T>Compare</T>
+            </span>
           </button>
         </Show>
         <button
@@ -360,6 +430,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             aria-label={t(msg("{{name}} primary variants"), {
               name: props.family.name,
             })}
+            onKeyDown={handleVariantKeyDown}
           >
             <For each={visibleFlavors()}>
               {(flavor) => {
@@ -394,6 +465,13 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                     type="button"
                     role={props.fusionEnabled ? "checkbox" : "radio"}
                     aria-checked={isSelected()}
+                    tabIndex={
+                      props.fusionEnabled ||
+                      (selectedBaseFlavor()?.name ||
+                        visibleFlavors()[0]?.name) === flavor.name
+                        ? 0
+                        : -1
+                    }
                     aria-label={`${props.family.name} ${modelFamilyFlavorLabel(
                       props.family,
                       targetFlavor()
@@ -504,16 +582,34 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               </TooltipContent>
             </Tooltip>
           </span>
-          <div class="flex flex-wrap gap-1.5">
+          <div
+            class="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label={t(msg("Reasoning effort"))}
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onReasoningChange("")
+              }}
+              class={cn(
+                "model-family-option font-medium text-xs",
+                !props.reasoningEffort
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
+              )}
+              aria-pressed={!props.reasoningEffort}
+            >
+              <T>Auto</T>
+            </button>
             <For each={reasoningLevels()}>
               {(level) => (
                 <button
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation()
-                    props.onReasoningChange(
-                      props.reasoningEffort === level.value ? "" : level.value
-                    )
+                    props.onReasoningChange(level.value)
                   }}
                   class={cn(
                     "model-family-option font-medium text-xs",
@@ -534,15 +630,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   )
 }
 
-function catalogSourceForModel(model: LLMModel): ProviderCatalogID {
-  return model.catalogProvider || "openrouter"
-}
-
 function modelBadges(model: LLMModel) {
-  const badges = [providerCatalogLabel(catalogSourceForModel(model))]
-  if (model.catalogProvider && model.catalogProvider !== "openrouter") {
-    badges.push(msg("Direct"))
-  }
+  const badges: string[] = []
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
   } else if (
@@ -552,6 +641,15 @@ function modelBadges(model: LLMModel) {
     badges.push("ZDR")
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
+  if (model.supportsTools) badges.push(msg("Tools"))
+  if (
+    model.attachableImageCount > 0 ||
+    model.inputModalities?.includes("image")
+  )
+    badges.push(msg("Images"))
+  if (model.inputModalities?.includes("video")) badges.push(msg("Video"))
+  if ((model.attachableAudioFiles ?? 0) > 0) badges.push(msg("Audio"))
+  if ((model.attachableFileCount ?? 0) > 0) badges.push(msg("Files"))
   return badges
 }
 

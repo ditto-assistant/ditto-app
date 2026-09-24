@@ -2,7 +2,6 @@ import { Component, createSignal } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelFamilyRow } from "@/components/model-preferences/ModelFamilyRow"
-import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { msg, useT } from "@/i18n"
 import { getBestFlavor, ModelFamily } from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
@@ -14,9 +13,11 @@ interface FamilyCardProps {
   isPending: boolean
   pendingModel: string | undefined
   onSelectModel: (name: string) => void
-  onSelectDefault: () => void
   onInaccessibleSelect: () => void
-  onShowDetails: (model: LLMModel) => void
+  onShowDetails: (model: LLMModel, returnFocusTo?: HTMLElement | null) => void
+  onToggleCompare?: (model: LLMModel) => void
+  isCompared?: (model: LLMModel) => boolean
+  comparisonFull?: boolean
   isStarred?: (model: LLMModel) => boolean
   onToggleStar?: (model: LLMModel) => void
 }
@@ -38,10 +39,6 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
     activeFlavor() || getBestFlavor(props.family, props.userTier)
   const isFlavorAccessible = (flavor: LLMModel) =>
     isOpenRouterRoutedModel(flavor) || flavor.minimumTier <= props.userTier
-  const selectDefault = () => {
-    if (props.family.flavors.some(isFlavorAccessible)) props.onSelectDefault()
-    else props.onInaccessibleSelect()
-  }
   const selectFlavor = (name: string) => {
     const flavor = props.family.flavors.find(
       (candidate) => candidate.name === name
@@ -53,45 +50,44 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
   return (
     <>
-      <ModelQuickPeek
-        model={displayModel()}
-        onViewDetails={() => props.onShowDetails(displayModel())}
-      >
-        <div class="model-card">
-          <ModelFamilyRow
-            family={props.family}
-            presentation="card"
-            currentModelName={props.currentModelName}
-            recommendedModelName={undefined}
-            displayModelOverride={displayModel()}
-            userTier={props.userTier}
-            isModelAccessible={isFlavorAccessible}
-            isPending={props.isPending}
-            pendingModel={props.pendingModel}
-            justSelected={null}
-            fusionEnabled={false}
-            isInFusion={() => false}
-            reasoningEffort=""
-            showReasoningControls={false}
-            inaccessibleHint={t(msg("API key"))}
-            isStarred={(model) => props.isStarred?.(model) ?? false}
-            onToggleStar={(model) => props.onToggleStar?.(model)}
-            onReasoningChange={() => undefined}
-            onSelectDefault={selectDefault}
-            onSelectPill={selectFlavor}
-            onShowDetails={props.onShowDetails}
-            onLongPress={(_model, target) => {
-              setReturnFocusTo(target)
-              setIsSheetOpen(true)
-            }}
-          />
-        </div>
-      </ModelQuickPeek>
+      <div class="model-card">
+        <ModelFamilyRow
+          family={props.family}
+          presentation="card"
+          currentModelName={props.currentModelName}
+          recommendedModelName={undefined}
+          displayModelOverride={displayModel()}
+          userTier={props.userTier}
+          isModelAccessible={isFlavorAccessible}
+          isPending={props.isPending}
+          pendingModel={props.pendingModel}
+          justSelected={null}
+          fusionEnabled={false}
+          isInFusion={() => false}
+          reasoningEffort=""
+          showReasoningControls={false}
+          inaccessibleHint={t(msg("API key"))}
+          isStarred={(model) => props.isStarred?.(model) ?? false}
+          onToggleStar={(model) => props.onToggleStar?.(model)}
+          onToggleCompare={props.onToggleCompare}
+          isCompared={props.isCompared}
+          comparisonFull={props.comparisonFull}
+          onReasoningChange={() => undefined}
+          onSelectPill={selectFlavor}
+          onShowDetails={props.onShowDetails}
+          onLongPress={(_model, target) => {
+            setReturnFocusTo(target)
+            setIsSheetOpen(true)
+          }}
+        />
+      </div>
       <ModelDetailSheet
         model={displayModel()}
         isOpen={isSheetOpen()}
         onClose={() => setIsSheetOpen(false)}
-        onViewDetails={() => props.onShowDetails(displayModel())}
+        onViewDetails={() =>
+          props.onShowDetails(displayModel(), returnFocusTo())
+        }
         returnFocusTo={returnFocusTo()}
       />
     </>

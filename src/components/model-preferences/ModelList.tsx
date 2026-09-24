@@ -24,11 +24,7 @@ import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
-import {
-  getBestAccessibleFlavor,
-  isExpensiveModel,
-  ModelFamilyRow,
-} from "./ModelFamilyRow"
+import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
@@ -46,6 +42,9 @@ interface ModelListProps {
   isInFusion: (model: LLMModel) => boolean
   onToggleFusionModel: (model: LLMModel) => boolean
   onResetFilters?: () => void
+  onToggleCompare?: (model: LLMModel) => void
+  isCompared?: (model: LLMModel) => boolean
+  comparisonFull?: boolean
 }
 
 // Solid's <For> keys object rows by reference. Catalog responses allocate fresh
@@ -68,6 +67,8 @@ export const ModelList = (props: ModelListProps) => {
     string | null
   >(null)
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
+  const [detailReturnFocusTo, setDetailReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
 
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
 
@@ -337,6 +338,17 @@ export const ModelList = (props: ModelListProps) => {
                         family={family}
                         currentModelName={modelPrefs.preferences?.mainModel}
                         recommendedModelName={recommendedModelName()}
+                        recommendationLabel={
+                          modelCuration.isPending
+                            ? undefined
+                            : modelCuration.data?.dittoPicks.find((pick) =>
+                                family.flavors.some(
+                                  (model) =>
+                                    (model.openrouterName || model.name) ===
+                                    pick.modelId
+                                )
+                              )?.label
+                        }
                         userTier={accessTier()}
                         isModelAccessible={isLLMModelAccessible}
                         isPending={modelPrefs.isPending}
@@ -349,6 +361,9 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
+                        onToggleCompare={props.onToggleCompare}
+                        isCompared={props.isCompared}
+                        comparisonFull={props.comparisonFull}
                         onReasoningChange={(effort) =>
                           modelPrefs.updatePreferences({
                             reasoningEffort: effort as any,
@@ -367,30 +382,18 @@ export const ModelList = (props: ModelListProps) => {
                             toggleFusionModel(model)
                             return
                           }
+                          if (model.name === modelPrefs.preferences?.mainModel)
+                            return
                           requestLLMModelSelection(model)
                         }}
-                        onSelectDefault={() => {
-                          const best = getBestAccessibleFlavor(
-                            family,
-                            accessTier(),
-                            isLLMModelAccessible
-                          )
-                          if (!isLLMModelAccessible(best)) {
-                            redirectToAPIKeysTab()
-                            return
-                          }
-                          if (props.fusionEnabled) {
-                            toggleFusionModel(best)
-                            return
-                          }
-                          requestLLMModelSelection(best)
-                        }}
-                        onLongPress={(model) =>
+                        onLongPress={(model, target) => {
+                          setDetailReturnFocusTo(target)
                           setSelectedModelDetailsId(
                             model.openrouterName || model.name
                           )
-                        }
-                        onShowDetails={(model) => {
+                        }}
+                        onShowDetails={(model, target) => {
+                          setDetailReturnFocusTo(target)
                           track("model_preferences", {
                             action: "view_details",
                             context: model.name,
@@ -428,20 +431,6 @@ export const ModelList = (props: ModelListProps) => {
                           }
                           if (model) requestLLMModelSelection(model)
                         }}
-                        onSelectDefault={() => {
-                          const best = getBestAccessibleFlavor(
-                            family,
-                            accessTier(),
-                            isLLMModelAccessible
-                          )
-                          if (!isLLMModelAccessible(best)) {
-                            redirectToAPIKeysTab()
-                            return
-                          }
-                          if (best.name === modelPrefs.preferences?.mainModel)
-                            return
-                          requestLLMModelSelection(best)
-                        }}
                         onInaccessibleSelect={() => {
                           track("model_preferences", {
                             action: "upgrade_prompt",
@@ -450,7 +439,8 @@ export const ModelList = (props: ModelListProps) => {
                           triggerHaptic(VibrationPatterns.Warning)
                           redirectToAPIKeysTab()
                         }}
-                        onShowDetails={(model) => {
+                        onShowDetails={(model, target) => {
+                          setDetailReturnFocusTo(target ?? null)
                           track("model_preferences", {
                             action: "view_details",
                             context: model.name,
@@ -461,6 +451,9 @@ export const ModelList = (props: ModelListProps) => {
                         }}
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
+                        onToggleCompare={props.onToggleCompare}
+                        isCompared={props.isCompared}
+                        comparisonFull={props.comparisonFull}
                       />
                     )}
                   </For>
@@ -475,6 +468,7 @@ export const ModelList = (props: ModelListProps) => {
           model={selectedModelDetails()}
           isOpen={!!selectedModelDetails()}
           onClose={() => setSelectedModelDetailsId(null)}
+          returnFocusTo={detailReturnFocusTo()}
         />
       </div>
     </Show>
