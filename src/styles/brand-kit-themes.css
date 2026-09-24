@@ -608,8 +608,7 @@ html[data-ditto-theme="tide"][data-ditto-mode="dark"] {
 
 /* These are the existing wave slots. Preserve geometry and paint the original
    kit palette directly; grayscale/inversion would erase the theme. */
-html[data-ditto-theme][data-ditto-mode]
-  :is(.v2-sidebar-overlay::before, .v2-waitlist-wave) {
+html[data-ditto-theme][data-ditto-mode] .v2-sidebar-overlay::before {
   background-image: var(--ditto-wavegrid-poster);
   background-position: center;
   background-size: cover;
@@ -638,16 +637,6 @@ html[data-ditto-theme][data-ditto-mode] .v2-mobile-sidebar-wave-canvas {
   display: block;
   max-width: none;
   transform: translate(-50%, -50%);
-}
-
-html[data-ditto-theme][data-ditto-mode]
-  .v2-waitlist-wave
-  .v2-mobile-sidebar-wave {
-  opacity: 1;
-}
-
-html[data-ditto-theme][data-ditto-mode] .v2-waitlist-wave::after {
-  animation: none;
 }
 
 /* Vermilion dark follows the supplied product reference: coral chrome and
