@@ -63,6 +63,44 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
   ),
 }))
 
+vi.mock("@/components/model-preferences/KeySelector", () => ({
+  KeySelector: () => <button type="button">All keys</button>,
+}))
+
+vi.mock("@/components/model-preferences/RoutingSpectrum", () => ({
+  RoutingSpectrum: () => <div>Balanced</div>,
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+}))
+
+vi.mock("@/hooks/useModelPolicy", () => ({
+  useModelPolicy: () => ({
+    policy: () => ({
+      mode: mocks.readFusion() ? "fusion" : "single",
+      model: "anthropic/default",
+      fusionModels: [],
+      reasoningEffort: "medium",
+      routingMode: "balanced",
+      keyMode: "all",
+      keyProviders: [],
+    }),
+    inherited: () => false,
+    isSaving: () => false,
+    pendingModel: () => undefined,
+    update: (next: { mode?: "single" | "fusion" }) => {
+      if (next.mode) mocks.setEnabled(next.mode === "fusion")
+    },
+    reset: vi.fn(),
+    isResetting: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useModelProviderQuotes", () => ({
+  useModelProviderQuotes: () => ({ quotesFor: () => [] }),
+}))
+
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
     filteredPromptModels: () =>
@@ -769,7 +807,9 @@ describe("Models settings controls", () => {
     makeVisibleForFocus(compare)
     compare.focus()
     fireEvent.click(compare)
-    const dialog = await screen.findByRole("dialog", { name: "Compare models" })
+    const dialog = await screen.findByRole("dialog", {
+      name: "Compare models",
+    })
     expect(within(dialog).getByRole("table")).toBeVisible()
     fireEvent.click(
       within(dialog).getByRole("button", {

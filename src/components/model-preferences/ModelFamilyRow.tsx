@@ -1,6 +1,7 @@
 import { Bot, Check, Columns2, Info, Loader2, Lock, Star } from "lucide-solid"
 import { Component, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
+import type { ModelProviderQuote } from "@/api/modelPolicy"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +23,7 @@ import {
   modelFamilyDefaultFlavors,
   modelFamilyFlavorForProMode,
   modelFamilyFlavorLabel,
+  modelFamilyFlavorMatches,
 } from "@/lib/model-families"
 import { getProviderFilterLabel } from "@/lib/model-filter-options"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
@@ -64,6 +66,7 @@ export interface ModelFamilyRowProps {
   showReasoningControls?: boolean
   inaccessibleHint?: string
   presentation?: "list" | "card"
+  quotesFor?: (slug: string) => ModelProviderQuote[]
 }
 
 export function isExpensiveModel(model: LLMModel): boolean {
@@ -89,8 +92,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   const { isMobile } = getPlatformInfo()
 
   const isActiveFamily = () =>
-    props.family.flavors.some(
-      (flavor) => flavor.name === props.currentModelName
+    props.family.flavors.some((flavor) =>
+      modelFamilyFlavorMatches(props.family, flavor, props.currentModelName)
     )
 
   const isRecommendedFamily = () =>
@@ -106,8 +109,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
     props.fusionEnabled ? isFusedFamily() : isActiveFamily()
 
   const activeFlavor = () =>
-    props.family.flavors.find(
-      (flavor) => flavor.name === props.currentModelName
+    props.family.flavors.find((flavor) =>
+      modelFamilyFlavorMatches(props.family, flavor, props.currentModelName)
     )
 
   const hasFlavors = () => props.family.flavors.length > 1
@@ -142,6 +145,16 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
     )
 
   const reasoningLevels = () => reasoningLevelsForModel(displayModel())
+  const providerQuotes = () =>
+    props.quotesFor?.(
+      displayModel().index?.canonicalId ||
+        displayModel().openrouterName ||
+        displayModel().name
+    ) ?? []
+  const fastestProvider = () =>
+    [...providerQuotes()]
+      .filter((quote) => typeof quote.p50TtftMs === "number")
+      .sort((a, b) => a.p50TtftMs! - b.p50TtftMs!)[0]
 
   const toggleProMode = () => {
     const layout = proVariantLayout()
@@ -222,7 +235,9 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
   const isPendingInFamily = () =>
     props.isPending &&
-    props.family.flavors.some((flavor) => flavor.name === props.pendingModel)
+    props.family.flavors.some((flavor) =>
+      modelFamilyFlavorMatches(props.family, flavor, props.pendingModel)
+    )
 
   return (
     <div
@@ -295,6 +310,14 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               </div>
             </Show>
             <div class="model-family-metadata">
+              <span>
+                {t(msg("Made by {{maker}}"), {
+                  maker: getProviderFilterLabel({
+                    id: props.family.provider,
+                    label: props.family.provider,
+                  }),
+                })}
+              </span>
               <Show when={hasFlavors() && props.presentation !== "card"}>
                 <span>
                   {modelFamilyFlavorLabel(props.family, displayModel())}
@@ -317,6 +340,22 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 {(costLabel) => (
                   <span class="model-family-cost tabular-nums">
                     {costLabel()}
+                  </span>
+                )}
+              </Show>
+              <Show when={providerQuotes().length > 0}>
+                <span>
+                  {t(msg("{{count}} routes"), {
+                    count: providerQuotes().length,
+                  })}
+                </span>
+              </Show>
+              <Show when={fastestProvider()}>
+                {(quote) => (
+                  <span>
+                    {t(msg("Fastest via {{provider}}"), {
+                      provider: quote().provider,
+                    })}
                   </span>
                 )}
               </Show>
@@ -506,7 +545,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 const isPending = () =>
                   !props.fusionEnabled &&
                   props.isPending &&
-                  props.pendingModel === targetFlavor().name
+                  modelFamilyFlavorMatches(
+                    props.family,
+                    targetFlavor(),
+                    props.pendingModel
+                  )
                 const accessible = () => props.isModelAccessible(targetFlavor())
                 const expensive = () => isExpensiveModel(targetFlavor())
                 const isJustSelected = () =>

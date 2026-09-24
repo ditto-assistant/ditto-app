@@ -61,6 +61,7 @@ export function providerModelToLLMModel(
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,
+    index: model.index,
   }
 }
 

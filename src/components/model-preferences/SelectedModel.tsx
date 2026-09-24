@@ -10,20 +10,30 @@ import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 import { ModelDetails } from "./ModelDetails"
 
-export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
+export const SelectedModel: Component<{
+  compact?: boolean
+  model?: string
+  fusionEnabled?: boolean
+  fusionCount?: number
+  isPending?: boolean
+}> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
   const fusion = useFusionModels()
   const [detailsOpen, setDetailsOpen] = createSignal(false)
   let detailsTrigger: HTMLButtonElement | undefined
   const selectedModelId = createMemo(
-    () => modelPrefs.preferences?.mainModel as Model | undefined
+    () =>
+      (props.model ?? modelPrefs.preferences?.mainModel) as Model | undefined
   )
   const modelQuery = useLLMModelDetails(selectedModelId)
   const selectedModel = () =>
     modelQuery.isPending ? undefined : modelQuery.data
   const provider = () =>
     (selectedModel()?.provider.toLowerCase() || "openai") as Vendor
+  const fusionEnabled = () => props.fusionEnabled ?? fusion.enabled()
+  const fusionCount = () => props.fusionCount ?? fusion.count()
+  const isPending = () => props.isPending ?? modelPrefs.isPending
 
   return (
     <section
@@ -31,7 +41,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
       aria-label={t(msg("Current model"))}
     >
       <Show
-        when={!fusion.enabled()}
+        when={!fusionEnabled()}
         fallback={
           <div class="flex min-w-0 items-center gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted">
@@ -43,12 +53,12 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
               </strong>
               <p class="text-sm text-muted-foreground">
                 <T>
-                  <Var>{fusion.count()}</Var> of <Var>{MAX_FUSION_MODELS}</Var>{" "}
+                  <Var>{fusionCount()}</Var> of <Var>{MAX_FUSION_MODELS}</Var>{" "}
                   models selected
                 </T>
               </p>
             </div>
-            <Show when={fusion.isPending}>
+            <Show when={props.isPending ?? fusion.isPending}>
               <Loader2
                 class="size-4 animate-spin text-muted-foreground"
                 aria-label={t(msg("Saving Fusion"))}
@@ -82,6 +92,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
               aria-live="polite"
             >
               {selectedModel()?.displayName ||
+                props.model ||
                 modelPrefs.preferences?.mainModel ||
                 t(msg("Loading model…"))}
             </strong>
@@ -92,7 +103,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
             </Show>
             <div
               class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
-              classList={{ hidden: !!props.compact && !modelPrefs.isPending }}
+              classList={{ hidden: !!props.compact && !isPending() }}
             >
               <Show when={(selectedModel()?.attachableImageCount ?? 0) > 0}>
                 <span
@@ -108,7 +119,7 @@ export const SelectedModel: Component<{ compact?: boolean }> = (props) => {
                   </span>
                 </span>
               </Show>
-              <Show when={modelPrefs.isPending}>
+              <Show when={isPending()}>
                 <span class="flex items-center gap-1.5" role="status">
                   <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                   <T>Switching...</T>
