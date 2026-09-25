@@ -6311,8 +6311,8 @@ export default function SendMessage(props: SendMessageProps) {
     const nativeIOSLaunch = isNativeApp && isIOS
     // Opening the software keyboard before the cold shell has placed its
     // composer starts an animation that a DOM move immediately interrupts.
-    // Compare consecutive animation frames instead of adding a fixed delay.
-    // Startup query projections preserve the focused node after this check.
+    // Wait for a short run of stable geometry, then consume the request once.
+    let stableSince = Date.now()
     let stableTextarea: HTMLTextAreaElement | undefined
     let stableRect: DOMRect | undefined
     // Keep the request across a startup remount, but never grant a fresh one
@@ -6341,6 +6341,7 @@ export default function SendMessage(props: SendMessageProps) {
             if (removed === settling || removed.contains(settling)) {
               stableTextarea = undefined
               stableRect = undefined
+              stableSince = Date.now()
               break
             }
           }
@@ -6410,8 +6411,11 @@ export default function SendMessage(props: SendMessageProps) {
               Math.abs(rect.width - stableRect.width) > 0.5 ||
               Math.abs(rect.height - stableRect.height) > 0.5
             ) {
+              stableSince = Date.now()
               stableTextarea = textarea
               stableRect = rect
+            }
+            if (Date.now() - stableSince < 250) {
               initialFocusFrame = requestAnimationFrame(attempt)
               return
             }

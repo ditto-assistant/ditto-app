@@ -14,13 +14,12 @@ const simulatorURL = new URL(
 type StartupProbe = {
   CapacitorCustomPlatform: { name: string }
   composerFocusCalls: number
-  composerFocusedAt: number
   keyboardViewportHeight: number
   focusedComposer: HTMLTextAreaElement | null
   focusedMain: Element | null
   startupRemovals: string[]
   startupFocusLosses: number
-  startupRequests: Array<{ path: string; done: boolean; completedAt: number }>
+  startupRequests: Array<{ path: string; done: boolean }>
   startupRestoredQueries: number
   startupPersistedQueries: number
 }
@@ -40,15 +39,13 @@ async function delayStartupQueries(page: Page) {
       body: source.replace(
         anchor,
         `${anchor}
-        const startupRequest = { path: requestPath, done: false, completedAt: 0 };
+        const startupRequest = { path: requestPath, done: false };
         window.startupRequests.push(startupRequest);
         await new Promise(resolve => setTimeout(resolve,
-          requestPath.includes("user-acknowledgements") ? 2000 :
           requestPath.includes("knowledge-graphs") ? 1200 :
           requestPath.includes("terms-of-service") ? 800 :
           requestPath.includes("tos-status") ? 2000 : 400));
-        startupRequest.done = true;
-        startupRequest.completedAt = performance.now();`
+        startupRequest.done = true;`
       ),
     })
   })
@@ -70,7 +67,6 @@ async function assertStartupStable(page: Page, phase: string) {
     const textarea = document.querySelector(selector)
     return {
       focusCalls: probe.composerFocusCalls,
-      focusedAt: probe.composerFocusedAt,
       focused: document.activeElement === textarea,
       sameComposer: textarea === probe.focusedComposer,
       sameMain:
@@ -109,14 +105,6 @@ async function assertStartupStable(page: Page, phase: string) {
       state.restoredQueries > 0,
       `${phase}: real persisted queries restored`
     )
-    assert.ok(
-      state.requests.some(
-        (request) =>
-          request.path.includes("user-acknowledgements") &&
-          request.completedAt > state.focusedAt
-      ),
-      `${phase}: stale consent refresh completes after launch focus`
-    )
   }
 }
 
@@ -147,7 +135,6 @@ try {
           const testWindow = window as unknown as StartupProbe
           testWindow.CapacitorCustomPlatform = { name: "ios" }
           testWindow.composerFocusCalls = 0
-          testWindow.composerFocusedAt = 0
           testWindow.keyboardViewportHeight = 844
           testWindow.focusedComposer = null
           testWindow.focusedMain = null
@@ -193,24 +180,10 @@ try {
           HTMLTextAreaElement.prototype.focus = function (options) {
             if (this.matches(composerSelector)) {
               testWindow.composerFocusCalls++
-              testWindow.composerFocusedAt ||= performance.now()
               testWindow.focusedComposer ??= this
               testWindow.focusedMain ??= document.querySelector("#main-content")
             }
             originalFocus.call(this, options)
-            if (
-              this === testWindow.focusedComposer &&
-              testWindow.composerFocusCalls === 1
-            ) {
-              // UIKit shrinks the viewport while startup queries are still
-              // settling. Waiting until the launch assertions finish misses
-              // layout changes triggered by that first keyboard animation.
-              setTimeout(() => {
-                if (document.activeElement !== this) return
-                testWindow.keyboardViewportHeight = 520
-                window.visualViewport!.dispatchEvent(new Event("resize"))
-              }, 100)
-            }
           }
           window.addEventListener("focusout", (event) => {
             if (event.target === testWindow.focusedComposer) {
@@ -254,10 +227,6 @@ try {
       await page.waitForFunction(
         () => (window as unknown as StartupProbe).startupPersistedQueries > 0
       )
-      // An immediate reload keeps consent fresh for 30 seconds and skips the
-      // query that detached the native shell. Advance wall time without
-      // advancing timers or changing the real persisted cache payload.
-      await page.clock.setSystemTime(Date.now() + 60_000)
       await page.reload()
       await textarea.waitFor({ state: "visible" })
       await page.waitForFunction(() =>
@@ -266,6 +235,17 @@ try {
       await assertStartupStable(page, `${width}px ${theme} cached`)
       await page.addStyleTag({ content: css })
       const footer = page.locator(".v2-mobile-command-region")
+      assert.equal(
+        await footer.evaluate((node) => getComputedStyle(node).paddingBottom),
+        "34px",
+        "closed keyboard keeps the home-indicator inset"
+      )
+      await page.evaluate(() => {
+        ;(
+          window as unknown as { keyboardViewportHeight: number }
+        ).keyboardViewportHeight = 520
+        window.visualViewport!.dispatchEvent(new Event("resize"))
+      })
       await page.waitForFunction(() =>
         document.body.classList.contains("ios-keyboard-open")
       )

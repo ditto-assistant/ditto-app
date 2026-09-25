@@ -2860,7 +2860,7 @@ describe("SendMessage", () => {
       }
     })
 
-    it("opens native iOS launch focus on the next stable frame after the composer mounts", () => {
+    it("opens native iOS launch focus once after the cold composer settles", () => {
       vi.useFakeTimers()
       const previousSurface = mainSurface()
       const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
@@ -2870,12 +2870,12 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(100)
         expect(focusSpy).not.toHaveBeenCalled()
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
-        vi.advanceTimersByTime(32)
+        vi.advanceTimersByTime(1000)
         expect(document.activeElement).toBe(replacement)
         expect(focusSpy).toHaveBeenCalledOnce()
         replacement.blur()
@@ -2897,13 +2897,13 @@ describe("SendMessage", () => {
         mockIsNativePlatform = true
         renderSendMessage()
         const textarea = screen.getByTestId("chat-composer-textarea")
-        await vi.advanceTimersByTimeAsync(16)
+        await vi.advanceTimersByTimeAsync(200)
         const parent = textarea.parentElement!
         textarea.remove()
         parent.appendChild(textarea)
-        await vi.advanceTimersByTimeAsync(16)
+        await vi.advanceTimersByTimeAsync(200)
         expect(focusSpy).not.toHaveBeenCalled()
-        await vi.advanceTimersByTimeAsync(16)
+        await vi.advanceTimersByTimeAsync(100)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
       } finally {
@@ -2928,11 +2928,11 @@ describe("SendMessage", () => {
         vi.advanceTimersByTime(2000)
         expect(focusSpy).not.toHaveBeenCalled()
         mockIsAuthLoading[1](false)
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(200)
         top = 680
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(200)
         expect(focusSpy).not.toHaveBeenCalled()
-        vi.advanceTimersByTime(16)
+        vi.advanceTimersByTime(100)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
       } finally {
@@ -2958,14 +2958,14 @@ describe("SendMessage", () => {
           )
           if (state === "hidden") parent.setAttribute("aria-hidden", "true")
           if (state === "detached") textarea.remove()
-          for (let i = 0; i < 125; i++) {
+          for (let i = 0; i < 20; i++) {
             if (state === "moving") top -= 2
-            vi.advanceTimersByTime(16)
+            vi.advanceTimersByTime(100)
           }
           expect(focusSpy).not.toHaveBeenCalled()
           parent.removeAttribute("aria-hidden")
           if (state === "detached") parent.appendChild(textarea)
-          vi.advanceTimersByTime(32)
+          vi.advanceTimersByTime(350)
           expect(document.activeElement).toBe(textarea)
           expect(focusSpy).toHaveBeenCalledOnce()
         } finally {
@@ -2984,7 +2984,7 @@ describe("SendMessage", () => {
           Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
           mockIsNativePlatform = true
           renderSendMessage()
-          vi.advanceTimersByTime(16)
+          vi.advanceTimersByTime(100)
           const target = event === "blur" ? window : document
           target.dispatchEvent(new Event(event))
           vi.advanceTimersByTime(2000)
