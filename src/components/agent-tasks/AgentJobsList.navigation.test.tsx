@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   jobs: (): AgentJob[] => [],
   workflows: (): AgentWorkflow[] => [],
   scope: (): { uid: string; kgID: string } => ({ uid: "", kgID: "" }),
+  writable: (): boolean => true,
+  openNewAgent: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -31,14 +33,14 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useSelectedKgWritable: () => () => true,
+  useSelectedKgWritable: () => () => mocks.writable(),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newAgent: "new-agent" },
-  useModal: () => ({ createOpenHandler: () => vi.fn() }),
+  useModal: () => ({ createOpenHandler: () => mocks.openNewAgent }),
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   useAgentJobsList: () => ({
@@ -162,7 +164,79 @@ describe("task detail dismissal across surface lifecycles", () => {
     mocks.scope = scope
     mocks.jobs = () => []
     mocks.workflows = () => []
+    mocks.writable = () => true
+    mocks.openNewAgent.mockReset()
     requestAgentTasks()
+  })
+
+  it("keeps the header create action gated and preserves the list when its target changes", async () => {
+    const [writable, setWritable] = createSignal(false)
+    const [target, setTarget] = createSignal<HTMLElement>()
+    mocks.writable = writable
+    mocks.jobs = () => [
+      { id: "job-toolbar", status: "completed", kgId: "kg-a" } as AgentJob,
+    ]
+    mocks.workflows = () => [
+      {
+        id: "workflow-toolbar",
+        status: "completed",
+        kgId: "kg-a",
+        jobIds: [],
+      } as unknown as AgentWorkflow,
+    ]
+    render(() => (
+      <>
+        <header aria-label="Task toolbar" ref={setTarget} />
+        <AgentJobsList createActionTarget={target()} />
+      </>
+    ))
+    const toolbar = screen.getByRole("banner", { name: "Task toolbar" })
+    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+    setWritable(true)
+    await waitFor(() =>
+      expect(toolbar).toContainElement(
+        screen.getByRole("button", { name: "New Task" })
+      )
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "New Task" }))
+    expect(mocks.openNewAgent).toHaveBeenCalledOnce()
+
+    const job = screen.getByRole("button", { name: "Open job job-toolbar" })
+    screen.getByRole("button", { name: "New Task" }).focus()
+    setTarget(undefined)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "New Task" })).toHaveFocus()
+    )
+    expect(toolbar).not.toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
+    expect(screen.getByRole("button", { name: "Open job job-toolbar" })).toBe(
+      job
+    )
+    setTarget(toolbar)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "New Task" })).toHaveFocus()
+    )
+    expect(toolbar).toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
+    expect(screen.getByRole("button", { name: "Open job job-toolbar" })).toBe(
+      job
+    )
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open workflow workflow-toolbar" })
+    )
+    expect(
+      screen.getByRole("region", { name: "Workflow workflow-toolbar" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Back to tasks" }))
+    expect(toolbar).toContainElement(
+      screen.getByRole("button", { name: "New Task" })
+    )
+    setWritable(false)
+    expect(screen.queryByRole("button", { name: "New Task" })).toBeNull()
   })
 
   it("keeps an explicitly dismissed workflow closed after leaving and remounting Tasks", async () => {

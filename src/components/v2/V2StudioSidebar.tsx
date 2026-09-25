@@ -2,9 +2,6 @@ import { Moon, Sun } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { usePinnedFolders } from "./usePinnedFolders"
-import { useV2FilesDirectory } from "./V2FilesDirectory"
-import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
@@ -41,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { v2DestinationForSurface } from "@/lib/v2Shell"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -57,6 +55,7 @@ import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
@@ -71,6 +70,8 @@ export default function V2StudioSidebar(props: {
   const navigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const desktopSettingsActive = () => settingsActive() && !props.mobile
+  const desktopFilesActive = () =>
+    !props.mobile && v2DestinationForSurface(mainSurface()) === "files"
   const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
   const navigate = (action: () => void) => {
     action()
@@ -164,7 +165,17 @@ export default function V2StudioSidebar(props: {
           props.collapsed || desktopSettingsActive() ? "true" : undefined
         }
       >
-        <V2PinnedFolders onNavigate={props.onNavigate} />
+        <Show when={desktopFilesActive()}>
+          <Suspense
+            fallback={
+              <p class="v2-studio-sidebar-status" role="status">
+                <T>Loading folders…</T>
+              </p>
+            }
+          >
+            <V2FilesSidebarDirectory />
+          </Suspense>
+        </Show>
         <div hidden={!showChatHistory()}>
           <Suspense
             fallback={
@@ -1018,50 +1029,5 @@ function V2QuickTheme() {
       </Show>
       <span>{dark() ? "Light mode" : "Dark mode"}</span>
     </button>
-  )
-}
-function V2PinnedFolders(props: { onNavigate?: () => void }) {
-  const folders = usePinnedFolders()
-  const directory = useV2FilesDirectory()
-  const surfaces = useSurfaceCoordinator()
-  return (
-    <Show when={folders.items().length}>
-      <section class="v2-studio-pinned-folders" aria-label="Pinned folders">
-        <h2>Pinned folders</h2>
-        <For each={folders.items()}>
-          {(id) => (
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  directory.selectCategory(id)
-                  surfaces.openFiles({
-                    navigation: "browse",
-                    workspaceId: null,
-                  })
-                  props.onNavigate?.()
-                }}
-              >
-                <V2Icon name="folder" size={17} />
-                <span>
-                  {
-                    V2_FILE_CATEGORIES.find((category) => category.id === id)
-                      ?.label
-                  }
-                </span>
-              </button>
-              <button
-                class="v2-studio-unpin-folder"
-                type="button"
-                aria-label={`Unpin ${id} folder`}
-                onClick={() => folders.toggle(id)}
-              >
-                <V2Icon name="close" size={13} />
-              </button>
-            </div>
-          )}
-        </For>
-      </section>
-    </Show>
   )
 }

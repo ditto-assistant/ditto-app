@@ -5,10 +5,13 @@ import {
   For,
   Match,
   on,
+  onCleanup,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
 import { Layers, Plus, Terminal } from "lucide-solid"
+import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
@@ -42,7 +45,9 @@ import { AgentJobDetail } from "./AgentJobDetail"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 
-export function AgentJobsList() {
+export function AgentJobsList(
+  props: { createActionTarget?: HTMLElement } = {}
+) {
   const t = useT()
   const { user } = useAuth()
   const activeGraph = useActiveGraphState()
@@ -386,6 +391,7 @@ export function AgentJobsList() {
         }
         fallback={
           <CombinedListView
+            createActionTarget={props.createActionTarget}
             jobsQuery={query}
             workflowsQuery={workflowsQuery}
             standaloneJobs={standaloneJobs()}
@@ -429,6 +435,7 @@ export function AgentJobsList() {
 }
 
 function CombinedListView(props: {
+  createActionTarget?: HTMLElement
   jobsQuery: ReturnType<typeof useAgentJobsList>
   workflowsQuery: ReturnType<typeof useAgentWorkflowsList>
   standaloneJobs: AgentJob[]
@@ -481,6 +488,31 @@ function CombinedListView(props: {
     void props.jobsQuery.refetch()
     void props.workflowsQuery.refetch()
   }
+  let restoreCreateActionFocus = false
+  const NewTaskAction = () => {
+    let button!: HTMLButtonElement
+    onCleanup(() => {
+      restoreCreateActionFocus =
+        isWritable() && document.activeElement === button
+    })
+    onMount(() => {
+      if (!restoreCreateActionFocus) return
+      restoreCreateActionFocus = false
+      button.focus({ preventScroll: true })
+    })
+    return (
+      <button
+        ref={(element) => (button = element)}
+        type="button"
+        onClick={openNewAgent}
+        class="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm! font-medium text-primary transition-colors hover:bg-primary/20"
+        classList={{ "w-full": !props.createActionTarget }}
+      >
+        <Plus class="h-4 w-4" />
+        <T>New Task</T>
+      </button>
+    )
+  }
 
   return (
     <div class="flex flex-col gap-3 p-4">
@@ -490,14 +522,13 @@ function CombinedListView(props: {
           Hidden on read-only graphs (you can browse the owner's runs, not
           start new ones there). */}
       <Show when={isWritable()}>
-        <button
-          type="button"
-          onClick={openNewAgent}
-          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm! font-medium text-primary transition-colors hover:bg-primary/20"
-        >
-          <Plus class="h-4 w-4" />
-          <T>New Task</T>
-        </button>
+        <Show when={props.createActionTarget} fallback={<NewTaskAction />}>
+          {(target) => (
+            <Portal mount={target()}>
+              <NewTaskAction />
+            </Portal>
+          )}
+        </Show>
       </Show>
 
       {/* Task state. Ordered error → loading → empty → content: a failed fetch

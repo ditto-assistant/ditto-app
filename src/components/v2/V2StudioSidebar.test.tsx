@@ -35,13 +35,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
-  }),
-}))
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))
@@ -57,6 +50,9 @@ vi.mock("./V2AgentRowMenu", () => ({
   default: (props: { agentName: string }) => (
     <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
   ),
+}))
+vi.mock("./V2FilesSurface", () => ({
+  V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
@@ -810,6 +806,51 @@ describe("Studio sidebar live navigation", () => {
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
+  it("shows the folder directory only for desktop Files surfaces and preserves it while collapsed", () => {
+    const [surface, setSurface] = createSignal("files")
+    const [collapsed, setCollapsed] = createSignal(false)
+    const [mobile, setMobile] = createSignal(false)
+    mocks.readSurface = surface
+    render(() => <V2StudioSidebar collapsed={collapsed()} mobile={mobile()} />)
+    const folders = screen.getByRole("navigation", { name: "File folders" })
+    for (const destination of ["files", "memories", "agent-tasks"]) {
+      setSurface(destination)
+      expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
+        folders
+      )
+      expect(
+        screen.getByRole("navigation", { name: "Primary navigation" })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: "Settings" })).toBeVisible()
+    }
+    setCollapsed(true)
+    expect(folders).toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    setCollapsed(false)
+    expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
+      folders
+    )
+    setMobile(true)
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    setMobile(false)
+    for (const destination of [
+      "chat",
+      "new-chat",
+      "ai",
+      "settings",
+      "connections",
+      "friends",
+    ]) {
+      setSurface(destination)
+      expect(
+        screen.queryByRole("navigation", { name: "File folders" })
+      ).toBeNull()
+    }
+  })
   it("replaces desktop primary navigation with the gated Settings sections and routes tabs", async () => {
     mocks.surface = "settings"
     const navigate = vi.fn()

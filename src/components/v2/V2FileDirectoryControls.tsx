@@ -336,8 +336,14 @@ export function V2FileLibraryToolbar() {
       <div class="v2-file-library-filters">
         <Popover gutter={6} placement="bottom-start">
           <PopoverTrigger
-            class="v2-file-toolbar-button"
+            class="v2-file-toolbar-button v2-file-toolbar-folder"
             aria-label="Filter by folder"
+            aria-pressed={directory.folderFilter() !== null}
+            title={
+              directory.folderFilter() === null
+                ? "All folders"
+                : directory.folderFilter() || "Top level"
+            }
           >
             <V2Icon name="folder" />
             <span>
@@ -379,7 +385,8 @@ export function V2FileLibraryToolbar() {
         </Popover>
         <button
           type="button"
-          class="v2-file-toolbar-button"
+          class="v2-file-toolbar-button v2-file-toolbar-starred"
+          aria-label="Starred"
           aria-pressed={directory.starredOnly()}
           title="Starred files on this device"
           onClick={() => directory.setStarredOnly(!directory.starredOnly())}
@@ -389,7 +396,7 @@ export function V2FileLibraryToolbar() {
         </button>
         <Popover gutter={6} placement="bottom-start">
           <PopoverTrigger
-            class="v2-file-toolbar-button"
+            class="v2-file-toolbar-button v2-file-toolbar-sort"
             aria-label={`Sort files: ${sortLabel()}`}
           >
             <span>Sort: {sortLabel()}</span>
@@ -415,7 +422,14 @@ export function V2FileLibraryToolbar() {
             </PopoverContent>
           </PopoverPortal>
         </Popover>
-        <Show when={directory.filtersActive()}>
+        <Show
+          when={
+            directory.query().trim() ||
+            directory.agentFilter() !== null ||
+            directory.sourceFilter() !== "all" ||
+            directory.folderFilter() !== null
+          }
+        >
           <button
             type="button"
             class="v2-file-toolbar-clear"

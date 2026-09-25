@@ -25,7 +25,6 @@ import {
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import V2FilePreview from "@/components/v2/V2FilePreview"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import { usePinnedFolders } from "./usePinnedFolders"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import {
   filesMemoryView,
@@ -53,6 +52,10 @@ import {
 } from "@/lib/circular-scroll"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import {
+  deferSurfaceLeave,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
 import {
   v2ArtifactMatchesCategory,
   type V2FileCategory,
@@ -184,8 +187,6 @@ export default function V2FilesSurface() {
 
 function V2SelectedFilesTray(props: {
   desktop?: boolean
-  onCreate?: () => void
-  onUpload?: () => void
   memoriesSelected: boolean
   memoryGraphOpen: boolean
   onOpenMemoryGraph: () => void
@@ -193,7 +194,6 @@ function V2SelectedFilesTray(props: {
 }) {
   const t = useT()
   const directory = useV2FilesDirectory()
-  const pinnedFolders = usePinnedFolders()
   const workspaces = useWorkspaceDirectory()
   const activeGraphTitle = (): string => {
     const graph = workspaces.activeWorkspace()
@@ -223,7 +223,9 @@ function V2SelectedFilesTray(props: {
           : "v2-storage-file-heading"
       }
     >
-      <Show when={!props.memoriesSelected || props.memoryGraphOpen}>
+      <Show
+        when={props.desktop || !props.memoriesSelected || props.memoryGraphOpen}
+      >
         <header
           class="v2-storage-file-heading"
           classList={{ "is-desktop": props.desktop }}
@@ -237,41 +239,19 @@ function V2SelectedFilesTray(props: {
                 aria-label={t(msg("Back to memories list"))}
                 title={t(msg("Back to memories list"))}
               >
-                <V2Icon name="back" />
+                <V2Icon name="forward" />
               </button>
             </Show>
-            <Show
-              when={props.desktop}
-              fallback={<h2 id="v2-storage-file-heading">{heading()}</h2>}
-            >
-              <h2 id="v2-storage-file-heading">{heading()}</h2>
-            </Show>
-            <Show when={!props.memoriesSelected}>
-              <button
-                type="button"
-                class="v2-file-pin-folder"
-                aria-label={`${pinnedFolders.isPinned(directory.category()) ? "Unpin" : "Pin"} ${directory.categoryLabel()} folder`}
-                aria-pressed={pinnedFolders.isPinned(directory.category())}
-                title="Saved in this browser"
-                onClick={() => pinnedFolders.toggle(directory.category())}
-              >
-                <V2Icon name="pin" />
-              </button>
-            </Show>
+            <h2 id="v2-storage-file-heading">{heading()}</h2>
           </div>
-          <Show when={props.desktop && (props.onCreate || props.onUpload)}>
-            <div class="v2-storage-overview-actions">
-              <button type="button" onClick={props.onCreate}>
-                <V2Icon name="doc-plus" />
-                <span>{t(msg("Create"))}</span>
-              </button>
-              <button type="button" onClick={props.onUpload}>
-                <V2Icon name="send" />
-                <span>{t(msg("Upload"))}</span>
-              </button>
-            </div>
+          <Show
+            when={
+              props.desktop && props.memoriesSelected && !props.memoryGraphOpen
+            }
+          >
+            <V2FilesDesktopActions />
           </Show>
-          <Show when={!props.memoriesSelected}>
+          <Show when={!props.desktop && !props.memoriesSelected}>
             <V2FileLayoutToggle />
           </Show>
           <Show when={!props.memoriesSelected}>
@@ -299,6 +279,10 @@ function V2SelectedFilesTray(props: {
               </div>
               <V2FileLibraryToolbar />
               <V2FileFilterMenu />
+              <Show when={props.desktop}>
+                <V2FileLayoutToggle />
+                <V2FilesDesktopActions />
+              </Show>
             </div>
           </Show>
         </header>
@@ -315,7 +299,9 @@ function V2SelectedFilesTray(props: {
               role="region"
               aria-label={t(msg("Memories and subjects"))}
             >
-              <h3>{t(msg("Memories"))}</h3>
+              <Show when={!props.desktop}>
+                <h3>{t(msg("Memories"))}</h3>
+              </Show>
               <V2MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
               <h3>{t(msg("Subjects"))}</h3>
               <V2SubjectDirectory fileTray />
@@ -366,9 +352,6 @@ function V2FilesDesktopLanding(props: {
         <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
       </Show>
 
-      <Show when={!props.memoryGraphOpen}>
-        <V2FilesFolderBrowser layout="grid" />
-      </Show>
       <V2SelectedFilesTray
         desktop
         memoriesSelected={props.memoriesSelected}
@@ -376,6 +359,41 @@ function V2FilesDesktopLanding(props: {
         onOpenMemoryGraph={props.onOpenMemoryGraph}
         onCloseMemoryGraph={props.onCloseMemoryGraph}
       />
+    </div>
+  )
+}
+
+/** File creation stays with the content when desktop folder navigation moves. */
+export function V2FilesDesktopActions(props: { tasksSelected?: boolean }) {
+  const t = useT()
+  const directory = useV2FilesDirectory()
+  const runAction = (action: () => void) =>
+    runAfterSurfaceLeave(() => {
+      if (props.tasksSelected) {
+        requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+      }
+      action()
+    })
+  return (
+    <div class="v2-files-desktop-actions v2-storage-overview-actions">
+      <button
+        type="button"
+        aria-label={t(msg("New file"))}
+        title={t(msg("New file"))}
+        onClick={() => runAction(directory.showCreate)}
+      >
+        <V2Icon name="plus" />
+        <span>{t(msg("New file"))}</span>
+      </button>
+      <button
+        type="button"
+        aria-label={t(msg("Upload"))}
+        title={t(msg("Upload"))}
+        onClick={() => runAction(directory.openUploadPicker)}
+      >
+        <V2Icon name="send" />
+        <span>{t(msg("Upload"))}</span>
+      </button>
     </div>
   )
 }
@@ -537,10 +555,10 @@ export function V2FilesSidebarDirectory() {
       : !memoriesSelected() && directory.category() === id
   }
 
-  const folderDetail = (
+  const folderCount = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
-  ): string => {
-    if (mainSurface() === "agent-tasks") return t(folder.detail)
+  ): string | undefined => {
+    if (mainSurface() === "agent-tasks") return undefined
     if (folder.id === "memories") {
       if (workspaces.isPending()) return t(msg("Loading…"))
       const count = workspaces.workspaces().length
@@ -560,10 +578,11 @@ export function V2FilesSidebarDirectory() {
         : t(msg("{{count}} items"), { count })
     }
 
-    return t(folder.detail)
+    return undefined
   }
 
   const openFolder = (id: V2StorageFolderId): void => {
+    if (deferSurfaceLeave(() => openFolder(id))) return
     if (id === "tasks") {
       requestAgentTasks()
       return
@@ -584,13 +603,15 @@ export function V2FilesSidebarDirectory() {
       class="v2-files-sidebar-directory"
       aria-label={t(msg("Files sidebar"))}
     >
+      <h2 class="v2-studio-group-label">{t(msg("Browse your library"))}</h2>
       <nav class="v2-files-sidebar-list" aria-label={t(msg("File folders"))}>
         <For each={V2_STORAGE_FOLDERS}>
           {(folder) => (
             <button
               type="button"
-              class="v2-files-sidebar-folder"
+              class="v2-sidebar-nav-button v2-files-sidebar-folder"
               classList={{ "is-selected": isSelected(folder.id) }}
+              title={t(folder.detail)}
               aria-label={t(msg("Open {{folder}} folder"), {
                 folder: t(folder.label),
               })}
@@ -599,10 +620,14 @@ export function V2FilesSidebarDirectory() {
               onClick={() => openFolder(folder.id)}
             >
               <V2Icon name={folder.icon} />
-              <span class="v2-files-sidebar-folder-copy">
-                <span>{t(folder.label)}</span>
-                <small>{folderDetail(folder)}</small>
+              <span class="v2-files-sidebar-folder-label">
+                <strong>{t(folder.label)}</strong>
               </span>
+              <Show when={folderCount(folder)}>
+                {(count) => (
+                  <span class="v2-files-sidebar-folder-count">{count()}</span>
+                )}
+              </Show>
             </button>
           )}
         </For>

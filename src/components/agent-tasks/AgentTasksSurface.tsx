@@ -1,4 +1,8 @@
-import { V2FilesFolderBrowser } from "@/components/v2/V2FilesSurface"
+import { createSignal, Show } from "solid-js"
+import {
+  V2FilesDesktopActions,
+  V2FilesFolderBrowser,
+} from "@/components/v2/V2FilesSurface"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
@@ -7,6 +11,8 @@ import { AgentJobsList } from "./AgentJobsList"
 export function AgentTasksSurface() {
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const [createActionTarget, setCreateActionTarget] =
+    createSignal<HTMLElement>()
 
   return (
     <section
@@ -23,10 +29,9 @@ export function AgentTasksSurface() {
               "v2-depth-scroll": !isDesktop(),
             }}
           >
-            <V2FilesFolderBrowser
-              layout={isDesktop() ? "grid" : "carousel"}
-              tasksSelected
-            />
+            <Show when={!isDesktop()}>
+              <V2FilesFolderBrowser layout="carousel" tasksSelected />
+            </Show>
             <div class="v2-storage-files-tray v2-tasks-files-tray">
               <header
                 class="v2-storage-file-heading"
@@ -37,11 +42,24 @@ export function AgentTasksSurface() {
                     <T>Tasks</T>
                   </h2>
                 </div>
+                <div
+                  class="min-w-0 items-center justify-end gap-2"
+                  classList={{ flex: isDesktop(), hidden: !isDesktop() }}
+                >
+                  <div ref={setCreateActionTarget} class="shrink-0" />
+                  <Show when={isDesktop()}>
+                    <V2FilesDesktopActions tasksSelected />
+                  </Show>
+                </div>
               </header>
               <div class="v2-tasks-folder-content">
-                {/* Keep the list's task creation and detail views together in
-                    the folder, including when the responsive layout changes. */}
-                <AgentJobsList />
+                {/* Keep task content mounted while its creation action moves
+                    between the desktop header and the mobile list. */}
+                <AgentJobsList
+                  createActionTarget={
+                    isDesktop() ? createActionTarget() : undefined
+                  }
+                />
               </div>
             </div>
           </div>

@@ -3,6 +3,54 @@
   display: none;
 }
 
+.v2-studio-sidebar .v2-files-sidebar-directory {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.v2-studio-sidebar .v2-files-sidebar-directory > h2 {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.v2-studio-sidebar .v2-files-sidebar-list {
+  gap: 2px;
+}
+
+.v2-studio-sidebar
+  .v2-files-sidebar-list
+  .v2-files-sidebar-folder
+  > .v2-icon:first-child {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.v2-studio-sidebar .v2-files-sidebar-folder-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-studio-sidebar
+  .v2-files-sidebar-list
+  .v2-files-sidebar-folder:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+.v2-studio-sidebar .v2-files-sidebar-folder-count {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 /* Keep Settings sections visible together in the desktop app sidebar. */
 .v2-studio-shell .v2-studio-sidebar > .v2-studio-sidebar-settings-nav {
   flex: 1 0 auto;
@@ -110,6 +158,7 @@
 }
 
 @media (pointer: coarse) {
+  .v2-studio-sidebar .v2-files-sidebar-folder,
   .v2-studio-shell .v2-studio-sidebar-settings-nav .v2-studio-settings-link {
     min-height: 44px;
   }

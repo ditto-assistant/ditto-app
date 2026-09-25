@@ -61,13 +61,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
-  }),
-}))
 const mocks = vi.hoisted(() => ({
   createHotkey: vi.fn(),
   isDesktop: true,
@@ -205,6 +198,9 @@ vi.mock("@/components/v2/V2MobileSidebarWave", () => ({
 
 vi.mock("@/components/v2/V2CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
+}))
+vi.mock("@/components/v2/V2FilesSurface", () => ({
+  V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
