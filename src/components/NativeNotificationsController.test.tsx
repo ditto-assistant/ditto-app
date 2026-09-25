@@ -2,6 +2,7 @@ import { TranslationProvider } from "solid-translate"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import { render, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
   resetV2NotificationsForTest,
@@ -18,6 +19,9 @@ import {
 } from "@/lib/foregroundNotifications"
 
 const mocks = vi.hoisted(() => ({
+  checkPermissions: vi.fn(),
+  getToken: vi.fn(),
+  registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
@@ -34,10 +38,15 @@ vi.mock("@capacitor/app", () => ({
 vi.mock("@capacitor-firebase/messaging", () => ({
   FirebaseMessaging: {
     addListener: mocks.addListener,
-    checkPermissions: async () => ({ receive: "prompt" }),
+    checkPermissions: mocks.checkPermissions,
+    getToken: mocks.getToken,
   },
   Importance: {},
   Visibility: {},
+}))
+vi.mock("@/api/nativeNotifications", () => ({
+  registerNativeNotificationDevice: mocks.registerDevice,
+  registerLiveActivityToken: vi.fn(),
 }))
 vi.mock("@/lib/platform", () => ({
   getPlatformString: () => "ios",
@@ -69,6 +78,10 @@ vi.mock("@/lib/dittoLiveActivity", () => ({
 }))
 
 beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.checkPermissions.mockResolvedValue({ receive: "prompt" })
+  mocks.getToken.mockResolvedValue({ token: "same-token" })
+  mocks.registerDevice.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
@@ -157,5 +170,46 @@ describe("native foreground completion delivery", () => {
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
     expect(activityIslandNotifications()).toHaveLength(1)
+  })
+})
+
+describe("native permission changes in device settings", () => {
+  it("re-checks revoked permission on foreground and registers again after re-enabling", async () => {
+    mocks.checkPermissions.mockResolvedValue({ receive: "granted" })
+    await mount()
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(1))
+
+    mocks.listeners.get("appStateChange")!({ isActive: false })
+    mocks.checkPermissions.mockResolvedValue({ receive: "denied" })
+    mocks.listeners.get("appStateChange")!({ isActive: true })
+    await waitFor(() => expect(nativeNotificationPermission()).toBe("denied"))
+    // FCM may still deliver a token while system notifications are disabled.
+    mocks.listeners.get("tokenReceived")!({ token: "revoked-token" })
+    expect(mocks.registerDevice).toHaveBeenCalledTimes(1)
+
+    mocks.listeners.get("appStateChange")!({ isActive: false })
+    mocks.checkPermissions.mockResolvedValue({ receive: "granted" })
+    mocks.listeners.get("appStateChange")!({ isActive: true })
+    await waitFor(() => expect(nativeNotificationPermission()).toBe("granted"))
+    await waitFor(() => expect(mocks.registerDevice).toHaveBeenCalledTimes(2))
+    expect(mocks.registerDevice.mock.calls[1][1].token).toBe("same-token")
+  })
+
+  it("ignores a token lookup that finishes after permission is revoked", async () => {
+    let resolveToken!: (value: { token: string }) => void
+    mocks.getToken.mockReturnValue(
+      new Promise((resolve) => {
+        resolveToken = resolve
+      })
+    )
+    mocks.checkPermissions.mockResolvedValue({ receive: "granted" })
+    await mount()
+    await waitFor(() => expect(mocks.getToken).toHaveBeenCalled())
+    mocks.checkPermissions.mockResolvedValue({ receive: "denied" })
+    mocks.listeners.get("appStateChange")!({ isActive: true })
+    await waitFor(() => expect(nativeNotificationPermission()).toBe("denied"))
+    resolveToken({ token: "late-token" })
+    await Promise.resolve()
+    expect(mocks.registerDevice).not.toHaveBeenCalled()
   })
 })
