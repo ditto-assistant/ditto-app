@@ -963,11 +963,20 @@ function V2ShellHeader(props: {
   )
   createEffect(() => {
     if (!contextDrawerOpen()) return
+    // Menus render in a portal. Follow their labelled trigger back to this
+    // drawer so formatting and file actions do not count as leaving it.
+    const ownsMenu = (target: Element) => {
+      const menu = target.closest("[role='menu'], [role='listbox']")
+      return (menu?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).some(
+        (id) => contextPanel?.contains(document.getElementById(id))
+      )
+    }
     const outside = (event: PointerEvent) => {
       const target = event.target
       if (
         !(target instanceof Element) ||
         contextPanel?.contains(target) ||
+        ownsMenu(target) ||
         contextTrigger?.contains(target)
       )
         return
@@ -985,9 +994,10 @@ function V2ShellHeader(props: {
         return
       if (
         event.target instanceof Element &&
-        event.target.closest(
-          "[role='dialog'], [role='alertdialog'], [data-modal-root]"
-        )
+        (ownsMenu(event.target) ||
+          event.target.closest(
+            "[role='dialog'], [role='alertdialog'], [data-modal-root]"
+          ))
       )
         return
       event.preventDefault()
@@ -998,6 +1008,7 @@ function V2ShellHeader(props: {
       if (
         !(target instanceof Element) ||
         contextPanel?.contains(target) ||
+        ownsMenu(target) ||
         headerRef?.contains(target)
       )
         return
