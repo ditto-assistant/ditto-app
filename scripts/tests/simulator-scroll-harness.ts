@@ -11878,11 +11878,15 @@ async function main() {
           // page), cache reset while away: the remount fetches a transcript
           // with different ids, so the restore cannot land — cold-open
           // behaviour, not a scroller left at 0 waiting for the next message
-          // to drag it down. Every reseed mints new row ids.
+          // to drag it down. Park on a provider row: reseeding replaces those
+          // ids, while private Ditto pairs in the same rail remain intact.
           await page.waitForTimeout(400)
-          await parkConnectorReader(page, 0.4)
+          await parkConnectorReader(page, 0.2)
           const orphan = await readConnector(page)
-          if (!orphan?.first) throw new Error("could not park the reader")
+          if (!orphan?.first?.startsWith("plat-"))
+            throw new Error(
+              `could not park on a replaceable provider row: ${orphan?.first}`
+            )
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(600)
           await page.evaluate(async (id) => {

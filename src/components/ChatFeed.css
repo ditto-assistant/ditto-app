@@ -57,11 +57,9 @@
     > .v2-mobile-command-region:not(.is-composer-hidden) {
     padding-inline: 13px;
   }
-}
 
-/* At tablet widths the focused private composer opens a context row inside
-   the dock. Reserve its full height in both modes so the transcript stays put. */
-@media (min-width: 641px) and (max-width: 1023px) {
+  /* Focus opens a context row in the private composer. Reserve that height
+     in both destinations so the transcript stays put on phones and tablets. */
   .v2-product-shell .has-inline-connector .v2-connector-composer,
   .v2-product-shell
     .has-inline-connector
