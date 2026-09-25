@@ -10,9 +10,9 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: max(
-    var(--connector-composer-space, 86px),
-    calc(var(--connector-toggle-space, 86px) + 52px)
+  min-height: var(--connector-composer-space, 86px);
+  padding-bottom: calc(
+    var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
   box-sizing: border-box;
 }
@@ -25,7 +25,8 @@
   gap: 10px;
   max-width: calc(100% - 40px);
   left: 20px;
-  bottom: var(--connector-toggle-space, 86px);
+  right: 20px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
   pointer-events: none;
 }
 
@@ -51,37 +52,20 @@
 }
 
 @media (max-width: 1023px) {
-  /* The private context row expands to 52px above the input. Reserve its
-     8px clearance in both destinations before that transition starts. */
-  .v2-product-shell .has-inline-connector .v2-connector-composer,
-  .v2-product-shell
-    .has-inline-connector
-    > .v2-mobile-command-region:not(.is-composer-hidden) {
-    min-height: max(
-      var(--connector-composer-space, 86px),
-      calc(var(--connector-toggle-space, 86px) + 60px)
-    );
-  }
-
-  .v2-product-shell .has-inline-connector .v2-connector-composer {
-    padding-bottom: 16px;
-  }
-
   .v2-product-shell
     .has-inline-connector
     > .v2-mobile-command-region:not(.is-composer-hidden) {
     padding-inline: 13px;
   }
-}
 
-/* Keep the persistent destination control beside, not above, context tools. */
-.v2-product-shell .has-inline-connector .v2-composer-context-panel {
-  padding-left: 112px;
-}
-
-/* The destination switch sits in this row, including on read-only threads. */
-.v2-product-shell .has-inline-connector .v2-connector-composer-meta {
-  padding-left: calc(2 * var(--v2-composer-control, 48px) + 18px);
+  /* Focus opens a context row in the private composer. Reserve that height
+     in both destinations so the transcript stays put on phones and tablets. */
+  .v2-product-shell .has-inline-connector .v2-connector-composer,
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    min-height: max(var(--connector-composer-space, 86px), 188px);
+  }
 }
 
 @media (min-width: 1024px) {
@@ -99,12 +83,9 @@
     width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
   }
 
-  .v2-product-shell .has-inline-connector .v2-composer-context-panel {
-    padding-left: 168px;
-  }
-
   .has-inline-connector .connector-destination-shelf {
     left: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
+    right: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
   }
 
   .v2-product-shell .has-inline-connector .v2-connector-composer {
@@ -130,7 +111,6 @@
     .has-inline-connector
     .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
     row-gap: 0;
-    margin-bottom: 5px;
   }
 }
 

@@ -3,6 +3,12 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Glyph } from "@/components/v2/V2Brand"
 import { msg, useT } from "@/i18n"
 
+const PROVIDER_NAMES: Record<string, string> = {
+  slack: "Slack",
+  telegram: "Telegram",
+  discord: "Discord",
+}
+
 /** Shared destination control for both the provider and private composers. */
 export default function ConnectorDestinationToggle(props: {
   session: Session
@@ -13,6 +19,15 @@ export default function ConnectorDestinationToggle(props: {
   onDitto?: () => void
 }) {
   const t = useT()
+  const threadLabel = () => {
+    const provider = props.session.metadata?.provider?.trim().toLowerCase()
+    const name =
+      (provider && PROVIDER_NAMES[provider]) ||
+      props.session.metadata?.connector?.trim()
+    return name
+      ? t(msg("Reply in {{provider}}"), { provider: name })
+      : t(msg("Reply to chat"))
+  }
   return (
     <div
       class="v2-connector-mode-toggle"
@@ -24,8 +39,8 @@ export default function ConnectorDestinationToggle(props: {
         class="v2-connector-mode-option"
         aria-pressed={!props.privateMode}
         disabled={props.threadDisabled}
-        title={props.threadDisabled ? props.threadHint : t(msg("Thread"))}
-        aria-label={t(msg("Thread"))}
+        title={props.threadDisabled ? props.threadHint : threadLabel()}
+        aria-label={threadLabel()}
         onClick={(event) => {
           event.currentTarget.focus()
           props.onThread?.()
@@ -38,6 +53,7 @@ export default function ConnectorDestinationToggle(props: {
           size={18}
           aria-hidden="true"
         />
+        <span class="v2-connector-mode-label">{threadLabel()}</span>
       </button>
       <button
         type="button"
@@ -49,6 +65,9 @@ export default function ConnectorDestinationToggle(props: {
         title={t(msg("Ask Ditto privately"))}
       >
         <V2Glyph size={24} />
+        <span class="v2-connector-mode-label">
+          {t(msg("Ask Ditto privately"))}
+        </span>
       </button>
     </div>
   )

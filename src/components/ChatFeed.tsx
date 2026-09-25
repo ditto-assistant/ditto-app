@@ -1449,11 +1449,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const root = feedRoot
     let nativeHeight = 0
     let privateHeight = 0
-    let nativeInputHeight = 0
-    let privateInputHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
       const bottom = root.getBoundingClientRect().bottom
+      const destination = root.querySelector<HTMLElement>(
+        ".connector-destination-shelf"
+      )
+      if (destination) {
+        if (!measured.has(destination)) {
+          measured.add(destination)
+          observer.observe(destination)
+        }
+        root.style.setProperty(
+          "--connector-destination-space",
+          `${Math.ceil(destination.getBoundingClientRect().height) + 16}px`
+        )
+      }
       let nativeContent = 0
       let privateContent = 0
       const regions = root.querySelectorAll<HTMLElement>(
@@ -1493,26 +1504,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         privateHeight
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
-      const input = root.querySelector<HTMLTextAreaElement>(
-        connectorDittoSession()
-          ? ".v2-primary-compose-shell textarea"
-          : ".v2-connector-composer textarea"
-      )
-      if (input && input.getBoundingClientRect().height) {
-        observer.observe(input)
-        const clearance = Math.ceil(
-          bottom - input.getBoundingClientRect().top + 8
-        )
-        if (connectorDittoSession()) privateInputHeight = clearance
-        else nativeInputHeight = clearance
-      }
-      // The effect restarts when the destination changes. Keep the mobile
-      // clearance at the thread input's 73px even when private measures 72px,
-      // so the shared dock and destination toggle stay on the same pixel.
-      root.style.setProperty(
-        "--connector-toggle-space",
-        `${Math.max(isDesktop() ? 86 : 73, nativeInputHeight, privateInputHeight)}px`
-      )
     }
     const observer = new ResizeObserver(measure)
     const mutations = new MutationObserver(measure)
@@ -1522,7 +1513,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       observer.disconnect()
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
-      root.style.removeProperty("--connector-toggle-space")
+      root.style.removeProperty("--connector-destination-space")
     })
   })
 
