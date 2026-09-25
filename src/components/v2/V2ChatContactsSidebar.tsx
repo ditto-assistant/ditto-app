@@ -13,6 +13,7 @@ import {
   Switch,
   untrack,
 } from "solid-js"
+import { useInfiniteQuery } from "@tanstack/solid-query"
 import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
@@ -26,6 +27,12 @@ import {
 } from "lucide-solid"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  type ConnectorAttachment,
+  type ConnectorMessage,
+  fetchConnectorAttachment,
+  listConnectorMessages,
+} from "@/api/connectors"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
@@ -34,6 +41,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import { isMCPSession, SessionSchema } from "@/api/sessions"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
+import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -1011,22 +1019,10 @@ export default function V2ChatContactsSidebar(props: {
         </Show>
       </Match>
       <Match when={resourceProps.tab === "images"}>
-        <Show
-          when={resourceProps.contact.resourceAgentId}
-          fallback={
-            <ContactEmptyState
-              icon={<ImageIcon size={20} />}
-              title="Images aren’t linked yet"
-              detail={t(
-                msg(
-                  "This chat does not expose a verified Ditto resource scope."
-                )
-              )}
-            />
-          }
-        >
-          {(agentId) => <ContactArtifacts agentId={agentId()} mode="images" />}
-        </Show>
+        <ContactImages
+          contact={resourceProps.contact}
+          activeThreadId={activeThreadId()}
+        />
       </Match>
     </Switch>
   )
@@ -1925,6 +1921,201 @@ function StreamingSubtitle(props: { streaming: boolean; text: string }) {
   )
 }
 
+function ContactImages(props: {
+  contact: V2ChatContact
+  activeThreadId: string | null
+}) {
+  const t = useT()
+  const activeConversation = createMemo(
+    () =>
+      props.contact.conversations.find(
+        (conversation) => conversation.id === props.activeThreadId
+      ) ?? props.contact.conversations[0]
+  )
+  const hasDittoImages = () => Boolean(props.contact.resourceAgentId)
+  return (
+    <>
+      <Show when={hasDittoImages()}>
+        <ContactArtifacts
+          agentId={props.contact.resourceAgentId!}
+          mode="images"
+          hideEmptyState
+        />
+      </Show>
+      <Show when={activeConversation()?.id}>
+        {(sessionId) => (
+          <ConnectorConversationImages
+            sessionId={sessionId()}
+            title={activeConversation()?.title ?? t(msg("Connected chat"))}
+          />
+        )}
+      </Show>
+      <Show when={!hasDittoImages() && !activeConversation()?.id}>
+        <ContactEmptyState
+          icon={<ImageIcon size={20} />}
+          title={t(msg("No images yet"))}
+          detail={t(msg("Images shared in this chat will appear here."))}
+        />
+      </Show>
+    </>
+  )
+}
+
+const CONNECTOR_IMAGE_PAGE_SIZE = 50
+
+function ConnectorConversationImages(props: {
+  sessionId: string
+  title: string
+}) {
+  const { user } = useAuth()
+  const query = useInfiniteQuery(() => ({
+    queryKey: ["connector-chat-info-images", user()?.uid, props.sessionId],
+    queryFn: async ({ pageParam }: { pageParam: unknown }) => {
+      const result = await listConnectorMessages(props.sessionId, {
+        limit: CONNECTOR_IMAGE_PAGE_SIZE,
+        cursor: (pageParam as string) || undefined,
+      })
+      if (result.err) throw result.err
+      return result.ok
+    },
+    initialPageParam: "",
+    getNextPageParam: (lastPage: { hasMore: boolean; nextCursor?: string }) =>
+      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
+    enabled: Boolean(user()?.uid && props.sessionId),
+    staleTime: 30_000,
+  }))
+  const messages = createMemo(() =>
+    query.isPending
+      ? []
+      : (query.data?.pages.flatMap((page) => page.messages) ?? [])
+  )
+  const imageAttachments = createMemo(() =>
+    messages().flatMap((message) =>
+      message.attachments
+        .filter((attachment) => attachment.type === "image" && attachment.url)
+        .map((attachment) => ({ message, attachment }))
+    )
+  )
+  return (
+    <>
+      <Show when={imageAttachments().length > 0}>
+        <p class="v2-chat-contact-panel__eyebrow">{props.title}</p>
+      </Show>
+      <Show when={query.isPending}>
+        <div class="v2-chat-contacts__state" role="status">
+          Loading images…
+        </div>
+      </Show>
+      <Show when={query.isError && imageAttachments().length === 0}>
+        <ContactEmptyState
+          icon={<ImageIcon size={20} />}
+          title="Images could not be loaded"
+          detail="Try again when the connected chat is available."
+        />
+      </Show>
+      <Show
+        when={
+          !query.isPending && !query.isError && imageAttachments().length === 0
+        }
+      >
+        <ContactEmptyState
+          icon={<ImageIcon size={20} />}
+          title="No images in this chat yet"
+          detail="Images shared in this chat will appear here."
+        />
+      </Show>
+      <div class="v2-chat-contact-artifacts is-images">
+        <For each={imageAttachments()}>
+          {({ message, attachment }) => (
+            <ConnectorChatImage message={message} attachment={attachment} />
+          )}
+        </For>
+      </div>
+      <Show when={query.hasNextPage}>
+        <button
+          type="button"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {query.isFetchingNextPage ? "Loading more…" : "Load older images"}
+        </button>
+      </Show>
+    </>
+  )
+}
+
+function ConnectorChatImage(props: {
+  message: ConnectorMessage
+  attachment: ConnectorAttachment
+}) {
+  const modal = useModal()
+  const { setMediaUrl } = useMediaViewer()
+  const [imageURL, setImageURL] = createSignal("")
+  const [failed, setFailed] = createSignal(false)
+  let objectURL = ""
+  let controller: AbortController | undefined
+  createEffect(() => {
+    const url = props.attachment.url
+    setImageURL("")
+    setFailed(false)
+    if (!url) return
+    if (!url.startsWith("/api/")) {
+      setImageURL(url)
+      return
+    }
+    controller?.abort()
+    controller = new AbortController()
+    const request = controller
+    void fetchConnectorAttachment(url, request.signal).then((result) => {
+      if (request.signal.aborted || controller !== request) return
+      if (result.err) {
+        setFailed(true)
+        return
+      }
+      objectURL = URL.createObjectURL(result.ok)
+      setImageURL(objectURL)
+    })
+  })
+  onCleanup(() => {
+    controller?.abort()
+    if (objectURL) URL.revokeObjectURL(objectURL)
+  })
+  return (
+    <button
+      type="button"
+      aria-label={`Open image from ${props.message.senderName || "chat"}`}
+      onClick={() => {
+        if (!imageURL()) return
+        setMediaUrl(imageURL())
+        modal.createOpenHandler(ModalId.imageViewer)()
+      }}
+    >
+      <Show
+        when={imageURL()}
+        fallback={
+          <ImageIcon
+            size={20}
+            aria-label={failed() ? "Image unavailable" : "Loading image"}
+          />
+        }
+      >
+        {(url) => (
+          <img
+            src={url()}
+            alt={props.attachment.name || ""}
+            loading="lazy"
+            decoding="async"
+          />
+        )}
+      </Show>
+      <span>
+        <strong>{props.attachment.name || "Image"}</strong>
+        <small>{props.message.senderName || "Connected chat"}</small>
+      </span>
+    </button>
+  )
+}
+
 function ContactMark(props: {
   contact: V2ChatContact
   large?: boolean
@@ -1987,6 +2178,7 @@ function ContactEmptyState(props: {
 function ContactArtifacts(props: {
   agentId: string
   mode: "files" | "images"
+  hideEmptyState?: boolean
 }) {
   const t = useT()
   const query = useAgentArtifactsInfinite(
@@ -2013,7 +2205,11 @@ function ContactArtifacts(props: {
           Loading {props.mode}…
         </div>
       </Show>
-      <Show when={query.isError && artifacts().length === 0}>
+      <Show
+        when={
+          !props.hideEmptyState && query.isError && artifacts().length === 0
+        }
+      >
         <ContactEmptyState
           icon={
             props.mode === "images" ? (
@@ -2028,6 +2224,7 @@ function ContactArtifacts(props: {
       </Show>
       <Show
         when={
+          !props.hideEmptyState &&
           !query.isPending &&
           !query.isError &&
           !query.hasNextPage &&
