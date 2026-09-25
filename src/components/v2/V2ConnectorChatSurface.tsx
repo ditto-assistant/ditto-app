@@ -2098,60 +2098,33 @@ const PlatformMessageRow: Component<{
             onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
           />
         </Show>
-        {/* Attachment-only messages skip the bubble. Keep actions with the
-            bubble or attachment stack that they belong to. */}
-        <Show
-          when={connectorMessageHasText(item().message)}
-          fallback={
-            <div class="v2-connector-bubble-stack">
-              {renderAttachments()}
-              <MessageActions
-                message={item().message}
-                actions={props.actions}
-                contextPoint={contextPoint()}
-                onCloseContext={closeContext}
-                restoreContextFocus={() => row?.focus()}
-              />
-            </div>
-          }
-        >
-          <div class="v2-connector-bubble-stack">
-            <div class="connector-bubble">
-              <span class="sr-only">
-                {item().message.isFromSelf ? t(msg("You")) : senderName()}
-                {": "}
+        {/* Attachment-only messages (text "") skip the bubble entirely —
+            their attachments stand alone. */}
+        <Show when={connectorMessageHasText(item().message)}>
+          <div class="connector-bubble">
+            <span class="sr-only">
+              {item().message.isFromSelf ? t(msg("You")) : senderName()}
+              {": "}
+            </span>
+            <MarkdownRenderer>
+              {normalizePlatformMarkup(item().message.text, props.platform)}
+            </MarkdownRenderer>
+            <Show when={connectorMessageWasEdited(item().message)}>
+              <span class="v2-connector-edited" data-testid="edited-marker">
+                {t(msg("edited"))}
               </span>
-              <MarkdownRenderer>
-                {normalizePlatformMarkup(item().message.text, props.platform)}
-              </MarkdownRenderer>
-              <Show when={connectorMessageWasEdited(item().message)}>
-                <span class="v2-connector-edited" data-testid="edited-marker">
-                  {t(msg("edited"))}
-                </span>
-              </Show>
-              <span class="v2-connector-hover-time" aria-hidden="true">
-                {connectorTimeLabel(item().sentAt)}
-              </span>
-              {/* Telegram keeps reactions inside the bubble they belong to. */}
-              <ReactionPills
-                message={item().message}
-                onReact={(emoji) =>
-                  props.actions.onReact(item().message, emoji)
-                }
-              />
-            </div>
-            <MessageActions
+            </Show>
+            <span class="v2-connector-hover-time" aria-hidden="true">
+              {connectorTimeLabel(item().sentAt)}
+            </span>
+            {/* Telegram keeps reactions inside the bubble they belong to. */}
+            <ReactionPills
               message={item().message}
-              actions={props.actions}
-              contextPoint={contextPoint()}
-              onCloseContext={closeContext}
-              restoreContextFocus={() => row?.focus()}
+              onReact={(emoji) => props.actions.onReact(item().message, emoji)}
             />
           </div>
         </Show>
-        <Show when={connectorMessageHasText(item().message)}>
-          {renderAttachments()}
-        </Show>
+        {renderAttachments()}
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
         <Show when={!connectorMessageHasText(item().message)}>
@@ -2169,6 +2142,13 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        <MessageActions
+          message={item().message}
+          actions={props.actions}
+          contextPoint={contextPoint()}
+          onCloseContext={closeContext}
+          restoreContextFocus={() => row?.focus()}
+        />
       </div>
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
