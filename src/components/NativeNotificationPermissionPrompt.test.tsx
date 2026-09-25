@@ -61,14 +61,16 @@ const mount = (enabled = () => true) =>
   ))
 const dialog = () => screen.queryByRole("dialog")
 const prompt = () => screen.findByRole("button", { name: "Allow" })
-async function reopen() {
+async function returnToForeground() {
+  const checks = mocks.check.mock.calls.length
   mocks.listener!({ isActive: false })
   mocks.listener!({ isActive: true })
-  await waitFor(() => expect(mocks.check).toHaveBeenCalled())
+  await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(checks + 1))
+  await Promise.resolve()
 }
 
 describe("native notification permission prompt", () => {
-  it.each(["prompt", "prompt-with-rationale", "denied"])(
+  it.each(["prompt", "prompt-with-rationale"])(
     "offers all three choices for %s without requesting OS permission",
     async (receive) => {
       mocks.check.mockResolvedValue({ receive })
@@ -103,20 +105,35 @@ describe("native notification permission prompt", () => {
     setEnabled(true)
     await prompt()
   })
-  it("defers until the next opening and survives a shell remount", async () => {
+  it("ignores temporary inactivity and backgrounding after Ignore for now", async () => {
+    mount()
+    await prompt()
+    fireEvent.click(screen.getByRole("button", { name: "Ignore for now" }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+  it("keeps Ignore for now through shell remounts until a cold launch", async () => {
     const view = mount()
     await prompt()
     fireEvent.click(screen.getByRole("button", { name: "Ignore for now" }))
     await waitFor(() => expect(dialog()).toBeNull())
     view.unmount()
     mocks.check.mockClear()
-    mount()
+    const remounted = mount()
     await waitFor(() => expect(mocks.check).toHaveBeenCalled())
     expect(dialog()).toBeNull()
-    await reopen()
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+    remounted.unmount()
+    resetNativeNotificationPromptForTests()
+    mount()
     await prompt()
   })
-  it("persists ignore forever across a new process and reopens", async () => {
+  it("persists Ignore forever across cold launches and foreground transitions", async () => {
     const view = mount()
     await prompt()
     fireEvent.click(screen.getByRole("button", { name: "Ignore forever" }))
@@ -126,7 +143,7 @@ describe("native notification permission prompt", () => {
     mocks.check.mockClear()
     mount()
     await waitFor(() => expect(mocks.check).toHaveBeenCalled())
-    await reopen()
+    await returnToForeground()
     expect(dialog()).toBeNull()
     expect(mocks.request).not.toHaveBeenCalled()
   })
@@ -137,7 +154,7 @@ describe("native notification permission prompt", () => {
     expect(mocks.request).toHaveBeenCalledOnce()
     expect(mocks.settings).not.toHaveBeenCalled()
   })
-  it("does not immediately re-prompt after declining the OS sheet", async () => {
+  it("does not escalate an OS denial on return, later activity, or a cold launch", async () => {
     let resolve!: (value: { receive: string }) => void
     mocks.request.mockImplementation(
       () =>
@@ -145,37 +162,77 @@ describe("native notification permission prompt", () => {
           resolve = done
         })
     )
-    mount()
+    const view = mount()
     fireEvent.click(await prompt())
+    for (const name of ["Allow", "Ignore for now", "Ignore forever"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled()
+    }
     mocks.check.mockResolvedValue({ receive: "denied" })
-    await reopen()
+    await returnToForeground()
     resolve({ receive: "denied" })
     await waitFor(() => expect(dialog()).toBeNull())
     expect(mocks.request).toHaveBeenCalledOnce()
-    await reopen()
-    await prompt()
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+    view.unmount()
+    resetNativeNotificationPromptForTests()
+    mocks.check.mockClear()
+    mount()
+    await waitFor(() => expect(mocks.check).toHaveBeenCalled())
+    expect(dialog()).toBeNull()
+    expect(mocks.settings).not.toHaveBeenCalled()
   })
-  it("opens Settings for blocked permission and skips the return prompt", async () => {
+  it("leaves denied permission recovery to Notification Settings", async () => {
     mocks.check.mockResolvedValue({ receive: "denied" })
+    mount()
+    await waitFor(() => expect(mocks.check).toHaveBeenCalled())
+    expect(dialog()).toBeNull()
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+    expect(mocks.request).not.toHaveBeenCalled()
+    expect(mocks.settings).not.toHaveBeenCalled()
+  })
+  it("refreshes external permission changes on return", async () => {
+    mount()
+    await prompt()
+    mocks.check.mockResolvedValue({ receive: "granted" })
+    await returnToForeground()
+    await waitFor(() => expect(dialog()).toBeNull())
+  })
+  it("closes when disabled without prompting again on re-enable", async () => {
+    const [enabled, setEnabled] = createSignal(true)
+    mount(enabled)
+    await prompt()
+    setEnabled(false)
+    await waitFor(() => expect(dialog()).toBeNull())
+    setEnabled(true)
+    await returnToForeground()
+    expect(dialog()).toBeNull()
+  })
+  it("dismisses after Android declines with a requestable rationale status", async () => {
+    mocks.request.mockResolvedValue({ receive: "prompt-with-rationale" })
     mount()
     fireEvent.click(await prompt())
     await waitFor(() => expect(dialog()).toBeNull())
-    expect(mocks.settings).toHaveBeenCalledOnce()
-    expect(mocks.request).not.toHaveBeenCalled()
-    await reopen()
+    mocks.check.mockResolvedValue({ receive: "prompt-with-rationale" })
+    await returnToForeground()
     expect(dialog()).toBeNull()
-    await reopen()
-    await prompt()
+    expect(mocks.request).toHaveBeenCalledOnce()
+    expect(mocks.settings).not.toHaveBeenCalled()
   })
-  it("keeps the choices available if Settings cannot open", async () => {
-    mocks.check.mockResolvedValue({ receive: "denied" })
-    mocks.settings.mockResolvedValue(false)
+  it("allows retry when the permission bridge is unavailable", async () => {
     mount()
-    fireEvent.click(await prompt())
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Allow" })).not.toBeDisabled()
+    await prompt()
+    mocks.request.mockRejectedValueOnce(
+      new Error("Permission bridge unavailable")
     )
-    expect(dialog()).toBeInTheDocument()
+    mocks.check.mockRejectedValueOnce(new Error("Permission check unavailable"))
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+    await screen.findByRole("alert")
+    expect(screen.getByRole("button", { name: "Allow" })).not.toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(mocks.request).toHaveBeenCalledTimes(2)
   })
   it("does not show a prompt after unmounting during a permission check", async () => {
     let resolve!: (value: { receive: string }) => void
