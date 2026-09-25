@@ -15220,12 +15220,20 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     backdrop-filter: blur(22px) saturate(1.08);
   }
 
-  /* Native iOS already reserves the home-indicator inset. Keep that OS-owned
+  /* The native iOS command region owns the home-indicator inset. Keep that
      clearance without adding the browser/PWA breathing room below the dock. */
   body.platform-native.platform-ios
     .v2-product-shell
     .v2-mobile-command-region {
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* The keyboard covers the home indicator. Keep only the normal control
+     clearance above its accessory bar, even if WebKit retains a device inset. */
+  body.platform-native.platform-ios.ios-keyboard-open
+    .v2-product-shell
+    .v2-mobile-command-region {
+    padding-bottom: 8px;
   }
 
   /* WKWebView can retain the textarea caret at its pre-keyboard viewport

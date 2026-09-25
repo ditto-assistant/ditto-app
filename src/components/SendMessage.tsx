@@ -6308,6 +6308,13 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
+    const nativeIOSLaunch = isNativeApp && isIOS
+    // Opening the software keyboard before the cold shell has placed its
+    // composer starts an animation that a DOM move immediately interrupts.
+    // Wait for a short run of stable geometry, then consume the request once.
+    let stableSince = Date.now()
+    let stableTextarea: HTMLTextAreaElement | undefined
+    let stableRect: DOMRect | undefined
     // Keep the request across a startup remount, but never grant a fresh one
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
@@ -6327,6 +6334,19 @@ export default function SendMessage(props: SendMessageProps) {
     // A cold shell can move the same DOM node or replace the composer after
     // its first paint. Recover only that startup loss, not a deliberate blur.
     initialFocusObserver = new MutationObserver((records) => {
+      const settling = stableTextarea
+      if (nativeIOSLaunch && settling) {
+        for (const record of records) {
+          for (const removed of record.removedNodes) {
+            if (removed === settling || removed.contains(settling)) {
+              stableTextarea = undefined
+              stableRect = undefined
+              stableSince = Date.now()
+              break
+            }
+          }
+        }
+      }
       const focused = request.focusedTextarea
       if (!focused) return
       for (const record of records) {
@@ -6362,7 +6382,7 @@ export default function SendMessage(props: SendMessageProps) {
         const launchDraft =
           mainSurface() === "new-chat" && !!pendingAgentThread()
         if (
-          (shouldAutoFocusTextarea() || launchDraft) &&
+          (shouldAutoFocusTextarea() || launchDraft || nativeIOSLaunch) &&
           !isUploading() &&
           !showSalesPitch() &&
           canFocusTextareaNode(textarea)
@@ -6376,12 +6396,31 @@ export default function SendMessage(props: SendMessageProps) {
             finish()
             return
           }
+          if (nativeIOSLaunch && active !== textarea) {
+            const rect = textarea.getBoundingClientRect()
+            if (
+              textarea !== stableTextarea ||
+              !stableRect ||
+              Math.abs(rect.x - stableRect.x) > 0.5 ||
+              Math.abs(rect.y - stableRect.y) > 0.5 ||
+              Math.abs(rect.width - stableRect.width) > 0.5 ||
+              Math.abs(rect.height - stableRect.height) > 0.5
+            ) {
+              stableSince = Date.now()
+              stableTextarea = textarea
+              stableRect = rect
+            }
+            if (Date.now() - stableSince < 250) {
+              initialFocusFrame = requestAnimationFrame(attempt)
+              return
+            }
+          }
           if (active !== textarea) {
             // DOM selection does not guarantee an iOS software keyboard.
             textarea.focus({ preventScroll: true })
             if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
           }
-          if (!launchDraft) {
+          if (nativeIOSLaunch || !launchDraft) {
             finish()
             return
           }
@@ -6602,13 +6641,15 @@ export default function SendMessage(props: SendMessageProps) {
         onOpenChange={setProviderKeyRecoveryDialogOpen}
         onReconnect={handleReconnectProviderKey}
       />
-      {/* Inner wrapper with safe-area padding. */}
+      {/* Native iOS safe-area spacing belongs to the outer command region. */}
       <div
         style={{
           "padding-bottom":
-            isPWA || isIOS
-              ? `${safeAreaBottom}px`
-              : "env(safe-area-inset-bottom)",
+            isNativeApp && isIOS
+              ? "0px"
+              : isPWA || isIOS
+                ? `${safeAreaBottom}px`
+                : "env(safe-area-inset-bottom)",
         }}
       >
         {/* Audio controls - attached above SendMessage form */}
