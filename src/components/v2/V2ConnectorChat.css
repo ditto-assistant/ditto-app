@@ -662,14 +662,33 @@ button.v2-connector-attachment-state {
   display: flex;
   align-self: flex-start;
   gap: 2px;
-  margin-top: 2px;
+  margin: 0;
+  max-height: 0;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition:
+    max-height 160ms ease,
+    margin-top 160ms ease,
+    opacity 120ms ease;
 }
 
 .connector-message:hover .v2-connector-message-actions,
-.v2-connector-message-actions:focus-within {
+.connector-message:focus-within .v2-connector-message-actions,
+.v2-connector-message-actions:has([aria-expanded="true"]) {
+  max-height: 32px;
+  margin-top: 4px;
+  overflow: visible;
   opacity: 1;
+}
+
+.connector-message.is-own .v2-connector-message-actions {
+  align-self: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-connector-message-actions {
+    transition: none;
+  }
 }
 
 .v2-connector-message-action {

@@ -1609,6 +1609,11 @@ describe("V2ConnectorChatSurface message actions", () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    const messageActions = row.querySelector<HTMLElement>(
+      '[data-testid="message-actions"]'
+    )
+    expect(messageActions?.parentElement).toHaveClass("connector-bubble-column")
+    expect(messageActions?.parentElement?.lastElementChild).toBe(messageActions)
     expect(fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })).toBe(
       false
     )
