@@ -28,6 +28,7 @@ import {
   getTopSubjects,
   getComprehensivePairDetails,
   getAtlasStatus,
+  getKGGraph,
   getKGGraphOverview,
   getKGGraphCluster,
   KGGraphOverviewSchema,
@@ -394,6 +395,18 @@ describe("getTopSubjects", () => {
 // ============================================================================
 // Tests: getAtlasStatus + AtlasStatusSchema
 // ============================================================================
+
+describe("getKGGraph", () => {
+  it("requests the resolved knowledge graph", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
+
+    await getKGGraph({ kg: "user_memories_owner-123" })
+
+    expect(resolveUrlBuilder(mockFetchDittoAPI)).toContain(
+      "kg=user_memories_owner-123"
+    )
+  })
+})
 
 describe("progressive graph requests", () => {
   beforeEach(() => mockFetchDittoAPI.mockReset())

@@ -620,6 +620,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.usage",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -699,6 +700,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "compaction"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -968,23 +970,25 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "seed.memories"
-      ? "seed-memories"
-      : event.type === "tool.call.progress"
-        ? "tool-call-progress"
-        : event.type === "tool.call.completed"
-          ? "tool-call-completed"
-          : event.type === "tool.result"
-            ? "tool-result"
-            : event.type === "image.partial"
-              ? "image-partial"
-              : event.type === "image.completed"
-                ? "image-completed"
-                : event.type === "artifact.present"
-                  ? "artifact-present"
-                  : event.type === "prompt.moderation"
-                    ? "prompt-moderation"
-                    : null
+    event.type === "chat.compaction"
+      ? "compaction"
+      : event.type === "seed.memories"
+        ? "seed-memories"
+        : event.type === "tool.call.progress"
+          ? "tool-call-progress"
+          : event.type === "tool.call.completed"
+            ? "tool-call-completed"
+            : event.type === "tool.result"
+              ? "tool-result"
+              : event.type === "image.partial"
+                ? "image-partial"
+                : event.type === "image.completed"
+                  ? "image-completed"
+                  : event.type === "artifact.present"
+                    ? "artifact-present"
+                    : event.type === "prompt.moderation"
+                      ? "prompt-moderation"
+                      : null
   if (dataPhase) {
     return {
       kind: "stream",
