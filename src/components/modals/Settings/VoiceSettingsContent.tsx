@@ -1,15 +1,29 @@
-import { Check, Loader2, Pause, Play, Volume2 } from "lucide-solid"
+import {
+  Brain,
+  Check,
+  Loader2,
+  Pause,
+  Play,
+  Sparkles,
+  Volume2,
+} from "lucide-solid"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
   onCleanup,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
+import {
+  RealtimeModelPreference,
+  useRealtimeModelPreference,
+} from "@/hooks/useRealtimeModelPreference"
 import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -63,6 +77,28 @@ const VOICE_META: Record<string, { label: string; description: string }> = {
   },
 }
 
+const REALTIME_MODELS: Array<{
+  id: RealtimeModelPreference
+  name: string
+  model: string
+  description: string
+  recommended?: boolean
+}> = [
+  {
+    id: "fast",
+    name: msg("Fast"),
+    model: "Gemini 2.5 Flash Live",
+    description: msg("Quick, natural conversation with proactive audio"),
+  },
+  {
+    id: "smart",
+    name: msg("Smart"),
+    model: "Gemini 3.1 Flash Live",
+    description: msg("Better reasoning, precision, and visual understanding"),
+    recommended: true,
+  },
+]
+
 /** Extract the short name from a voice ID like "en-US-Chirp3-HD-Charon" */
 function shortName(voiceName: string): string {
   const parts = voiceName.split("-")
@@ -80,7 +116,13 @@ function genderLabel(gender: string): string {
 const VoiceSettingsContent: Component = () => {
   const t = useT()
   const query = useVoices()
+  const [retainedVoices, setRetainedVoices] = createStore<Voice[]>([])
   const { voice: selectedVoice, setVoice } = useVoicePreference()
+  const {
+    model: selectedRealtimeModel,
+    setModel: setRealtimeModel,
+    isPending: isRealtimeModelPending,
+  } = useRealtimeModelPreference()
 
   const [previewingVoice, setPreviewingVoice] = createSignal<string | null>(
     null
@@ -88,6 +130,11 @@ const VoiceSettingsContent: Component = () => {
   const [previewLoading, setPreviewLoading] = createSignal<string | null>(null)
   let previewAudio: HTMLAudioElement | null = null
   let previewAbort: AbortController | null = null
+
+  createEffect(() => {
+    if (!query.isSuccess || !query.data) return
+    setRetainedVoices(reconcile(query.data.voices, { key: "name" }))
+  })
 
   function stopPreview() {
     if (previewAudio) {
@@ -153,10 +200,7 @@ const VoiceSettingsContent: Component = () => {
 
   /** Only Chirp 3 HD voices, grouped by gender */
   const voicesByGender = createMemo(() => {
-    if (query.isLoading || query.isPending) {
-      return { Male: [] as Voice[], Female: [] as Voice[] }
-    }
-    const all = query.data?.voices ?? []
+    const all = retainedVoices
     const chirp = all.filter((v) => v.name.includes("Chirp3-HD"))
     const groups: Record<string, Voice[]> = { Female: [], Male: [] }
     for (const v of chirp) {
@@ -170,15 +214,114 @@ const VoiceSettingsContent: Component = () => {
     <div class="p-4 space-y-6">
       <div class="space-y-1">
         <h3 class="text-sm font-medium text-foreground">
-          <T>Read Aloud Voice</T>
+          <T>Voice</T>
         </h3>
         <p class="text-xs text-muted-foreground">
+          <T>Choose how Ditto sounds and responds in Live mode.</T>
+        </p>
+      </div>
+
+      <section class="space-y-3" aria-labelledby="live-mode-model-heading">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3
+              id="live-mode-model-heading"
+              class="text-sm font-medium text-foreground"
+            >
+              <T>Live mode model</T>
+            </h3>
+            <p class="mt-1 text-xs text-muted-foreground">
+              <T>Your choice applies when you start the next call.</T>
+            </p>
+          </div>
+          <Show when={isRealtimeModelPending()}>
+            <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              <T>Saving</T>
+            </span>
+          </Show>
+        </div>
+        <div class="grid gap-2 sm:grid-cols-2" role="radiogroup">
+          <For each={REALTIME_MODELS}>
+            {(option) => {
+              const isSelected = () => selectedRealtimeModel() === option.id
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected()}
+                  class={cn(
+                    "relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
+                    "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected()
+                      ? "border-primary bg-primary/5"
+                      : "border-border bg-background"
+                  )}
+                  onClick={() => setRealtimeModel(option.id)}
+                >
+                  <span class="flex w-full items-start gap-3">
+                    <span
+                      class={cn(
+                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                        isSelected()
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                      )}
+                    >
+                      <Show
+                        when={option.id === "smart"}
+                        fallback={<Sparkles class="h-4 w-4" />}
+                      >
+                        <Brain class="h-4 w-4" />
+                      </Show>
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                        {t(option.name)}
+                        <Show when={option.recommended}>
+                          <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                            <T>Recommended</T>
+                          </span>
+                        </Show>
+                      </span>
+                      <span class="mt-0.5 block text-xs text-muted-foreground">
+                        {option.model}
+                      </span>
+                    </span>
+                    <Show when={isSelected()}>
+                      <Check class="h-4 w-4 shrink-0 text-primary" />
+                    </Show>
+                  </span>
+                  <span class="text-xs leading-relaxed text-muted-foreground">
+                    {t(option.description)}
+                  </span>
+                </button>
+              )
+            }}
+          </For>
+        </div>
+      </section>
+
+      <p class="text-xs text-muted-foreground">
+        <T>
+          Both models have the same audio rate. Smart uses more tokens for text
+          and reasoning.
+        </T>
+      </p>
+
+      <div class="border-t border-border/70 pt-5">
+        <h3 class="text-sm font-semibold">
+          <T>Read aloud voice</T>
+        </h3>
+        <p class="mt-1 text-xs text-muted-foreground">
           <T>Pick a voice for Ditto to read messages aloud.</T>
         </p>
       </div>
 
       <Show
-        when={!query.isLoading && !query.isPending}
+        when={
+          retainedVoices.length > 0 || (!query.isLoading && !query.isPending)
+        }
         fallback={
           <div class="flex items-center justify-center py-8">
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -189,7 +332,7 @@ const VoiceSettingsContent: Component = () => {
         }
       >
         <Show
-          when={!query.isError}
+          when={!query.isError || retainedVoices.length > 0}
           fallback={
             <p class="text-sm text-destructive">
               <T>Couldn't load voices. Try again later.</T>

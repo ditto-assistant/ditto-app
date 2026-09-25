@@ -1,0 +1,714 @@
+import { createHmac } from "node:crypto"
+
+/** Reserved non-deliverable domain; the backend refuses it on production. */
+export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
+export const PREVIEW_ACCOUNTS_MAX = 12
+export const PREVIEW_MEMORIES_MAX = 200
+export const PLAN_TIERS = ["free", "spark", "strong", "hero", "legend"] as const
+export type PlanTier = (typeof PLAN_TIERS)[number]
+
+export interface MemoriesSpec {
+  seed: number
+  count: number
+}
+
+export const BACKROOM_ROLES = ["viewer", "admin"] as const
+export type BackroomRole = (typeof BACKROOM_ROLES)[number]
+
+/** Company (organization) membership roles the preview backend can seed. */
+export const ORG_ROLES = ["owner", "admin", "member"] as const
+export type OrgRole = (typeof ORG_ROLES)[number]
+/** Company handle: lowercase, digits and dashes, 2-63 chars, like the backend's slugs. */
+export const ORG_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/
+
+/**
+ * The organization every account of one preview scope joins by default, so
+ * `hero` (owner) and `friend` (member) of the same PR share an org while two
+ * PRs sharing a lane never collide.
+ */
+export function defaultOrgSlug(scope: string): string {
+  return scope + "-org"
+}
+
+export interface AccountSpec {
+  handle: string
+  planTier: PlanTier
+  balanceTokens?: number
+  memories?: MemoriesSpec
+  firstName?: string
+  lastName?: string
+  /**
+   * Active @omniaura company membership the preview backend grants the account
+   * (viewer = read-only Backroom, admin = write). Only honoured on ephemeral
+   * previews; production never provisions these accounts at all.
+   */
+  backroomRole?: BackroomRole
+  /**
+   * Company membership the preview backend seeds for the account: `owner`
+   * creates (or joins) the org as its owner, `admin`/`member` join it. Only
+   * honoured on ephemeral previews.
+   */
+  orgRole?: OrgRole
+  /** Org handle to create or join; defaults to `defaultOrgSlug(scope)` when minted. */
+  orgSlug?: string
+}
+
+export interface Roster {
+  accounts: AccountSpec[]
+}
+
+export interface DerivedAccount extends AccountSpec {
+  uid: string
+  email: string
+  displayName: string
+  password: string
+}
+
+const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+function fail(message: string): never {
+  throw new Error("preview-accounts: " + message)
+}
+
+function asRecord(value: unknown, what: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail(what + " must be an object")
+  }
+  return value as Record<string, unknown>
+}
+
+function optionalString(value: unknown, what: string): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== "string" || value.length > 60) {
+    fail(what + " must be a string of at most 60 characters")
+  }
+  return value
+}
+
+function parseMemories(
+  value: unknown,
+  handle: string
+): MemoriesSpec | undefined {
+  if (value === undefined || value === false || value === null) return undefined
+  if (value === true) return { seed: hashSeed(handle), count: 24 }
+  const rec = asRecord(value, handle + ".memories")
+  const seed = rec.seed === undefined ? hashSeed(handle) : rec.seed
+  const count = rec.count === undefined ? 24 : rec.count
+  if (!Number.isSafeInteger(seed))
+    fail(handle + ".memories.seed must be an integer")
+  if (
+    !Number.isInteger(count) ||
+    (count as number) < 1 ||
+    (count as number) > PREVIEW_MEMORIES_MAX
+  ) {
+    fail(
+      handle + ".memories.count must be between 1 and " + PREVIEW_MEMORIES_MAX
+    )
+  }
+  return { seed: seed as number, count: count as number }
+}
+
+/** Small deterministic hash so `memories: true` still yields a stable persona. */
+export function hashSeed(text: string): number {
+  let h = 2166136261
+  for (const ch of text) {
+    h ^= ch.codePointAt(0) ?? 0
+    h = Math.imul(h, 16777619) >>> 0
+  }
+  return h
+}
+
+/** Validate an untrusted roster document (repo file or PR body). */
+export function parseRoster(input: unknown): Roster {
+  const doc = asRecord(input, "roster")
+  if (!Array.isArray(doc.accounts)) fail("roster.accounts must be an array")
+  if (doc.accounts.length > PREVIEW_ACCOUNTS_MAX) {
+    fail("roster may define at most " + PREVIEW_ACCOUNTS_MAX + " accounts")
+  }
+  const seen = new Set<string>()
+  const accounts = doc.accounts.map((raw, index) => {
+    const rec = asRecord(raw, "accounts[" + index + "]")
+    const handle = rec.handle
+    if (typeof handle !== "string" || !HANDLE_PATTERN.test(handle)) {
+      fail("accounts[" + index + "].handle must match " + HANDLE_PATTERN.source)
+    }
+    if (seen.has(handle)) fail("duplicate handle " + handle)
+    seen.add(handle)
+    const tierRaw = rec.planTier ?? "free"
+    const planTier =
+      typeof tierRaw === "string" ? tierRaw.toLowerCase() : tierRaw
+    if (!PLAN_TIERS.includes(planTier as PlanTier)) {
+      fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
+    }
+    const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.balanceTokens !== undefined) {
+      if (
+        !Number.isSafeInteger(rec.balanceTokens) ||
+        (rec.balanceTokens as number) < 0
+      ) {
+        fail(handle + ".balanceTokens must be a non-negative integer")
+      }
+      spec.balanceTokens = rec.balanceTokens as number
+    }
+    const memories = parseMemories(rec.memories, handle)
+    if (memories) spec.memories = memories
+    const firstName = optionalString(rec.firstName, handle + ".firstName")
+    const lastName = optionalString(rec.lastName, handle + ".lastName")
+    if (firstName !== undefined) spec.firstName = firstName
+    if (lastName !== undefined) spec.lastName = lastName
+    if (rec.backroomRole !== undefined) {
+      const role =
+        typeof rec.backroomRole === "string"
+          ? rec.backroomRole.toLowerCase()
+          : rec.backroomRole
+      if (!BACKROOM_ROLES.includes(role as BackroomRole)) {
+        fail(
+          handle + ".backroomRole must be one of " + BACKROOM_ROLES.join(", ")
+        )
+      }
+      spec.backroomRole = role as BackroomRole
+    }
+    if (rec.orgRole !== undefined) {
+      const role =
+        typeof rec.orgRole === "string"
+          ? rec.orgRole.toLowerCase()
+          : rec.orgRole
+      if (!ORG_ROLES.includes(role as OrgRole)) {
+        fail(handle + ".orgRole must be one of " + ORG_ROLES.join(", "))
+      }
+      spec.orgRole = role as OrgRole
+    }
+    if (rec.orgSlug !== undefined) {
+      const slug =
+        typeof rec.orgSlug === "string" ? rec.orgSlug.trim().toLowerCase() : ""
+      if (!ORG_SLUG_PATTERN.test(slug)) {
+        fail(handle + ".orgSlug must match " + ORG_SLUG_PATTERN.source)
+      }
+      spec.orgSlug = slug
+    }
+    return spec
+  })
+  return { accounts }
+}
+
+// Anchored to a line start so prose that merely mentions the syntax (for
+// example inside backticks in a PR description) is never mistaken for a block.
+const BODY_BLOCK = /^[ \t]*<!--\s*preview-accounts\s*:?\s*([\s\S]*?)-->/im
+const CODE_SPANS = /```[\s\S]*?```|`[^`\n]*`/g
+
+/**
+ * A PR body may replace the default roster with
+ * `<!-- preview-accounts {"accounts":[...]} -->` or disable minting with
+ * `<!-- preview-accounts none -->`. Returns null when the body has no block.
+ */
+export function rosterFromPRBody(
+  body: string | undefined | null
+): Roster | null {
+  if (!body) return null
+  const match = BODY_BLOCK.exec(body.replace(CODE_SPANS, ""))
+  if (!match) return null
+  const payload = match[1].trim()
+  if (/^(none|off|disabled?)$/i.test(payload)) return { accounts: [] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(payload)
+  } catch (error) {
+    fail("PR body preview-accounts block is not valid JSON: " + String(error))
+  }
+  return parseRoster(parsed)
+}
+
+export function resolveRoster(
+  defaultRoster: unknown,
+  prBody: string | undefined | null
+): Roster {
+  return rosterFromPRBody(prBody) ?? parseRoster(defaultRoster)
+}
+
+/** Where the roster that was minted came from, for the sticky comment. */
+export type RosterSource = "backroom" | "repo" | "pr-body"
+
+/** Preview-mode backends serve the roster staff maintain in Backroom here. */
+export const ROSTER_PATH = "/api/v2/preview-test-accounts/roster"
+
+/**
+ * The roster served by the preview backend is edited in Backroom and may spell
+ * seeded memories as an array of strings rather than the `{seed, count}` spec
+ * the provisioning endpoint takes; keep the count so the persona is the same
+ * size, and derive the seed from the handle as `memories: true` does. Anything
+ * else is validated exactly like the repo file.
+ */
+export function normalizeServerRoster(input: unknown): Roster {
+  const doc = asRecord(input, "server roster")
+  if (!Array.isArray(doc.accounts))
+    fail("server roster.accounts must be an array")
+  const accounts = doc.accounts
+    .filter((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return true
+      return (raw as Record<string, unknown>).enabled !== false
+    })
+    .map((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return raw
+      const rec = { ...(raw as Record<string, unknown>) }
+      // The backend encodes the tier as an integer 0..4 (0 free … 4 legend).
+      if (typeof rec.planTier === "number") {
+        rec.planTier =
+          Number.isInteger(rec.planTier) &&
+          rec.planTier >= 0 &&
+          rec.planTier < PLAN_TIERS.length
+            ? PLAN_TIERS[rec.planTier]
+            : `tier-${String(rec.planTier)}`
+      }
+      // null balance means "use the tier's default".
+      if (rec.balanceTokens === null) delete rec.balanceTokens
+      if (Array.isArray(rec.memories)) {
+        const texts = rec.memories.filter(
+          (m): m is string => typeof m === "string" && m.trim().length > 0
+        )
+        rec.memories = texts.length
+          ? { count: Math.min(texts.length, PREVIEW_MEMORIES_MAX) }
+          : undefined
+      } else if (rec.memories === null) {
+        delete rec.memories
+      }
+      // `{seed, count}` objects pass straight through to parseRoster, which
+      // honors the explicit seed exactly like the repo roster.
+      return rec
+    })
+  return parseRoster({ accounts })
+}
+
+/**
+ * Fetch the Backroom-managed roster from the preview backend. Only preview-mode
+ * runtimes serve it; a 404 (older backend, or a lane not in preview mode), any
+ * other non-2xx status, a network error or a malformed body all return null so
+ * the caller falls back to the checked-in file.
+ */
+/** Minimal fetch shape so tests can inject a stub without matching `typeof fetch`. */
+export type RosterFetch = (
+  input: string,
+  init?: RequestInit
+) => Promise<Response>
+
+export async function fetchServerRoster(
+  apiURL: string,
+  fetchImpl: RosterFetch = (input: string, init?: RequestInit) =>
+    fetch(input, init)
+): Promise<Roster | null> {
+  try {
+    const response = await fetchImpl(apiURL.replace(/\/+$/, "") + ROSTER_PATH, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) return null
+    return normalizeServerRoster(await response.json())
+  } catch {
+    return null
+  }
+}
+
+export interface RosterLookup {
+  scope: string
+  /**
+   * Preview backend to ask for the Backroom-managed roster. An empty string
+   * skips it, for a scope whose lane is not (or no longer) reachable.
+   */
+  apiURL: string
+  prBody?: string | null
+  /** The checked-in roster for the scope, read only if it is needed. */
+  defaultRoster: () => unknown
+  fetchImpl?: RosterFetch
+}
+
+/**
+ * Roster precedence: a PR-body override wins; otherwise the roster the preview
+ * backend serves (maintained in Backroom); otherwise the checked-in file.
+ * Backroom-only (`br-N`) previews skip the served roster: it describes app QA
+ * personas, while a Backroom lane exists to sign staff in, so it takes the
+ * checked-in staff roster unless the PR body overrides it.
+ *
+ * Both minting and cleanup resolve the roster through here, so teardown looks
+ * for the accounts minting actually created.
+ */
+export async function loadRoster(
+  lookup: RosterLookup
+): Promise<{ roster: Roster; source: RosterSource }> {
+  const override = rosterFromPRBody(lookup.prBody)
+  if (override) return { roster: override, source: "pr-body" }
+  if (lookup.apiURL && !isBackroomPreviewScope(lookup.scope)) {
+    const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
+    if (served) return { roster: served, source: "backroom" }
+  }
+  return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
+}
+
+export interface RosterCleanup {
+  uids: string[]
+  source?: RosterSource
+  /** Why the roster could not be resolved, when it could not. */
+  error?: string
+}
+
+/**
+ * The uids a mint for this scope would have created, for teardown to delete.
+ * A roster that cannot be resolved at all — an unparseable PR-body block, a
+ * broken roster file — is reported rather than thrown, because the caller also
+ * knows the uids the sticky comment recorded and deleting those still beats
+ * leaving every account behind.
+ */
+export async function rosterCleanupUIDs(
+  lookup: RosterLookup,
+  secret: string
+): Promise<RosterCleanup> {
+  try {
+    const { roster, source } = await loadRoster(lookup)
+    const accounts = deriveAccounts(roster, lookup.scope, secret)
+    return { uids: accounts.map((account) => account.uid), source }
+  } catch (error) {
+    return {
+      uids: [],
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+const SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,40}$/
+
+/**
+ * A scope namespaces one set of accounts: `pr2559` for a PR preview,
+ * `local-<user>` for a developer's local backend. It appears in every uid and
+ * email so cleanup can be prefix-scoped and scopes never collide.
+ */
+export function accountScope(raw: string): string {
+  const scope = raw.trim().toLowerCase()
+  if (!SCOPE_PATTERN.test(scope))
+    fail("account scope must match " + SCOPE_PATTERN.source)
+  return scope
+}
+
+export function prScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "pr" + pr
+}
+
+/**
+ * Backend-only previews (`be-N` lanes for backend PR N) get their own scope so
+ * a backend PR and a frontend PR with the same number never share logins, and
+ * so the derived password differs between the two.
+ */
+export function backendPreviewScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "be" + pr
+}
+
+export function isBackendPreviewScope(scope: string): boolean {
+  return /^be\d+$/.test(scope)
+}
+
+/**
+ * Backroom-only previews (`br-N` lanes for Backroom PR N) likewise get their
+ * own scope, so a Backroom PR never shares logins or a password with a frontend
+ * or backend PR of the same number.
+ */
+export function backroomPreviewScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "br" + pr
+}
+
+export function isBackroomPreviewScope(scope: string): boolean {
+  return /^br\d+$/.test(scope)
+}
+
+export function previewTestUID(scope: string, handle: string): string {
+  return "preview-" + scope + "-" + handle
+}
+
+export function previewTestEmail(scope: string, handle: string): string {
+  return scope + "-" + handle + "@" + PREVIEW_TEST_EMAIL_DOMAIN
+}
+
+/**
+ * One password per scope, derived from a repository secret so it is stable
+ * across reruns, differs between PRs, and is never stored. 20 base64url
+ * characters with a fixed prefix satisfies Firebase's password policy. PR
+ * scopes keep the original "pr-<N>" derivation so existing previews still match.
+ */
+export function derivePassword(secret: string, scope: string): string {
+  if (!secret || secret.length < 16)
+    fail("PREVIEW_TEST_ACCOUNT_SECRET must be at least 16 characters")
+  const material = /^pr\d+$/.test(scope) ? "pr-" + scope.slice(2) : scope
+  const digest = createHmac("sha256", secret)
+    .update("preview-test-accounts:" + material)
+    .digest("base64url")
+  return "Pv-" + digest.slice(0, 20)
+}
+
+function titleCase(handle: string): string {
+  return handle
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+export function deriveAccounts(
+  roster: Roster,
+  rawScope: string,
+  secret: string
+): DerivedAccount[] {
+  const scope = accountScope(rawScope)
+  const password = derivePassword(secret, scope)
+  const defaultLastName = /^pr\d+$/.test(scope)
+    ? "Preview " + scope.slice(2)
+    : isBackendPreviewScope(scope)
+      ? "Backend " + scope.slice(2)
+      : isBackroomPreviewScope(scope)
+        ? "Backroom " + scope.slice(2)
+        : titleCase(scope)
+  return roster.accounts.map((spec) => {
+    const firstName = spec.firstName ?? titleCase(spec.handle)
+    const lastName = spec.lastName ?? defaultLastName
+    return {
+      ...spec,
+      firstName,
+      lastName,
+      uid: previewTestUID(scope, spec.handle),
+      email: previewTestEmail(scope, spec.handle),
+      displayName: firstName + " " + lastName,
+      password,
+    }
+  })
+}
+
+export interface ProvisionOutcome {
+  handle: string
+  email: string
+  uid: string
+  planTier: PlanTier
+  status: "ready" | "failed" | "unsupported"
+  balance?: number
+  memoriesInserted?: number
+  memoriesSkipped?: number
+  /** Backroom role the preview backend confirmed for this account, if any. */
+  backroomRole?: string
+  /** Organization role and handle the preview backend confirmed, if any. */
+  orgRole?: string
+  orgSlug?: string
+  error?: string
+}
+
+export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
+const STATE_PREFIX = "<!-- preview-test-accounts-state "
+
+export interface CommentState {
+  pr: number
+  uids: string[]
+  scope?: string
+}
+
+export function encodeCommentState(state: CommentState): string {
+  return STATE_PREFIX + JSON.stringify(state) + " -->"
+}
+
+export function decodeCommentState(comment: string): CommentState | null {
+  const start = comment.indexOf(STATE_PREFIX)
+  if (start < 0) return null
+  const end = comment.indexOf(" -->", start + STATE_PREFIX.length)
+  if (end < 0) return null
+  try {
+    const parsed = JSON.parse(
+      comment.slice(start + STATE_PREFIX.length, end)
+    ) as unknown
+    const rec = asRecord(parsed, "comment state")
+    if (!Number.isSafeInteger(rec.pr) || !Array.isArray(rec.uids)) return null
+    return {
+      pr: rec.pr as number,
+      uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
+      ...(typeof rec.scope === "string" ? { scope: rec.scope } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+function formatTokens(value: number | undefined): string {
+  if (value === undefined) return "—"
+  if (value >= 1_000_000_000)
+    return (
+      (value / 1_000_000_000).toFixed(value % 1_000_000_000 === 0 ? 0 : 1) + "B"
+    )
+  if (value >= 1_000_000)
+    return (value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1) + "M"
+  return String(value)
+}
+
+export interface CommentInput {
+  pr: number
+  scope: string
+  apiURL: string
+  previewURL: string
+  backendBranch: string
+  password: string
+  outcomes: ProvisionOutcome[]
+  /**
+   * Exact sign-in link when it is not simply `<previewURL>/login`: backend-only
+   * previews have no frontend of their own and are opened through the staging
+   * frontend with `?apiBase=<api url>`, which must be on the first navigation.
+   */
+  loginURL?: string
+  /** Which roster was minted; omitted when the caller does not know. */
+  rosterSource?: RosterSource
+  /** `trimmed` or `full`, when the workflow knows which database the preview got. */
+  databaseMode?: string
+}
+
+function rosterSourceNote(
+  source: RosterSource | undefined,
+  scope: string
+): string | null {
+  switch (source) {
+    case "backroom":
+      return "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
+    case "repo":
+      if (isBackroomPreviewScope(scope))
+        return "Roster: the staff roster `scripts/preview-test-accounts.backroom.json` (Backroom-only previews always use it)."
+      return "Roster: the repository default `scripts/preview-test-accounts.json` (the backend served no roster)."
+    case "pr-body":
+      return "Roster: this PR's `<!-- preview-accounts -->` body block."
+    default:
+      return null
+  }
+}
+
+function databaseModeNote(mode: string | undefined): string | null {
+  if (!mode) return null
+  if (mode === "full")
+    return "Database: full production clone (`[db:full]` or a compatibility lane)."
+  return (
+    "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
+    "Backroom-listed accounts keep their data. Add `[db:full]` to the PR title " +
+    "when a test needs the complete production clone."
+  )
+}
+
+/**
+ * Compatibility lanes are shared by every frontend preview that did not pin its
+ * own backend, and each lane redeploy restores a fresh database from the
+ * production snapshot. The Firebase logins survive that, but the plan tier,
+ * balance and seeded memories do not, so QA needs to know how to get them back.
+ */
+function sharedLaneNote(apiURL: string): string | null {
+  let host: string
+  try {
+    host = new URL(apiURL).host
+  } catch {
+    return null
+  }
+  if (!/^staging-api(-[0-9]+)?\.heyditto\.ai$/.test(host)) return null
+  return (
+    "This is a shared compatibility lane, not a per-PR backend. If the lane is " +
+    "redeployed these accounts fall back to plain free users — edit the PR " +
+    "title to retrigger the preview and they are provisioned again."
+  )
+}
+
+/** Sticky PR comment body listing every credential the agent needs to log in. */
+export function renderComment(input: CommentInput): string {
+  const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
+  const org = input.outcomes.some((o) => o.orgRole !== undefined)
+  const rows = input.outcomes.map((o) => {
+    const memories =
+      o.memoriesInserted === undefined && o.memoriesSkipped === undefined
+        ? "none"
+        : (o.memoriesInserted ?? 0) +
+          " new / " +
+          (o.memoriesSkipped ?? 0) +
+          " existing"
+    const status =
+      o.status === "ready"
+        ? "ready"
+        : o.status === "unsupported"
+          ? "backend lacks endpoint"
+          : "failed: " + (o.error ?? "unknown")
+    return (
+      "| `" +
+      o.handle +
+      "` | `" +
+      o.email +
+      "` | " +
+      o.planTier +
+      " | " +
+      formatTokens(o.balance) +
+      " | " +
+      memories +
+      (backroom ? " | " + (o.backroomRole ?? "—") : "") +
+      (org
+        ? " | " +
+          (o.orgRole ? "@" + (o.orgSlug ?? "?") + " · " + o.orgRole : "—")
+        : "") +
+      " | " +
+      status +
+      " |"
+    )
+  })
+  const ready = input.outcomes.filter((o) => o.status === "ready").length
+  const laneNote = sharedLaneNote(input.apiURL)
+  const provenance = [
+    databaseModeNote(input.databaseMode),
+    rosterSourceNote(input.rosterSource, input.scope),
+  ].filter((line): line is string => line !== null)
+  const lines = [
+    COMMENT_MARKER,
+    encodeCommentState({
+      pr: input.pr,
+      scope: input.scope,
+      uids: input.outcomes.map((o) => o.uid),
+    }),
+    "## Preview test accounts",
+    "",
+    ready +
+      " of " +
+      input.outcomes.length +
+      " accounts ready on `" +
+      input.backendBranch +
+      "` at " +
+      input.apiURL +
+      ".",
+    "",
+    "Sign in at " +
+      (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
+      " with any email below and this password:",
+    "",
+    ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
+      ? [
+          "Open that exact link: the `?apiBase=` query must be present on the " +
+            "first load. The app then remembers this backend in that browser's " +
+            "localStorage for the staging frontend until you open it with " +
+            "`?apiBase=prod` (or another backend) again.",
+          "",
+        ]
+      : []),
+    "```",
+    input.password,
+    "```",
+    "",
+    "| Handle | Email | Plan | Balance | Memories |" +
+      (backroom ? " Backroom |" : "") +
+      (org ? " Org |" : "") +
+      " Status |",
+    "| --- | --- | --- | --- | --- |" +
+      (backroom ? " --- |" : "") +
+      (org ? " --- |" : "") +
+      " --- |",
+    ...rows,
+    "",
+    ...(laneNote ? [laneNote, ""] : []),
+    ...provenance.flatMap((line) => [line, ""]),
+    "These accounts only work on ephemeral previews; production rejects the `@" +
+      PREVIEW_TEST_EMAIL_DOMAIN +
+      "` domain. " +
+      'Edit the default roster in Backroom, or override it for this PR with a `<!-- preview-accounts {"accounts":[...]} -->` block in the PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
+  ]
+  return lines.join("\n")
+}

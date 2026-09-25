@@ -235,6 +235,7 @@ describe("Hippius storage API", () => {
           bucket: "ditto-bucket",
           endpoint: HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
           region: HIPPIUS_STORAGE_DEFAULT_REGION,
+          providerKind: "hippius",
           enabled: false,
         },
       }
@@ -343,6 +344,7 @@ describe("Hippius storage API", () => {
           bucket: "edited-bucket",
           endpoint: "https://eu-central-1.hippius.com",
           region: "eu-central-1",
+          providerKind: "hippius",
           enabled: true,
           default: false,
         },
@@ -470,5 +472,52 @@ describe("Hippius storage API", () => {
         body: { key: "docs/readme.md", bucketID: "bucket-1" },
       }
     )
+  })
+})
+
+describe("storage provider kinds", () => {
+  it("treats Hippius and blank endpoints as hippius, everything else as s3", async () => {
+    const mod = await import("./hippiusStorage")
+    expect(mod.storageProviderKindForEndpoint("")).toBe("hippius")
+    expect(mod.storageProviderKindForEndpoint("https://s3.hippius.com")).toBe(
+      "hippius"
+    )
+    expect(
+      mod.storageProviderKindForEndpoint(
+        "https://abc123.r2.cloudflarestorage.com"
+      )
+    ).toBe("s3")
+    expect(mod.storageProviderKindForEndpoint("not a url")).toBe("s3")
+  })
+
+  it("builds a generic S3 body with its own region and provider kind", async () => {
+    const mod = await import("./hippiusStorage")
+    const body = mod.buildHippiusStorageBody({
+      accessKeyID: " AKIA ",
+      secretAccessKey: " secret ",
+      bucket: " teleport ",
+      endpoint: "https://s3.us-west-2.amazonaws.com",
+      region: "",
+      teleportMirror: true,
+    })
+    expect(body).toMatchObject({
+      accessKeyID: "AKIA",
+      secretAccessKey: "secret",
+      bucket: "teleport",
+      endpoint: "https://s3.us-west-2.amazonaws.com",
+      region: "us-east-1",
+      providerKind: "s3",
+      teleportMirror: true,
+    })
+    const hippius = mod.buildHippiusStorageBody({
+      accessKeyID: "hip_a",
+      secretAccessKey: "b",
+      bucket: "c",
+    })
+    expect(hippius).toMatchObject({
+      endpoint: "https://s3.hippius.com",
+      region: "decentralized",
+      providerKind: "hippius",
+    })
   })
 })

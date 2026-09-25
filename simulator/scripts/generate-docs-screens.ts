@@ -127,13 +127,6 @@ const screens: DocScreenSpec[] = [
     settleMs: 1500,
   },
   {
-    name: "settings-memory",
-    title: "Ditto memory settings",
-    desc: "The Settings surface on the Memory tab: short-term and long-term memory controls.",
-    snapshot: "settings:memory",
-    viewport: DESKTOP,
-  },
-  {
     name: "settings-voice",
     title: "Ditto voice settings",
     desc: "The Settings surface on the Voice tab: voice selection with preview.",

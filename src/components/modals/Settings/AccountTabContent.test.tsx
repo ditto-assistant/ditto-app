@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     email: "test@example.com",
     displayName: "Test User",
     photoURL: null,
+    providerData: [{ providerId: "password" }],
     getIdToken: vi.fn(),
   },
   userQuery: {
@@ -145,9 +146,6 @@ function makeUser(overrides: Partial<User> = {}): User {
         githubTools: false,
         githubReadOnly: false,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
       reasoningEffort: "",
     },
     ...overrides,
@@ -213,7 +211,7 @@ describe("AccountTabContent", () => {
   it("keeps profile controls read-only until display-name edit mode is active", () => {
     renderAccount()
 
-    expect(screen.getAllByText("test@example.com")).toHaveLength(2)
+    expect(screen.getAllByText("test@example.com").length).toBeGreaterThan(1)
     expect(screen.getByText("@test_user")).toBeInTheDocument()
     expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(

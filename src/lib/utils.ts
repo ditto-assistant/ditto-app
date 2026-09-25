@@ -48,6 +48,28 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+// Preferred extension where several map to one MIME type.
+const PREFERRED_EXTENSION_BY_MIME: Record<string, string> = {
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "image/jpeg": "jpg",
+  "image/tiff": "tiff",
+  "text/markdown": "md",
+}
+
+/** The conventional file extension for a MIME type, or null when unknown. */
+export function extensionForMimeType(type: string): string | null {
+  const normalized = normalizeMimeType(type)
+  if (!normalized) return null
+  if (PREFERRED_EXTENSION_BY_MIME[normalized]) {
+    return PREFERRED_EXTENSION_BY_MIME[normalized]
+  }
+  for (const [extension, mime] of Object.entries(MIME_BY_EXTENSION)) {
+    if (mime === normalized) return extension
+  }
+  return null
+}
+
 export function inferMimeTypeFromFilename(name: string): string | null {
   const match = /\.([^.]+)$/.exec(name)
   if (!match) return null

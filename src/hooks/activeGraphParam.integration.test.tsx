@@ -120,7 +120,7 @@ describe("graph switch routing", () => {
     ))
 
     await waitFor(() =>
-      expect(window.location.pathname).toBe("/settings/groups")
+      expect(window.location.pathname).toBe("/settings/dittos")
     )
     expect(window.location.search).toBe("?graph=main")
   })

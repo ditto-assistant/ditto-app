@@ -9,6 +9,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -16,6 +17,7 @@ import {
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
 import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
@@ -49,6 +51,8 @@ import {
   useUpdateAgentAccount,
 } from "@/hooks/useAgentAccounts"
 import { useThreads } from "@/hooks/useThreads"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 // AgentAccountsManager surfaces the user's claimed agent accounts: status,
 // read-only toggle, pause/resume/revoke, and a per-agent readable-threads
@@ -101,16 +105,39 @@ export const ReadableThreadsPicker: Component<{
   disabled: boolean
 }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
   const agentId = () => props.agent.id
   const threadsQuery = useAgentThreads(agentId)
   const setThreads = useSetAgentThreads()
   const [open, setOpen] = createSignal(false)
   const [filter, setFilter] = createSignal("")
 
-  const selectedIds = createMemo<string[]>(() => {
-    if (threadsQuery.isPending || threadsQuery.isError) return []
-    return threadsQuery.data?.threadIds ?? []
+  const [retainedThreadIds, setRetainedThreadIds] = createStore<string[]>([])
+  const [hasRetainedThreads, setHasRetainedThreads] = createSignal(false)
+  let retainedScope = `${user()?.uid ?? ""}:${agentId()}`
+  createEffect(() => {
+    const scope = `${user()?.uid ?? ""}:${agentId()}`
+    if (scope !== retainedScope || !user()?.uid) {
+      retainedScope = scope
+      setRetainedThreadIds(reconcile([], { key: null }))
+      setHasRetainedThreads(false)
+    }
   })
+  createEffect(() => {
+    if (
+      hasErrorStatus(threadsQuery.error, 401) ||
+      hasErrorStatus(threadsQuery.error, 403)
+    ) {
+      setRetainedThreadIds(reconcile([], { key: null }))
+      setHasRetainedThreads(false)
+    } else if (threadsQuery.isSuccess && threadsQuery.data) {
+      setRetainedThreadIds(
+        reconcile(threadsQuery.data.threadIds, { key: null })
+      )
+      setHasRetainedThreads(true)
+    }
+  })
+  const selectedIds = () => retainedThreadIds
 
   const selectedSet = createMemo(() => new Set(selectedIds()))
 
@@ -240,6 +267,7 @@ export const ReadableThreadsPicker: Component<{
                           type="button"
                           role="option"
                           aria-selected={checked()}
+                          disabled={!threadsQuery.isSuccess}
                           class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                           onClick={() => toggleThread(session.id)}
                         >
@@ -257,7 +285,7 @@ export const ReadableThreadsPicker: Component<{
               </div>
             }
           >
-            <Match when={threadsQuery.isError}>
+            <Match when={threadsQuery.isError && !hasRetainedThreads()}>
               <div class="flex flex-col items-center gap-2 px-2 py-6 text-center">
                 <p class="text-xs text-muted-foreground">
                   <T>Couldn&apos;t load this agent&apos;s thread grants.</T>
@@ -272,7 +300,7 @@ export const ReadableThreadsPicker: Component<{
                 </Button>
               </div>
             </Match>
-            <Match when={threadsQuery.isPending}>
+            <Match when={threadsQuery.isPending && !hasRetainedThreads()}>
               <div
                 aria-label={t(msg("Loading thread grants"))}
                 class="space-y-1 p-2"
@@ -444,17 +472,37 @@ const AgentRow: Component<{
 }
 
 const AgentAccountsManager: Component = () => {
+  const { user } = useAuth()
   const agentsQuery = useAgentAccountsList()
   const sessionsQuery = useSessionOptions()
 
-  const agents = createMemo<AgentAccount[]>(() => {
-    if (agentsQuery.isPending) return []
-    return agentsQuery.data?.agents ?? []
+  const [agents, setAgents] = createStore<AgentAccount[]>([])
+  const [retainedSessions, setRetainedSessions] = createStore<SessionOption[]>(
+    []
+  )
+  let retainedUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (retainedUserID !== userID || !userID) {
+      retainedUserID = userID
+      setAgents(reconcile([], { key: "id" }))
+      setRetainedSessions(reconcile([], { key: "id" }))
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(agentsQuery.error, 401) ||
+      hasErrorStatus(agentsQuery.error, 403)
+    )
+      setAgents(reconcile([], { key: "id" }))
+    else if (agentsQuery.isSuccess && agentsQuery.data)
+      setAgents(reconcile(agentsQuery.data.agents, { key: "id" }))
   })
 
-  const sessions = createMemo<SessionOption[]>(() => {
-    if (sessionsQuery.isPending()) return []
-    return sessionsQuery.sessions()
+  const sessions = () => retainedSessions
+  createEffect(() => {
+    if (!sessionsQuery.isPending())
+      setRetainedSessions(reconcile(sessionsQuery.sessions(), { key: "id" }))
   })
 
   return (
@@ -471,7 +519,7 @@ const AgentAccountsManager: Component = () => {
         <MatchSwitch
           fallback={
             <div class="space-y-3">
-              <For each={agents()}>
+              <For each={agents}>
                 {(agent) => <AgentRow agent={agent} sessions={sessions()} />}
               </For>
             </div>
@@ -479,20 +527,20 @@ const AgentAccountsManager: Component = () => {
         >
           {/* Gate the error branch on "nothing to show" so a failed
               background refetch doesn't blow away an already-rendered list. */}
-          <Match when={agentsQuery.isError && agents().length === 0}>
+          <Match when={agentsQuery.isError && agents.length === 0}>
             <ErrorState
               title="Couldn't load agents"
               message="Something went wrong fetching your agents. Check your connection and try again."
               onRetry={() => agentsQuery.refetch()}
             />
           </Match>
-          <Match when={agentsQuery.isPending}>
+          <Match when={agentsQuery.isPending && agents.length === 0}>
             <div class="space-y-3">
               <Skeleton class="h-24 w-full" />
               <Skeleton class="h-24 w-full" />
             </div>
           </Match>
-          <Match when={agents().length === 0}>
+          <Match when={agents.length === 0}>
             <div class="rounded-lg border border-dashed p-6 text-center">
               <Bot class="mx-auto h-6 w-6 text-muted-foreground" />
               <p class="mt-2 text-sm font-medium text-foreground">

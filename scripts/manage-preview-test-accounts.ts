@@ -1,0 +1,933 @@
+/**
+ * Mint deterministic QA logins for an ephemeral backend preview.
+ *
+ *   bun scripts/manage-preview-test-accounts.ts seed     # after the preview is linked
+ *   bun scripts/manage-preview-test-accounts.ts destroy  # when the PR closes
+ *
+ * `seed` creates or refreshes one Firebase Auth user per roster entry (verified
+ * email, per-PR password), signs in as each user through the Identity Toolkit
+ * REST API, and asks the preview backend to provision that user's plan tier,
+ * balance, seeded memories and organization membership (`orgRole`, default org
+ * `<scope>-org`) via POST /api/v2/users/{uid}/preview-test-account.
+ * It then upserts a sticky PR comment with the credentials.
+ *
+ * Environment: PR_NUMBER, PR_BODY, API_URL (or API_BASE_URL), PREVIEW_URL,
+ * BACKEND_BRANCH, FIREBASE_SERVICE_ACCOUNT (JSON), FIREBASE_WEB_API_KEY,
+ * PREVIEW_TEST_ACCOUNT_SECRET, GITHUB_TOKEN, GITHUB_REPOSITORY.
+ *
+ * Backend-only previews (`be-N` lanes, see .github/workflows/backend-preview.yml)
+ * set PREVIEW_SCOPE=be<N> so accounts become `be<N>-<handle>@...` with uid
+ * `preview-be<N>-<handle>` and a password derived from the secret + `be<N>`;
+ * LOGIN_URL (defaults to the staging frontend with `?apiBase=<API_BASE_URL>`);
+ * and COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN to post the sticky comment on the
+ * backend PR. Without a token that can write there, the markdown goes to
+ * stdout, the job summary (password redacted) and PREVIEW_ACCOUNTS_COMMENT_FILE
+ * for upload as an artifact.
+ *
+ * Backroom-only previews (`br-N` lanes, see .github/workflows/backroom-preview.yml)
+ * set PREVIEW_SCOPE=br<N>: the default roster is scripts/preview-test-accounts.backroom.json
+ * (staff accounts carry `backroomRole`, which the preview backend turns into an
+ * active @omniaura membership), LOGIN_URL defaults to
+ * https://br-N-backroom.heyditto.ai/login, and the comment goes to the Backroom
+ * PR through COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN as above.
+ *
+ *   bun run test-accounts:local      # == seed --local
+ *
+ * `--local` mints accounts scoped to this developer (`local-<user>`) against a
+ * local backend (API_URL defaults to http://localhost:3400), using the gcloud
+ * user login for Firebase admin calls, the web API key from
+ * .env.development.local, and a machine-local secret so the password is stable
+ * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
+ * `destroy --local` removes the accounts again.
+ */
+import { execFileSync } from "node:child_process"
+import { createSign, randomBytes } from "node:crypto"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
+import {
+  lookup,
+  resolve4,
+  resolve6,
+  resolveNs,
+  Resolver,
+} from "node:dns/promises"
+import { homedir, userInfo } from "node:os"
+import { dirname, join } from "node:path"
+import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
+import {
+  backendPreviewAPIURL,
+  backroomPreviewLoginURL,
+  previewAPIURL,
+  stagingAppLoginURL,
+} from "./preview-backend"
+import {
+  accountScope,
+  COMMENT_MARKER,
+  decodeCommentState,
+  defaultOrgSlug,
+  deriveAccounts,
+  type DerivedAccount,
+  isBackendPreviewScope,
+  isBackroomPreviewScope,
+  loadRoster,
+  type ProvisionOutcome,
+  prScope,
+  renderComment,
+  rosterCleanupUIDs,
+  type RosterLookup,
+} from "./preview-test-accounts"
+
+const LOCAL = process.argv.includes("--local")
+const DEFAULT_LOCAL_API = "http://localhost:3400"
+
+function readEnvFile(path: string): Record<string, string> {
+  if (!existsSync(path)) return {}
+  const out: Record<string, string> = {}
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line)
+    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, "")
+  }
+  return out
+}
+
+/** Fill in the env a local run would otherwise have to type out by hand. */
+function applyLocalDefaults() {
+  if (!LOCAL) return
+  const user = (process.env.DITTO_LOCAL_USER ?? userInfo().username)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+  process.env.ACCOUNT_SCOPE ??= accountScope("local-" + user)
+  process.env.API_URL ??= DEFAULT_LOCAL_API
+  process.env.FIREBASE_SIGN_IN_REFERER ??= "http://localhost:3000/"
+  process.env.PREVIEW_URL ??= "http://localhost:3000"
+  process.env.PR_NUMBER ??= "0"
+  process.env.BACKEND_BRANCH ??= "local"
+  if (!process.env.FIREBASE_WEB_API_KEY) {
+    const env = {
+      ...readEnvFile(".env.development.local"),
+      ...readEnvFile(".env.local"),
+    }
+    if (env.VITE_FIREBASE_API_KEY)
+      process.env.FIREBASE_WEB_API_KEY = env.VITE_FIREBASE_API_KEY
+    if (env.VITE_FIREBASE_PROJECT_ID)
+      process.env.FIREBASE_PROJECT_ID ??= env.VITE_FIREBASE_PROJECT_ID
+  }
+  process.env.FIREBASE_PROJECT_ID ??= "ditto-app-dev"
+  if (
+    !process.env.FIREBASE_SERVICE_ACCOUNT &&
+    !process.env.FIREBASE_ADMIN_ACCESS_TOKEN
+  ) {
+    try {
+      process.env.FIREBASE_ADMIN_ACCESS_TOKEN = execFileSync(
+        "gcloud",
+        ["auth", "print-access-token"],
+        { encoding: "utf8" }
+      ).trim()
+    } catch {
+      throw new Error(
+        "gcloud login required for --local: run `gcloud auth login`"
+      )
+    }
+  }
+  if (!process.env.PREVIEW_TEST_ACCOUNT_SECRET) {
+    const dir = join(homedir(), ".config", "ditto")
+    const file = join(dir, "local-test-accounts-secret")
+    if (!existsSync(file)) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(file, randomBytes(24).toString("base64url"), {
+        mode: 0o600,
+      })
+    }
+    process.env.PREVIEW_TEST_ACCOUNT_SECRET = readFileSync(file, "utf8").trim()
+  }
+}
+
+/**
+ * `pr<N>` for a frontend PR preview, `be<N>` for a backend-only preview
+ * (PREVIEW_SCOPE=be<N>), `local-<user>` for a developer's backend.
+ */
+function currentScope(): string {
+  const explicit = process.env.PREVIEW_SCOPE ?? process.env.ACCOUNT_SCOPE
+  if (explicit) return accountScope(explicit)
+  return prScope(Number(required("PR_NUMBER")))
+}
+
+/**
+ * Where the sticky comment goes. Frontend previews comment on their own PR
+ * with the workflow token; backend-only previews comment on the backend PR,
+ * which needs a token with access to that repository (COMMENT_TOKEN).
+ */
+function commentTarget(): { repo: string; pr: number; token: string } | null {
+  if (LOCAL) return null
+  if (process.env.COMMENT_REPO || process.env.COMMENT_PR) {
+    const repo = required("COMMENT_REPO")
+    const pr = Number(required("COMMENT_PR"))
+    if (!Number.isSafeInteger(pr) || pr <= 0)
+      throw new Error("COMMENT_PR must be a PR number")
+    const token = process.env.COMMENT_TOKEN ?? process.env.GITHUB_TOKEN
+    if (!token) return null
+    return { repo, pr, token }
+  }
+  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
+    return {
+      repo: process.env.GITHUB_REPOSITORY,
+      pr: Number(required("PR_NUMBER")),
+      token: process.env.GITHUB_TOKEN,
+    }
+  }
+  return null
+}
+
+/** The PR the comment (and its embedded state) is keyed to. */
+function commentPRNumber(): number {
+  return Number(process.env.COMMENT_PR ?? required("PR_NUMBER"))
+}
+
+/**
+ * When no token can reach the target PR, the same markdown still has to land
+ * somewhere a reviewer can read: the job summary (password redacted, like the
+ * frontend flow) and a file the workflow uploads as an artifact (full text).
+ */
+function writeCommentFallback(comment: string, reason: string) {
+  log("preview-accounts: not commenting on the PR (" + reason + ")")
+  process.stdout.write(comment + "\n")
+  const file = process.env.PREVIEW_ACCOUNTS_COMMENT_FILE
+  if (file) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, comment + "\n")
+    log("preview-accounts: wrote the comment to " + file)
+  }
+}
+
+const IDENTITY_TOOLKIT = "https://identitytoolkit.googleapis.com/v1"
+/**
+ * Any *.heyditto.ai referrer satisfies the production key's browser
+ * restriction; the dev key only accepts localhost, so `--local` overrides it.
+ */
+const SIGN_IN_REFERER =
+  process.env.FIREBASE_SIGN_IN_REFERER ?? "https://app.heyditto.ai/"
+const DEVICE_ID = "preview-test-accounts"
+
+function required(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(name + " is required")
+  return value
+}
+
+function log(message: string) {
+  process.stderr.write(message + "\n")
+}
+
+/**
+ * Asks the zone's AUTHORITATIVE nameservers for a hostname, bypassing every
+ * cache between here and them.
+ *
+ * This is the whole point of the cross-check. `dns.resolve4` would not do: it
+ * uses the recursives in `dns.getServers()` — the same ones the OS resolver
+ * forwards to — and they honour the zone's negative TTL, so in the exact case
+ * this exists to diagnose both paths can fail and the gate would confidently
+ * report a lane that is actually up as missing.
+ *
+ * A and AAAA both, because a lane whose AAAA publishes first would otherwise
+ * look absent on an A-only check.
+ */
+async function resolveAuthoritatively(host: string): Promise<string[]> {
+  const labels = host.replace(/\.$/, "").split(".")
+  // Walk up to the first zone that actually has nameservers, rather than
+  // assuming the last two labels are one. `slice(-2)` alone asks the registry
+  // servers for a multi-label suffix (co.uk) or a delegated subzone, and c-ares
+  // reports their referral as ENOTFOUND — which this function would then hand
+  // back as an authoritative "no such name". Confidently wrong is the one
+  // outcome this whole path exists to avoid.
+  let nameservers: string[] = []
+  // Most specific FIRST: the zone holding the record is the longest suffix that
+  // has nameservers. Walking from the two-label suffix upward finds co.uk (a
+  // registry) before bbc.co.uk, and a registry answers a referral, which
+  // c-ares reports as ENOTFOUND — a confident false "not published".
+  for (let i = 1; i <= labels.length - 2; i++) {
+    try {
+      const found = await resolveNs(labels.slice(i).join("."))
+      if (found.length > 0) {
+        nameservers = found
+        break
+      }
+    } catch {
+      // Not a zone cut; try one label up.
+    }
+  }
+  if (nameservers.length === 0)
+    throw Object.assign(new Error("no authoritative nameservers for " + host), {
+      code: "ESERVFAIL",
+    })
+  const addresses: string[] = []
+  for (const ns of nameservers) {
+    // A and AAAA: collecting only A would strand an IPv6-only runner, the same
+    // family blindness this function fixes for the target host.
+    for (const lookup of [resolve4(ns), resolve6(ns)]) {
+      try {
+        addresses.push(...(await lookup))
+      } catch {
+        // One unreachable nameserver is not an answer; try the next.
+      }
+    }
+  }
+  if (addresses.length === 0)
+    throw Object.assign(new Error("no authoritative nameserver addresses"), {
+      code: "ESERVFAIL",
+    })
+  // Bounded explicitly: c-ares defaults let a set of unreachable servers burn
+  // over a minute per probe, which would blow the caller's whole budget in two
+  // polls and make its timeout meaningless.
+  const resolver = new Resolver({ timeout: 3_000, tries: 2 })
+  resolver.setServers(addresses)
+  const found: string[] = []
+  const errors: string[] = []
+  for (const query of [resolver.resolve4(host), resolver.resolve6(host)]) {
+    try {
+      found.push(...(await query))
+    } catch (cause) {
+      errors.push((cause as NodeJS.ErrnoException).code ?? String(cause))
+    }
+  }
+  // ENOTFOUND/ENODATA from the authority is a real negative answer. Anything
+  // else means the question could not be put — and the code reported has to be
+  // THAT one, not whichever family happened to answer first: reporting a benign
+  // ENOTFOUND when the other family failed to ask turns "we do not know" into a
+  // confident "not published".
+  const blocking = errors.find(
+    (code) => code !== "ENOTFOUND" && code !== "ENODATA"
+  )
+  if (found.length === 0 && blocking !== undefined)
+    throw Object.assign(new Error(errors.join("/")), { code: blocking })
+  return found
+}
+
+/** The gate: diagnose, report, and let the caller carry on either way. */
+async function awaitPreviewDNS(apiURL: string) {
+  try {
+    await diagnosePreviewDNS(apiURL)
+  } catch (cause) {
+    // A diagnostic must never be the thing that fails the job. getaddrinfo can
+    // surface codes outside the retryable set (EAI_FAIL, EAI_SYSTEM), and
+    // letting one escape would kill seed() before the sticky comment — the
+    // exact regression this gate was written to remove.
+    log(
+      "preview-accounts: DNS pre-check could not run (" +
+        String(cause) +
+        "); continuing"
+    )
+  }
+}
+
+async function diagnosePreviewDNS(apiURL: string) {
+  const verdict = await probePreviewDNS(apiURL, {
+    lookup: (host) => lookup(host),
+    authoritative: resolveAuthoritatively,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    now: () => Date.now(),
+    log,
+  })
+  const explanation = describePreviewDNS(verdict)
+  if (explanation) log(explanation)
+}
+
+interface ServiceAccount {
+  client_email: string
+  private_key: string
+  project_id: string
+  token_uri?: string
+}
+
+interface AdminClient {
+  projectId: string
+  token: string
+}
+
+async function serviceAccountToken(sa: ServiceAccount): Promise<string> {
+  const now = Math.floor(Date.now() / 1000)
+  const header = Buffer.from(
+    JSON.stringify({ alg: "RS256", typ: "JWT" })
+  ).toString("base64url")
+  const claims = Buffer.from(
+    JSON.stringify({
+      iss: sa.client_email,
+      sub: sa.client_email,
+      aud: sa.token_uri ?? "https://oauth2.googleapis.com/token",
+      scope:
+        "https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform",
+      iat: now,
+      exp: now + 3600,
+    })
+  ).toString("base64url")
+  const signer = createSign("RSA-SHA256")
+  signer.update(header + "." + claims)
+  const assertion =
+    header + "." + claims + "." + signer.sign(sa.private_key, "base64url")
+  const response = await fetch(
+    sa.token_uri ?? "https://oauth2.googleapis.com/token",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }),
+    }
+  )
+  if (!response.ok) {
+    throw new Error(
+      "service account token exchange failed: " +
+        response.status +
+        " " +
+        (await response.text())
+    )
+  }
+  const json = (await response.json()) as { access_token?: string }
+  if (!json.access_token) throw new Error("token response had no access_token")
+  return json.access_token
+}
+
+async function adminClient(): Promise<AdminClient> {
+  if (process.env.FIREBASE_ADMIN_ACCESS_TOKEN) {
+    return {
+      projectId: required("FIREBASE_PROJECT_ID"),
+      token: process.env.FIREBASE_ADMIN_ACCESS_TOKEN,
+    }
+  }
+  const sa = JSON.parse(required("FIREBASE_SERVICE_ACCOUNT")) as ServiceAccount
+  if (!sa.client_email || !sa.private_key || !sa.project_id) {
+    throw new Error(
+      "FIREBASE_SERVICE_ACCOUNT is missing client_email, private_key or project_id"
+    )
+  }
+  return {
+    projectId: process.env.FIREBASE_PROJECT_ID ?? sa.project_id,
+    token: await serviceAccountToken(sa),
+  }
+}
+
+async function adminPost<T>(
+  client: AdminClient,
+  path: string,
+  body: unknown
+): Promise<T> {
+  const response = await fetch(
+    IDENTITY_TOOLKIT + "/projects/" + client.projectId + path,
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + client.token,
+        "Content-Type": "application/json",
+        "X-Goog-User-Project": client.projectId,
+      },
+      body: JSON.stringify(body),
+    }
+  )
+  const text = await response.text()
+  if (!response.ok) {
+    throw new Error(
+      "identitytoolkit " + path + " failed: " + response.status + " " + text
+    )
+  }
+  return (text ? JSON.parse(text) : {}) as T
+}
+
+interface LookupResponse {
+  users?: { localId: string; email?: string }[]
+}
+
+/** Create the Firebase user with a deterministic uid, or refresh an existing one. */
+async function ensureFirebaseUser(
+  client: AdminClient,
+  account: DerivedAccount
+): Promise<string> {
+  const lookup = await adminPost<LookupResponse>(client, "/accounts:lookup", {
+    email: [account.email],
+  })
+  const existing = lookup.users?.[0]
+  const profile = {
+    email: account.email,
+    password: account.password,
+    emailVerified: true,
+    displayName: account.displayName,
+  }
+  if (existing) {
+    await adminPost(client, "/accounts:update", {
+      localId: existing.localId,
+      disableUser: false,
+      ...profile,
+    })
+    return existing.localId
+  }
+  const created = await adminPost<{ localId?: string }>(client, "/accounts", {
+    localId: account.uid,
+    ...profile,
+  })
+  return created.localId ?? account.uid
+}
+
+async function deleteFirebaseUser(
+  client: AdminClient,
+  uid: string
+): Promise<boolean> {
+  try {
+    await adminPost(client, "/accounts:delete", { localId: uid })
+    return true
+  } catch (error) {
+    if (String(error).includes("USER_NOT_FOUND")) return false
+    throw error
+  }
+}
+
+async function signIn(
+  apiKey: string,
+  email: string,
+  password: string
+): Promise<string> {
+  const response = await fetch(
+    IDENTITY_TOOLKIT +
+      "/accounts:signInWithPassword?key=" +
+      encodeURIComponent(apiKey),
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Referer: process.env.FIREBASE_SIGN_IN_REFERER ?? SIGN_IN_REFERER,
+      },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    }
+  )
+  const text = await response.text()
+  if (!response.ok)
+    throw new Error(
+      "sign-in failed for " + email + ": " + response.status + " " + text
+    )
+  const json = JSON.parse(text) as { idToken?: string }
+  if (!json.idToken)
+    throw new Error("sign-in response for " + email + " had no idToken")
+  return json.idToken
+}
+
+interface ProvisionResponse {
+  uid: string
+  planTier: number
+  planTierName: string
+  balance: number
+  memoriesInserted: number
+  memoriesSkipped: number
+  backroomRole?: string
+  orgRole?: string
+  orgSlug?: string
+}
+
+async function provision(
+  apiURL: string,
+  idToken: string,
+  uid: string,
+  account: DerivedAccount,
+  scope: string
+): Promise<ProvisionResponse | "unsupported"> {
+  const body: Record<string, unknown> = {
+    planTier: account.planTier,
+    firstName: account.firstName,
+    lastName: account.lastName,
+  }
+  if (account.balanceTokens !== undefined)
+    body.balanceTokens = account.balanceTokens
+  if (account.memories) body.memories = account.memories
+  if (account.backroomRole) body.backroomRole = account.backroomRole
+  if (account.orgRole) {
+    body.orgRole = account.orgRole
+    // Every account of one scope joins the same default org unless the roster
+    // names one, so owner and members of a PR land in one organization.
+    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
+    if (!account.orgSlug) body.orgName = "Preview QA " + scope
+    // The backend verifies the scope against this account's uid and email and
+    // requires orgSlug to start with it, so previews cannot share an org.
+    body.scope = scope
+  }
+  const response = await fetch(
+    apiURL +
+      "/api/v2/users/" +
+      encodeURIComponent(uid) +
+      "/preview-test-account",
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + idToken,
+        "Content-Type": "application/json",
+        "X-Email": account.email,
+        "X-Device-ID": DEVICE_ID,
+        "X-Platform": "ci",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10 * 60_000),
+    }
+  )
+  const text = await response.text()
+  if (response.status === 404) return "unsupported"
+  if (!response.ok)
+    throw new Error("provision failed: " + response.status + " " + text)
+  // A backend without this route does not reliably 404: an older build answers
+  // an unmatched authenticated path with its 200 HTML shell, which used to fail
+  // the whole mint step on `JSON Parse error: Unrecognized token '<'` instead of
+  // degrading to Firebase-only logins. Anything that is not the JSON contract
+  // means the endpoint is not there.
+  try {
+    return JSON.parse(text) as ProvisionResponse
+  } catch {
+    return "unsupported"
+  }
+}
+
+interface GitHubComment {
+  id: number
+  body?: string
+}
+
+class GitHubError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+async function github<T>(
+  token: string,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const response = await fetch("https://api.github.com" + path, {
+    ...init,
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  })
+  if (!response.ok)
+    throw new GitHubError(
+      response.status,
+      "github " +
+        path +
+        " failed: " +
+        response.status +
+        " " +
+        (await response.text())
+    )
+  return (await response.json()) as T
+}
+
+async function findStickyComment(
+  token: string,
+  repo: string,
+  pr: number
+): Promise<GitHubComment | null> {
+  for (let page = 1; page <= 10; page++) {
+    const comments = await github<GitHubComment[]>(
+      token,
+      "/repos/" + repo + "/issues/" + pr + "/comments?per_page=100&page=" + page
+    )
+    const hit = comments.find((c) => c.body?.startsWith(COMMENT_MARKER))
+    if (hit) return hit
+    if (comments.length < 100) break
+  }
+  return null
+}
+
+async function upsertStickyComment(
+  token: string,
+  repo: string,
+  pr: number,
+  body: string
+) {
+  const existing = await findStickyComment(token, repo, pr)
+  if (existing) {
+    await github(token, "/repos/" + repo + "/issues/comments/" + existing.id, {
+      method: "PATCH",
+      body: JSON.stringify({ body }),
+    })
+  } else {
+    await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    })
+  }
+}
+
+/** True when the token simply cannot see or write the target, not a bug. */
+function isAccessDenied(error: unknown): boolean {
+  return (
+    error instanceof GitHubError &&
+    (error.status === 401 || error.status === 403 || error.status === 404)
+  )
+}
+
+/**
+ * Backroom-only previews mint staff-capable accounts by default; every other
+ * scope gets the app roster. A PR-body block still overrides either.
+ */
+function loadDefaultRoster(scope: string): unknown {
+  const file = isBackroomPreviewScope(scope)
+    ? "./preview-test-accounts.backroom.json"
+    : "./preview-test-accounts.json"
+  return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
+}
+
+/** Everything the shared roster precedence reads from this environment. */
+function rosterLookup(apiURL: string, scope: string): RosterLookup {
+  return {
+    scope,
+    apiURL,
+    prBody: process.env.PR_BODY,
+    defaultRoster: () => loadDefaultRoster(scope),
+  }
+}
+
+/**
+ * The API URL to ask for the served roster during teardown, which the destroy
+ * steps do not pass: a previewctl-managed lane's hostname follows from its
+ * scope, and the accounts go before the lane does, so the lane is usually still
+ * answering. Any miss just falls back to the checked-in roster, so this stays
+ * best-effort; "" means there is nothing to ask.
+ */
+function teardownAPIURL(scope: string): string {
+  const configured = process.env.API_BASE_URL ?? process.env.API_URL
+  if (configured) return configured.replace(/\/+$/, "")
+  const pr = Number(scope.replace(/^[a-z]+/, ""))
+  if (!Number.isSafeInteger(pr) || pr <= 0) return ""
+  if (isBackendPreviewScope(scope)) return backendPreviewAPIURL(pr)
+  if (/^pr\d+$/.test(scope)) return previewAPIURL(pr)
+  return ""
+}
+
+async function seed() {
+  const pr = commentPRNumber()
+  const scope = currentScope()
+  const apiURL = (process.env.API_BASE_URL ?? required("API_URL")).replace(
+    /\/+$/,
+    ""
+  )
+  const previewURL = (process.env.PREVIEW_URL ?? "").replace(/\/+$/, "")
+  // Backend-only previews have no frontend of their own: QA signs in on the
+  // staging frontend with `?apiBase=<api url>` on the first navigation.
+  const loginURL =
+    process.env.LOGIN_URL ??
+    (isBackendPreviewScope(scope)
+      ? stagingAppLoginURL(apiURL)
+      : isBackroomPreviewScope(scope)
+        ? backroomPreviewLoginURL(pr)
+        : undefined)
+  const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
+  const databaseMode = process.env.DATABASE_MODE || undefined
+  // Before anything talks to the preview: a name this runner cannot resolve
+  // fails every account identically and says nothing about why.
+  await awaitPreviewDNS(apiURL)
+  const { roster, source: rosterSource } = await loadRoster(
+    rosterLookup(apiURL, scope)
+  )
+  log("preview-accounts: roster source " + rosterSource)
+  // Hand the effective roster to later steps (the unified smoke) so they judge
+  // the accounts that were actually minted, not the repository default.
+  if (process.env.PREVIEW_ROSTER_OUT)
+    writeFileSync(
+      process.env.PREVIEW_ROSTER_OUT,
+      JSON.stringify({ source: rosterSource, ...roster }, null, 2) + "\n"
+    )
+  if (roster.accounts.length === 0) {
+    log("preview-accounts: roster is empty; nothing to mint")
+    return
+  }
+  const accounts = deriveAccounts(
+    roster,
+    scope,
+    required("PREVIEW_TEST_ACCOUNT_SECRET")
+  )
+  const apiKey = required("FIREBASE_WEB_API_KEY")
+  const admin = await adminClient()
+  const outcomes: ProvisionOutcome[] = []
+  for (const account of accounts) {
+    const outcome: ProvisionOutcome = {
+      handle: account.handle,
+      email: account.email,
+      uid: account.uid,
+      planTier: account.planTier,
+      status: "failed",
+    }
+    outcomes.push(outcome)
+    try {
+      const uid = await ensureFirebaseUser(admin, account)
+      outcome.uid = uid
+      const idToken = await signIn(apiKey, account.email, account.password)
+      const result = await provision(apiURL, idToken, uid, account, scope)
+      if (result === "unsupported") {
+        outcome.status = "unsupported"
+        log(
+          account.handle +
+            ": Firebase login ready; backend branch has no preview-test-account endpoint"
+        )
+        continue
+      }
+      outcome.status = "ready"
+      outcome.balance = result.balance
+      if (account.memories) {
+        outcome.memoriesInserted = result.memoriesInserted
+        outcome.memoriesSkipped = result.memoriesSkipped
+      }
+      if (account.backroomRole) {
+        // A staff account that cannot open Backroom is the one thing a Backroom
+        // preview exists to provide, so a backend that ignored the role fails
+        // the mint instead of quietly minting an ordinary user.
+        if (result.backroomRole !== account.backroomRole) {
+          throw new Error(
+            "backend did not grant the Backroom role; rebase the backend branch onto main"
+          )
+        }
+        outcome.backroomRole = result.backroomRole
+      }
+      if (account.orgRole) {
+        // Org QA on the admin/platform consoles is the point of the role; a
+        // backend that ignored it would mint a plain personal account.
+        if (result.orgRole !== account.orgRole || !result.orgSlug) {
+          throw new Error(
+            "backend did not seed the organization; rebase the backend branch onto main"
+          )
+        }
+        outcome.orgRole = result.orgRole
+        outcome.orgSlug = result.orgSlug
+      }
+      log(
+        account.handle +
+          ": ready as " +
+          result.planTierName +
+          " with balance " +
+          result.balance
+      )
+    } catch (error) {
+      outcome.error = error instanceof Error ? error.message : String(error)
+      log(account.handle + ": " + outcome.error)
+    }
+  }
+  const comment = renderComment({
+    pr,
+    scope,
+    apiURL,
+    previewURL,
+    backendBranch,
+    password: accounts[0].password,
+    outcomes,
+    loginURL,
+    rosterSource,
+    databaseMode,
+  })
+  const target = commentTarget()
+  if (!target) {
+    writeCommentFallback(comment, "no token for the target PR")
+  } else {
+    try {
+      await upsertStickyComment(target.token, target.repo, target.pr, comment)
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      writeCommentFallback(
+        comment,
+        "token cannot write " +
+          target.repo +
+          "#" +
+          target.pr +
+          ": " +
+          (error as Error).message
+      )
+    }
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    // The summary is visible to anyone with Actions access; the comment (or
+    // the artifact) already carries the password, so keep the summary to the
+    // status table.
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      comment.replace(
+        /```\n[^\n]+\n```/,
+        "```\n(see PR comment or the preview-test-accounts artifact)\n```"
+      ) + "\n"
+    )
+  }
+  const failed = outcomes.filter((o) => o.status === "failed")
+  if (failed.length) {
+    throw new Error(
+      failed.length +
+        " preview test account(s) failed: " +
+        failed.map((o) => o.handle).join(", ")
+    )
+  }
+}
+
+async function destroy() {
+  const pr = commentPRNumber()
+  const scope = currentScope()
+  const admin = await adminClient()
+  const uids = new Set<string>()
+  const target = commentTarget()
+  if (target) {
+    try {
+      const comment = await findStickyComment(
+        target.token,
+        target.repo,
+        target.pr
+      )
+      const state = comment?.body ? decodeCommentState(comment.body) : null
+      if (state?.pr === pr) for (const uid of state.uids) uids.add(uid)
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      log("preview-accounts: cannot read the sticky comment; using the roster")
+    }
+  }
+  // Also cover the roster-derived uids in case the comment was edited, deleted,
+  // or written by a token this step does not have. Resolve the roster the way
+  // seed() did — a PR-body override, else the roster the lane serves, else the
+  // checked-in file — so a handle that only ever existed in Backroom's roster
+  // is swept too, and an unresolvable roster still leaves the comment's uids.
+  const secret =
+    process.env.PREVIEW_TEST_ACCOUNT_SECRET ??
+    "0123456789abcdef0123456789abcdef"
+  const cleanup = await rosterCleanupUIDs(
+    rosterLookup(teardownAPIURL(scope), scope),
+    secret
+  )
+  if (cleanup.error) {
+    log(
+      "preview-accounts: cannot resolve the roster (" +
+        cleanup.error +
+        "); removing only the uids the comment recorded"
+    )
+  }
+  for (const uid of cleanup.uids) uids.add(uid)
+  let removed = 0
+  for (const uid of uids) {
+    if (!uid.startsWith("preview-" + scope + "-")) continue
+    if (await deleteFirebaseUser(admin, uid)) removed++
+  }
+  log(
+    "preview-accounts: removed " +
+      removed +
+      " Firebase user(s) for scope " +
+      scope
+  )
+}
+
+applyLocalDefaults()
+const action = process.argv[2]
+if (action === "seed") await seed()
+else if (action === "destroy") await destroy()
+else
+  throw new Error(
+    "usage: manage-preview-test-accounts.ts seed|destroy [--local]"
+  )

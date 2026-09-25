@@ -25,10 +25,6 @@
         "imageGeneration": true,
         "googleSearch": true,
         "readLinks": true
-      },
-      "memory": {
-        "shortTermMemoryCount": 15,
-        "longTermMemoryChain": []
       }
     }
   },
@@ -46,7 +42,7 @@
   "sessions": { "items": [], "nextCursor": "" },
   "conversations": [],
   "cannedResponses": {
-    "default": "GPT-5.6 Luna simulator response.",
+    "default": "GPT-6 Luna simulator response.",
     "triggers": []
   }
 }

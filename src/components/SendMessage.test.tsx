@@ -28,6 +28,7 @@ import {
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
+import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
 
@@ -187,6 +188,7 @@ const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
+const mockStartMeetingMode = vi.fn()
 const mockCreateHotkey = vi.hoisted(() => vi.fn())
 
 function matchesMockHotkey(
@@ -210,6 +212,7 @@ const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
+  getQueryData: vi.fn(),
   setQueryData: vi.fn(),
 }
 
@@ -443,6 +446,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     activeToolCall: () => null,
     amplitude: () => 0,
     startLiveMode: mockStartLiveMode,
+    startMeetingMode: mockStartMeetingMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
     isMuted: () => false,
@@ -748,6 +752,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -771,15 +776,18 @@ type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
   isPending: boolean
+  status: "pending" | "success" | "error"
 }
 type MockRepoMentionPopoverProps = {
-  query: string
-  repos: GitHubRepo[]
+  items: MentionOption[]
   isLoading: boolean
   visible: boolean
   selectedIndex: number
-  onSelect: (repo: GitHubRepo) => void
-  onDismiss: () => void
+  onSelect: (item: MentionOption) => void
+  mode?: "popover" | "sheet"
+  query?: string
+  onQueryChange?: (query: string) => void
+  onClose?: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
@@ -787,6 +795,61 @@ const mockUseGitHubRepos = vi.hoisted(() =>
       data: [],
       isLoading: false,
       isPending: false,
+      status: "success",
+    })
+  )
+)
+const mockUseGitHubStatus = vi.hoisted(() =>
+  vi.fn(() => ({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+type MockUseGoogleStatusOptions = {
+  enabled?: () => boolean
+}
+const mockUseGoogleStatus = vi.hoisted(() =>
+  vi.fn((_options: MockUseGoogleStatusOptions = {}) => ({
+    data: { isConnected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+const mockUseMCPServersList = vi.hoisted(() =>
+  vi.fn((_enabled?: () => boolean) => ({
+    data: { servers: [] },
+    dataUpdatedAt: 0,
+    isPending: false,
+    status: "success" as const,
+  }))
+)
+// `data` may be absent while `status` still reads "success": they are separate
+// properties of Solid Query's result store, which is the state #2713 is about.
+// The mock's type has to be able to express it, or the regression is untestable.
+type MockComposioAppsResult = {
+  data?: {
+    pages: Array<{
+      apps: Array<Record<string, unknown>>
+      total?: number
+      categories?: string[]
+    }>
+  }
+  dataUpdatedAt?: number
+  fetchStatus?: string
+  isPending: boolean
+  status: "success" | "pending" | "error"
+}
+const mockUseComposioApps = vi.hoisted(() =>
+  vi.fn(
+    (_options?: () => unknown): MockComposioAppsResult => ({
+      data: { pages: [] },
+      dataUpdatedAt: 0,
+      fetchStatus: "idle",
+      isPending: false,
+      status: "success",
     })
   )
 )
@@ -796,6 +859,19 @@ const mockRepoMentionPopover = vi.hoisted(() =>
 
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubRepos: mockUseGitHubRepos,
+  useGitHubStatus: mockUseGitHubStatus,
+}))
+
+vi.mock("@/hooks/useGoogleApps", () => ({
+  useGoogleStatus: mockUseGoogleStatus,
+}))
+
+vi.mock("@/hooks/useMCPServers", () => ({
+  useMCPServersList: mockUseMCPServersList,
+}))
+
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: mockUseComposioApps,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
@@ -846,10 +922,19 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
+let mockMentionFileItems: Array<Record<string, unknown>> = []
+
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  useInfiniteQuery: () => ({
+    status: "success",
+    isPending: false,
+    isFetching: false,
+    data: { pages: [{ items: mockMentionFileItems }] },
+    hasNextPage: false,
+  }),
   useQueryClient: () => mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
@@ -1046,6 +1131,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
+  AtSign: () => <span data-testid="icon-at-sign" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
@@ -1077,7 +1163,11 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage, { queuedPromptMetadata } from "./SendMessage"
+import SendMessage, {
+  documentContentTypeFor,
+  queuedPromptMetadata,
+  routeAttachmentFiles,
+} from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -1151,6 +1241,7 @@ function renderSendMessage() {
 beforeEach(() => {
   vi.clearAllMocks()
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
 
   // Reset signals to defaults
@@ -1235,10 +1326,42 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockMentionFileItems = []
   mockUseGitHubRepos.mockReturnValue({
     data: [],
     isLoading: false,
     isPending: false,
+    status: "success",
+  })
+  mockUseGitHubStatus.mockReturnValue({
+    data: { connected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
+  mockUseGoogleStatus.mockReturnValue({
+    data: { isConnected: false },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  })
+  mockUseMCPServersList.mockReturnValue({
+    data: { servers: [] },
+    dataUpdatedAt: 0,
+    isPending: false,
+    status: "success",
+  })
+  mockUseComposioApps.mockReturnValue({
+    data: { pages: [] },
+    // The helper's reactive source. Without these the catalog has no trigger in
+    // the other tests, so one that updated the mock and expected the mention
+    // list to pick it up would never recompute — and would pass or fail for the
+    // wrong reason. `mockUseMCPServersList` above carries it for the same
+    // reason.
+    dataUpdatedAt: 0,
+    fetchStatus: "idle",
+    isPending: false,
+    status: "success",
   })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -1388,18 +1511,280 @@ describe("SendMessage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
-    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+    it("keeps every connected-source lookup lazy until an @ mention starts", () => {
       renderSendMessage()
 
-      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
-      expect(options?.enabled).toBeDefined()
-      expect(options!.enabled!()).toBe(false)
+      const githubOptions = mockUseGitHubRepos.mock.calls[0]?.[0]
+      const googleOptions = mockUseGoogleStatus.mock.calls[0]?.[0]
+      const mcpEnabled = mockUseMCPServersList.mock.calls[0]?.[0]
+      const composioOptions = mockUseComposioApps.mock.calls[0]?.[0]
+      expect(githubOptions?.enabled).toBeDefined()
+      expect(githubOptions!.enabled!()).toBe(false)
+      expect(googleOptions?.enabled!()).toBe(false)
+      expect(mcpEnabled!()).toBe(false)
+      expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
       fireEvent.input(screen.getByTestId("message-textarea"), {
         target: { value: "please check @ditto" },
       })
 
-      expect(options!.enabled!()).toBe(true)
+      expect(githubOptions!.enabled!()).toBe(true)
+      expect(googleOptions?.enabled!()).toBe(true)
+      expect(mcpEnabled!()).toBe(true)
+      expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
+    })
+
+    it("uses fresh cached MCP metadata without owning its Suspense resource", async () => {
+      const [revision, setRevision] = createSignal(1)
+      const readResourceData = vi.fn(() => ({ servers: [] }))
+      let cached = {
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context v1",
+            enabled: true,
+          },
+        ],
+      }
+      mockUseMCPServersList.mockReturnValue({
+        get data() {
+          return readResourceData()
+        },
+        get dataUpdatedAt() {
+          return revision()
+        },
+        isPending: false,
+        status: "success" as const,
+      })
+      mockQueryClient.getQueryData.mockImplementation(() => cached)
+
+      renderSendMessage()
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v1" })
+
+      cached = {
+        servers: [{ ...cached.servers[0], description: "Project context v2" }],
+      }
+      setRevision(2)
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v2" })
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after closing " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [
+          {
+            type: "mcp_server",
+            id: "server-1",
+            token: "@mcp:linear-server1",
+          },
+        ],
+      })
+    })
+
+    it("keeps the composer usable when the app catalog reports success with no data", async () => {
+      // #2713. `status` and `data` are separate properties of Solid Query's
+      // result store, so a guard on `status` cannot witness `data`. Supply
+      // exactly the state that guard admits — successful status, absent data —
+      // and require the composer to degrade the app slice instead of throwing
+      // "Cannot read properties of undefined (reading 'pages')" out of the
+      // mention memo, where it would reach the app-root Suspense owner and
+      // take the shell (draft, focus and popup) with it.
+      mockUseComposioApps.mockReturnValue({
+        get data() {
+          return undefined
+        },
+        dataUpdatedAt: 1,
+        status: "success" as const,
+        fetchStatus: "idle" as const,
+        isPending: false,
+      })
+      mockQueryClient.getQueryData.mockReturnValue({
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context",
+            enabled: true,
+          },
+        ],
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.input(textarea, { target: { value: "Draft survives @lin" } })
+
+      // The popup is still mounted and still lists the catalog's other
+      // sources; only the app slice is missing.
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      expect(
+        props?.items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context" })
+      // The unsent draft and the caret's focus are untouched.
+      expect(textarea.value).toBe("Draft survives @lin")
+      expect(document.activeElement).toBe(textarea)
+
+      // And the composer still sends, carrying the mention it did resolve.
+      fireEvent.input(textarea, {
+        target: { value: "Draft survives @mcp:linear-server1 " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [
+          {
+            type: "mcp_server",
+            id: "server-1",
+            token: "@mcp:linear-server1",
+          },
+        ],
+      })
+    })
+
+    it("does not subscribe the mention catalog to the app query's data resource", async () => {
+      // The other half of #2713: even a CHAINED read registers the nearest
+      // <Suspense> owner (here the app-root AppSkeleton) when it happens in
+      // the mention memo, and solid-query refetches the resource behind
+      // `.data` on every observer emission — detaching the composer's DOM, so
+      // focus and scroll are lost with nothing disposed and nothing painted.
+      // Oracle is behavioural: make reading `data` touch a signal and prove
+      // the memo does not re-enter when that signal changes. Asserting on the
+      // string `untrack` would pass with and without the fix.
+      const [dataResourceRevision, setDataResourceRevision] = createSignal(0)
+      let dataReads = 0
+      mockUseComposioApps.mockReturnValue({
+        get data() {
+          // A tracked read here subscribes the mention memo to this signal.
+          dataResourceRevision()
+          dataReads += 1
+          return {
+            pages: [
+              {
+                apps: [
+                  {
+                    slug: "notion",
+                    name: "Notion",
+                    description: "Workspace docs",
+                    connectionStatus: "connected",
+                    iconUrl: "https://example.com/notion.png",
+                  },
+                ],
+                total: 1,
+                categories: [],
+              },
+            ],
+          }
+        },
+        dataUpdatedAt: 1,
+        status: "success" as const,
+        fetchStatus: "idle" as const,
+        isPending: false,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.kind === "app")
+      ).toMatchObject({ detail: "Workspace docs" })
+
+      // Guard against a vacuous pass: the catalog must actually have been read.
+      const readsAfterOpen = dataReads
+      expect(readsAfterOpen).toBeGreaterThan(0)
+
+      // An emission of the data resource must not re-enter the memo.
+      setDataResourceRevision(1)
+      expect(dataReads).toBe(readsAfterOpen)
+    })
+
+    it("clears the retained mention catalog after closing and changing threads", async () => {
+      mockQueryClient.getQueryData.mockReturnValue({
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context",
+            enabled: true,
+          },
+        ],
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      fireEvent.input(textarea, { target: { value: "Use Linear " } })
+      mockActiveThreadId[1]("another-thread")
+      mockQueryClient.getQueryData.mockReturnValue(undefined)
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after switching " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [],
+      })
+    })
+
+    it("opens a touch-first source sheet from the mobile composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Check " } })
+      textarea.setSelectionRange(6, 6)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add connected source" })
+      )
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        visible: true,
+        mode: "sheet",
+        query: "",
+      })
+      expect(mockUseGitHubRepos.mock.calls[0]?.[0]?.enabled?.()).toBe(true)
+
+      props?.onQueryChange?.("git")
+      const filteredProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(filteredProps?.query).toBe("git")
+      const github = filteredProps?.items.find(
+        (item) => item.key === "app:github"
+      )
+      filteredProps?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
+      expect(textarea.selectionStart).toBe("Check @GitHub ".length)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
@@ -1407,18 +1792,19 @@ describe("SendMessage", () => {
         data: undefined,
         isLoading: true,
         isPending: true,
+        status: "pending",
       })
 
       renderSendMessage()
 
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(props).toMatchObject({
-        repos: [],
+        items: [],
         isLoading: true,
       })
     })
 
-    it("restores textarea focus after activating repo mentions", async () => {
+    it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("message-textarea")
@@ -1428,11 +1814,53 @@ describe("SendMessage", () => {
       fireEvent.input(textarea, {
         target: { value: "@" },
       })
+
+      // Let the old one-frame mention workaround and mount autofocus burst
+      // expire. The production bug happens after picker/query work settles.
+      await new Promise((resolve) => setTimeout(resolve, 400))
       textarea.blur()
 
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
+    })
+
+    it("restores focus after an active desktop composer remount", async () => {
+      const firstRender = renderSendMessage()
+      const firstTextarea = screen.getByTestId("message-textarea")
+      firstTextarea.focus()
+      fireEvent.input(firstTextarea, {
+        target: { value: "still typing" },
+      })
+
+      firstRender.unmount()
+      renderSendMessage()
+      const remountedTextarea = screen.getByTestId("message-textarea")
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(remountedTextarea)
+      })
+    })
+
+    it("does not restore focus after an intentional pointer interaction", async () => {
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      const otherButton = document.createElement("button")
+      document.body.appendChild(otherButton)
+
+      try {
+        textarea.focus()
+        fireEvent.input(textarea, {
+          target: { value: "@" },
+        })
+        fireEvent.pointerDown(otherButton)
+        otherButton.focus()
+
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(document.activeElement).toBe(otherButton)
+      } finally {
+        otherButton.remove()
+      }
     })
 
     it("restores textarea focus after selecting a repo mention", async () => {
@@ -1446,11 +1874,13 @@ describe("SendMessage", () => {
         cloneUrl: "https://github.com/ditto-assistant/backend.git",
         language: "Go",
         defaultBranch: "main",
+        ownerAvatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
       }
       mockUseGitHubRepos.mockReturnValue({
         data: [repo],
         isLoading: false,
         isPending: false,
+        status: "success",
       })
       renderSendMessage()
 
@@ -1465,13 +1895,196 @@ describe("SendMessage", () => {
 
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(props?.visible).toBe(true)
-      props?.onSelect(repo)
+      props?.onSelect(props.items[0]!)
 
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
       })
-      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
-      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend ")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend ".length)
+
+      const selectedRepo = props!.items[0]!
+      expect(selectedRepo.contextMention).toEqual({
+        type: "github_repo",
+        id: "ditto-assistant/backend",
+        token: "@repo:ditto-assistant/backend",
+      })
+      expect(selectedRepo.iconKind).toBe("github")
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe(""))
+    })
+
+    it("offers connected first-party GitHub as an atomic app mention", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.find((item) => item.key === "app:github")
+
+      expect(github).toMatchObject({
+        label: "GitHub",
+        detail: "Repositories, issues, and pull requests",
+        iconKind: "github",
+        contextMention: {
+          type: "app",
+          id: "github",
+          token: "@app:github",
+        },
+      })
+      props?.onSelect(github!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @GitHub "))
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+    })
+
+    it("offers a connected first-party Google Workspace app mention", () => {
+      mockUseGoogleStatus.mockReturnValue({
+        data: { isConnected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "Use @google" },
+      })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(
+        props?.items.find((item) => item.key === "app:google-workspace")
+      ).toMatchObject({
+        label: "Google Workspace",
+        iconKind: "google",
+        contextMention: {
+          type: "app",
+          id: "google-workspace",
+          token: "@app:google-workspace",
+        },
+      })
+    })
+
+    it("searches cached files fuzzily and submits only the selected identity", async () => {
+      mockMentionFileItems = [
+        {
+          id: "11111111-1111-1111-1111-111111111111",
+          path: "reports/Omni.md",
+          title: "Omni Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Read @OMNRPT" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const file = props?.items.find((item) => item.kind === "artifact")
+      expect(file?.label).toBe("Omni Report")
+      props?.onSelect(file!)
+      await waitFor(() => expect(textarea.value).toBe("Read @reports/Omni.md "))
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: [
+          {
+            type: "text",
+            content:
+              "Read @file:reports-omni.md--11111111-1111-1111-1111-111111111111 ",
+          },
+        ],
+        contextMentions: [
+          {
+            type: "artifact",
+            id: "11111111-1111-1111-1111-111111111111",
+            token:
+              "@file:reports-omni.md--11111111-1111-1111-1111-111111111111",
+          },
+        ],
+      })
+    })
+
+    it("sends a selected app mention as trusted per-turn context", async () => {
+      mockUseComposioApps.mockReturnValue({
+        data: {
+          pages: [
+            {
+              apps: [
+                {
+                  slug: "notion",
+                  name: "Notion",
+                  description: "Workspace docs",
+                  categories: ["productivity"],
+                  toolCount: 18,
+                  triggerCount: 0,
+                  authSchemes: ["oauth2"],
+                  noAuth: false,
+                  iconUrl: "https://example.com/notion.png",
+                  source: "composio",
+                  connections: [],
+                  connectionStatus: "connected",
+                  maxConnections: 10,
+                },
+              ],
+              total: 1,
+              categories: ["productivity"],
+            },
+          ],
+        },
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const app = props?.items.find((item) => item.kind === "app")
+      expect(app).toBeDefined()
+      expect(app?.detail).toBe("Workspace docs")
+      props?.onSelect(app!)
+
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+      const prettyMention = document.querySelector("[data-composer-mention]")
+      expect(prettyMention).toHaveTextContent("Notion")
+      expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      fireEvent.keyDown(textarea, { key: "Backspace" })
+      await waitFor(() => expect(textarea.value).toBe("Use "))
+      expect(
+        document.querySelector("[data-composer-mention]")
+      ).not.toBeInTheDocument()
+
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      const refreshedProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      refreshedProps?.onSelect(
+        refreshedProps.items.find((item) => item.kind === "app")!
+      )
+      await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: [{ type: "text", content: "Use @app:notion " }],
+        contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+      })
     })
 
     it("does not autofocus installed iOS PWA composers on app launch", () => {
@@ -1754,6 +2367,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      expect(screen.getByLabelText("Meeting mode")).toBeInTheDocument()
       expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -2164,10 +2778,11 @@ describe("SendMessage", () => {
   // Voice Options
   // --------------------------------------------------------------------------
   describe("voice options", () => {
-    it("shows separate live mode and audio message buttons on desktop web", () => {
+    it("shows separate live, meeting, and audio buttons on desktop web", () => {
       renderSendMessage()
 
       const liveMode = screen.getByLabelText("Live mode")
+      const meetingMode = screen.getByLabelText("Meeting mode")
       const audioMessage = screen.getByLabelText("Audio message")
 
       expect(liveMode.firstElementChild).toHaveAttribute(
@@ -2177,6 +2792,10 @@ describe("SendMessage", () => {
       expect(audioMessage.firstElementChild).toHaveAttribute(
         "data-testid",
         "icon-mic"
+      )
+      expect(meetingMode.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-filetext"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -2194,6 +2813,7 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
       expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
       expect(
         screen.getByRole("button", { name: "Audio message" })
       ).toBeEnabled()
@@ -2205,6 +2825,17 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Live mode"))
 
       expect(mockStartLiveMode).toHaveBeenCalledOnce()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+    })
+
+    it("starts meeting mode from the desktop button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Meeting mode"))
+
+      expect(mockStartMeetingMode).toHaveBeenCalledOnce()
       expect(
         screen.queryByTestId("inline-voice-recorder")
       ).not.toBeInTheDocument()
@@ -3906,6 +4537,20 @@ describe("SendMessage", () => {
       expect(mockChatQueueRefetch).toHaveBeenCalled()
     })
 
+    it("renders queued app mentions with the shared pretty-link treatment", () => {
+      mockChatQueueState = {
+        items: [queueRow({ content: "@app:linkedin search profiles" })],
+      }
+      renderSendMessage()
+
+      const mention = screen.getByLabelText("App: LinkedIn")
+      expect(mention).toHaveTextContent("LinkedIn")
+      expect(mention).not.toHaveTextContent("@app:")
+      expect(
+        mention.querySelector('svg rect[fill="#0A66C2"]')
+      ).toBeInTheDocument()
+    })
+
     it("cancels a queued row over the socket", () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
@@ -5265,6 +5910,44 @@ describe("SendMessage", () => {
       })
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
+
+    it("moves the caret to the line boundaries on Home/End on Mac", () => {
+      Object.assign(mockPlatformInfo, { isMac: true })
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      // false === the native document scroll was prevented, so the chat feed
+      // stays where the reader left it.
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(false)
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+
+      expect(fireEvent.keyDown(textarea, { key: "End" })).toBe(false)
+      expect(textarea.selectionStart).toBe(17)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home", metaKey: true })).toBe(
+        false
+      )
+      expect(textarea.selectionStart).toBe(0)
+    })
+
+    it("leaves Home/End to the browser off Mac", () => {
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(true)
+      expect(textarea.selectionStart).toBe(10)
+    })
   })
 
   describe("keyboard shortcuts (phone)", () => {
@@ -5523,6 +6206,111 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
+  // Attachment routing (shared by the file pickers and drag-drop)
+  // --------------------------------------------------------------------------
+  describe("routeAttachmentFiles", () => {
+    const allCapabilities = {
+      supportsImageInput: true,
+      supportsFileInput: true,
+      supportsAudioInput: true,
+      docxEnabled: true,
+    }
+
+    it("routes each file by its real type regardless of entry point", () => {
+      const routing = routeAttachmentFiles(
+        [
+          createTestFile("shot.png", "image/png"),
+          createTestFile("paper.pdf", "application/pdf"),
+          createTestFile("notes.md", "text/markdown"),
+          createTestFile("song.mp3", "audio/mpeg"),
+        ],
+        allCapabilities,
+        () => {}
+      )
+
+      expect(routing.images.map((f) => f.name)).toEqual(["shot.png"])
+      expect(routing.documents.map((f) => f.name)).toEqual([
+        "paper.pdf",
+        "notes.md",
+      ])
+      expect(routing.audios.map((f) => f.name)).toEqual(["song.mp3"])
+      expect(routing.unsupported).toEqual([])
+    })
+
+    it("reports genuinely unsupported files instead of guessing PDF", () => {
+      const routing = routeAttachmentFiles(
+        [createTestFile("archive.zip", "application/zip")],
+        allCapabilities,
+        () => {}
+      )
+
+      expect(routing.documents).toEqual([])
+      expect(routing.unsupported.map((f) => f.name)).toEqual(["archive.zip"])
+    })
+
+    it("counts supported kinds the model cannot accept", () => {
+      const routing = routeAttachmentFiles(
+        [
+          createTestFile("shot.png", "image/png"),
+          createTestFile("paper.pdf", "application/pdf"),
+          createTestFile("song.mp3", "audio/mpeg"),
+        ],
+        {
+          supportsImageInput: false,
+          supportsFileInput: false,
+          supportsAudioInput: false,
+          docxEnabled: true,
+        },
+        () => {}
+      )
+
+      expect(routing.images).toEqual([])
+      expect(routing.documents).toEqual([])
+      expect(routing.audios).toEqual([])
+      expect(routing.unsupportedImageCount).toBe(1)
+      expect(routing.unsupportedDocumentCount).toBe(1)
+      expect(routing.unsupportedAudioCount).toBe(1)
+    })
+
+    // Previously only the picker enforced the docx flag, so a drag-drop could
+    // slip a .docx past it. One shared router closes that.
+    it("enforces the docx flag for every entry point", () => {
+      const routing = routeAttachmentFiles(
+        [createTestFile("report.docx", "")],
+        { ...allCapabilities, docxEnabled: false },
+        () => {}
+      )
+
+      expect(routing.documents).toEqual([])
+      expect(routing.docxDisabledCount).toBe(1)
+    })
+  })
+
+  describe("documentContentTypeFor", () => {
+    it("labels real documents by their type", () => {
+      expect(
+        documentContentTypeFor(createTestFile("a.pdf", "application/pdf"), "")
+      ).toBe("application/pdf")
+      expect(
+        documentContentTypeFor(createTestFile("a.md", ""), "text/markdown")
+      ).toBe("text/markdown")
+      expect(
+        documentContentTypeFor(createTestFile("a.csv", "text/csv"), "")
+      ).toBe("text/csv")
+    })
+
+    // The old blind `return "application/pdf"` is what mislabeled screenshots.
+    it("returns null rather than guessing PDF for a non-document", () => {
+      expect(
+        documentContentTypeFor(createTestFile("shot.png", "image/png"), "")
+      ).toBeNull()
+      expect(
+        documentContentTypeFor(createTestFile("archive.zip", ""), "")
+      ).toBeNull()
+    })
+  })
+
+  // --------------------------------------------------------------------------
   // File Upload Handlers
   // --------------------------------------------------------------------------
   describe("file upload handlers", () => {
@@ -5565,6 +6353,37 @@ describe("SendMessage", () => {
       fireEvent.input(pdfInput)
 
       expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "document",
+      })
+    })
+
+    // Regression: Android's system document picker ignores the `accept`
+    // filter, so screenshots arrive on the document input. They used to be
+    // labeled application/pdf, which failed the ENTIRE turn server-side.
+    it("routes images picked from the document input into the image lane", () => {
+      const { container } = renderSendMessage()
+
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+
+      const screenshot = createTestFile(
+        "Screenshot_20260828-000419.png",
+        "image/png"
+      )
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([screenshot]),
+        writable: true,
+      })
+
+      fireEvent.input(pdfInput)
+
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image",
+      })
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
         action: "attach",
         context: "document",
       })
@@ -5764,6 +6583,52 @@ describe("SendMessage", () => {
           originalFilename: "notes.md",
         },
       ])
+    })
+
+    // End-to-end guard on the exact prod failure (turn 5f06657b, 2026-08-28):
+    // a PNG picked from the document input reached the backend as
+    // `application/pdf`, which base64s the PNG bytes into a corrupt PDF part
+    // and makes the provider reject the whole turn. The wire payload must say
+    // "image".
+    it("sends images picked from the document input as image parts, never PDF", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const screenshot = createTestFile(
+        "Screenshot_20260828-000419.png",
+        "image/png"
+      )
+
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([screenshot]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        { type: "image", content: "https://example.com/uploaded-image.png" },
+      ])
+      expect(
+        promptCall.input.some((part) => part.type === "application/pdf")
+      ).toBe(false)
+      // It must go through the image uploader, not the document uploader.
+      expect(mockUploadImage).toHaveBeenCalled()
+      expect(mockUploadFile).not.toHaveBeenCalled()
     })
 
     it("shows the active file name while uploads are in flight", async () => {

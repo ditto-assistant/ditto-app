@@ -13,6 +13,8 @@ export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Gates the Connections tab and every connector route. Ships off; verified
 // @omniaura.ai staff get it via the backend's staff bypass.
 export const FLAG_CHAT_CONNECTORS = "chat_connectors"
+export const FLAG_TELEGRAM = "telegram"
+export const FLAG_WHATSAPP = "whatsapp"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"

@@ -14,7 +14,9 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
 import {
   Briefcase,
@@ -27,14 +29,34 @@ import {
   Terminal,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
+import {
+  cancelChatMessageREST,
+  CHAT_FAILED_TURN_RETRY_CAPABILITY,
+  chatSocketConnected,
+  type ChatSocketEvent,
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+} from "@/api/chatSocket"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  CompactionLiveIndicator,
+  CompactionMarker,
+  CompactionScrollPill,
+  CompactionSummaryDialog,
+} from "@/components/chat/ThreadCompactionGhost"
+import {
+  type LiveCompaction,
+  useThreadCompactions,
+} from "@/hooks/useThreadCompaction"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  browserOpen,
   mainSurface,
   requestedFilesWorkspaceId,
   returnFromSettings,
@@ -47,26 +69,32 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  parseInferenceContext,
+  projectInferenceTurns,
+} from "@/lib/inferenceTrace"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
   type StarterPrompt,
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import {
   useAccessibleKnowledgeGraphs,
   useSelectedKgWritable,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
-import { useUser } from "@/hooks/useUser"
+import { useUserAvatarSource } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -85,6 +113,7 @@ import {
 import {
   captureChatScrollState,
   type ChatScrollSnapshot,
+  clearChatStreamReaderSnapshot,
   collapseGestureBuffer,
   DEFAULT_CHAT_SCROLL_SELECTOR,
   expandGestureBuffer,
@@ -94,6 +123,16 @@ import {
   scrollChatFeedToBottom,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  activeThreadChatTopicForGraph,
+  applyQueueMessageEvent,
+  chatHistoryToQueueState,
+  chatQueueKey,
+  type ChatQueueState,
+  MAIN_SESSION_ID,
+} from "@/lib/chatSocketBridge"
+import { buildChatTimeline } from "@/lib/chatTimeline"
+import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
   type ScrollResetGuard,
@@ -123,6 +162,8 @@ import {
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
+import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
+import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
@@ -170,12 +211,123 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
-  const userQuery = useUser()
+  const queryClient = useQueryClient()
+  const chatSocket = useChatSocket()
+  const userAvatarSource = useUserAvatarSource()
   const { activeThreadId, sessions } = useThreads()
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
+  const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Thread compaction: the history (markers in the timeline where each pass
+  // folded the conversation) and the live pass progress (indicator at the
+  // bottom of the feed).
+  const threadCompaction = useThreadCompactions(activeAgentID)
+  // Queue rows are the durable source for failed prompts. Fetch them for every
+  // visible thread (not only while a response is streaming), then share the
+  // exact cache key the composer/socket reducers already maintain.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeKgID(), activeAgentID()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentID(), activeKgID()).then((history) =>
+        chatHistoryToQueueState(activeAgentID(), history)
+      ),
+    enabled:
+      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+    // The socket keeps this per-agent cache authoritative: every queue row
+    // change rides the user topic as a `message` frame (ChatSocketContext
+    // patches the exact same key), and each (re)connect hydrates a snapshot. So
+    // while the socket is OPEN a thread switch serves the cache and skips the
+    // REST round-trip that previously fired on EVERY switch; when it is down we
+    // keep the unconditional refetch as the source of truth.
+    refetchOnMount: () => (chatSocketConnected() ? true : "always"),
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return []
+    }
+    const state = chatQueueQuery.data
+    if (!state || (state.agentID && state.agentID !== activeAgentID()))
+      return []
+    const uid = authUser()?.uid ?? ""
+    return state.items
+      .filter(
+        (row) =>
+          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
+      )
+      .slice()
+      .sort((a, b) => {
+        const bySequence = a.sequence - b.sequence
+        if (bySequence !== 0) return bySequence
+        return (a.createdAt || a.updatedAt).localeCompare(
+          b.createdAt || b.updatedAt
+        )
+      })
+  })
+  // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
+  // command. The command's query filters `status IN ('queued','running')`, so a
+  // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
+  // answers `turn_not_editable` — "turn is missing or no longer editable".
+  // Cancel is for turns still in flight; these are already terminal.
+  // UpdateAgentChatMessageStatus has no status guard and accepts
+  // completed/failed/canceled by id, which is the right path for moving a dead
+  // turn to `canceled`.
+  const dismissFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const messageID = row.messageID || row.id
+    if (!messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(graph.kgID, agentID),
+      (state) =>
+        event
+          ? applyQueueMessageEvent(state, agentID, event)
+          : state
+            ? {
+                ...state,
+                items: state.items.filter(
+                  (item) => (item.messageID || item.id) !== messageID
+                ),
+              }
+            : state
+    )
+  }
+
+  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+    const graph = activeGraph()
+    const agentID = activeAgentID()
+    const uid = authUser()?.uid ?? ""
+    const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
+    const messageID = row.messageID || row.id
+    if (!topic || !messageID) {
+      throw new Error(t(msg("This saved message couldn't be identified.")))
+    }
+    const result = await retryChatQueueMessage({
+      client: chatSocket.client(),
+      topic,
+      agentID,
+      graphID: graph.kgID,
+      messageID,
+      allowRestFallback: true,
+    })
+    if (result.event) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(graph.kgID, agentID),
+        (state) => applyQueueMessageEvent(state, agentID, result.event!)
+      )
+    }
+  }
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   // Moderation is an explicit company capability, not a synonym for canWrite.
@@ -204,17 +356,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return company?.role === "owner" || company?.role === "admin"
   })
   const liveMode = useLiveMode()
-  // Guard the .data read: reading userQuery.data while the query is pending
-  // suspends the nearest boundary (the app-wide AppSkeleton), and optional
-  // chaining does NOT prevent it — the suspense fires on the .data getter. On a
-  // cold/refetching user query during a surface transition this remounted the
-  // whole shell (incl. the composer). Fall back to the auth photo while pending
-  // (the same value the `|| authUser()?.photoURL` branch would yield anyway).
-  const userAvatarSource = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? authUser()?.photoURL
-      : userQuery.data?.avatarURL || authUser()?.photoURL
-  )
+  // Cache projection avoids registering ChatFeed under app-root Suspense during
+  // a profile-query reset, while preserving the auth-photo fallback.
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   // Group-chat sender attribution (shared/company graph feeds). Resolved ONCE
   // here — internally guarded against pending queries — and passed down as a
@@ -320,7 +463,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       (_key, prevKey) => {
         if (_key !== prevKey && prevKey !== undefined) {
-          if (isNewChatSurface()) {
+          // A thread we already hold in cache renders instantly from that cache
+          // (Linear-style: the cache IS the UI, the network only revalidates).
+          // Only an UNCACHED thread gets the skeleton, which masks the previous
+          // thread's placeholder feed until this thread's first page lands.
+          if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
             clearTimeout(switchTimer)
             setSwitchingThread(false)
             return
@@ -333,13 +480,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       }
     )
   )
-  // Clear switching state once the query settles (data swapped to new thread).
+  // Clear switching state once THIS thread's data is in the cache (the feed
+  // memo recomputes when the observer receives the first real page; the
+  // placeholder pass yields no cache entry and keeps the mask up).
   // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
   createEffect(
     on(
       () => messages(),
       () => {
-        if (switchingThread()) {
+        if (switchingThread() && conversationHistory.hasCachedFeed()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
         }
@@ -453,17 +602,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       !isNewChatSurface() &&
       (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
-  const hasContentRaw = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(
+    () => messages().length > 0 || failedPrompts().length > 0
+  )
 
   // One-way latch: once the feed has loaded content for this thread, stays true
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
   // from re-firing during optimistic cache updates. See: #752
   const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
+  const feedScopeKey = () => `${activeKgID()}:${activeThreadId() ?? "main"}`
+  // On a scope switch, compute the latch for the NEW scope in one step instead
+  // of reset-then-rearm across two effects. Effect order within a flush is not
+  // creation order: the rearm effect could run before the reset, leaving the
+  // latch false for a cached thread (its message count and loading state are
+  // unchanged, so nothing re-ran the rearm) — scrollOnReady never fired and the
+  // thread rendered at scrollTop 0 until something else nudged it.
   createEffect(
-    on(
-      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
-      () => setFeedReadyLatch(false)
-    )
+    on(feedScopeKey, () => setFeedReadyLatch(hasContentRaw() && !isLoading()))
   )
   createEffect(() => {
     if (hasContentRaw() && !isLoading()) {
@@ -479,8 +634,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
+  // A cold reload starts on "new-chat", but durable failed prompts must win over
+  // that empty surface so a refresh can never hide the user's retry controls.
+  const showHome = createMemo(
+    () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
+  )
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -699,6 +859,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                   <MessagesList
                     messages={displayMessages()}
+                    failedPrompts={failedPrompts()}
                     streamingAssistant={streamingAssistant()}
                     userAvatarSrc={userAvatarSrc()}
                     resolveSender={resolveSenderTag()}
@@ -707,6 +868,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     canModerate={canModerateActiveGraph()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
+                    compactions={threadCompaction.entries()}
+                    liveCompaction={threadCompaction.live()}
+                    retryAvailable={chatSocket.supports(
+                      CHAT_FAILED_TURN_RETRY_CAPABILITY
+                    )}
+                    onRetryFailed={retryFailedPrompt}
+                    onDismissFailed={dismissFailedPrompt}
                   />
                 </Match>
               </Switch>
@@ -735,6 +903,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </CustomScrollToBottom>
         </Match>
       </Switch>
+      <Show when={showBrowser()}>
+        <Portal>
+          <BrowserSurface />
+        </Portal>
+      </Show>
     </div>
   )
 }
@@ -1389,6 +1562,7 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 
 interface MessagesListProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
@@ -1397,17 +1571,27 @@ interface MessagesListProps {
   canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  compactions?: ThreadCompactionEntry[]
+  liveCompaction?: LiveCompaction | null
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  // Which compaction summary is open (key from compactionEntryKey), if any.
+  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
+    null
+  )
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
   let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
+  let readerWasAwayBeforeStream = false
   let streamScrollGuardActive = false
   let lastStreamScrollIntentAt = 0
   const prefersReducedMotion = useReducedMotion()
@@ -1501,7 +1685,13 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       requestAnimationFrame(captureStreamReaderSnapshot)
     }
     const handleScroll = () => {
-      if (!shouldTrackStreamReaderScroll() || !userScrollDuringStream) return
+      if (!shouldTrackStreamReaderScroll()) {
+        readerWasAwayBeforeStream = shouldPreserveChatScroll(
+          captureChatScrollState(getStreamScrollContainer())
+        )
+        return
+      }
+      if (!userScrollDuringStream) return
       captureStreamReaderSnapshot()
     }
 
@@ -1536,6 +1726,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     // pulling the reader back to where they had scrolled.
     const resumeFollow = () => {
       userScrollDuringStream = false
+      readerWasAwayBeforeStream = false
       streamReaderSnapshot = null
     }
 
@@ -1592,10 +1783,20 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           clearCollapseTimer()
           runCollapseCleanup()
           disposeStreamScrollResetGuard()
-          streamReaderSnapshot = null
-          userScrollDuringStream = false
-          streamScrollGuardActive = true
+          // A reader can already be in older history when a reply begins.
+          // Preserve that position before the streaming spacer changes layout;
+          // waiting for a new wheel/touch event leaves this case unprotected.
           const scrollContainer = getStreamScrollContainer()
+          const initialSnapshot = captureChatScrollState(scrollContainer)
+          const wasReadingHistory =
+            readerWasAwayBeforeStream &&
+            shouldPreserveChatScroll(initialSnapshot)
+          streamReaderSnapshot = wasReadingHistory
+            ? rememberChatStreamReaderSnapshot(initialSnapshot)
+            : null
+          if (!wasReadingHistory) clearChatStreamReaderSnapshot()
+          userScrollDuringStream = wasReadingHistory
+          streamScrollGuardActive = true
           streamScrollResetGuard = scrollContainer
             ? installScrollResetGuard(scrollContainer, {
                 restoreFrames: 1,
@@ -1603,6 +1804,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
               })
             : undefined
           expandGestureBuffer(containerRef)
+          if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
         } else if (wasStreaming) {
           clearCollapseTimer()
           collapseTimer = setTimeout(() => {
@@ -1636,6 +1838,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     on(
       () => [
         props.messages.map((message) => message.id).join("|"),
+        props.failedPrompts
+          .map((message) => message.messageID || message.id)
+          .join("|"),
         props.streamingAssistant?.output.length ?? 0,
       ],
       () => {
@@ -1664,6 +1869,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     <div ref={containerRef} class="messages-list">
       <ServerMessages
         messages={props.messages}
+        compactions={props.compactions ?? []}
+        onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         resolveSender={props.resolveSender}
@@ -1671,10 +1878,33 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         latestMessageId={latestMessageId()}
+        failedPrompts={props.failedPrompts}
+        retryAvailable={props.retryAvailable}
+        onRetryFailed={props.onRetryFailed}
+        onDismissFailed={props.onDismissFailed}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
+      <CompactionLiveIndicator
+        live={props.liveCompaction ?? null}
+        latest={props.compactions?.[0] ?? null}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionScrollPill
+        entries={props.compactions ?? []}
+        list={() => containerRef}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionSummaryDialog
+        open={openCompactionKey() !== null}
+        onOpenChange={(open) => {
+          if (!open) setOpenCompactionKey(null)
+        }}
+        entries={props.compactions ?? []}
+        activeKey={openCompactionKey()}
+        onActiveKeyChange={setOpenCompactionKey}
+      />
     </div>
   )
 }
@@ -1728,6 +1958,10 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  failedPrompts: ChatSocketEvent[]
+  /** Compaction history (newest first); rendered as markers in the timeline. */
+  compactions?: ThreadCompactionEntry[]
+  onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
@@ -1736,6 +1970,9 @@ interface ServerMessagesProps {
   canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  retryAvailable: boolean
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onDismissFailed: (message: ChatSocketEvent) => Promise<void>
 }
 
 // ----------------------------------------------------------------------------
@@ -1745,6 +1982,7 @@ interface ServerMessagesProps {
 // ----------------------------------------------------------------------------
 
 interface MessageRowProps {
+  inferencePresentation?: { hidePrompt: boolean; skipOutput: number }
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -1778,6 +2016,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // isAgentSavedMemoryPair.
   const isAgentSavedMemory = createMemo(
     () => !isPending() && isAgentSavedMemoryPair(props.message)
+  )
+  // Turns recorded through an inference endpoint carry their provenance in
+  // sourceContext; other pairs parse to null and render as usual.
+  const inferenceContext = createMemo(() =>
+    parseInferenceContext(props.message.sourceContext, props.message.input)
   )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a
@@ -1846,77 +2089,101 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           : undefined
       }
     >
-      {/* User message - always from cache (stable DOM) */}
-      <Show when={props.message.input && props.message.input.length > 0}>
-        <ChatMessage
-          inputParts={props.message.input}
-          timestamp={props.message.timestamp}
-          isUser={true}
-          source={props.message.source}
-          isAgentSaved={isAgentSavedMemory()}
-          userAvatarSrc={props.userAvatarSrc}
-          senderTag={senderTag()}
-          authorUID={props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          isLatestMessagePair={isLatestEditablePair()}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
-      </Show>
-
-      {/* Assistant message - streaming OR finalized */}
-      <Show
-        when={isPending()}
-        fallback={
-          <Show
-            when={
-              (props.message.output && props.message.output.length > 0) ||
-              (props.message.seedMemories &&
-                props.message.seedMemories.length > 0)
+      <Show when={inferenceContext()}>
+        {(context) => (
+          <InferenceTraceTurn
+            context={context()}
+            input={
+              props.inferencePresentation?.hidePrompt
+                ? []
+                : props.message.input || []
             }
-          >
-            {/* Finalized assistant response — uses memoized outputParts */}
-            <ChatMessage
-              outputParts={finalizedOutputParts()}
-              timestamp={props.message.timestamp}
-              isUser={false}
-              source={props.message.source}
-              feedbackType={props.message.feedbackType}
-              feedbackComment={props.message.feedbackComment}
-              authorUID={props.message.authorUID}
-              actorUID={props.actorUID}
-              kgID={props.kgID}
-              canModerate={props.canModerate}
-              menuProps={{
-                id: props.message.id,
-              }}
-            />
-          </Show>
-        }
-      >
-        {/* Streaming assistant response - no spacer needed with normal column flow */}
-        <ChatMessage
-          outputParts={props.streamingAssistant!.output}
-          streamingArgs={props.streamingAssistant!.streamingArgs}
-          pendingModerationText={
-            props.streamingAssistant!.pendingModerationText
-          }
-          timestamp={props.message.timestamp}
-          isUser={false}
-          isOptimistic={true}
-          imagePartial={props.streamingAssistant!.generatedImagePartial}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
+            output={
+              isPending()
+                ? props.streamingAssistant!.output
+                : finalizedOutputParts().slice(
+                    props.inferencePresentation?.skipOutput || 0
+                  )
+            }
+            streaming={isPending()}
+            streamingArgs={props.streamingAssistant?.streamingArgs}
+          />
+        )}
       </Show>
+      <Show when={!inferenceContext()}>
+        {/* User message - always from cache (stable DOM) */}
+        <Show when={props.message.input && props.message.input.length > 0}>
+          <ChatMessage
+            inputParts={props.message.input}
+            timestamp={props.message.timestamp}
+            isUser={true}
+            source={props.message.source}
+            isAgentSaved={isAgentSavedMemory()}
+            inference={inferenceContext()}
+            userAvatarSrc={props.userAvatarSrc}
+            senderTag={senderTag()}
+            authorUID={props.message.authorUID}
+            actorUID={props.actorUID}
+            kgID={props.kgID}
+            canModerate={props.canModerate}
+            isLatestMessagePair={isLatestEditablePair()}
+            menuProps={{
+              id: props.message.id,
+            }}
+          />
+        </Show>
 
+        {/* Assistant message - streaming OR finalized */}
+        <Show
+          when={isPending()}
+          fallback={
+            <Show
+              when={
+                (props.message.output && props.message.output.length > 0) ||
+                (props.message.seedMemories &&
+                  props.message.seedMemories.length > 0)
+              }
+            >
+              {/* Finalized assistant response — uses memoized outputParts */}
+              <ChatMessage
+                outputParts={finalizedOutputParts()}
+                timestamp={props.message.timestamp}
+                isUser={false}
+                source={props.message.source}
+                inference={inferenceContext()}
+                feedbackType={props.message.feedbackType}
+                feedbackComment={props.message.feedbackComment}
+                authorUID={props.message.authorUID}
+                actorUID={props.actorUID}
+                kgID={props.kgID}
+                canModerate={props.canModerate}
+                menuProps={{
+                  id: props.message.id,
+                }}
+              />
+            </Show>
+          }
+        >
+          {/* Streaming assistant response - no spacer needed with normal column flow */}
+          <ChatMessage
+            outputParts={props.streamingAssistant!.output}
+            streamingArgs={props.streamingAssistant!.streamingArgs}
+            pendingModerationText={
+              props.streamingAssistant!.pendingModerationText
+            }
+            timestamp={props.message.timestamp}
+            isUser={false}
+            isOptimistic={true}
+            imagePartial={props.streamingAssistant!.generatedImagePartial}
+            actorUID={props.actorUID}
+            kgID={props.kgID}
+            canModerate={props.canModerate}
+            menuProps={{
+              id: props.message.id,
+            }}
+          />
+        </Show>
+      </Show>
       <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>
         <button
           type="button"
@@ -1938,31 +2205,88 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
-  // Keep row identity tied to message IDs, not Memory object references.
-  // Background refetches parse fresh Memory objects from the conversations API;
-  // Solid's <For> keys by item identity, so using objects here remounts every
-  // row and can clamp scrollTop while the DOM list is replaced.
-  const messageIds = createMemo(() =>
-    props.messages.map((message) => message.id)
+  // Keep row identity tied to prefixed durable IDs, not Memory/event object
+  // references. Background refetches parse fresh objects from both APIs;
+  // Solid's <For> keys by item identity, so using those objects here would
+  // remount every row and could clamp scrollTop while the timeline is replaced.
+  const timeline = createMemo(() =>
+    buildChatTimeline(
+      props.messages,
+      props.failedPrompts,
+      props.compactions ?? []
+    )
   )
-  const messagesById = createMemo(
-    () => new Map(props.messages.map((message) => [message.id, message]))
+  const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
+  const inferencePresentation = createMemo(() =>
+    projectInferenceTurns(
+      timeline().flatMap((entry) =>
+        entry.kind === "memory" ? [entry.message] : []
+      )
+    )
+  )
+  const timelineByKey = createMemo(
+    () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
 
   return (
-    <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-          resolveSender={props.resolveSender}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          canModerate={props.canModerate}
-          latestMessageId={props.latestMessageId}
-        />
-      )}
+    <For each={timelineKeys()}>
+      {(entryKey) => {
+        const entry = () => timelineByKey().get(entryKey)
+        const memory = () => {
+          const current = entry()
+          return current?.kind === "memory" ? current.message : undefined
+        }
+        const failedMessage = () => {
+          const current = entry()
+          return current?.kind === "failed" ? current.message : undefined
+        }
+        const compaction = () => {
+          const current = entry()
+          return current?.kind === "compaction" ? current.entry : undefined
+        }
+        return (
+          <>
+            <Show when={compaction()}>
+              {(item) => (
+                <CompactionMarker
+                  entry={item()}
+                  onOpen={(key) => props.onOpenCompaction?.(key)}
+                />
+              )}
+            </Show>
+            <Show when={memory()}>
+              {(message) => (
+                <MessageRow
+                  message={message()}
+                  inferencePresentation={inferencePresentation().get(
+                    message().id
+                  )}
+                  streamingAssistant={props.streamingAssistant}
+                  userAvatarSrc={props.userAvatarSrc}
+                  resolveSender={props.resolveSender}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  latestMessageId={props.latestMessageId}
+                />
+              )}
+            </Show>
+            <Show when={failedMessage()}>
+              {(message) => (
+                <div class="message-pair">
+                  <FailedChatPrompt
+                    message={message()}
+                    userAvatarSrc={props.userAvatarSrc}
+                    retryAvailable={props.retryAvailable}
+                    onRetry={() => props.onRetryFailed(message())}
+                    onDismiss={() => props.onDismissFailed(message())}
+                  />
+                </div>
+              )}
+            </Show>
+          </>
+        )
+      }}
     </For>
   )
 }

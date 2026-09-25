@@ -1,3 +1,4 @@
+import { appendTurnCompaction } from "@/api/turnCompaction"
 import {
   InfiniteData,
   useInfiniteQuery,
@@ -16,6 +17,7 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { z } from "zod"
+import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
 import {
   cancelPrompt,
@@ -25,6 +27,7 @@ import {
 } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
+import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
@@ -44,8 +47,14 @@ import {
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
+import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+
+// Conversation feed cache lifetimes. See the query options for the rationale.
+const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
+const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
+const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -111,6 +120,7 @@ interface ToolCallProgressData {
 // Per-session streaming slot. Mirrors the fields the previous single-session
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
+  sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
@@ -126,6 +136,13 @@ interface SessionStreamState {
   remoteStreamID?: string
   remoteTurnID?: string
   finalizedPairID?: string
+  // A durable queue `message: completed` frame is independent from the live
+  // stream transport. When it arrives before (or instead of) stream.done, keep
+  // rendering this slot until a post-completion conversation refetch succeeds.
+  // The baseline prevents an already-running, pre-completion fetch from being
+  // mistaken for that authoritative hydration.
+  durableCompletionBaselineDataUpdatedAt?: number
+  durableCompletionRecoveryID?: number
   output: ContentV2[]
   pendingModerationText: string
   approvedModerationText: string
@@ -146,6 +163,7 @@ export interface StreamingAssistant {
 export interface RemoteStreamIdentity {
   streamID?: string
   turnID?: string
+  sourceContext?: string
 }
 
 interface ConversationContextType {
@@ -160,6 +178,13 @@ interface ConversationContextType {
   hasActivePendingMessage: Accessor<boolean>
   /** First load with no cached data, actively fetching */
   isLoading: Accessor<boolean>
+  /**
+   * The observer is showing the PREVIOUS scope's feed as placeholder while the
+   * newly-keyed (uncached) thread loads. `messages()` is already empty then.
+   */
+  isPlaceholderData: Accessor<boolean>
+  /** The active graph+thread feed has a cache entry (instant render, no skeleton). */
+  hasCachedFeed: () => boolean
   /** The conversation query is in an error state (cold-load fetch failed) */
   isError: Accessor<boolean>
   /** Currently fetching the next page of older messages */
@@ -197,6 +222,13 @@ interface ConversationContextType {
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   setTokenUsage: (usage: TokenUsage) => void
+  addCompaction: (snapshot: unknown) => void
+  addRemoteCompaction: (
+    sessionId: string,
+    snapshot: unknown,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
   addSeedMemories: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -360,6 +392,11 @@ interface ConversationContextType {
     graphID?: string,
     identity?: RemoteStreamIdentity
   ) => void
+  confirmRemoteStreamCompletion: (
+    sessionId: string,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
   /** Drop a matching session stream without finalizing (stop/resume miss). */
   clearRemoteStream: (
     sessionId: string,
@@ -484,7 +521,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const activeKgID = useActiveGraphKgID()
   const activeConversationGraphID = () => activeKgID() ?? UNRESOLVED_GRAPH_SCOPE
   const queryClient = useQueryClient()
-  const { activeThreadId, touchSession } = useThreads()
+  const {
+    activeThreadId,
+    acknowledgeSelectedThreadRead,
+    selectedReadState,
+    touchSession,
+  } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const getConversationStreamKey = (
@@ -596,12 +638,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
-  const isSessionStreaming = (sessionId: string, graphID?: string) =>
-    !!streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
-      ?.pendingMessageId
+  const isSessionStreaming = (sessionId: string, graphID?: string) => {
+    const slot =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    return (
+      !!slot?.pendingMessageId && slot.durableCompletionRecoveryID === undefined
+    )
+  }
   const isAnySessionStreaming = () =>
     Object.values(streamingStore.bySession).some(
-      (slot) => !!slot.pendingMessageId
+      (slot) =>
+        !!slot.pendingMessageId &&
+        slot.durableCompletionRecoveryID === undefined
     )
 
   /**
@@ -649,8 +697,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const hasActivePendingMessage = () =>
-    isSessionStreaming(activeThreadId() ?? "main", activeConversationGraphID())
+  const hasActivePendingMessage = () => {
+    const slot =
+      streamingStore.bySession[
+        getConversationStreamKey(
+          activeThreadId() ?? "main",
+          activeConversationGraphID()
+        )
+      ]
+    // Once the durable queue says the turn completed, the synthetic row is a
+    // recovery placeholder rather than an in-flight local mutation. Refetches
+    // are now required (and safe) so the persisted pair can replace it.
+    return (
+      !!slot?.pendingMessageId && slot.durableCompletionRecoveryID === undefined
+    )
+  }
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -681,6 +742,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       next.delete(sessionId)
       return next
     })
+  }
+
+  let durableCompletionRecoverySequence = 0
+  const retireDurablyHydratedStream = (
+    key: string,
+    pendingMessageID: string | null,
+    recoveryID: number
+  ) => {
+    const current = streamingStore.bySession[key]
+    if (
+      !current ||
+      current.pendingMessageId !== pendingMessageID ||
+      current.durableCompletionRecoveryID !== recoveryID
+    ) {
+      return
+    }
+
+    const activeKey = getConversationStreamKey(
+      currentConversationSessionId(),
+      activeConversationGraphID()
+    )
+    const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
+    clearRemoteStreamingArgs(key)
+    clearSessionStream(key)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Create accessor for consumers — reflects the ACTIVE THREAD's stream (the one
@@ -793,6 +879,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const fetchConversationPage = (
+    uid: string,
+    graphID: string,
+    sessionID: string,
+    pageParam: unknown
+  ) => {
+    const params = new URLSearchParams({ limit: "5" })
+    if (pageParam) params.set("cursor", String(pageParam))
+    if (sessionID !== "main") params.set("session_id", sessionID)
+    if (graphID) params.set("kg", graphID)
+    return fetchDittoAPIOrThrow(
+      () => `/api/v2/users/${uid}/conversations?${params}`,
+      ConversationResponseSchema
+    )
+  }
+
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
   // Token is still used in queryFn for authorization.
@@ -807,32 +909,36 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!uid) {
         throw new Error("No user ID found")
       }
-      const params = new URLSearchParams({ limit: "5" })
-      if (pageParam) {
-        params.set("cursor", pageParam as string)
-      }
-      const sessionId = activeThreadId()
-      if (sessionId) {
-        params.set("session_id", sessionId)
-      }
       // Scope the feed to the active graph ("" = main, sent as no param).
       const kgID = activeKgID()
       if (kgID === undefined) {
         throw new Error("Workspace scope is not resolved")
       }
-      if (kgID) {
-        params.set("kg", kgID)
-      }
-      return fetchDittoAPIOrThrow(
-        () => `/api/v2/users/${uid}/conversations?${params}`,
-        ConversationResponseSchema
+      return fetchConversationPage(
+        uid,
+        kgID,
+        currentConversationSessionId(),
+        pageParam
       )
     },
     initialPageParam: "",
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
     enabled: !!user()?.uid && activeKgID() !== undefined,
-    staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
+    // While the chat socket is OPEN every durable change to a thread (this
+    // device, another device, a queued agent, a connector) arrives as a frame
+    // that invalidates exactly that thread's feed, so a cached feed can be
+    // trusted far longer than a blind timer — that is what makes switching
+    // threads instant. Fall back to the short timer when the socket is down and
+    // staleness could otherwise go unnoticed.
+    staleTime: () =>
+      chatSocketConnected()
+        ? CONVERSATION_STALE_TIME_SOCKET_MS
+        : CONVERSATION_STALE_TIME_POLLING_MS,
+    // Keep visited threads in memory for the whole session (the default 15 min
+    // GC evicted any thread not reopened quickly, forcing a cold fetch). The
+    // page cap below bounds the per-thread footprint.
+    gcTime: CONVERSATION_GC_TIME_MS,
     maxPages: 10, // limits cache to ~50 conversations
     // Stale-while-revalidate: render the cached feed instantly (placeholderData),
     // then refetch in the background and let the ID-keyed <For> diff + re-render
@@ -853,12 +959,147 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
     // while a message is in flight would replace the cache with server data that
     // doesn't yet include the optimistic/streaming pair and make it flicker out.
-    refetchOnWindowFocus: () => (hasActivePendingMessage() ? false : "always"),
-    // Leave reconnect off: an SSE stream close fires a browser reconnect event,
-    // and we don't want that to trigger a feed refetch mid-conversation. Freshness
-    // after a stream ends is handled explicitly by invalidating on stream end.
-    refetchOnReconnect: false,
+    // With the socket open, missed frames are replayed on resume (or surfaced as
+    // sync.required, which invalidates), so focus only refetches a STALE feed;
+    // without it, every focus refetches unconditionally as before.
+    refetchOnWindowFocus: () =>
+      hasActivePendingMessage()
+        ? false
+        : chatSocketConnected()
+          ? true
+          : "always",
+    // Do not refetch an unfinished local/remote stream on reconnect. A slot
+    // whose durable queue completion was already observed is different: its
+    // recovery refetch may have failed with the same network outage, so retry
+    // that stale query as soon as connectivity returns.
+    refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
+
+  // A completed queue row is persisted only after PromptV2 saved its pair. The
+  // terminal queue frame can outlive (or race past) stream.done, so it marks the
+  // synthetic slot as awaiting durable hydration and invalidates the exact
+  // feed. Keep the slot visible through failures; retire it only after a query
+  // result newer than the completion baseline lands successfully.
+  createEffect(() => {
+    const graphID = activeConversationGraphID()
+    const sessionID = currentConversationSessionId()
+    const key = getConversationStreamKey(sessionID, graphID)
+    const slot = streamingStore.bySession[key]
+    const baseline = slot?.durableCompletionBaselineDataUpdatedAt
+    const recoveryID = slot?.durableCompletionRecoveryID
+    const dataUpdatedAt = query.dataUpdatedAt
+    if (
+      baseline === undefined ||
+      recoveryID === undefined ||
+      query.isFetching ||
+      query.isError ||
+      dataUpdatedAt <= baseline
+    ) {
+      return
+    }
+
+    retireDurablyHydratedStream(key, slot.pendingMessageId, recoveryID)
+  })
+
+  let lastSelectedReadAckKey = ""
+  let inFlightSelectedReadAckKey = ""
+  let requestedSelectedReadBodyKey = ""
+  let inFlightSelectedReadBodyKey = ""
+  let failedSelectedReadBodyKey = ""
+  let failedSelectedReadBodyDataUpdatedAt = 0
+  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
+    createSignal("")
+  createEffect(() => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    const readState = selectedReadState()
+    if (!uid || kgID === undefined || !readState) return
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState !== "visible"
+    )
+      return
+    if (!readState.unread && readState.unreadMessages <= 0) return
+    const sessionId = readState.sessionId
+    if (sessionId !== currentConversationSessionId()) return
+    const tokenKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readState.readToken}`
+    if (selectedReadBodyProofKey() !== tokenKey) {
+      if (failedSelectedReadBodyKey === tokenKey) {
+        if (
+          query.status === "success" &&
+          !query.isPlaceholderData &&
+          query.fetchStatus === "idle" &&
+          query.dataUpdatedAt > failedSelectedReadBodyDataUpdatedAt
+        ) {
+          failedSelectedReadBodyKey = ""
+          failedSelectedReadBodyDataUpdatedAt = 0
+          setSelectedReadBodyProofKey(tokenKey)
+        }
+        return
+      }
+      if (
+        query.fetchStatus !== "idle" ||
+        requestedSelectedReadBodyKey === tokenKey ||
+        inFlightSelectedReadBodyKey === tokenKey
+      )
+        return
+      requestedSelectedReadBodyKey = tokenKey
+      inFlightSelectedReadBodyKey = tokenKey
+      const observedToken = readState.readToken
+      void query
+        .refetch()
+        .then((result) => {
+          if (
+            result.status === "success" &&
+            user()?.uid === uid &&
+            activeKgID() === kgID &&
+            currentConversationSessionId() === sessionId &&
+            selectedReadState()?.readToken === observedToken
+          ) {
+            requestedSelectedReadBodyKey = ""
+            failedSelectedReadBodyKey = ""
+            failedSelectedReadBodyDataUpdatedAt = 0
+            setSelectedReadBodyProofKey(tokenKey)
+          } else {
+            failedSelectedReadBodyKey = tokenKey
+            failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          }
+        })
+        .catch(() => {
+          failedSelectedReadBodyKey = tokenKey
+          failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          requestedSelectedReadBodyKey = ""
+        })
+        .finally(() => {
+          if (inFlightSelectedReadBodyKey === tokenKey)
+            inFlightSelectedReadBodyKey = ""
+        })
+      return
+    }
+    if (
+      query.status !== "success" ||
+      query.isPlaceholderData ||
+      query.fetchStatus !== "idle" ||
+      !query.dataUpdatedAt
+    )
+      return
+    const ackKey = tokenKey
+    if (
+      lastSelectedReadAckKey === ackKey ||
+      inFlightSelectedReadAckKey === ackKey
+    )
+      return
+    inFlightSelectedReadAckKey = ackKey
+    void acknowledgeSelectedThreadRead(sessionId, readState.readToken)
+      .then(() => {
+        lastSelectedReadAckKey = ackKey
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (inFlightSelectedReadAckKey === ackKey)
+          inFlightSelectedReadAckKey = ""
+      })
+  })
 
   // Once-per-app-open freshness: refresh ONLY the currently-active feed once, the
   // first time we have an authenticated uid (NOT on every thread switch). This
@@ -924,8 +1165,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )?.pages
     // Read the observer even when the synchronous cache snapshot wins this
     // render. That keeps the memo subscribed to later background refetches;
-    // getQueryData itself is intentionally non-reactive.
-    const observerPages = isPending ? undefined : query.data?.pages
+    // getQueryData itself is intentionally non-reactive. Placeholder data is
+    // the PREVIOUS thread's feed (placeholderData: previousData) — never render
+    // it as this thread's messages; an uncached switch shows the skeleton until
+    // the real page lands, a cached switch never hits this branch.
+    const observerPages =
+      isPending || query.isPlaceholderData ? undefined : query.data?.pages
     const pages = resolveVisibleMessagePages(
       isPending,
       cachePages,
@@ -987,6 +1232,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return [
       {
         id: pendingId,
+        sourceContext: slot.sourceContext,
         input: slot.pendingInput,
         output: [],
         timestamp: new Date(),
@@ -1140,6 +1386,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // — it was already set via setRollbackData() and lives at the top level.
     setStreamingArgs(new Map())
     resetModerationRevealState()
+    // A new ask re-arms the live browser's auto-open, even if the user closed
+    // the window during the previous turn.
+    rearmBrowserAutoOpen()
     setStreamingStore("bySession", streamKey, {
       pendingMessageId: tempPairId,
       pendingSessionId: cacheSessionId,
@@ -1152,6 +1401,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
+      durableCompletionBaselineDataUpdatedAt: undefined,
+      durableCompletionRecoveryID: undefined,
     })
     setActiveStreamKey(streamKey)
 
@@ -1535,10 +1786,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const prev = streamingArgs()
       const currentArgs = prev.get(existingId) || ""
       const newArgs = toolCallData.arguments || ""
-
-      // Skip if this delta was already appended (duplicate event protection)
-      if (newArgs && currentArgs.endsWith(newArgs)) return
-
+      // These are ordered deltas, not snapshots. Repeated fragments are valid
+      // JSON bytes and must be appended exactly as received.
       const updated = currentArgs + newArgs
       const next = new Map(prev)
       next.set(existingId, updated)
@@ -1844,6 +2093,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     })
+
+    // A browser tool just handed back a live view; show it. Only live stream
+    // ingestion reaches this, so rendering history never pops the window open —
+    // and, as on the remote path, a turn the user has navigated away from must
+    // not throw a window over whatever they are looking at now.
+    //
+    // Compare the turn's own thread, not its stream key: the key carries the
+    // graph, which can resolve from the unresolved sentinel *during* a turn
+    // started right after load — a data race, not a navigation.
+    const activeKey = activeStreamKey()
+    const turnSessionId =
+      (activeKey == null
+        ? undefined
+        : streamingStore.bySession[activeKey]?.pendingSessionId) ??
+      currentConversationSessionId()
+    if (
+      turnSessionId === currentConversationSessionId() &&
+      findBrowserSessionInToolResult(toolResult.output)
+    ) {
+      autoOpenBrowser()
+    }
   }
 
   // Refetch a single conversation feed (by resolved session id, "main" for the
@@ -1941,6 +2211,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const message: Memory = {
       id: slot.pendingMessageId,
+      sourceContext: slot.sourceContext,
       input: slot.pendingInput,
       output: slot.output,
       timestamp: new Date(),
@@ -1988,11 +2259,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!existingRemote) {
       if (existing) retireRemoteStream(existing, sessionId, graphID)
       clearRemoteStreamingArgs(key)
+      // A queued or command-scheduled turn never touches addOptimisticMessage,
+      // so this is where those turns earn a fresh auto-open. Only on a NEW
+      // remote stream: `stream.start` repeats within one turn, and re-arming on
+      // every frame would undo the user's close mid-run.
+      rearmBrowserAutoOpen()
     }
     setStreamingStore("bySession", key, {
       pendingMessageId: existingRemote
         ? existing.pendingMessageId
         : `remote-${stableRemoteID}`,
+      sourceContext:
+        identity.sourceContext ||
+        (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
       // A command-driven local send already has the complete uploaded input,
@@ -2023,6 +2302,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : "",
       generatedImagePartial: existingRemote
         ? existing.generatedImagePartial
+        : undefined,
+      durableCompletionBaselineDataUpdatedAt: existingRemote
+        ? existing.durableCompletionBaselineDataUpdatedAt
+        : undefined,
+      durableCompletionRecoveryID: existingRemote
+        ? existing.durableCompletionRecoveryID
         : undefined,
     })
   }
@@ -2082,6 +2367,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const addRemoteCompaction = (
+    sessionId: string,
+    snapshot: unknown,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
+      },
+      graphID,
+      identity
+    )
+  }
+
+  const addCompaction = (snapshot: unknown) => {
+    mutateActiveStream((state) => {
+      if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
+    })
+  }
+
   const completeRemoteReasoning = (
     sessionId: string,
     graphID = activeConversationGraphID(),
@@ -2135,32 +2442,42 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     const delta = typeof record.arguments === "string" ? record.arguments : ""
-    if (!id) return
     const streamKey = getConversationStreamKey(sessionId, graphID)
+    let targetId = id
     mutateStream(
       sessionId,
       (state) => {
         if (!state.pendingMessageId) return
+        if (!targetId) {
+          for (let i = state.output.length - 1; i >= 0; i--) {
+            const part = state.output[i]
+            if (part?.type === "tool_call" && part.toolCall?.id) {
+              targetId = part.toolCall.id
+              break
+            }
+          }
+        }
+        if (!targetId) return
         let item = state.output.find(
-          (part) => part.type === "tool_call" && part.toolCall?.id === id
+          (part) => part.type === "tool_call" && part.toolCall?.id === targetId
         )
         if (!item) {
           item = {
             type: "tool_call",
             content: "",
-            toolCall: { id, name, args: "", rawArguments: "" },
+            toolCall: { id: targetId, name, args: "", rawArguments: "" },
           }
           state.output.push(item)
         }
         if (!item.toolCall) return
+        if (name) item.toolCall.name = name
         const current = item.toolCall.rawArguments ?? ""
-        if (delta && !current.endsWith(delta)) {
-          item.toolCall.rawArguments = current + delta
-        }
+        // These are ordered deltas, not snapshots. Repeated fragments are valid.
+        if (delta) item.toolCall.rawArguments = current + delta
         if (delta) {
           setRemoteStreamingArgsForSession(streamKey, (existing) => {
             const next = new Map(existing)
-            next.set(id, item.toolCall?.rawArguments ?? current)
+            next.set(targetId, item.toolCall?.rawArguments ?? current)
             return next
           })
         }
@@ -2261,6 +2578,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+
+    // A queued turn on some other thread still drives the shared browser, but
+    // only the thread on screen may throw a window over the user's work.
+    const isViewedThread =
+      getConversationStreamKey(sessionId, graphID) ===
+      getConversationStreamKey(currentConversationSessionId())
+    if (isViewedThread && findBrowserSessionInToolResult(output)) {
+      autoOpenBrowser()
+    }
   }
 
   const applyRemoteImage = (
@@ -2560,6 +2886,83 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     invalidateConversation(sessionId, graphID)
   }
 
+  // Recover a queued turn from the durable lifecycle event when stream.done is
+  // delayed or lost. If pair.created already supplied the exact ID, finalize
+  // atomically from the buffered stream. Otherwise preserve the synthetic row
+  // until a post-completion REST hydration succeeds; a failed refetch leaves it
+  // in place and reconnect/focus can try again.
+  const confirmRemoteStreamCompletion = (
+    sessionId: string,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    // A terminal without a turn identity cannot prove which slot it belongs
+    // to. Never let an old/legacy frame clear the newer turn now occupying the
+    // same thread.
+    if (!identity?.streamID && !identity?.turnID) return
+
+    const key = getConversationStreamKey(sessionId, graphID)
+    const slot = streamingStore.bySession[key]
+    if (!remoteStreamMatches(slot, identity)) return
+
+    if (slot.finalizedPairID) {
+      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, identity)
+      return
+    }
+
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
+    const pendingMessageID = slot.pendingMessageId
+    const recoveryID = ++durableCompletionRecoverySequence
+    setStreamingStore("bySession", key, (current) => ({
+      ...current,
+      durableCompletionBaselineDataUpdatedAt: baseline,
+      durableCompletionRecoveryID: recoveryID,
+    }))
+
+    const uid = user()?.uid
+    if (!uid) return
+    void (async () => {
+      try {
+        // `invalidateQueries` refetches only active observers by default. Mark
+        // this exact key stale without starting a competing request, then fetch
+        // it explicitly so a completed BACKGROUND thread retires too.
+        await queryClient.invalidateQueries({
+          queryKey,
+          exact: true,
+          refetchType: "none",
+        })
+        await queryClient.fetchInfiniteQuery({
+          queryKey,
+          queryFn: ({ pageParam }) =>
+            fetchConversationPage(
+              uid,
+              graphID,
+              getConversationSessionId(sessionId),
+              pageParam
+            ),
+          initialPageParam: "",
+          getNextPageParam: (lastPage: ConversationResponse) =>
+            lastPage.nextCursor || undefined,
+          maxPages: 10,
+        })
+        retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
+      } catch (error) {
+        // Keep the recovery placeholder for a later focus/reconnect or for
+        // when the user opens this thread. It no longer counts as streaming,
+        // so it cannot pin the sidebar or force unrelated sends into Queue.
+        console.warn(
+          "Failed to hydrate a durably completed chat turn; will retry later",
+          error
+        )
+      }
+    })()
+  }
+
   // Drop a matching session stream without finalizing (explicit stop or a
   // resume miss). Identity is optional for deliberate user-driven cleanup.
   const clearRemoteStream = (
@@ -2588,6 +2991,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     hasActivePendingMessage,
     isLoading: () =>
       (query.isLoading || query.isPending) && !hasActivePendingMessage(),
+    isPlaceholderData: () => query.isPlaceholderData,
+    hasCachedFeed: () =>
+      queryClient.getQueryData(
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        )
+      ) !== undefined,
     isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
@@ -2622,6 +3034,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    addCompaction,
+    addRemoteCompaction,
     setTokenUsage,
     cancelPrompt,
     isSessionStreaming,
@@ -2643,6 +3057,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     presentRemoteArtifact,
     setRemotePairID,
     finishRemoteStream,
+    confirmRemoteStreamCompletion,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

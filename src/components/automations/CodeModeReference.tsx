@@ -27,14 +27,58 @@ export const CodeModeReference: Component<{
 }> = (props) => {
   const t = useT()
   const [query, setQuery] = createSignal("")
+  const toolCache = new Map<
+    string,
+    { tool: AutomationTool; update: (tool: AutomationTool) => void }
+  >()
 
-  const tools = createMemo(() =>
-    [...props.catalog].sort(
-      (a, b) =>
-        GROUP_RANK(a.group) - GROUP_RANK(b.group) ||
-        a.name.localeCompare(b.name)
-    )
-  )
+  const stableTool = (next: AutomationTool): AutomationTool => {
+    const cached = toolCache.get(next.name)
+    if (cached) {
+      cached.update(next)
+      return cached.tool
+    }
+    const [source, setSource] = createSignal(next)
+    const tool: AutomationTool = {
+      get name() {
+        return source().name
+      },
+      get label() {
+        return source().label
+      },
+      get group() {
+        return source().group
+      },
+      get description() {
+        return source().description
+      },
+      get parameters() {
+        return source().parameters
+      },
+      get returns() {
+        return source().returns
+      },
+      get requiresApproval() {
+        return source().requiresApproval
+      },
+    }
+    toolCache.set(next.name, { tool, update: setSource })
+    return tool
+  }
+
+  const tools = createMemo(() => {
+    const next = [...props.catalog]
+      .map(stableTool)
+      .sort(
+        (a, b) =>
+          GROUP_RANK(a.group) - GROUP_RANK(b.group) ||
+          a.name.localeCompare(b.name)
+      )
+    const live = new Set(next.map((tool) => tool.name))
+    for (const name of toolCache.keys())
+      if (!live.has(name)) toolCache.delete(name)
+    return next
+  })
 
   const visible = createMemo(() => {
     const q = query().trim().toLowerCase()
@@ -48,6 +92,13 @@ export const CodeModeReference: Component<{
   })
 
   // Group the visible tools for sectioned display.
+  const groupCache = new Map<
+    string,
+    {
+      group: { group: string; label: string; items: AutomationTool[] }
+      update: (value: { label: string; items: AutomationTool[] }) => void
+    }
+  >()
   const grouped = createMemo(() => {
     const byGroup = new Map<string, AutomationTool[]>()
     for (const t of visible()) {
@@ -55,13 +106,35 @@ export const CodeModeReference: Component<{
       arr.push(t)
       byGroup.set(t.group, arr)
     }
-    return [...byGroup.entries()]
+    const next = [...byGroup.entries()]
       .sort(([a], [b]) => GROUP_RANK(a) - GROUP_RANK(b))
-      .map(([group, items]) => ({
-        group,
-        label: GROUP_LABELS[group] ? t(GROUP_LABELS[group]) : group,
-        items,
-      }))
+      .map(([group, items]) => {
+        const value = {
+          label: GROUP_LABELS[group] ? t(GROUP_LABELS[group]) : group,
+          items,
+        }
+        const cached = groupCache.get(group)
+        if (cached) {
+          cached.update(value)
+          return cached.group
+        }
+        const [source, setSource] = createSignal(value)
+        const stable = {
+          group,
+          get label() {
+            return source().label
+          },
+          get items() {
+            return source().items
+          },
+        }
+        groupCache.set(group, { group: stable, update: setSource })
+        return stable
+      })
+    const live = new Set(next.map((group) => group.group))
+    for (const group of groupCache.keys())
+      if (!live.has(group)) groupCache.delete(group)
+    return next
   })
 
   return (
@@ -438,13 +511,19 @@ function jsCallPath(name: string): string {
 const GROUP_ORDER: Record<string, number> = {
   "built-in": 0,
   google: 1,
-  mcp: 2,
-  settings: 3,
+  github: 2,
+  app: 3,
+  composio: 3,
+  mcp: 4,
+  settings: 5,
 }
 const GROUP_RANK = (g: string) => GROUP_ORDER[g] ?? 9
 const GROUP_LABELS: Record<string, string> = {
   "built-in": msg("Memory & web"),
   google: msg("Google Workspace"),
+  github: msg("GitHub"),
+  app: msg("Connected apps"),
+  composio: msg("Connected apps"),
   mcp: msg("Connected MCP servers"),
   settings: msg("App settings"),
 }

@@ -42,9 +42,6 @@ function makeUserResponse() {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
       enterKeyBehavior: "send" as const,
     },
   }
@@ -152,18 +149,6 @@ describe("updateUserPreferences", () => {
     expect(options.body).toEqual(prefs)
   })
 
-  it("sends memory preferences in body", async () => {
-    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
-    const prefs: UserPreferencesUpdate = {
-      memory: { shortTermMemoryCount: 20 },
-    }
-
-    await updateUserPreferences(prefs)
-
-    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(options.body).toEqual(prefs)
-  })
-
   it("sends voice preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
@@ -177,13 +162,24 @@ describe("updateUserPreferences", () => {
     expect(options.body).not.toHaveProperty("preferred_read_aloud_voice")
   })
 
+  it("sends realtime model preferences in the voice namespace", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      voice: { realtimeModel: "smart" },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
   it("sends multiple preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
       theme: "system",
       preferredModels: { mainModel: "gpt-4o" },
       tools: { googleSearch: false },
-      memory: { shortTermMemoryCount: 5 },
       enterKeyBehavior: "newline",
       voice: { readAloudVoice: "en-US-Chirp3-HD-Kore" },
     }

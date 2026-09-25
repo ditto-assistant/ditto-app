@@ -1,6 +1,7 @@
 import {
   cancelChatMessageREST,
   CHAT_COMMAND_CAPABILITY,
+  CHAT_FAILED_TURN_RETRY_CAPABILITY,
   CHAT_QUEUE_REORDER_CAPABILITY,
   type ChatCommandName,
   chatCommandResult,
@@ -73,6 +74,15 @@ function supportsQueueReorder(
   return (
     supportsCommandProtocol(client) &&
     !!client?.supports(CHAT_QUEUE_REORDER_CAPABILITY)
+  )
+}
+
+function supportsFailedTurnRetry(
+  client: ChatSocketClient | null
+): client is ChatSocketClient {
+  return (
+    supportsCommandProtocol(client) &&
+    !!client?.supports(CHAT_FAILED_TURN_RETRY_CAPABILITY)
   )
 }
 
@@ -248,6 +258,19 @@ export async function cancelChatQueueMessage(
 
   const event = await cancelChatMessageREST(agentID, messageID, options.graphID)
   return { event, command: null, transport: "rest" }
+}
+
+export function retryChatQueueMessage(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  if (!supportsFailedTurnRetry(options.client)) {
+    return Promise.reject(
+      new Error("Retry is unavailable while chat reconnects.")
+    )
+  }
+  return executeQueueCommand(options.client, options, "turn.retry", {
+    turnID: options.messageID,
+  })
 }
 
 export async function claimChatQueueMessage({

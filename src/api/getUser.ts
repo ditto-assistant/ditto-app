@@ -31,17 +31,11 @@ const ToolPreferencesSchema = z.object({
   codeMode: z.boolean().optional(),
 })
 
-// Define the memory preferences schema
-// longTermMemoryChain is kept optional for backward compatibility with existing API responses
-const MemoryPreferencesSchema = z.object({
-  shortTermMemoryCount: z.number(),
-  longTermMemoryChain: z.array(z.number()).optional(),
-})
-
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
 const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
+  realtimeModel: z.enum(["fast", "smart"]).optional(),
 })
 
 // Ditto Code (agent execution) preferences: the OpenRouter model used for the
@@ -61,11 +55,16 @@ const ChatFontSchema = z.object({
   style: z.enum(["normal", "italic"]).optional(),
 })
 
-// Comprehensive appearance/styling preferences. `theme` is the merged scheme
-// axis (light/dark/system + named presets); `accent` is a separate hue axis.
-// All fields optional so partial backend payloads validate cleanly.
-const AppearanceSchema = z.object({
-  theme: z
+// V2 can save palette names that this client cannot render. Preserve their
+// light/dark base without rejecting the entire profile (including the model).
+const AppearanceThemeSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value
+    if (value.endsWith("-dark")) return "dark"
+    if (value.endsWith("-light")) return "light"
+    return value
+  },
+  z
     .enum([
       "system",
       "light",
@@ -75,7 +74,14 @@ const AppearanceSchema = z.object({
       "midnight",
       "custom",
     ])
-    .optional(),
+    .catch("system")
+)
+
+// Comprehensive appearance/styling preferences. `theme` is the merged scheme
+// axis (light/dark/system + named presets); `accent` is a separate hue axis.
+// All fields optional so partial backend payloads validate cleanly.
+const AppearanceSchema = z.object({
+  theme: AppearanceThemeSchema.optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),
   fontFamily: z.enum(["system", "serif", "mono"]).optional(),
   fontSize: z.enum(["small", "medium", "large"]).optional(),
@@ -111,7 +117,6 @@ const UserPreferencesSchema = z.object({
   appearance: AppearanceSchema.optional(),
   appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
-  memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
@@ -175,7 +180,6 @@ export const UserSchema = z.object({
 
 export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
-export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
 export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>

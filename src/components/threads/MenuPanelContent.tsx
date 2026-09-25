@@ -3,6 +3,7 @@ import {
   Brain,
   Briefcase,
   LucideIcon,
+  Monitor,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -28,7 +29,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import {
+  browserOpen,
   mainSurface,
+  requestBrowser,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -45,6 +48,7 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -112,6 +116,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const openNewChat = () => {
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
+    clearPendingAgentThread()
     setActiveThreadId(null)
     requestNewChat()
     if (!props.persistent) props.onClose()
@@ -135,6 +140,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openBrowser = () => {
+    track("browser", { action: "view", entry: "sidebar_nav" })
+    setRightSidebarOpen(false)
+    requestBrowser()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: msg("New chat"),
@@ -152,6 +164,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       badge: runningJobCount(),
       redBadge: fileNotificationsUnreadCount(),
+    },
+    {
+      label: msg("Browser"),
+      icon: Monitor,
+      onClick: openBrowser,
+      selected: browserOpen(),
     },
     {
       label: msg("Memories"),

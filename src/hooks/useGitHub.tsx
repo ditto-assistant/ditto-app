@@ -29,12 +29,22 @@ import {
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
 
-export function useGitHubStatus() {
+type UseGitHubStatusOptions = {
+  enabled?: boolean | Accessor<boolean>
+}
+
+export function useGitHubStatus(options: UseGitHubStatusOptions = {}) {
   const { user } = useAuth()
   return createQuery(() => ({
     queryKey: ["github-status", user()?.uid],
     queryFn: () => getGitHubStatus(user()!.uid),
-    enabled: !!user()?.uid,
+    enabled: resolveEnabled(options.enabled) && !!user()?.uid,
+    placeholderData: {
+      connected: false,
+      reauthorizationRequired: false,
+      connection: null,
+      dittoAccounts: [],
+    } satisfies GitHubStatus,
     staleTime: 30_000,
   }))
 }
@@ -50,9 +60,12 @@ function resolveEnabled(enabled: UseGitHubReposOptions["enabled"]) {
 export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  const status = useGitHubStatus()
+  const status = useGitHubStatus({ enabled: options.enabled })
   return createQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
+    // Keep lazy mention discovery from suspending the app-wide boundary both
+    // before and during its disabled-to-fetching transition.
+    placeholderData: [],
     queryFn: async () => {
       const uid = user()!.uid
       try {

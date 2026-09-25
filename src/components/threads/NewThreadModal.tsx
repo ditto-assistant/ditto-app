@@ -27,6 +27,14 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
+import {
+  type AgentToolMode,
+  AgentToolPicker,
+} from "@/components/threads/AgentToolPicker"
+import {
+  useAgentTools,
+  useRequestCompanyMCPConnectionAccess,
+} from "@/hooks/useAgentTools"
 
 type ThoughtTrainItemFromAPI = {
   id: number
@@ -57,6 +65,23 @@ export function NewThreadModal() {
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const agentToolsQuery = useAgentTools()
+  const requestMCPAccess = useRequestCompanyMCPConnectionAccess()
+  const [requestingConnectionId, setRequestingConnectionId] = createSignal("")
+
+  const requestConnectionAccess = async (connectionId: string) => {
+    setRequestingConnectionId(connectionId)
+    try {
+      await requestMCPAccess.mutateAsync(connectionId)
+      toast.success(
+        t(msg("Access request sent to your company owners and admins"))
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t(msg("Request failed")))
+    } finally {
+      setRequestingConnectionId("")
+    }
+  }
 
   const [title, setTitle] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -66,6 +91,8 @@ export function NewThreadModal() {
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, setNoteText] = createSignal("")
   const [isLoadingItems, setIsLoadingItems] = createSignal(false)
+  const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
+  const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   // Track the thought_train_id for editing (to add/remove items via v4 API)
   const [thoughtTrainId, setThoughtTrainId] = createSignal<number | null>(null)
   // Track original item IDs for deletion
@@ -95,10 +122,15 @@ export function NewThreadModal() {
           setNotes([])
           setThoughtTrainId(null)
           setOriginalItemIds(new Map())
+          setToolMode("all")
+          setSelectedTools([])
           return
         }
 
         setTitle(session.title || "")
+        const allowedTools = session.metadata?.allowed_tools ?? []
+        setToolMode(allowedTools.length > 0 ? "custom" : "all")
+        setSelectedTools(allowedTools)
         const ttId = session.metadata?.thought_train_id
         if (ttId) {
           setThoughtTrainId(ttId)
@@ -172,58 +204,22 @@ export function NewThreadModal() {
   }
 
   const handleSave = async () => {
+    if (toolMode() === "custom" && selectedTools().length === 0) return
     const editing = isEditing()
     setIsSaving(true)
     try {
       if (editing) {
         const session = editingSession()!
-        // Update title
-        await updateThread(session.id, { title: title() || undefined })
-
         const uid = user()?.uid
-        let ttId = thoughtTrainId()
 
-        // If no thought train exists yet but user added items, create one
-        if (uid && !ttId && allItems().length > 0) {
-          const createRes = await fetchWithDittoHeaders(
-            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: title() || session.title || "Agent",
-              }),
-            }
-          )
-          if (createRes.ok) {
-            const trainData = (await createRes.json()) as { id: number }
-            ttId = trainData.id
-            // Update session metadata with the new thought_train_id
-            await updateThread(session.id, {
-              metadata: { thought_train_id: ttId },
-            })
-          }
-        }
+        // The thought-train sync below is best-effort: if any of these
+        // intermediate writes fail, we still want the final updateThread —
+        // which carries the title and the tool allowlist — to run.
+        try {
+          let ttId = thoughtTrainId()
 
-        if (uid && ttId) {
-          // Verify the thought train exists in this environment's DB.
-          // Session metadata may reference a thought train from a different
-          // environment (staging vs prod share the same S3 bucket).
-          const verifyRes = await fetchWithDittoHeaders(
-            `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
-          )
-          let trainExists = false
-          if (verifyRes.ok) {
-            const data = (await verifyRes.json()) as {
-              thought_trains: { id: number }[]
-            }
-            trainExists = data.thought_trains?.some(
-              (t: { id: number }) => t.id === ttId
-            )
-          }
-
-          // Recreate thought train if it doesn't exist in this environment
-          if (!trainExists) {
+          // If no thought train exists yet but user added items, create one
+          if (uid && !ttId && allItems().length > 0) {
             const createRes = await fetchWithDittoHeaders(
               `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
               {
@@ -237,43 +233,93 @@ export function NewThreadModal() {
             if (createRes.ok) {
               const trainData = (await createRes.json()) as { id: number }
               ttId = trainData.id
+              // Update session metadata with the new thought_train_id
               await updateThread(session.id, {
                 metadata: { thought_train_id: ttId },
               })
-              // All items are new since we recreated the train
-              setOriginalItemIds(new Map())
             }
           }
 
-          // Remove items that were in original but not in current
-          const currentRefIds = new Set(allItems().map((i) => i.referenceId))
-          for (const [refId, itemId] of originalItemIds()) {
-            if (!currentRefIds.has(refId)) {
-              await fetchWithDittoHeaders(
-                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
-                { method: "DELETE" }
+          if (uid && ttId) {
+            // Verify the thought train exists in this environment's DB.
+            // Session metadata may reference a thought train from a different
+            // environment (staging vs prod share the same S3 bucket).
+            const verifyRes = await fetchWithDittoHeaders(
+              `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
+            )
+            let trainExists = false
+            if (verifyRes.ok) {
+              const data = (await verifyRes.json()) as {
+                thought_trains: { id: number }[]
+              }
+              trainExists = data.thought_trains?.some(
+                (t: { id: number }) => t.id === ttId
               )
             }
-          }
-          // Add items that are new (not in original)
-          for (const item of allItems()) {
-            if (!originalItemIds().has(item.referenceId)) {
-              await fetchWithDittoHeaders(
-                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
+
+            // Recreate thought train if it doesn't exist in this environment
+            if (!trainExists) {
+              const createRes = await fetchWithDittoHeaders(
+                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    item_type: item.type,
-                    reference_id: item.referenceId,
-                    label: item.label,
-                    content: item.content || undefined,
+                    name: title() || session.title || "Agent",
                   }),
                 }
               )
+              if (createRes.ok) {
+                const trainData = (await createRes.json()) as { id: number }
+                ttId = trainData.id
+                await updateThread(session.id, {
+                  metadata: { thought_train_id: ttId },
+                })
+                // All items are new since we recreated the train
+                setOriginalItemIds(new Map())
+              }
+            }
+
+            // Remove items that were in original but not in current
+            const currentRefIds = new Set(allItems().map((i) => i.referenceId))
+            for (const [refId, itemId] of originalItemIds()) {
+              if (!currentRefIds.has(refId)) {
+                await fetchWithDittoHeaders(
+                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
+                  { method: "DELETE" }
+                )
+              }
+            }
+            // Add items that are new (not in original)
+            for (const item of allItems()) {
+              if (!originalItemIds().has(item.referenceId)) {
+                await fetchWithDittoHeaders(
+                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      item_type: item.type,
+                      reference_id: item.referenceId,
+                      label: item.label,
+                      content: item.content || undefined,
+                    }),
+                  }
+                )
+              }
             }
           }
+        } catch (e) {
+          console.error("Failed to sync agent context:", e)
+          toast.error(t(msg("Some agent context could not be saved")))
         }
+
+        // Deliberately last: this write carries allowedTools (and the title),
+        // so the intermediate metadata updates above can't clobber it.
+        await updateThread(session.id, {
+          title: title() || undefined,
+          allowedTools: toolMode() === "all" ? [] : selectedTools(),
+        })
 
         track("threads", {
           action: "update",
@@ -284,6 +330,7 @@ export function NewThreadModal() {
         const newSession = await createThread({
           title: title() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
+          allowedTools: toolMode() === "all" ? [] : selectedTools(),
         })
         setActiveThreadId(newSession.id)
         track("threads", {
@@ -298,6 +345,8 @@ export function NewThreadModal() {
       setMemories([])
       setNotes([])
       setSearchTerm("")
+      setToolMode("all")
+      setSelectedTools([])
       if (!editing) {
         focusMainInput()
       }
@@ -379,6 +428,25 @@ export function NewThreadModal() {
             class="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
+
+        <AgentToolPicker
+          catalog={
+            !agentToolsQuery.isPending && agentToolsQuery.isSuccess
+              ? agentToolsQuery.data
+              : undefined
+          }
+          // isLoading (isPending && isFetching) — NOT isPending: a disabled
+          // query (graph not ready / read-only) stays "pending" forever, which
+          // would trap the picker in "Loading tools…".
+          loading={agentToolsQuery.isLoading}
+          error={agentToolsQuery.isError}
+          mode={toolMode()}
+          selected={selectedTools()}
+          onModeChange={setToolMode}
+          onSelectedChange={setSelectedTools}
+          requestingConnectionId={requestingConnectionId()}
+          onRequestConnection={requestConnectionAccess}
+        />
 
         {/* Loading state for edit mode */}
         <Show when={isLoadingItems()}>
@@ -766,7 +834,13 @@ export function NewThreadModal() {
           <Button variant="outline" onClick={handleClose} disabled={isSaving()}>
             <T>Cancel</T>
           </Button>
-          <Button onClick={handleSave} disabled={isSaving()}>
+          <Button
+            onClick={handleSave}
+            disabled={
+              isSaving() ||
+              (toolMode() === "custom" && selectedTools().length === 0)
+            }
+          >
             {isSaving() ? (
               isEditing() ? (
                 <T>Saving...</T>

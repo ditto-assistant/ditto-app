@@ -15,6 +15,8 @@ export const NotificationSchema = z.object({
   actorUid: z.string().optional().default(""),
   actorName: z.string().optional().default(""),
   title: z.string().optional().default(""),
+  body: z.string().optional().default(""),
+  severity: z.enum(["info", "warning", "critical"]).optional().default("info"),
   artifactId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
   kgId: z.string().optional().default(""),

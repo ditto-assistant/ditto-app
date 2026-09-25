@@ -127,7 +127,7 @@ const OnboardingApp = () => (
       )}
     />
     <Route
-      path="/login"
+      path={["/login", "/signup"]}
       component={() => (
         <Layout class="login-layout">
           <Suspense fallback={<FullScreenSpinner />}>

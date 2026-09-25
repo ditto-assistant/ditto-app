@@ -72,16 +72,6 @@ export function useModelPreferences() {
         }
       }
 
-      // Update memory preferences (only shortTermMemoryCount is user-configurable)
-      if (prefs.memory) {
-        modelPreferences.memory = {
-          ...modelPreferences.memory,
-          shortTermMemoryCount:
-            prefs.memory.shortTermMemoryCount ??
-            modelPreferences.memory.shortTermMemoryCount,
-        }
-      }
-
       // Update reasoning effort preference
       if (prefs.reasoningEffort !== undefined) {
         modelPreferences.reasoningEffort = prefs.reasoningEffort
@@ -100,9 +90,6 @@ export function useModelPreferences() {
         userPreferencesUpdate.preferredModels = {
           mainModel: newPreferences.mainModel,
         }
-      }
-      if (newPreferences.memory) {
-        userPreferencesUpdate.memory = newPreferences.memory
       }
       if (newPreferences.reasoningEffort !== undefined) {
         userPreferencesUpdate.reasoningEffort = newPreferences.reasoningEffort
@@ -137,9 +124,6 @@ export function useModelPreferences() {
                   mainModel: newPreferences.mainModel,
                 }
               : old.preferences?.preferredModels,
-            memory: newPreferences.memory
-              ? { ...old.preferences?.memory, ...newPreferences.memory }
-              : old.preferences?.memory,
             reasoningEffort:
               newPreferences.reasoningEffort !== undefined
                 ? newPreferences.reasoningEffort

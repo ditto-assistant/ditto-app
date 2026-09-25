@@ -10,12 +10,14 @@ import {
   Lock,
   Pencil,
   Plus,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -24,12 +26,12 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
   type Company,
-  type CompanyDomain,
-  type CompanyInvite,
   type CompanyInviteLink,
+  type CompanyLifecycleSummary,
   type CompanyMember,
   joinLinkFor,
 } from "@/api/companies"
@@ -54,6 +56,7 @@ import {
   useCompanyInvites,
   useCompanyJoinOptions,
   useCompanyLifecycle,
+  useCompanyMCPConnectionRequests,
   useCompanyMembers,
   useCompanyMetrics,
   useCreateCompany,
@@ -66,6 +69,7 @@ import {
   usePromoteCompanyToTeam,
   useRemoveCompanyMember,
   useRespondToCompanyInvitation,
+  useReviewCompanyMCPConnectionRequest,
   useRevokeCompanyInvite,
   useRevokeCompanyInviteLink,
   useUpdateCompany,
@@ -81,14 +85,88 @@ import GraphManagementCard from "./GraphManagementCard"
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { useUser } from "@/hooks/useUser"
+import { useAuth } from "@/hooks/useAuth"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_COMPANY, usageLabel } from "@/api/entitlements"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import UpgradeHandleSection from "./UpgradeHandleSection"
 import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
+
+type RetainedQuery<D> = { isSuccess: boolean; data?: D; error?: unknown }
+
+function createRetainedQueryProjection<D>(
+  query: RetainedQuery<D>,
+  scope: Accessor<string>,
+  clear: () => void,
+  adopt: (data: D) => void
+) {
+  const { user } = useAuth()
+  let retainedScope = `${user()?.uid ?? ""}:${scope()}`
+  let lastData: D | undefined
+  let lastDataScope = retainedScope
+  createEffect(() => {
+    const userID = user()?.uid
+    const nextScope = `${userID ?? ""}:${scope()}`
+    const error = query.error
+    // Read the query dependencies before a scope-change return so a delayed
+    // response can still populate the new scope. Pending never replaces an
+    // already-visible form with an empty list.
+    const data = query.isSuccess && userID ? query.data : undefined
+    if (!userID || nextScope !== retainedScope) {
+      retainedScope = nextScope
+      clear()
+    }
+    if (!userID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      clear()
+      return
+    }
+    if (data === undefined) return
+    // The observer can briefly still expose its previous successful result
+    // while its account/parameter key changes. Do not adopt that result into
+    // another scope; a cached or freshly fetched result for the new key has
+    // its own identity. Returning to the original scope may reuse its cache.
+    if (data === lastData && nextScope !== lastDataScope) return
+    lastData = data
+    lastDataScope = nextScope
+    adopt(data)
+  })
+}
+
+function createRetainedQueryList<T, D>(
+  query: RetainedQuery<D>,
+  scope: Accessor<string>,
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const [items, setItems] = createStore<T[]>([])
+  createRetainedQueryProjection(
+    query,
+    scope,
+    () => setItems(reconcile([], { key })),
+    (data) => setItems(reconcile([...select(data)], { key }))
+  )
+  return items
+}
+
+function createRetainedQueryValue<T, D>(
+  query: RetainedQuery<D>,
+  scope: Accessor<string>,
+  select: (data: D) => T,
+  empty: T
+) {
+  const [value, setValue] = createSignal<T>(empty)
+  createRetainedQueryProjection(
+    query,
+    scope,
+    () => setValue(() => empty),
+    (data) => setValue(() => select(data))
+  )
+  return value
+}
 
 // Jump to Settings → Usage (checkout/subscribe) from an upgrade prompt. We're
 // already inside the Settings surface, so this just switches the active tab.
@@ -120,12 +198,21 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const isManager = () =>
     props.company.role === "owner" || props.company.role === "admin"
   const isOwner = () => props.company.role === "owner"
+  const mcpConnectionRequests = useCompanyMCPConnectionRequests(
+    companyId,
+    isManager
+  )
+  const reviewMCPConnection = useReviewCompanyMCPConnectionRequest(companyId)
   const lifecycle = useCompanyLifecycle(companyId, isOwner)
   const deleteCompanyMutation = useDeleteCompany(companyId)
   const mergeCompanyMutation = useMergeCompany(companyId)
   const [deleteOpen, setDeleteOpen] = createSignal(false)
   const [deleteConfirmation, setDeleteConfirmation] = createSignal("")
   const [mergeOpen, setMergeOpen] = createSignal(false)
+  const [confirmingMCPRemovalID, setConfirmingMCPRemovalID] = createSignal("")
+  const [reviewingMCPRequestIDs, setReviewingMCPRequestIDs] = createSignal(
+    new Set<string>()
+  )
   const [mergeTargetID, setMergeTargetID] = createSignal("")
   const [mergeConfirmation, setMergeConfirmation] = createSignal("")
   const deleteToken = () => `@${props.company.slug}`
@@ -135,8 +222,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     const target = mergeTarget()
     return target ? `merge @${props.company.slug} into @${target.slug}` : ""
   }
-  const lifecycleSummary = () =>
-    lifecycle.isLoading || lifecycle.isPending ? undefined : lifecycle.data
+  const lifecycleSummary = createRetainedQueryValue(
+    lifecycle,
+    companyId,
+    (data) => data,
+    undefined as CompanyLifecycleSummary | undefined
+  )
   const confirmDeleteCompany = async () => {
     if (deleteConfirmation().trim() !== deleteToken()) return
     try {
@@ -171,6 +262,13 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // promotion instead.
   const isTeam = () => props.company.kind === "company"
   const user = useUser()
+  const profile = createRetainedQueryValue(
+    user,
+    () => "profile",
+    (data) => data,
+    undefined
+  )
+  const { user: authUser } = useAuth()
   const tierName = useCompanyTierName()
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
@@ -180,9 +278,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // tier or the temporary per-user whitelist.
   const canPromote = () =>
     hasCompanyCreationWhitelist() ||
-    (!user.isLoading &&
-      !user.isPending &&
-      effectivePlanTier(user.data) >= COMPANY_TIER)
+    effectivePlanTier(profile()) >= COMPANY_TIER
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -196,10 +292,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     }
   }
   const [newGraphName, setNewGraphName] = createSignal("")
-  const graphList = () =>
-    companyGraphs.isLoading || companyGraphs.isPending
-      ? []
-      : (companyGraphs.data?.graphs ?? [])
+  const graphList = createRetainedQueryList(
+    companyGraphs,
+    companyId,
+    (data) => data.graphs,
+    "appID"
+  )
   const createCompanyGraph = async () => {
     const n = newGraphName().trim()
     if (!n) return
@@ -220,14 +318,21 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
     }
   }
 
-  const subscriberCount = () =>
-    metrics.isLoading || metrics.isPending
-      ? 0
-      : (metrics.data?.currentSubscribers ?? 0)
+  const retainedMetricSeries = createRetainedQueryList(
+    metrics,
+    companyId,
+    (data) => data.series,
+    "date"
+  )
+  const subscriberCount = createRetainedQueryValue(
+    metrics,
+    companyId,
+    (data) => data.currentSubscribers,
+    0
+  )
   // Last ~14 cumulative points for a compact sparkline.
   const sparkline = () => {
-    const series =
-      metrics.isLoading || metrics.isPending ? [] : (metrics.data?.series ?? [])
+    const series = retainedMetricSeries
     return series.slice(-14)
   }
   const sparkMax = createMemo(() =>
@@ -292,14 +397,56 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // Guard only on pending (suspense risk); on a failed background refetch the
   // query keeps its last data with status "error", and we still want to render
   // it so the isError && empty gate below doesn't blow away a live list.
+  const retainedMembers = createRetainedQueryList(
+    members,
+    companyId,
+    (data) => data.members,
+    "id"
+  )
   const memberList = (): CompanyMember[] =>
-    members.isLoading || members.isPending
-      ? []
-      : (members.data?.members ?? []).filter((m) => m.status !== "removed")
-  const domainList = (): CompanyDomain[] =>
-    domains.isLoading || domains.isPending ? [] : (domains.data?.domains ?? [])
-  const inviteList = (): CompanyInvite[] =>
-    invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
+    retainedMembers.filter((m) => m.status !== "removed")
+  const domainList = createRetainedQueryList(
+    domains,
+    companyId,
+    (data) => data.domains,
+    "id"
+  )
+  const inviteList = createRetainedQueryList(
+    invites,
+    companyId,
+    (data) => data.invites,
+    "id"
+  )
+  const mcpRequestList = createRetainedQueryList(
+    mcpConnectionRequests,
+    companyId,
+    (data) => data.requests,
+    "id"
+  )
+
+  const reviewMCPRequest = async (
+    requestId: string,
+    status: "approved" | "denied"
+  ) => {
+    setReviewingMCPRequestIDs((current) => new Set(current).add(requestId))
+    try {
+      await reviewMCPConnection.mutateAsync({ requestId, status })
+      setConfirmingMCPRemovalID("")
+      toast.success(
+        status === "approved"
+          ? t(msg("MCP connection approved"))
+          : t(msg("MCP connection access removed"))
+      )
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    } finally {
+      setReviewingMCPRequestIDs((current) => {
+        const next = new Set(current)
+        next.delete(requestId)
+        return next
+      })
+    }
+  }
 
   const copy = (text: string) => {
     copyTextToClipboard(text).then((ok) =>
@@ -321,12 +468,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const [linkEmails, setLinkEmails] = createSignal("")
   const [linkExpiry, setLinkExpiry] = createSignal("0") // days; "0" = never
 
-  const linkList = (): CompanyInviteLink[] =>
-    inviteLinks.isLoading ||
-    inviteLinks.isPending ||
-    inviteLinks.status !== "success"
-      ? []
-      : (inviteLinks.data?.links ?? [])
+  const linkList = createRetainedQueryList(
+    inviteLinks,
+    companyId,
+    (data) => data.links,
+    "id"
+  )
 
   // parseList splits a free-text field on commas/whitespace/newlines into trimmed,
   // non-empty tokens (used for the domain + email allowlists).
@@ -341,11 +488,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const onAudienceChange = (next: "domains" | "emails" | "anyone") => {
     setLinkAudience(next)
     if (next === "domains" && !linkDomains().trim()) {
-      setLinkDomains(
-        domainList()
-          .map((d) => d.domain)
-          .join(", ")
-      )
+      setLinkDomains(domainList.map((d) => d.domain).join(", "))
     }
   }
 
@@ -717,7 +860,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               onRetry={() => void members.refetch()}
             />
           </Match>
-          <Match when={members.isLoading || members.isPending}>
+          <Match
+            when={
+              (members.isLoading || members.isPending) &&
+              memberList().length === 0
+            }
+          >
             <p class="text-xs text-muted-foreground">
               <T>Loading…</T>
             </p>
@@ -825,12 +973,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
       </div>
 
       {/* Pending invites — manager-only (the revoke control mutates membership). */}
-      <Show when={isManager() && inviteList().length > 0}>
+      <Show when={isManager() && inviteList.length > 0}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">
             <T>Pending invites</T>
           </h4>
-          <For each={inviteList()}>
+          <For each={inviteList}>
             {(inv) => (
               <div class="flex items-center justify-between gap-2 text-sm">
                 <span class="min-w-0 truncate">
@@ -858,6 +1006,167 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               </div>
             )}
           </For>
+        </div>
+      </Show>
+
+      <Show when={isManager() && isTeam()}>
+        <div class="space-y-2">
+          <div class="flex items-start gap-2">
+            <ShieldCheck class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <h4 class="text-sm font-medium">
+                <T>MCP connection access</T>
+              </h4>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Approve a member's personal MCP connection for this company.
+                  Each agent's Limited access setting still controls its tools.
+                </T>
+              </p>
+            </div>
+          </div>
+
+          <Show
+            when={mcpConnectionRequests.isError && mcpRequestList.length === 0}
+          >
+            <ErrorState
+              title={t(msg("Couldn't load MCP requests"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={() => void mcpConnectionRequests.refetch()}
+            />
+          </Show>
+          <Show
+            when={
+              (!mcpConnectionRequests.isLoading &&
+                !mcpConnectionRequests.isPending) ||
+              mcpRequestList.length > 0
+            }
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Loading MCP requests…</T>
+              </p>
+            }
+          >
+            <div class="overflow-hidden rounded-lg border border-border">
+              <For
+                each={mcpRequestList}
+                fallback={
+                  <p class="px-3 py-4 text-xs text-muted-foreground">
+                    <T>No MCP connection requests.</T>
+                  </p>
+                }
+              >
+                {(request) => {
+                  const isOwnRequest = () => request.userUid === authUser()?.uid
+                  return (
+                    <div class="flex min-h-16 flex-col items-stretch gap-3 border-b border-border px-3 py-2.5 last:border-b-0 sm:flex-row sm:items-center">
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium text-foreground">
+                          {request.mcpServerName}
+                        </span>
+                        <span class="block truncate text-xs text-muted-foreground">
+                          {request.requesterName}
+                          <Show when={request.requesterEmail}>
+                            <> · {request.requesterEmail}</>
+                          </Show>
+                        </span>
+                      </span>
+                      <Show
+                        when={!isOwnRequest()}
+                        fallback={
+                          <span class="shrink-0 text-xs text-muted-foreground">
+                            <Show
+                              when={request.status === "approved"}
+                              fallback={<T>Another manager must review</T>}
+                            >
+                              <T>
+                                Approved · another manager must remove access
+                              </T>
+                            </Show>
+                          </span>
+                        }
+                      >
+                        <Show
+                          when={request.status === "pending"}
+                          fallback={
+                            <Show
+                              when={confirmingMCPRemovalID() === request.id}
+                              fallback={
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label={`Remove ${request.mcpServerName} access for ${request.requesterName}`}
+                                  disabled={reviewingMCPRequestIDs().has(
+                                    request.id
+                                  )}
+                                  onClick={() =>
+                                    setConfirmingMCPRemovalID(request.id)
+                                  }
+                                >
+                                  <T>Remove access</T>
+                                </Button>
+                              }
+                            >
+                              <div class="flex shrink-0 items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setConfirmingMCPRemovalID("")}
+                                >
+                                  <T>Cancel</T>
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  aria-label={`Confirm removing ${request.mcpServerName} access for ${request.requesterName}`}
+                                  disabled={reviewingMCPRequestIDs().has(
+                                    request.id
+                                  )}
+                                  onClick={() =>
+                                    reviewMCPRequest(request.id, "denied")
+                                  }
+                                >
+                                  <T>Confirm removal</T>
+                                </Button>
+                              </div>
+                            </Show>
+                          }
+                        >
+                          <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Deny ${request.mcpServerName} access for ${request.requesterName}`}
+                              disabled={reviewingMCPRequestIDs().has(
+                                request.id
+                              )}
+                              onClick={() =>
+                                reviewMCPRequest(request.id, "denied")
+                              }
+                            >
+                              <T>Deny</T>
+                            </Button>
+                            <Button
+                              size="sm"
+                              aria-label={`Approve ${request.mcpServerName} access for ${request.requesterName}`}
+                              disabled={reviewingMCPRequestIDs().has(
+                                request.id
+                              )}
+                              onClick={() =>
+                                reviewMCPRequest(request.id, "approved")
+                              }
+                            >
+                              <T>Approve</T>
+                            </Button>
+                          </div>
+                        </Show>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
         </div>
       </Show>
 
@@ -889,7 +1198,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
         {/* Surface a failed groups fetch instead of masquerading as "no
             groups"; gated on empty so a failed background refetch doesn't
             blow away a rendered list. */}
-        <Show when={companyGraphs.isError && graphList().length === 0}>
+        <Show when={companyGraphs.isError && graphList.length === 0}>
           <p class="text-xs text-destructive">
             <T>Couldn't load this company's groups.</T>{" "}
             <button
@@ -905,11 +1214,11 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             managers on the same management endpoints); other members see the
             read-only list. The MAIN graph is the company's primary KG — keys/
             tools/threads apply, but never Transfer/Archive/Delete/Promote. */}
-        <Show when={!(companyGraphs.isError && graphList().length === 0)}>
+        <Show when={!(companyGraphs.isError && graphList.length === 0)}>
           <Show
             when={isManager()}
             fallback={
-              <For each={graphList()}>
+              <For each={graphList}>
                 {(g) => (
                   <div class="flex items-center justify-between gap-2 text-sm">
                     <span class="min-w-0 truncate">
@@ -930,7 +1239,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             }
           >
             <ul class="space-y-2">
-              <For each={graphList()}>
+              <For each={graphList}>
                 {(g) => (
                   <GraphManagementCard
                     appID={g.appID}
@@ -940,10 +1249,10 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     parentName={
                       g.parentGroupId
                         ? `@${props.company.slug}${
-                            graphList().find(
+                            graphList.find(
                               (candidate) => candidate.appID === g.parentGroupId
                             )?.path
-                              ? `/${graphList().find((candidate) => candidate.appID === g.parentGroupId)?.path}`
+                              ? `/${graphList.find((candidate) => candidate.appID === g.parentGroupId)?.path}`
                               : ""
                           }`
                         : undefined
@@ -1001,7 +1310,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
 
           {/* Error branch gated on empty so a failed background refetch keeps
               showing the already-rendered links. */}
-          <Show when={inviteLinks.isError && linkList().length === 0}>
+          <Show when={inviteLinks.isError && linkList.length === 0}>
             <ErrorState
               title={t(msg("Couldn't load invite links"))}
               message={t(
@@ -1014,7 +1323,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           </Show>
 
           {/* Active + past links */}
-          <For each={linkList()}>
+          <For each={linkList}>
             {(l) => (
               <div class="space-y-1.5 rounded-md border border-border/60 p-2">
                 <div class="flex items-center justify-between gap-2 text-sm">
@@ -1192,7 +1501,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               company.
             </T>
           </p>
-          <For each={domainList()}>
+          <For each={domainList}>
             {(d) => (
               <div class="flex items-center justify-between text-sm">
                 <span>
@@ -1508,10 +1817,22 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
 export default function CompaniesTabContent() {
   const t = useT()
   const companies = useCompanies()
+  const companyList = createRetainedQueryList(
+    companies,
+    () => "companies",
+    (data) => data.companies,
+    "id"
+  )
   const createCompany = useCreateCompany()
   const [name, setName] = createSignal("")
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
+  const profile = createRetainedQueryValue(
+    user,
+    () => "profile",
+    (data) => data,
+    undefined
+  )
   const tierName = useCompanyTierName()
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
@@ -1530,7 +1851,7 @@ export default function CompaniesTabContent() {
     const target = searchParams.company ? String(searchParams.company) : ""
     if (!target || target === appliedCompanyParam) return
     if (companies.isPending) return
-    if (!companyList().some((c) => c.id === target)) return
+    if (!companyList.some((c) => c.id === target)) return
     appliedCompanyParam = target
     setExpandedId(target)
     queueMicrotask(() =>
@@ -1541,23 +1862,27 @@ export default function CompaniesTabContent() {
   })
   const invitations = useMyCompanyInvitations()
   const respondInvite = useRespondToCompanyInvitation()
-  const invitationList = () =>
-    invitations.isLoading || invitations.isPending
-      ? []
-      : (invitations.data?.invitations ?? [])
+  const invitationList = createRetainedQueryList(
+    invitations,
+    () => "incoming",
+    (data) => data.invitations,
+    "companyID"
+  )
 
   // Domain-allowlist join discovery: companies the user's verified email domain
   // is allowed to join (e.g. "You can join @omniaura"). Exclude companies they're
   // already a member of so the prompt only shows actionable joins.
   const joinOptions = useCompanyJoinOptions()
   const joinByDomain = useJoinCompanyByDomain()
+  const retainedJoinOptions = createRetainedQueryList(
+    joinOptions,
+    () => "join-options",
+    (data) => data.companies,
+    "id"
+  )
   const joinableList = () => {
-    const opts =
-      joinOptions.isLoading || joinOptions.isPending
-        ? []
-        : (joinOptions.data?.companies ?? [])
-    const mine = new Set(companyList().map((c) => c.id))
-    return opts.filter((c) => !mine.has(c.id))
+    const mine = new Set(companyList.map((c) => c.id))
+    return retainedJoinOptions.filter((c) => !mine.has(c.id))
   }
   const joinCompany = async (companyId: string, label: string) => {
     try {
@@ -1572,24 +1897,19 @@ export default function CompaniesTabContent() {
   // handle takes priority (it supersedes the personal handle in @-resolution).
   // Surface that priority order so they can rehandle themselves if they want.
   const myHandle = () =>
-    user.isLoading || user.isPending
-      ? ""
-      : (
-          user.data?.handle?.trim() ||
-          user.data?.username?.trim() ||
-          ""
-        ).replace(/^@/, "")
+    (profile()?.handle?.trim() || profile()?.username?.trim() || "").replace(
+      /^@/,
+      ""
+    )
   const supersededHandle = () => {
     const h = myHandle().toLowerCase()
     if (!h) return ""
     // Only a REAL company (kind='company') shadows the personal handle — the
     // auto-created personal dev-org shell (kind='personal') IS the handle's own
     // org, so it shouldn't trip the "company handle takes priority" note.
-    const owned = (
-      companies.isLoading || companies.isPending
-        ? []
-        : (companies.data?.companies ?? [])
-    ).some((c) => c.kind === "company" && c.slug.toLowerCase() === h)
+    const owned = companyList.some(
+      (c) => c.kind === "company" && c.slug.toLowerCase() === h
+    )
     return owned ? myHandle() : ""
   }
 
@@ -1610,36 +1930,30 @@ export default function CompaniesTabContent() {
     }
   }
 
-  const companyList = (): Company[] =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? [])
   // Split into companies you manage (owner/admin) vs ones you're just a member of.
   const managedCompanies = (): Company[] =>
-    companyList().filter((c) => c.role === "owner" || c.role === "admin")
+    companyList.filter((c) => c.role === "owner" || c.role === "admin")
   const memberCompanies = (): Company[] =>
-    companyList().filter((c) => c.role !== "owner" && c.role !== "admin")
+    companyList.filter((c) => c.role !== "owner" && c.role !== "admin")
 
   // Create normally requires Hero, with a temporary per-user whitelist, and is
   // limited to one real company (the personal dev-org doesn't count).
-  const isHero = () =>
-    !user.isLoading &&
-    !user.isPending &&
-    effectivePlanTier(user.data) >= COMPANY_TIER
-  const hasCompany = () => companyList().some((c) => c.kind === "company")
+  const isHero = () => effectivePlanTier(profile()) >= COMPANY_TIER
+  const hasCompany = () => companyList.some((c) => c.kind === "company")
   const hasCompanyCreationAccess = () =>
     isHero() || hasCompanyCreationWhitelist()
   const canCreate = () => hasCompanyCreationAccess() && !hasCompany()
 
-  // Company entitlement (DB-configured tier limit). Used for the "X of Y" hint
-  // and to mirror the at-cap state; the backend still enforces (402/409). Guard
-  // the .data read with isLoading||isPending so a pending query doesn't suspend
-  // the app-wide boundary (the documented #1 regression class).
+  // Keep the resolved quota hint through a transient reset. Reading the query
+  // in a render memo registers the Settings Suspense boundary even when guarded
+  // by isPending; the effect-owned projection avoids detaching the whole form.
+  // The backend still enforces the current limit on writes.
   const entitlements = useEntitlements()
-  const companyUsage = createMemo(() =>
-    entitlements.isLoading || entitlements.isPending
-      ? undefined
-      : usageFor(entitlements.data, RESOURCE_COMPANY)
+  const companyUsage = createRetainedQueryValue(
+    entitlements,
+    () => "company-usage",
+    (data) => usageFor(data, RESOURCE_COMPANY),
+    undefined
   )
   const companiesAtLimit = createMemo(() => atLimit(companyUsage()))
   const companyUsageLabel = createMemo(() => usageLabel(companyUsage()))
@@ -1731,12 +2045,12 @@ export default function CompaniesTabContent() {
       </Show>
 
       {/* Incoming invitations: "{inviter} invited you to join {company}" */}
-      <Show when={invitationList().length > 0}>
+      <Show when={invitationList.length > 0}>
         <div class="space-y-2">
           <Label>
             <T>Invitations</T>
           </Label>
-          <For each={invitationList()}>
+          <For each={invitationList}>
             {(inv) => {
               const inviter = () =>
                 inv.inviterUsername
@@ -1891,7 +2205,7 @@ export default function CompaniesTabContent() {
       </Show>
 
       <Show
-        when={!companies.isPending}
+        when={!companies.isPending || companyList.length > 0}
         fallback={
           <p class="text-sm text-muted-foreground">
             <T>Loading…</T>
@@ -1899,7 +2213,7 @@ export default function CompaniesTabContent() {
         }
       >
         <Show
-          when={!(companies.isError && companyList().length === 0)}
+          when={!(companies.isError && companyList.length === 0)}
           fallback={
             <ErrorState
               title={t(msg("Couldn't load companies"))}
@@ -1913,7 +2227,7 @@ export default function CompaniesTabContent() {
           }
         >
           <Show
-            when={companyList().length > 0}
+            when={companyList.length > 0}
             fallback={
               <p class="text-sm text-muted-foreground">
                 <T>You're not in any companies yet.</T>

@@ -14,6 +14,10 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import {
+  emitSimulatorChatFrame,
+  publishConnectorProjectionUpdated,
+} from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
@@ -24,6 +28,8 @@ import {
   type SimulatorOverride,
   type SimulatorOverrideMatcher,
 } from "./simulatorOverrides"
+import { configureSimulatorGitHub } from "./simulatorGitHub"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -34,6 +40,57 @@ type SimulatorQueryState = {
   hasData: boolean
   observerCount: number
 }
+
+type ExpandedEndpointQuery =
+  | "endpoints"
+  | "companies"
+  | "savings"
+  | "modelsSeen"
+  | "tools"
+  | "sessions"
+  | "keys"
+
+type AccountQuery = "user" | "aiConsent" | "features"
+type FriendsQuery = "friends" | "requests"
+type UsageQuery =
+  | "providers"
+  | "keys"
+  | "companies"
+  | "credits"
+  | "usage"
+  | "user"
+  | "tiers"
+type DittosQuery =
+  | "accessible"
+  | "companies"
+  | "sharing"
+  | "friendShares"
+  | "sharedWithMe"
+  | "subscribers"
+  | "subscriptions"
+  | "dedicated"
+type AgentsQuery =
+  | "accounts"
+  | "keys"
+  | "grants"
+  | "chatAgents"
+  | "threads"
+  | "sessions"
+type CompaniesQuery =
+  | "companies"
+  | "invitations"
+  | "joinOptions"
+  | "members"
+  | "domains"
+  | "invites"
+  | "mcpRequests"
+  | "graphs"
+  | "inviteLinks"
+  | "metrics"
+  | "lifecycle"
+  | "user"
+  | "entitlements"
+type WorkflowsQuery = "automations" | "recipes" | "actions" | "tools"
 
 declare global {
   interface Window {
@@ -56,6 +113,93 @@ declare global {
        * scroll, focus, and input drafts across a refetch of its own query.
        */
       refetchDeveloperApps: () => Promise<void>
+      refreshConnectorProjection: () => void
+      /** Refetch both query-backed Settings -> Account data sources. */
+      refetchAccount: () => Promise<void>
+      /**
+       * Clear one Settings -> Account query and replay its cached response
+       * after a bounded delay, producing a deterministic pending -> success.
+       */
+      resetAccountQuery: (
+        query: AccountQuery,
+        delayMs?: number
+      ) => Promise<void>
+      /** Refetch both Settings -> Friends list sources. */
+      refetchFriends: () => Promise<void>
+      /** Clear and replay one Friends list source after a bounded delay. */
+      resetFriendsQuery: (
+        query: FriendsQuery,
+        delayMs?: number
+      ) => Promise<void>
+      /** Refetch one Friends source with one bounded HTTP failure. */
+      failFriendsRefetch: (query: FriendsQuery) => Promise<void>
+      /** Clear and replay one query observed by Settings -> Usage. */
+      resetUsageQuery: (
+        query: UsageQuery,
+        companyId?: string,
+        delayMs?: number
+      ) => Promise<void>
+      /** Refetch all currently mounted Usage queries without clearing data. */
+      refetchUsage: () => Promise<void>
+      /**
+       * Clear one query that an expanded inference-endpoint card owns. This is
+       * intentionally a fixed set rather than a general cache-mutation API so
+       * stability scenarios can reproduce each real reset path independently.
+       */
+      resetExpandedEndpointQuery: (
+        endpointId: string,
+        query: ExpandedEndpointQuery,
+        delayMs?: number
+      ) => Promise<void>
+      resetEndpointTraces: (
+        sessionId: string,
+        delayMs?: number
+      ) => Promise<void>
+      /** Clear both Settings -> Models catalog sources while it is mounted. */
+      resetModels: () => Promise<void>
+      /** Refetch the current Models catalog without clearing retained rows. */
+      refetchModels: () => Promise<void>
+      /** Clear and replay the Voice catalog after a bounded delay. */
+      resetVoices: (delayMs?: number) => Promise<void>
+      resetHippiusStorage: (delayMs?: number) => Promise<void>
+      /** Refetch the Voice catalog without clearing its cached result. */
+      refetchVoices: () => Promise<void>
+      /** Clear and replay one mounted Settings -> Dittos source. */
+      resetDittosQuery: (query: DittosQuery, delayMs?: number) => Promise<void>
+      selectDittosGraph: (alias: string) => void
+      resetAgentsQuery: (
+        query: AgentsQuery,
+        agentId?: string,
+        delayMs?: number
+      ) => Promise<void>
+      /** Clear and replay the mounted Settings -> Archived sessions query. */
+      resetArchivedQuery: (delayMs?: number) => Promise<void>
+      resetCompaniesQuery: (
+        query: CompaniesQuery,
+        companyId?: string,
+        delayMs?: number
+      ) => Promise<void>
+      /** Clear and replay one mounted Settings -> Workflows query. */
+      resetWorkflowsQuery: (
+        query: WorkflowsQuery,
+        delayMs?: number
+      ) => Promise<void>
+      /** Clear and replay the active Settings -> Apps Composio catalog page. */
+      resetAppsCatalog: (delayMs?: number) => Promise<void>
+      /**
+       * Refetch the two query-backed Settings -> MCP sections together. This
+       * mirrors the cache invalidations triggered by MCP key/server writes and
+       * OAuth popup completion.
+       */
+      refetchMCPSettings: () => Promise<void>
+      /** Clear the MCP key query so Setup Instructions exercise a cold load. */
+      resetMCPKeys: () => Promise<void>
+      /** Clear the MCP server query so the server controls exercise a cold load. */
+      resetMCPServers: () => Promise<void>
+      resetMCPQuery: (
+        source: "keys" | "servers" | "tools",
+        delayMs?: number
+      ) => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
       /**
@@ -86,6 +230,22 @@ declare global {
       clearEndpointOverrides: () => void
       /** Snapshot of active overrides, for assertions. */
       listEndpointOverrides: () => ReturnType<typeof listSimulatorOverrides>
+      /** Seed GitHub query state for repo-mention interaction scenarios. */
+      configureGitHub: (options: {
+        connected: boolean
+        repos?: Array<{
+          id: number
+          name: string
+          fullName: string
+          private: boolean
+          description: string
+          htmlUrl: string
+          cloneUrl: string
+          language: string
+          defaultBranch: string
+        }>
+        repoDelayMs?: number
+      }) => Promise<void>
       /** Open the agent-tasks panel (right pane) deterministically. */
       openAgentTasks: () => void
       /** Refetch the agent jobs + workflows queries (background — keeps data). */
@@ -99,6 +259,13 @@ declare global {
       resetAgentTasks: () => Promise<void>
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
+      /**
+       * Inject a server frame into the stub chat socket (e.g. a
+       * `compaction.status` with status pending/running/completed) so the
+       * realtime handlers run without a backend. Returns false when no stub
+       * client is connected yet.
+       */
+      emitChatFrame: (frame: Record<string, unknown>) => boolean
     }
   }
 }
@@ -169,6 +336,757 @@ export function installSimulatorControls(
     refetchDeveloperApps: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminApps"] })
     },
+    refreshConnectorProjection: () => publishConnectorProjectionUpdated(),
+    refetchAccount: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["user", SIMULATOR_USER_ID] }),
+        queryClient.refetchQueries({ queryKey: ["aiDataConsent"] }),
+      ])
+    },
+    resetAccountQuery: async (source, delayMs = 0) => {
+      const targetKey =
+        source === "user"
+          ? ["user", SIMULATOR_USER_ID]
+          : source === "features"
+            ? ["features", SIMULATOR_USER_ID]
+            : ["aiDataConsent"]
+      const path =
+        source === "user"
+          ? `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`
+          : source === "features"
+            ? "/api/v5/features"
+            : "/api/v5/user-acknowledgements"
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => {
+          const key = Array.isArray(candidate.queryKey)
+            ? candidate.queryKey
+            : [candidate.queryKey]
+          return targetKey.every((part, index) => key[index] === part)
+        })
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined) {
+        throw new Error(`Cannot reset cold Account query: ${source}`)
+      }
+      const wireBody =
+        source !== "aiConsent"
+          ? body
+          : {
+              acknowledgements: (
+                body as {
+                  accepted: boolean
+                  version: string | null
+                  acceptedAt: string | null
+                }
+              ).accepted
+                ? [
+                    {
+                      acknowledgementKey: `ai-data-sharing-consent:${(body as { version: string }).version}`,
+                      metadata: {
+                        version: (body as { version: string }).version,
+                        acceptedAt: (body as { acceptedAt: string | null })
+                          .acceptedAt,
+                      },
+                      updatedAt: (body as { acceptedAt: string | null })
+                        .acceptedAt,
+                    },
+                  ]
+                : [],
+            }
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: wireBody,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    refetchFriends: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["friends"] }),
+        queryClient.refetchQueries({ queryKey: ["friend-requests"] }),
+      ])
+    },
+    resetFriendsQuery: async (source, delayMs = 0) => {
+      const targetKey = source === "friends" ? ["friends"] : ["friend-requests"]
+      const path =
+        source === "friends"
+          ? `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/friends`
+          : `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/friends/requests?direction=all`
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => {
+          const key = Array.isArray(candidate.queryKey)
+            ? candidate.queryKey
+            : [candidate.queryKey]
+          return targetKey.every((part, index) => key[index] === part)
+        })
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined) {
+        throw new Error(`Cannot reset cold Friends query: ${source}`)
+      }
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    failFriendsRefetch: async (source) => {
+      const targetKey = source === "friends" ? ["friends"] : ["friend-requests"]
+      const path =
+        source === "friends"
+          ? `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/friends`
+          : `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/friends/requests?direction=all`
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 503,
+        body: { error: "simulated Friends background failure" },
+      })
+      try {
+        await queryClient.refetchQueries({ queryKey: targetKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetUsageQuery: async (source, companyId = "", delayMs = 0) => {
+      const [targetKey, path] =
+        source === "providers"
+          ? [["keyStorageProviders"], "/api/v5/key-storage/providers"]
+          : source === "keys"
+            ? [["keyStorage"], "/api/v5/key-storage"]
+            : source === "companies"
+              ? [["companies"], "/api/v5/companies"]
+              : source === "credits"
+                ? [
+                    ["companyCredits", companyId],
+                    `/api/v5/companies/${encodeURIComponent(companyId)}/credits`,
+                  ]
+                : source === "usage"
+                  ? [
+                      ["companyUsage", companyId, "leg"],
+                      `/api/v5/companies/${encodeURIComponent(companyId)}/usage?groupBy=leg`,
+                    ]
+                  : source === "user"
+                    ? [
+                        ["user", SIMULATOR_USER_ID],
+                        `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`,
+                      ]
+                    : [["subscriptionTiers"], "/api/v2/subscriptions"]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) =>
+          targetKey.every((part, index) => candidate.queryKey[index] === part)
+        )
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined) {
+        throw new Error(`Cannot reset cold Usage query: ${source}`)
+      }
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    refetchUsage: async () => {
+      const prefixes = new Set([
+        "keyStorageProviders",
+        "keyStorage",
+        "companies",
+        "companyCredits",
+        "companyUsage",
+        "user",
+        "subscriptionTiers",
+      ])
+      await Promise.all(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .filter(
+            (query) =>
+              prefixes.has(String(query.queryKey[0])) &&
+              query.getObserversCount() > 0
+          )
+          .map((query) =>
+            queryClient.refetchQueries({
+              queryKey: query.queryKey,
+              exact: true,
+            })
+          )
+      )
+    },
+    resetExpandedEndpointQuery: async (endpointId, source, delayMs = 0) => {
+      const [targetKey, path] =
+        source === "endpoints"
+          ? [["inferenceEndpoints"], "/api/v5/inference/endpoints"]
+          : source === "companies"
+            ? [["companies"], "/api/v5/companies"]
+            : source === "savings"
+              ? [
+                  ["inferenceSavings", endpointId],
+                  `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/savings`,
+                ]
+              : source === "modelsSeen"
+                ? [
+                    ["inferenceModelsSeen", endpointId],
+                    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/models-seen`,
+                  ]
+                : source === "tools"
+                  ? [["inferenceTools"], "/api/v5/inference/tools"]
+                  : source === "sessions"
+                    ? [
+                        ["inferenceSessions", endpointId],
+                        `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/sessions`,
+                      ]
+                    : [
+                        ["inferenceEndpointKeys", endpointId],
+                        `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys`,
+                      ]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => {
+          const key = Array.isArray(candidate.queryKey)
+            ? candidate.queryKey
+            : [candidate.queryKey]
+          return targetKey.every((part, index) => key[index] === part)
+        })
+      // resetQueries clears/mutates query state synchronously. Preserve a
+      // detached success payload for the delayed wire response.
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined) {
+        throw new Error(`Cannot reset cold expanded endpoint query: ${source}`)
+      }
+      const wireBody =
+        source === "endpoints"
+          ? {
+              ...(body as { endpoints: Array<Record<string, unknown>> }),
+              endpoints: (
+                body as { endpoints: Array<Record<string, unknown>> }
+              ).endpoints.map((endpoint) => ({
+                ...endpoint,
+                aliases:
+                  endpoint.aliases instanceof Map
+                    ? Object.fromEntries(endpoint.aliases)
+                    : endpoint.aliases,
+                modelRoutes:
+                  endpoint.modelRoutes instanceof Map
+                    ? Object.fromEntries(endpoint.modelRoutes)
+                    : endpoint.modelRoutes,
+                kindRoutes:
+                  endpoint.kindRoutes instanceof Map
+                    ? Object.fromEntries(endpoint.kindRoutes)
+                    : endpoint.kindRoutes,
+              })),
+            }
+          : body
+      // The endpoint-list prefix also contains each endpoint's child routes.
+      // Match this exact wire path so replaying the list cannot corrupt a
+      // concurrent keys/savings/models request with the wrong response shape.
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: wireBody,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetEndpointTraces: async (sessionId, delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            Array.isArray(candidate.queryKey) &&
+            candidate.queryKey[0] === "inferenceTraces" &&
+            candidate.queryKey[1] === sessionId
+        )
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold inference traces")
+      const matcher = new RegExp(
+        `^/api/v5/inference/sessions/${sessionId}/traces$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetModels: async () => {
+      await Promise.all([
+        // Settings paints the fast prompt catalog as a fallback while the
+        // OpenRouter catalog is cold, then replaces it with this active list.
+        queryClient.resetQueries({ queryKey: ["modelsV5"] }),
+        queryClient.resetQueries({ queryKey: ["openRouterModels"] }),
+      ])
+    },
+    refetchModels: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["modelsV5"] }),
+        queryClient.refetchQueries({ queryKey: ["openRouterModels"] }),
+      ])
+    },
+    resetVoices: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .find({ queryKey: ["voices"], exact: true })
+      const body = query?.state.data && structuredClone(query.state.data)
+      if (!body) throw new Error("Cannot reset cold Voice query")
+      setSimulatorOverride(/^\/api\/v3\/voices$/, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: ["voices"], exact: true })
+      } finally {
+        clearSimulatorOverride(/^\/api\/v3\/voices$/)
+      }
+    },
+    resetHippiusStorage: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => String(candidate.queryKey[0]) === "hippiusStorage")
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold Hippius Storage query")
+      const matcher = new RegExp(
+        `^/api/v2/users/${SIMULATOR_USER_ID}/storage/hippius$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    refetchVoices: async () => {
+      await queryClient.refetchQueries({ queryKey: ["voices"], exact: true })
+    },
+    resetDittosQuery: async (source, delayMs = 0) => {
+      const [prefix, path] =
+        source === "accessible"
+          ? ["accessibleKnowledgeGraphs", "/api/v5/knowledge-graphs"]
+          : source === "companies"
+            ? ["companies", "/api/v5/companies"]
+            : source === "sharing"
+              ? [
+                  "knowledge-graph-sharing-settings",
+                  `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/kg/sharing-settings`,
+                ]
+              : source === "friendShares"
+                ? [
+                    "knowledge-graph-friend-shares",
+                    `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/kg/friend-shares`,
+                  ]
+                : source === "sharedWithMe"
+                  ? [
+                      "knowledge-graph-shares-to-me",
+                      `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/kg/shared-with-me`,
+                    ]
+                  : source === "subscribers"
+                    ? [
+                        "knowledge-graph-subscribers",
+                        `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/kg/subscribers`,
+                      ]
+                    : source === "dedicated"
+                      ? ["dedicatedGraphs", "/api/v5/graphs"]
+                      : [
+                          "knowledge-graph-subscriptions",
+                          `/api/v4/users/${encodeURIComponent(SIMULATOR_USER_ID)}/kg/subscriptions`,
+                        ]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === prefix &&
+            candidate.getObserversCount() > 0
+        )
+      const body = query?.state.data && structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error(`Cannot reset cold Dittos query: ${source}`)
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    selectDittosGraph: (alias) => setActiveGraphAlias(alias),
+    resetAgentsQuery: async (
+      source,
+      agentId = "sim-account-1",
+      delayMs = 0
+    ) => {
+      const [prefix, path] =
+        source === "accounts"
+          ? ["agentAccounts", "/api/v5/agents"]
+          : source === "keys"
+            ? ["mcpKeys", "/api/v2/mcp/keys"]
+            : source === "grants"
+              ? ["oauthGrants", "/api/v2/oauth/grants"]
+              : source === "chatAgents"
+                ? ["chatAgents", "/api/v5/chat-agents"]
+                : source === "threads"
+                  ? [
+                      "agentThreads",
+                      `/api/v5/agents/${encodeURIComponent(agentId)}/threads`,
+                    ]
+                  : [
+                      "sessions",
+                      `/api/v3/users/${encodeURIComponent(SIMULATOR_USER_ID)}/sessions`,
+                    ]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === prefix &&
+            candidate.getObserversCount() > 0
+        )
+      const cached = query?.state.data && structuredClone(query.state.data)
+      const body =
+        source === "sessions" && cached
+          ? (cached as { pages: unknown[] }).pages[0]
+          : cached
+      if (!query || body === undefined)
+        throw new Error(`Cannot reset cold Agents query: ${source}`)
+      const matcher =
+        source === "sessions"
+          ? /^\/api\/v3\/users\/[^/]+\/sessions(?:\?.*)?$/
+          : new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetArchivedQuery: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "sessions" &&
+            candidate.queryKey[1] === "archived" &&
+            candidate.getObserversCount() > 0
+        )
+      const body = query?.state.data && structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold Archived query")
+      const matcher =
+        /^\/api\/v3\/users\/[^/]+\/sessions\?status=archived(?:&.*)?$/
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetCompaniesQuery: async (
+      source,
+      companyId = "sim-company",
+      delayMs = 0
+    ) => {
+      const [prefix, path] =
+        source === "companies"
+          ? ["companies", "/api/v5/companies"]
+          : source === "invitations"
+            ? ["companyInvitations", "/api/v5/company-invitations"]
+            : source === "joinOptions"
+              ? ["companyJoinOptions", "/api/v5/company-join-options"]
+              : source === "members"
+                ? ["companyMembers", `/api/v5/companies/${companyId}/members`]
+                : source === "domains"
+                  ? ["companyDomains", `/api/v5/companies/${companyId}/domains`]
+                  : source === "invites"
+                    ? [
+                        "companyInvites",
+                        `/api/v5/companies/${companyId}/invites`,
+                      ]
+                    : source === "mcpRequests"
+                      ? [
+                          "companyMCPConnectionRequests",
+                          `/api/v5/companies/${companyId}/mcp-connection-requests`,
+                        ]
+                      : source === "graphs"
+                        ? [
+                            "companyGraphs",
+                            `/api/v5/companies/${companyId}/graphs`,
+                          ]
+                        : source === "inviteLinks"
+                          ? [
+                              "companyInviteLinks",
+                              `/api/v5/companies/${companyId}/invite-links`,
+                            ]
+                          : source === "metrics"
+                            ? [
+                                "companyMetrics",
+                                `/api/v5/companies/${companyId}/metrics/subscribers`,
+                              ]
+                            : source === "lifecycle"
+                              ? [
+                                  "companyLifecycle",
+                                  `/api/v5/companies/${companyId}/lifecycle`,
+                                ]
+                              : source === "user"
+                                ? ["user", `/api/v2/users/${SIMULATOR_USER_ID}`]
+                                : ["entitlements", "/api/v5/entitlements"]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === prefix &&
+            (source === "companies" ||
+              source === "invitations" ||
+              source === "joinOptions" ||
+              source === "user" ||
+              source === "entitlements" ||
+              candidate.queryKey[1] === companyId) &&
+            candidate.getObserversCount() > 0
+        )
+      const body = query?.state.data && structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error(`Cannot reset cold Companies query: ${source}`)
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetWorkflowsQuery: async (source, delayMs = 0) => {
+      const [prefix, path] =
+        source === "automations"
+          ? ["automations", `/api/v2/users/${SIMULATOR_USER_ID}/automations`]
+          : source === "recipes"
+            ? ["recipes", `/api/v2/users/${SIMULATOR_USER_ID}/recipes`]
+            : source === "actions"
+              ? [
+                  "recipe-pending-actions",
+                  `/api/v2/users/${SIMULATOR_USER_ID}/recipe-actions?kg=`,
+                ]
+              : [
+                  "automation-tools",
+                  `/api/v2/users/${SIMULATOR_USER_ID}/automation-tools`,
+                ]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === prefix &&
+            candidate.getObserversCount() > 0
+        )
+      const body = query?.state.data && structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error(`Cannot reset cold Workflows query: ${source}`)
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetAppsCatalog: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "composio-apps" &&
+            candidate.getObserversCount() > 0
+        )
+      const data = query?.state.data as
+        | { pages?: unknown[]; pageParams?: unknown[] }
+        | undefined
+      const body = data?.pages?.[0] && structuredClone(data.pages[0])
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold Apps catalog query")
+      const matcher = /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?.*)?$/
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    refetchMCPSettings: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["mcpKeys"] }),
+        queryClient.refetchQueries({ queryKey: ["mcpServers"] }),
+      ])
+    },
+    resetMCPQuery: async (source, delayMs = 0) => {
+      const prefix =
+        source === "keys"
+          ? "mcpKeys"
+          : source === "servers"
+            ? "mcpServers"
+            : "mcpServerTools"
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((q) => q.queryKey[0] === prefix && q.getObserversCount() > 0)
+      if (!query || query.state.data === undefined)
+        throw new Error(`Cannot reset cold ${prefix}`)
+      const path =
+        source === "keys"
+          ? "/api/v2/mcp/keys"
+          : source === "servers"
+            ? "/api/v2/mcp/servers"
+            : `/api/v2/mcp/servers/${query.queryKey[1]}/tools`
+      const matcher = new RegExp(`^${path}$`)
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: structuredClone(query.state.data),
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetMCPKeys: async () => {
+      await queryClient.resetQueries({ queryKey: ["mcpKeys"] })
+    },
+    resetMCPServers: async () => {
+      await queryClient.resetQueries({ queryKey: ["mcpServers"] })
+    },
     refetchAppReview: async () => {
       await queryClient.refetchQueries({ queryKey: ["appReview"] })
     },
@@ -207,6 +1125,15 @@ export function installSimulatorControls(
     clearEndpointOverride: (matcher) => clearSimulatorOverride(matcher),
     clearEndpointOverrides: () => clearSimulatorOverrides(),
     listEndpointOverrides: () => listSimulatorOverrides(),
+    configureGitHub: async (options) => {
+      configureSimulatorGitHub(options)
+      await queryClient.resetQueries({
+        queryKey: ["github-status", SIMULATOR_USER_ID],
+      })
+      await queryClient.resetQueries({
+        queryKey: ["github-repos", SIMULATOR_USER_ID],
+      })
+    },
     openAgentTasks: () => {
       setRightPaneTab("agent-tasks")
       setRightSidebarOpen(true)
@@ -223,6 +1150,7 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
     queryStates: () =>
       queryClient
         .getQueryCache()

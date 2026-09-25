@@ -14,6 +14,7 @@ export const GITHUB_NATIVE_CALLBACK_PATH = "/callback"
 const GITHUB_HOSTED_WEB_ORIGINS = new Set([
   GITHUB_NATIVE_HTTPS_CALLBACK_ORIGIN,
   "https://staging-assistant.heyditto.ai",
+  "https://v2.heyditto.ai",
 ])
 
 function normalizeGitHubReturnOrigin(rawOrigin: string): string | null {

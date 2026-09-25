@@ -10,7 +10,7 @@
  *   queue.messages.snapshot / message / stream.start / chat.content /
  *   chat.usage /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
- *   prompt.status / sync.required / error
+ *   prompt.status / compaction.status / sync.required / error
  * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
@@ -79,6 +79,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.start",
   "chat.content",
   "chat.usage",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -94,6 +95,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "compaction.status",
+  "connector.threads.updated",
   "command.ack",
   "command.nack",
   "resume.miss",
@@ -127,6 +130,9 @@ export const ChatSocketEventSchema = z.object({
   protocolVersion: z.number().optional(),
   capabilities: z.array(z.string()).optional(),
   agentID: z.string().optional().default(""),
+  // First-class agent that owns the frame's thread (chat_agents.id). `agentID`
+  // stays the thread id for routing/dedup; this is the agent-level key.
+  chatAgentID: z.string().optional(),
   authorUID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
@@ -138,7 +144,21 @@ export const ChatSocketEventSchema = z.object({
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
+  failedAt: z.string().optional(),
 })
+
+/**
+ * The agent a frame belongs to for agent-level bookkeeping (sidebar folders,
+ * per-agent indicators): the first-class agent id when the backend sends it,
+ * else the thread id (which is its own agent's main thread on older backends).
+ */
+export function chatEventAgentKey(event: {
+  chatAgentID?: string
+  agentID?: string
+  threadID?: string
+}): string {
+  return event.chatAgentID || event.agentID || event.threadID || ""
+}
 
 export const ChatHistorySchema = z.object({
   items: z.array(ChatSocketEventSchema),
@@ -147,6 +167,7 @@ export const ChatHistorySchema = z.object({
 export const ChatQueueSummarySchema = z.object({
   graphID: z.string().optional().default(""),
   agentID: z.string(),
+  chatAgentID: z.string().optional(),
   agentTitle: z.string().optional().default(""),
   queuedCount: z.number().optional().default(0),
   runningCount: z.number().optional().default(0),
@@ -166,10 +187,12 @@ const ChatSocketTicketSchema = z.object({
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
+  "turn.retry",
   "turn.cancel",
   "turn.promote",
   "turn.reorder",
@@ -269,6 +292,8 @@ const [chatSocketRoutesAvailable, setChatSocketRoutesAvailable] =
 export { chatSocketRoutesAvailable }
 
 const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
+const [connectorProjectionRevision, setConnectorProjectionRevision] =
+  createSignal(0)
 
 /**
  * True while the app-session chat socket is OPEN. Published by
@@ -278,11 +303,16 @@ const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
  * the safe fallback, so nothing regresses before the provider mounts or in
  * tests that render a hook in isolation.
  */
-export { chatSocketConnected }
+export { chatSocketConnected, connectorProjectionRevision }
 
 /** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
 export function publishChatSocketConnected(connected: boolean) {
   setChatSocketConnectedSignal(connected)
+}
+
+/** Notify non-query connector settings resources that durable rows changed. */
+export function publishConnectorProjectionUpdated() {
+  setConnectorProjectionRevision((revision) => revision + 1)
 }
 
 function isMissingRouteFallback(error: unknown): boolean {
@@ -1315,6 +1345,20 @@ export function createChatSocketClient(
  * `subscribed` events, and emits a synthetic `message` echo for enqueues so
  * simulator flows can exercise the happy path.
  */
+/**
+ * Simulator only: the most recent stub client's `emit`, so
+ * `window.__dittoSimulator.emitChatFrame(...)` can inject a server frame
+ * (e.g. a `compaction.status`) into the live event listeners.
+ */
+let simulatorEmitFrame: ((partial: Record<string, unknown>) => void) | null =
+  null
+
+export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
+  if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
+  simulatorEmitFrame(partial)
+  return true
+}
+
 function createSimulatorChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
@@ -1353,6 +1397,7 @@ function createSimulatorChatSocketClient(
       for (const listener of [...eventListeners]) listener(event)
     })
   }
+  simulatorEmitFrame = emit
 
   return {
     connect() {

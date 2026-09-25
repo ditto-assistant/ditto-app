@@ -116,6 +116,25 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Dittos", "Create or manage Dittos"],
   },
   {
+    tab: "feedback",
+    category: "account",
+    summary:
+      "See every bug report, feature request and piece of feedback you've sent the Ditto team, its ticket number (FB-12), whether the team has triaged it and whether engineering has shipped it, and follow up with messages or files.",
+    exampleQueries: [
+      "has the ditto team looked at my feedback",
+      "what happened to FB-3",
+      "show my feedback tickets",
+      "add a screenshot to my bug report",
+      "follow up on the export bug I reported",
+    ],
+    howTo: [
+      "Open Settings → Feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
+      "In chat, ask Ditto to file feedback; it drafts a report you review and send from the card — nothing reaches the team until you send",
+      'Ask Ditto to revise a draft ("make the title shorter", "leave out the screenshot") before sending; images in your message are proposed as attachments you can switch off',
+      'Ask "has the team addressed FB-12?" — Ditto reads the ticket\'s status and engineering state; use "send a follow-up on FB-12" to add a message',
+    ],
+  },
+  {
     tab: "usage",
     category: "account",
     summary:
@@ -140,19 +159,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "apps",
     category: "integrations",
     summary:
-      "Connect Google Workspace apps — Gmail, Calendar, Docs, and Sheets — so Ditto can act on your behalf.",
+      "Browse and connect the full app catalog — including Google Workspace, productivity, developer, CRM, and communication tools — so Ditto can act across the services you use.",
     exampleQueries: [
       "connect my Gmail",
       "let Ditto use my Google Calendar",
-      "enable Google Docs",
+      "connect Notion",
+      "show my connected apps",
     ],
     howTo: [
       "Open Settings → Apps",
-      "Find the Google app you want (Gmail, Calendar, Docs, or Sheets)",
-      "Toggle it on and approve access in the Google sign-in popup",
-      "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'",
+      "Search or filter the catalog and select Connect",
+      "Approve access in Composio's hosted connection flow, then return to Ditto",
+      "Use Code Mode to let Ditto discover and combine tools from a large app catalog efficiently",
     ],
     keywords: [
+      "apps",
+      "composio",
+      "integrations",
+      "connectors",
       "google",
       "workspace",
       "gmail",
@@ -247,28 +271,21 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
   },
   {
-    tab: "memory",
-    category: "memory",
-    summary:
-      "Control how Ditto remembers you — memory settings and what it learns from your conversations.",
-    exampleQueries: [
-      "manage what Ditto remembers",
-      "turn off memory",
-      "memory settings",
-    ],
-    howTo: ["Open Settings → Memory", "Adjust memory controls"],
-  },
-  {
     tab: "voice",
     category: "voice",
     summary:
-      "Pick Ditto's read-aloud voice from 30+ options, preview them, and tune speech settings.",
+      "Choose Fast or Smart Gemini Live mode, then pick and preview Ditto's read-aloud voice from 30+ options.",
     exampleQueries: [
       "change Ditto's voice",
       "set up text to speech",
       "voice settings",
+      "change the live voice model",
     ],
-    howTo: ["Open Settings → Voice", "Preview voices and pick one"],
+    howTo: [
+      "Open Settings → Voice",
+      "Choose Fast or Smart for the next Live mode call",
+      "Preview read-aloud voices and pick one",
+    ],
   },
   {
     tab: "storage",
@@ -294,6 +311,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "byo storage",
       "private files",
       "uploads",
+    ],
+  },
+  {
+    tab: "teleport",
+    category: "files",
+    summary:
+      "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
+    exampleQueries: [
+      "teleport my project to the cloud",
+      "resume my coding session in ditto code",
+      "offload this repo to free disk space",
+      "show my teleport capsules",
+    ],
+    howTo: [
+      "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+      "Open Settings → Teleport to see the capsule, its generations and mirrors",
+      "Click Open in Ditto Code to resume the session in the cloud",
+      "Run npx -y @heyditto/cli offload once every mirror shows verified",
     ],
   },
   {
@@ -323,6 +358,34 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "connect",
       "server",
       "client",
+    ],
+  },
+  {
+    tab: "endpoints",
+    category: "integrations",
+    summary:
+      "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
+    exampleQueries: [
+      "create an inference endpoint",
+      "how much has Ditto saved me on inference",
+      "what's my endpoint base URL",
+    ],
+    howTo: [
+      "Open Settings → Router",
+      "Create or pick an endpoint, then copy its base URL and key into your tool",
+      "Open an endpoint's settings to see the cost-savings breakdown",
+    ],
+    keywords: [
+      "router",
+      "ditto router",
+      "endpoint",
+      "inference",
+      "base url",
+      "api key",
+      "savings",
+      "cost",
+      "openai compatible",
+      "anthropic compatible",
     ],
   },
   {
@@ -376,23 +439,22 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "connections",
     category: "integrations",
     summary:
-      "Connect your own chat apps (Bluesky, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
+      "Connect your own chat apps (Telegram, Slack, Discord) so Ditto can read them. Their conversations land in your memory as their own threads you can search and ask about. Read-only: Ditto never sends messages.",
     exampleQueries: [
-      "connect my Bluesky",
+      "connect my Telegram",
       "let Ditto read my Telegram",
       "how do I connect a chat app",
       "import my messages into Ditto",
     ],
     howTo: [
       "Open Settings → Connections",
-      "Pick a chat app and follow its sign-in (Bluesky uses a handle + app password)",
+      "Pick a chat app and follow its sign-in (Telegram sends a login code; Slack and Discord use OAuth)",
       "Ditto reads your recent messages and files them into a per-app memory graph",
       "Ask Ditto about something you said there to confirm it recalls it",
     ],
     keywords: [
       "connectors",
       "chat apps",
-      "bluesky",
       "telegram",
       "whatsapp",
       "slack",
@@ -645,7 +707,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "why is ditto writing javascript",
     ],
     howTo: [
-      "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
+      "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically for large connected catalogs)",
       "Browse the full tool reference at Settings → Code Mode",
       "Workflow script steps always run in the same sandbox — deterministic and free per run",
     ],
@@ -1013,6 +1075,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Tap the live/audio button in the message box to start a session",
+      "To change its intelligence and latency profile, choose Fast or Smart in Settings → Voice before the call",
       "Speak naturally; mute or toggle your camera anytime; end the call to stop",
     ],
     keywords: ["live", "call", "realtime", "voice mode", "conversation"],
@@ -1037,22 +1100,30 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "action.repo-mention",
-    title: "Mention a GitHub repo",
+    title: "Mention a connected source",
     summary:
-      "Type @ in chat to pull up your connected repos and point a coding task at one.",
-    category: "code",
+      "Type @ in chat to select a connected app, MCP server, or GitHub repository and give Ditto strong context for the turn.",
+    category: "chat",
     kind: "action",
     exampleQueries: [
-      "work on my repo",
+      "use a connected app in this message",
+      "mention an MCP server",
       "mention a github repo",
-      "point a task at a repository",
     ],
     howTo: [
-      "Connect GitHub in Settings → Agents first",
-      "Type @ in the message box and pick the repo you want Ditto Code to use",
+      "Connect an app, MCP server, or GitHub account in Settings first",
+      "Type @ in the message box and pick the source you want Ditto to prioritize",
     ],
-    keywords: ["@", "mention", "repo", "repository", "github"],
-    requires: ["github-connected"],
+    keywords: [
+      "@",
+      "mention",
+      "app",
+      "mcp",
+      "server",
+      "repo",
+      "repository",
+      "github",
+    ],
   },
   {
     id: "action.message-actions",

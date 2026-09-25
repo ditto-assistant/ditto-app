@@ -66,6 +66,10 @@ vi.mock("@/hooks/useAppStore", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "dedicated-graphs-test" }) }),
+}))
+
 vi.mock("@/hooks/useEntitlements", () => ({
   // Pending entitlements: usage badge hidden, create stays enabled.
   useEntitlements: () => ({ isPending: true, data: undefined }),

@@ -74,3 +74,13 @@ let spacerCreatedForMessageId: string | null = null  // Outside Show block
   })()}
 </Show>
 ```
+
+## Isolated Worktrees, Staging, and PR Previews
+
+- Never implement directly in the shared repo clone. Create task worktrees under `/Users/omarbarazanji/code/omar-workspace/` from the current `origin/main`, one branch/worktree per independently reviewable PR.
+- Before rebasing or removing a worktree, preserve unrelated files in a clearly named stash and verify `git status --short` is clean. Remove the task worktree when its PR closes; never discard another task's stash.
+- For backend changes, deploy with the repository staging workflow and select an explicit staging slot. Verify the workflow, migrations, target service, and a live health/auth response.
+- Pin a frontend PR preview to that backend by adding `[backend:staging-N]` to the PR title. Editing the marker rebuilds the Firebase preview with that backend compiled in.
+- Treat backend deployment, frontend preview deployment, CI, mergeability, and runtime QA as separate evidence. Report the exact staging slot and preview URL.
+- Run repository-native checks: `go tool xgo test -short` for backend packages and the relevant Bun lint, typecheck, unit, simulator-stability, and simulator-scroll checks for frontend changes.
+- Merge coordinated changes backend-first unless compatibility requires another order, then watch post-merge `main` CI and deployment workflows to completion.

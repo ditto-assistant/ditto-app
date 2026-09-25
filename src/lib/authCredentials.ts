@@ -1,0 +1,419 @@
+import {
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updatePassword,
+  type User,
+  verifyBeforeUpdateEmail,
+} from "firebase/auth"
+import { Capacitor } from "@capacitor/core"
+import { msg } from "@/i18n"
+import {
+  canAccessAuthenticatedRoutes,
+  PASSWORD_PROVIDER_ID,
+} from "@/lib/authAccess"
+import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import {
+  acquireNativeOAuthCredential,
+  type FederatedProviderID,
+  isFederatedProviderID,
+  providerLabel,
+  resetNativeAuthBridge,
+  webProviderFor,
+} from "@/lib/authProviders"
+import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
+import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { remintActiveSession } from "@/lib/sharedSession"
+
+/**
+ * Credential management for the signed-in user.
+ *
+ * Every operation resolves its target from `getActiveAuth().currentUser` at
+ * call time. The `auth` export is reassigned when the active Ditto account
+ * changes, so a captured instance or `User` can belong to a different account
+ * by the time an await resumes.
+ */
+
+/** Thrown when the user dismisses the re-authentication step. */
+export class ReauthCancelledError extends Error {
+  constructor() {
+    super("Re-authentication cancelled")
+    this.name = "ReauthCancelledError"
+  }
+}
+
+/**
+ * Thrown when there is no way to re-authenticate this account: it has no
+ * password, and none of its providers is one we can drive.
+ *
+ * `describeProviders` only recognises google/apple/github/twitter, so an
+ * account on some other provider (microsoft.com, a generic OIDC tenant, phone)
+ * lands here. Distinct from a cancellation so the UI reports it instead of
+ * silently doing nothing.
+ */
+export class ReauthUnavailableError extends Error {
+  constructor() {
+    super("No usable re-authentication method for this account")
+    this.name = "ReauthUnavailableError"
+  }
+}
+
+/** Thrown when the active account changed mid-operation. */
+export class ActiveAccountChangedError extends Error {
+  constructor() {
+    super("Active account changed during a credential operation")
+    this.name = "ActiveAccountChangedError"
+  }
+}
+
+export type ReauthInput =
+  | { kind: "password"; password: string }
+  | { kind: "oauth"; providerID: FederatedProviderID }
+
+/** Supplies the credential the reauth step needs, or rejects to cancel. */
+export type ResolveReauth = () => Promise<ReauthInput>
+
+export type ProviderSummary = {
+  email: string | null
+  hasPassword: boolean
+  federated: FederatedProviderID[]
+  /** A password can be linked: the account has an email and no password yet. */
+  canSetPassword: boolean
+}
+
+export function describeProviders(user: User | null): ProviderSummary {
+  const providerIDs = (user?.providerData ?? []).map((p) => p.providerId)
+  const email = user?.email ?? null
+  const hasPassword = providerIDs.includes(PASSWORD_PROVIDER_ID)
+  return {
+    email,
+    hasPassword,
+    federated: providerIDs.filter(isFederatedProviderID),
+    canSetPassword: !hasPassword && !!email,
+  }
+}
+
+function requireActiveUser(): User {
+  const user = getActiveAuth().currentUser
+  if (!user) throw new Error("No signed-in user")
+  return user
+}
+
+async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
+  if (input.kind === "password") {
+    if (!user.email) throw new Error("Account has no email to re-authenticate")
+    await reauthenticateWithCredential(
+      user,
+      EmailAuthProvider.credential(user.email, input.password)
+    )
+    return
+  }
+
+  if (!Capacitor.isNativePlatform()) {
+    await reauthenticateWithPopup(user, webProviderFor(input.providerID))
+    return
+  }
+
+  // The native plugin's session is a singleton shared across account slots, so
+  // clear it on both sides of the flow rather than leaving another account's
+  // session behind.
+  await resetNativeAuthBridge()
+  try {
+    const credential = await acquireNativeOAuthCredential(input.providerID)
+    await reauthenticateWithCredential(user, credential)
+  } finally {
+    await resetNativeAuthBridge()
+  }
+}
+
+/**
+ * Runs a credential operation, re-authenticating first or on demand.
+ *
+ * A user who HAS a password is re-authenticated **before** the operation, every
+ * time. `updatePassword` and `verifyBeforeUpdateEmail` do not take the old
+ * password and succeed on their own inside Firebase's recent-login window, so
+ * checking only when Firebase complains left the "Current password" field
+ * decorative: a wrong value in it was ignored and the change went through
+ * anyway. Verified against the preview — the field must mean what it says, and
+ * a live session must not be enough to rotate a password.
+ *
+ * An OAuth-only user has no password to check and no field to fill, so their
+ * provider round-trip stays lazy: it happens only if Firebase asks.
+ */
+export async function withReauth<T>(
+  op: (user: User) => Promise<T>,
+  resolveReauth: ResolveReauth
+): Promise<T> {
+  const user = requireActiveUser()
+  const accountID = getActiveAccountID()
+  const { uid } = user
+
+  const assertSameAccount = (): User => {
+    const current = getActiveAuth().currentUser
+    // The account can be switched while a popup or native flow is open. Acting
+    // on the stale user here would mutate the wrong account's credentials.
+    if (!current || current.uid !== uid || getActiveAccountID() !== accountID) {
+      throw new ActiveAccountChangedError()
+    }
+    return current
+  }
+
+  if (describeProviders(user).hasPassword) {
+    const input = await resolveReauth()
+    await reauthenticate(assertSameAccount(), input)
+    return await op(assertSameAccount())
+  }
+
+  try {
+    return await op(user)
+  } catch (error) {
+    if (firebaseErrorCode(error) !== "auth/requires-recent-login") throw error
+
+    const input = await resolveReauth()
+    await reauthenticate(assertSameAccount(), input)
+    return await op(assertSameAccount())
+  }
+}
+
+/**
+ * Starts an email change by sending a confirmation link to the new address.
+ *
+ * The address only changes once that link is opened. `updateEmail` would change
+ * it immediately, but the project has email enumeration protection enabled,
+ * which disables that call — and proving ownership is required anyway, because
+ * staff authority is derived from a verified email domain.
+ */
+export async function changeEmail(
+  newEmail: string,
+  resolveReauth: ResolveReauth
+): Promise<{ pendingEmail: string }> {
+  const pendingEmail = newEmail.trim().toLowerCase()
+  if (!pendingEmail) throw new Error("An email address is required")
+
+  await withReauth(
+    (user) =>
+      withActionCodeSettingsFallback((settings) =>
+        verifyBeforeUpdateEmail(user, pendingEmail, settings)
+      ),
+    resolveReauth
+  )
+
+  return { pendingEmail }
+}
+
+/**
+ * Replaces the shared session cookie that the change just invalidated.
+ *
+ * Firebase revokes every credential minted before a password change, and the
+ * backend checks for that on every request. The Firebase SDK re-mints its own
+ * tokens for the browser doing the change, but the first-party `__session`
+ * cookie behind the consoles and share pages is left behind — so this browser
+ * would lose them silently while the app kept working. The re-authentication
+ * that `withReauth` just performed is what lets the backend's recent-sign-in
+ * gate accept a new one.
+ *
+ * Deliberately not done for `changeEmail`: `verifyBeforeUpdateEmail` changes
+ * nothing yet. The revocation happens when the user opens the link, possibly
+ * on another device, so there is no cookie to replace here.
+ */
+async function replaceRevokedSessionCookie(
+  user: User,
+  options?: { forceRefresh?: boolean }
+): Promise<void> {
+  if (getActiveAuth().currentUser !== user) return
+  await remintActiveSession(user, options)
+}
+
+export async function changePassword(
+  newPassword: string,
+  resolveReauth: ResolveReauth
+): Promise<void> {
+  const user = await withReauth(async (user) => {
+    await updatePassword(user, newPassword)
+    return user
+  }, resolveReauth)
+  await replaceRevokedSessionCookie(user)
+}
+
+export type CreatePasswordResult = {
+  /**
+   * True when linking left the account unable to reach authenticated routes, so
+   * a verification email was sent. Expected to stay false — see below.
+   */
+  needsEmailVerification: boolean
+}
+
+/**
+ * Adds a password to an account that only has federated providers.
+ *
+ * The credential is always built from `user.email`. `EmailAuthProvider.credential`
+ * accepts any address, and passing a different one makes Identity Platform
+ * change the account email and mark it unverified — with no proof of ownership,
+ * which would defeat the whole point of routing email changes through
+ * `verifyBeforeUpdateEmail`. There is deliberately no email parameter here.
+ */
+export async function createPassword(
+  newPassword: string,
+  resolveReauth: ResolveReauth
+): Promise<CreatePasswordResult> {
+  const existing = requireActiveUser()
+  const email = existing.email
+  if (!email) {
+    throw new Error(
+      "Add an email address to this account before setting a password"
+    )
+  }
+  // Answer from our own state rather than letting Firebase decide. A repeat
+  // submission otherwise surfaces whichever code the backend picks for "that
+  // address is taken" — which, for the user's OWN account, reads as though
+  // someone else owns it.
+  if (describeProviders(existing).hasPassword) {
+    throw Object.assign(new Error("This account already has a password"), {
+      code: "auth/provider-already-linked",
+    })
+  }
+
+  const user = await withReauth(async (user) => {
+    await linkWithCredential(
+      user,
+      EmailAuthProvider.credential(email, newPassword)
+    )
+    return user
+  }, resolveReauth)
+
+  // Linking keeps the federated provider, so `hasNonPasswordProvider` stays
+  // true and the email-verification route gate cannot start applying. Verify
+  // that rather than trusting it: if the account somehow came back as an
+  // unverified password-only user, it would be bounced to /login on the next
+  // navigation, so send the verification email and say so.
+  await user.reload()
+  await user.getIdToken(true)
+
+  // The forced refresh just above already produced a current token.
+  await replaceRevokedSessionCookie(user, { forceRefresh: false })
+
+  const refreshed = user
+  if (!canAccessAuthenticatedRoutes(refreshed)) {
+    await withActionCodeSettingsFallback((settings) =>
+      sendEmailVerification(refreshed, settings)
+    )
+    return { needsEmailVerification: true }
+  }
+
+  return { needsEmailVerification: false }
+}
+
+/** Sends a reset link to the signed-in user's own address. */
+export async function sendPasswordResetToSelf(): Promise<{ email: string }> {
+  const auth = getActiveAuth()
+  const email = auth.currentUser?.email
+  if (!email) throw new Error("Account has no email address")
+
+  await withActionCodeSettingsFallback((settings) =>
+    sendPasswordResetEmail(auth, email, settings)
+  )
+  return { email }
+}
+
+const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
+  // Email change
+  "auth/invalid-email": msg("That doesn't look like a valid email address."),
+  "auth/email-already-in-use": msg(
+    "That email is already used by another Ditto account."
+  ),
+  "auth/operation-not-allowed": msg(
+    "This change isn't available right now. Please contact support."
+  ),
+  "auth/unauthorized-continue-uri": msg(
+    "We couldn't send the email from this build. Try again on app.heyditto.ai."
+  ),
+  "auth/invalid-continue-uri": msg(
+    "We couldn't send the email from this build. Try again on app.heyditto.ai."
+  ),
+
+  // Password
+  "auth/weak-password": msg("Please use at least 6 characters."),
+  "auth/password-does-not-meet-requirements": msg(
+    "That password doesn't meet the requirements. Please choose a stronger one."
+  ),
+
+  // Linking a password to a federated account
+  "auth/provider-already-linked": msg(
+    "This account already has a password. Use Change password instead."
+  ),
+  "auth/credential-already-in-use": msg(
+    "Those credentials already belong to another Ditto account."
+  ),
+
+  // Re-authentication
+  "auth/invalid-credential": msg("That password isn't right."),
+  // Retained as an alias: enumeration protection collapses this into
+  // invalid-credential, but the SDK is free to report either.
+  "auth/wrong-password": msg("That password isn't right."),
+  "auth/missing-password": msg("Please enter your current password."),
+  "auth/user-mismatch": msg(
+    "That's a different account. Reload the page and try again."
+  ),
+  "auth/popup-blocked": msg(
+    "Allow popups for this site so we can confirm it's you."
+  ),
+  "auth/unauthorized-domain": msg(
+    "Confirming with your sign-in provider isn't available on this build."
+  ),
+
+  // Session and transport
+  "auth/too-many-requests": msg(
+    "Too many attempts. Please try again in a few minutes."
+  ),
+  "auth/user-token-expired": msg("Your session expired. Please sign in again."),
+  "auth/user-disabled": msg("This account has been disabled."),
+  "auth/network-request-failed": msg(
+    "Network error. Check your connection and try again."
+  ),
+  "auth/requires-recent-login": msg("Please confirm it's you and try again."),
+}
+
+/** Codes that mean the user backed out, not that anything failed. */
+const SILENT_ERROR_CODES = [
+  "auth/popup-closed-by-user",
+  "auth/cancelled-popup-request",
+  "auth/user-cancelled",
+]
+
+/**
+ * True when an error should leave the UI silent — the user cancelled a popup or
+ * dismissed the reauth prompt.
+ */
+export function isCancelledCredentialError(error: unknown): boolean {
+  if (error instanceof ReauthCancelledError) return true
+  const code = firebaseErrorCode(error)
+  return code !== undefined && SILENT_ERROR_CODES.includes(code)
+}
+
+/**
+ * Message for a failed credential operation, as an untranslated `msg` string —
+ * pass it through the caller's `t()`.
+ */
+export function mapCredentialError(
+  error: unknown,
+  fallback: string = msg("Something went wrong. Please try again.")
+): string {
+  if (error instanceof ActiveAccountChangedError) {
+    return msg("Your active account changed. Please try again.")
+  }
+  if (error instanceof ReauthUnavailableError) {
+    return msg(
+      "We can't confirm your identity for this sign-in method. Please contact support."
+    )
+  }
+  const code = firebaseErrorCode(error)
+  if (code && CREDENTIAL_ERROR_MESSAGES[code]) {
+    return CREDENTIAL_ERROR_MESSAGES[code]
+  }
+  return fallback
+}
+
+export { providerLabel }

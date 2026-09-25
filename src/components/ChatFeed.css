@@ -432,6 +432,14 @@ body.kb-open .home-compose-shell .composer-form-body {
   padding: 14px 16px;
 }
 
+.composer-mention-overlay {
+  padding: 10px 48px 10px 12px;
+}
+
+.home-compose-shell .composer-mention-overlay {
+  padding: 14px 16px;
+}
+
 .home-compose-shell textarea::placeholder {
   color: var(--foreground);
   opacity: 0.86;
@@ -497,6 +505,10 @@ body.kb-open .messages-container.home-surface-active .new-chat-content {
 
   .home-compose-shell textarea {
     min-height: 82px;
+    padding: 16px 18px;
+  }
+
+  .home-compose-shell .composer-mention-overlay {
     padding: 16px 18px;
   }
 }

@@ -9,6 +9,15 @@ on:
       - main
     paths:
       - "src/**"
+
+# Only `contents: read`, for the checkout. The deploy action gates both its
+# check-run creation and its PR comment on `token && isPullRequest`, and this
+# workflow runs on push, where there is no pull_request payload — so it takes
+# neither path and needs no write scope. (The PR workflow does take them,
+# which is why it declares checks: write and pull-requests: write.)
+permissions:
+  contents: read
+
 jobs:
   build_and_deploy:
     # The deploy action is a Node action and does not require macOS. Keep deploys

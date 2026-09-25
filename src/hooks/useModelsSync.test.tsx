@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { For, Suspense } from "solid-js"
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
 import { useModelsSync } from "./useModelsSync"
@@ -84,6 +85,72 @@ describe("useModelsSync", () => {
 
     return () => sync
   }
+
+  it("retains model rows and filter focus under Suspense through a real catalog reset", async () => {
+    const response = {
+      models: openRouterFixtures,
+      recommendedModelIds: [],
+      filterOptions: emptyFilterOptions,
+      page: 1,
+      nextPage: 0,
+      pageSize: 100,
+    }
+    mockFetchOpenRouterModelsPage.mockResolvedValue(response)
+    const View = () => {
+      const sync = useModelsSync()
+      return (
+        <div>
+          <input aria-label="Model draft" />
+          <For each={sync.allModels()}>
+            {(model) => <button>{model.displayName}</button>}
+          </For>
+          <span>{sync.syncedAt()}</span>
+        </div>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={<p>Suspended</p>}>
+          <View />
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    const original = await screen.findByRole("button", { name: "GPT-4" })
+    const draft = screen.getByRole("textbox", { name: "Model draft" })
+    draft.focus()
+    let resolve!: (value: typeof response) => void
+    mockFetchOpenRouterModelsPage.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const key = ["models", "sync", "openrouter", "catalog", "test-user"]
+    const reset = queryClient.resetQueries({ queryKey: key, exact: true })
+    await waitFor(() =>
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        status: "pending",
+        fetchStatus: "fetching",
+      })
+    )
+    expect(screen.queryByText("Suspended")).toBeNull()
+    expect(screen.getByRole("button", { name: "GPT-4" })).toBe(original)
+    expect(document.activeElement).toBe(draft)
+    resolve({ ...response, models: [...openRouterFixtures].reverse() })
+    await reset
+    await waitFor(() =>
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        status: "success",
+        fetchStatus: "idle",
+      })
+    )
+    expect(screen.getByRole("button", { name: "GPT-4" })).toBe(original)
+    expect(document.activeElement).toBe(draft)
+    queryClient.setQueryData(key, { models: [], syncedAt: Date.now() + 1 })
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "GPT-4" })).toBeNull()
+    )
+  })
 
   it("should fetch all OpenRouter models with pagination", async () => {
     mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {

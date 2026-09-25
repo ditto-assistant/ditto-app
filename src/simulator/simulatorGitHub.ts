@@ -1,0 +1,40 @@
+import type { GitHubRepo, GitHubStatus } from "@/api/github"
+
+let connected = false
+let repos: GitHubRepo[] = []
+let repoDelayMs = 0
+
+export function configureSimulatorGitHub(options: {
+  connected: boolean
+  repos?: GitHubRepo[]
+  repoDelayMs?: number
+}): void {
+  connected = options.connected
+  repos = options.repos ?? []
+  repoDelayMs = options.repoDelayMs ?? 0
+}
+
+export function getSimulatorGitHubStatus(): GitHubStatus {
+  return {
+    connected,
+    reauthorizationRequired: false,
+    connection: connected
+      ? {
+          id: "sim-github-connection",
+          githubLogin: "ditto-assistant",
+          githubUserId: 1,
+          avatarUrl: "",
+          installationId: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        }
+      : null,
+    dittoAccounts: [],
+  }
+}
+
+export async function listSimulatorGitHubRepos(): Promise<GitHubRepo[]> {
+  if (repoDelayMs > 0) {
+    await new Promise((resolve) => window.setTimeout(resolve, repoDelayMs))
+  }
+  return repos
+}

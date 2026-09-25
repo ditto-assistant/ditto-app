@@ -165,11 +165,21 @@ export const RecipeSchema = z.object({
     .array(RecipeEdgeSchema)
     .nullish()
     .transform((v) => v ?? []),
-  // Declared input signature (typed params with defaults).
+  // Declared input signature (typed params with defaults). Unlike steps and
+  // edges, the list endpoint includes this so run affordances can collect input.
   inputSchema: z
     .array(InputParamSchema)
     .nullish()
     .transform((v) => v ?? []),
+  // Denormalized state of the most recent run, so the workflows list can show
+  // "waiting on you" without fetching every run. Kept current by DB triggers.
+  // Absent on older backends, hence nullish.
+  lastRunAt: z.string().nullish(),
+  lastRunStatus: z.string().nullish(),
+  pendingActionsCount: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 
@@ -218,6 +228,9 @@ export const RecipeProposedActionSchema = z.object({
   recipeRunId: z.string(),
   userId: z.string(),
   toolName: z.string(),
+  // The provider tool_call this action was parked from. The approved result is
+  // injected back as the answer to exactly that call when the run resumes.
+  toolCallId: z.string().nullish(),
   args: z.unknown().optional(),
   summary: z.string().default(""),
   status: z.enum([
@@ -233,6 +246,17 @@ export const RecipeProposedActionSchema = z.object({
   resolvedAt: z.string().nullable().optional(),
 })
 export type RecipeProposedAction = z.infer<typeof RecipeProposedActionSchema>
+
+// One entry in a run's timeline. stepRunId nests the event under the node that
+// produced it (absent for run-level events).
+export const RecipeRunEventSchema = z.object({
+  id: z.string(),
+  stepRunId: z.string().nullish(),
+  type: z.string(),
+  payload: z.unknown().optional(),
+  createdAt: z.string(),
+})
+export type RecipeRunEvent = z.infer<typeof RecipeRunEventSchema>
 
 export const RecipeRunSchema = z.object({
   id: z.string(),
@@ -269,6 +293,12 @@ export const RecipeRunSchema = z.object({
     .array(RecipeProposedActionSchema)
     .nullish()
     .transform((v) => v ?? []),
+  // Per-node timeline (tool calls, parked actions, model turns). Older backends
+  // omit it entirely — a run with no events simply renders no timeline.
+  events: z
+    .array(RecipeRunEventSchema)
+    .nullish()
+    .transform((v) => v ?? []),
 })
 export type RecipeRun = z.infer<typeof RecipeRunSchema>
 
@@ -281,6 +311,11 @@ export const RecipeRunsResponseSchema = z.object({
 
 // WriteSpec is the create/update body (mirrors recipes.WriteSpec + StepSpec).
 export interface RecipeStepSpec {
+  // id identifies an EXISTING step this spec rewrites. Round-tripping the id
+  // returned by getRecipe preserves the step's identity across an edit, so any
+  // run suspended on it still resolves and its history stays linked. Omit it to
+  // create a new step.
+  id?: string
   name: string
   kind: NodeKind
   // key correlates edges to steps before persisted ids exist (edge from/to
@@ -438,6 +473,36 @@ export function getRecipeRun(
   )
 }
 
+// An inbox row is a parked action plus the recipe it belongs to. The run id
+// alone routes to the wrong detail view — the workflows surface reads it as an
+// automation run unless ?r= accompanies it — so without recipeId a row can only
+// gesture at which workflow is blocked instead of opening it.
+export const PendingRecipeActionSchema = RecipeProposedActionSchema.extend({
+  recipeId: z.string().default(""),
+})
+export type PendingRecipeAction = z.infer<typeof PendingRecipeActionSchema>
+
+export const PendingRecipeActionsResponseSchema = z.object({
+  actions: z
+    .array(PendingRecipeActionSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
+// listPendingRecipeActions is the workflows approvals inbox: every parked action
+// across ALL of the user's runs in one workspace. Without it a parked action was
+// reachable only by already knowing its run id, which is why hundreds of them
+// accumulated unresolved.
+export function listPendingRecipeActions(
+  userId: string,
+  kgId: string
+): Promise<Result<z.infer<typeof PendingRecipeActionsResponseSchema>>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-actions?kg=${encodeURIComponent(kgId)}`,
+    PendingRecipeActionsResponseSchema
+  )
+}
+
 export function applyRecipeAction(
   userId: string,
   actionId: string
@@ -497,6 +562,15 @@ export const RecipeStepDraftSchema = z.object({
   // Kind-specific config (fanout: sourceKey/subGoal/maxItems/concurrency).
   control: NodeControlSchema.nullish().transform((v) => v ?? null),
   allowedTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  // Gated tools the synthesizer proposes pre-authorizing. Zod strips unknown
+  // keys, so without this the field is silently dropped on the way in and every
+  // synthesized workflow parks on its first gated call. The user still has to
+  // consent before it is saved.
+  autoApproveTools: z
     .array(z.string())
     .nullable()
     .optional()

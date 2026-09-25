@@ -1,25 +1,71 @@
 import { describe, expect, it } from "vitest"
 import {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  DEV_API_BASE_OPTIONS,
   getBuildAPIBaseURL,
   getDefaultAPIBaseURL,
+  getDevAPIBaseOptionByURL,
   getShareBaseURL,
+  hydrateDevAPIBaseURLFromQuery,
   isBuildAPIBasePinned,
   isDevAPIBaseSelectionEnabled,
   isDevSettingsTabVisible,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
   resolveShareURL,
+  STAGING_API_BASE_OPTIONS,
+  STAGING_LANE_COUNT,
 } from "./apiBase"
 
 describe("apiBase", () => {
+  it("enumerates the surviving QA lane followed by production", () => {
+    expect(STAGING_LANE_COUNT).toBe(1)
+    expect(STAGING_API_BASE_OPTIONS).toHaveLength(1)
+    expect(DEV_API_BASE_OPTIONS).toHaveLength(2)
+    expect(DEV_API_BASE_OPTIONS.at(-1)?.id).toBe("production")
+    expect(DEV_API_BASE_OPTIONS[0]).toEqual({
+      id: "staging-1",
+      label: "Staging 1",
+      host: "staging-api.heyditto.ai",
+      url: "https://staging-api.heyditto.ai",
+      shareHost: "staging-share.heyditto.ai",
+      shareUrl: "https://staging-share.heyditto.ai",
+      queryValue: "staging-api",
+    })
+    // Lanes 2..16 are decommissioned: a stale link or an old localStorage
+    // value naming one must not resolve to a host that no longer exists.
+    expect(normalizeDevAPIBaseURL("staging-api-2")).toBeNull()
+    expect(normalizeDevAPIBaseURL("staging-16")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://staging-api-4.heyditto.ai")
+    ).toBeNull()
+    expect(new Set(DEV_API_BASE_OPTIONS.map((option) => option.id)).size).toBe(
+      DEV_API_BASE_OPTIONS.length
+    )
+  })
+
+  it("pins ephemeral previews and derives their share service", () => {
+    const url = "https://pr-2528-api.heyditto.ai"
+    expect(getBuildAPIBaseURL("staging", url)).toBe(url)
+    expect(isBuildAPIBasePinned("staging", url)).toBe(true)
+    expect(getBuildAPIBaseURL("production", url)).toBeNull()
+    expect(getShareBaseURL(url)).toBe("https://pr-2528-share.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("http://pr-2528-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://pr-2528-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://user@pr-2528-api.heyditto.ai")
+    ).toBeNull()
+  })
   it("enables the selector unless the build backend is pinned", () => {
     expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("development")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("simulator")).toBe(true)
-    expect(isDevAPIBaseSelectionEnabled("staging", "staging-2")).toBe(false)
+    expect(isDevAPIBaseSelectionEnabled("staging", "staging-1")).toBe(false)
     expect(isDevAPIBaseSelectionEnabled("production", "prod")).toBe(false)
-    expect(isDevAPIBaseSelectionEnabled("production", "staging-2")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("production", "staging-1")).toBe(true)
   })
 
   it("shows the Dev settings tab in every non-production context, including pinned staging previews", () => {
@@ -47,21 +93,18 @@ describe("apiBase", () => {
     expect(normalizeDevAPIBaseURL("staging-api")).toBe(
       "https://staging-api.heyditto.ai"
     )
-    expect(normalizeDevAPIBaseURL("staging-api-2")).toBe(
-      "https://staging-api-2.heyditto.ai"
+    expect(normalizeDevAPIBaseURL("staging-1")).toBe(
+      "https://staging-api.heyditto.ai"
     )
-    expect(normalizeDevAPIBaseURL("staging-api-3.heyditto.ai")).toBe(
-      "https://staging-api-3.heyditto.ai"
+    expect(normalizeDevAPIBaseURL("staging-api.heyditto.ai")).toBe(
+      "https://staging-api.heyditto.ai"
     )
-    expect(
-      normalizeDevAPIBaseURL("https://staging-api-4.heyditto.ai/path")
-    ).toBe("https://staging-api-4.heyditto.ai")
-    expect(normalizeDevAPIBaseURL("staging-api-8")).toBe(
-      "https://staging-api-8.heyditto.ai"
+    expect(normalizeDevAPIBaseURL("https://staging-api.heyditto.ai/path")).toBe(
+      "https://staging-api.heyditto.ai"
     )
-    expect(
-      normalizeDevAPIBaseURL("https://staging-api-5.heyditto.ai/path")
-    ).toBe("https://staging-api-5.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("staging-api-2")).toBeNull()
+    expect(normalizeDevAPIBaseURL("staging-api-16")).toBeNull()
+    expect(normalizeDevAPIBaseURL("staging-api-17")).toBeNull()
     expect(normalizeDevAPIBaseURL("prod")).toBe("https://api.heyditto.ai")
     expect(normalizeDevAPIBaseURL("production")).toBe("https://api.heyditto.ai")
     expect(normalizeDevAPIBaseURL("https://api.heyditto.ai/path")).toBe(
@@ -75,18 +118,17 @@ describe("apiBase", () => {
   })
 
   it("reads supported query parameter names", () => {
-    expect(readDevAPIBaseURLFromSearch("?apiBase=staging-api-2")).toBe(
-      "https://staging-api-2.heyditto.ai"
+    expect(readDevAPIBaseURLFromSearch("?apiBase=staging-api")).toBe(
+      "https://staging-api.heyditto.ai"
     )
-    expect(readDevAPIBaseURLFromSearch("?dittoApiBase=staging-api-3")).toBe(
-      "https://staging-api-3.heyditto.ai"
+    expect(
+      readDevAPIBaseURLFromSearch("?dittoApiBase=pr-2528-api.heyditto.ai")
+    ).toBe("https://pr-2528-api.heyditto.ai")
+    expect(readDevAPIBaseURLFromSearch("?stagingApi=staging-1")).toBe(
+      "https://staging-api.heyditto.ai"
     )
-    expect(readDevAPIBaseURLFromSearch("?stagingApi=staging-api-4")).toBe(
-      "https://staging-api-4.heyditto.ai"
-    )
-    expect(readDevAPIBaseURLFromSearch("?apiBase=staging-api-8")).toBe(
-      "https://staging-api-8.heyditto.ai"
-    )
+    // A link saved while lane 8 existed no longer selects a backend.
+    expect(readDevAPIBaseURLFromSearch("?apiBase=staging-api-8")).toBeNull()
     expect(readDevAPIBaseURLFromSearch("?apiBase=prod")).toBe(
       "https://api.heyditto.ai"
     )
@@ -102,20 +144,20 @@ describe("apiBase", () => {
   // resolving, staging account-linking silently breaks. Keep in sync with that
   // backend URL builder.
   it("pins the backend from a chat-platform account-link URL (full-origin apiBase)", () => {
-    // Exactly what the backend emits for staging-6: apiBase is the full origin,
-    // URL-encoded, alongside the opaque token.
+    // Exactly what the backend emits from a pr-N preview: apiBase is the full
+    // origin, URL-encoded, alongside the opaque token.
     const search =
       "?token=deadbeefcafe&apiBase=" +
-      encodeURIComponent("https://staging-api-6.heyditto.ai")
+      encodeURIComponent("https://pr-2528-api.heyditto.ai")
     expect(readDevAPIBaseURLFromSearch(search)).toBe(
-      "https://staging-api-6.heyditto.ai"
+      "https://pr-2528-api.heyditto.ai"
     )
     // A full-origin value with a trailing path/segment still normalizes.
     expect(
       readDevAPIBaseURLFromSearch(
-        "?apiBase=" + encodeURIComponent("https://staging-api-2.heyditto.ai/")
+        "?apiBase=" + encodeURIComponent("https://staging-api.heyditto.ai/")
       )
-    ).toBe("https://staging-api-2.heyditto.ai")
+    ).toBe("https://staging-api.heyditto.ai")
     // Production backend origin normalizes to the canonical prod URL.
     expect(
       readDevAPIBaseURLFromSearch(
@@ -137,13 +179,22 @@ describe("apiBase", () => {
   })
 
   it("uses the build backend alias as the compile-time API default", () => {
-    expect(isBuildAPIBasePinned("staging", "staging-2")).toBe(true)
-    expect(getBuildAPIBaseURL("staging", "staging-2")).toBe(
-      "https://staging-api-2.heyditto.ai"
+    expect(isBuildAPIBasePinned("staging", "staging-1")).toBe(true)
+    expect(getBuildAPIBaseURL("staging", "staging-1")).toBe(
+      "https://staging-api.heyditto.ai"
     )
+    // `staging` and `qa` are the same lane: the alias names the host the
+    // backend's own staging deploys target, not the retired lane 4.
     expect(getBuildAPIBaseURL("staging", "staging")).toBe(
-      "https://staging-api-4.heyditto.ai"
+      "https://staging-api.heyditto.ai"
     )
+    // The no-marker preview default; must match QA_LANE in
+    // scripts/preview-backend.ts, which is what the workflow builds against.
+    expect(getBuildAPIBaseURL("staging", "qa")).toBe(
+      "https://staging-api.heyditto.ai"
+    )
+    // A decommissioned lane is not a backend to compile against.
+    expect(getBuildAPIBaseURL("staging", "staging-4")).toBeNull()
     expect(getBuildAPIBaseURL("staging", "prod")).toBe(
       "https://api.heyditto.ai"
     )
@@ -151,7 +202,7 @@ describe("apiBase", () => {
   })
 
   it("does not allow a production build backend alias to point away from production", () => {
-    expect(getBuildAPIBaseURL("production", "staging-2")).toBeNull()
+    expect(getBuildAPIBaseURL("production", "staging-1")).toBeNull()
     expect(getBuildAPIBaseURL("production", "prod")).toBe(
       "https://api.heyditto.ai"
     )
@@ -159,23 +210,17 @@ describe("apiBase", () => {
 
   it("lets the build backend alias take precedence over legacy env overrides", () => {
     expect(
-      getDefaultAPIBaseURL(
-        "staging",
-        false,
-        "staging-api-3",
-        "true",
-        "staging-2"
-      )
-    ).toBe("https://staging-api-2.heyditto.ai")
+      getDefaultAPIBaseURL("staging", false, "pr-2528-api", "true", "staging-1")
+    ).toBe("https://staging-api.heyditto.ai")
   })
 
   it("requires an explicit build flag before env can override the default API backend", () => {
-    expect(getDefaultAPIBaseURL("capacitor", false, "staging-api-2")).toBe(
+    expect(getDefaultAPIBaseURL("capacitor", false, "staging-api")).toBe(
       "https://api.heyditto.ai"
     )
     expect(
-      getDefaultAPIBaseURL("capacitor", false, "staging-api-2", "true")
-    ).toBe("https://staging-api-2.heyditto.ai")
+      getDefaultAPIBaseURL("capacitor", false, "staging-api", "true")
+    ).toBe("https://staging-api.heyditto.ai")
     expect(
       getDefaultAPIBaseURL("capacitor", false, "https://example.com", "true")
     ).toBe("https://api.heyditto.ai")
@@ -183,7 +228,7 @@ describe("apiBase", () => {
 
   it("does not allow build env to redirect production away from production", () => {
     expect(
-      getDefaultAPIBaseURL("production", false, "staging-api-2", "true")
+      getDefaultAPIBaseURL("production", false, "staging-api", "true")
     ).toBe("https://api.heyditto.ai")
   })
 
@@ -191,21 +236,28 @@ describe("apiBase", () => {
     expect(getShareBaseURL("https://staging-api.heyditto.ai")).toBe(
       "https://staging-share.heyditto.ai"
     )
+    expect(getShareBaseURL("https://pr-2528-api.heyditto.ai")).toBe(
+      "https://pr-2528-share.heyditto.ai"
+    )
+    // A decommissioned lane is not a known host, so its share service is not
+    // derived either; callers fall back to production share.
     expect(getShareBaseURL("https://staging-api-2.heyditto.ai")).toBe(
-      "https://staging-share-2.heyditto.ai"
+      "https://share.heyditto.ai"
     )
-    expect(getShareBaseURL("https://staging-api-3.heyditto.ai")).toBe(
-      "https://staging-share-3.heyditto.ai"
-    )
-    expect(getShareBaseURL("https://staging-api-4.heyditto.ai")).toBe(
-      "https://staging-share-4.heyditto.ai"
-    )
-    expect(getShareBaseURL("https://staging-api-5.heyditto.ai")).toBe(
-      "https://staging-share-5.heyditto.ai"
-    )
-    expect(getShareBaseURL("https://staging-api-8.heyditto.ai")).toBe(
-      "https://staging-share-8.heyditto.ai"
-    )
+    // Unknown API base falls back to the share host embedded in the public URL
+    // when it is a known lane's share host.
+    expect(
+      getShareBaseURL(
+        "http://localhost:3400",
+        "https://staging-share.heyditto.ai/s/abc"
+      )
+    ).toBe("https://staging-share.heyditto.ai")
+    expect(
+      getShareBaseURL(
+        "http://localhost:3400",
+        "https://staging-share-16.heyditto.ai/s/abc"
+      )
+    ).toBe("https://share.heyditto.ai")
     expect(getShareBaseURL("https://api.heyditto.ai")).toBe(
       "https://share.heyditto.ai"
     )
@@ -216,16 +268,16 @@ describe("apiBase", () => {
       resolveShareURL(
         "https://staging.heyditto.ai/s/share-123",
         "",
-        "https://staging-api-3.heyditto.ai"
+        "https://staging-api.heyditto.ai"
       )
-    ).toBe("https://staging-share-3.heyditto.ai/s/share-123")
+    ).toBe("https://staging-share.heyditto.ai/s/share-123")
     expect(
       resolveShareURL(
         "https://staging.heyditto.ai/s/ignored",
         "share-456",
-        "https://staging-api-8.heyditto.ai"
+        "https://pr-2528-api.heyditto.ai"
       )
-    ).toBe("https://staging-share-8.heyditto.ai/s/share-456")
+    ).toBe("https://pr-2528-share.heyditto.ai/s/share-456")
     expect(
       resolveShareURL(
         "https://staging.heyditto.ai/s/share-789",
@@ -233,5 +285,103 @@ describe("apiBase", () => {
         "http://localhost:3400"
       )
     ).toBe("https://staging-share.heyditto.ai/s/share-789")
+  })
+})
+
+describe("backend-only preview hosts (be-N)", () => {
+  const url = "https://be-2443-api.heyditto.ai"
+
+  it("accepts be-N-api wherever pr-N-api is accepted", () => {
+    expect(normalizeDevAPIBaseURL(url)).toBe(url)
+    expect(normalizeDevAPIBaseURL("be-2443-api.heyditto.ai")).toBe(url)
+    expect(normalizeDevAPIBaseURL(url + "/")).toBe(url)
+    expect(normalizeDevAPIBaseURL("http://be-2443-api.heyditto.ai")).toBeNull()
+    expect(normalizeDevAPIBaseURL("https://be-0-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://be-2443-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://be-2443-share.heyditto.ai")
+    ).toBeNull()
+  })
+
+  it("derives the be-N option and share host", () => {
+    expect(getDevAPIBaseOptionByURL(url)).toMatchObject({
+      id: "be-2443",
+      label: "Backend PR 2443",
+      host: "be-2443-api.heyditto.ai",
+      shareHost: "be-2443-share.heyditto.ai",
+      shareUrl: "https://be-2443-share.heyditto.ai",
+      queryValue: url,
+    })
+    expect(
+      getDevAPIBaseOptionByURL("https://pr-2443-api.heyditto.ai")?.id
+    ).toBe("pr-2443")
+    expect(getShareBaseURL(url)).toBe("https://be-2443-share.heyditto.ai")
+    expect(getShareBaseURL(url, "https://be-2443-share.heyditto.ai/x")).toBe(
+      "https://be-2443-share.heyditto.ai"
+    )
+  })
+
+  it("reads the staging-app login link as written in the PR comment", () => {
+    // Unencoded, as rendered by scripts/preview-backend.ts stagingAppLoginURL.
+    expect(readDevAPIBaseURLFromSearch("?apiBase=" + url)).toBe(url)
+    expect(
+      readDevAPIBaseURLFromSearch("?apiBase=" + encodeURIComponent(url))
+    ).toBe(url)
+    expect(
+      readDevAPIBaseURLFromSearch("?x=1&dittoApiBase=be-2443-api.heyditto.ai")
+    ).toBe(url)
+  })
+
+  it("is honoured by unpinned production and staging builds (staging-app)", () => {
+    // staging-app.heyditto.ai serves an unpinned build, so the override wins
+    // there; a build pinned with VITE_DITTO_BACKEND_ALIAS would ignore it.
+    expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("staging", "staging-1")).toBe(false)
+    // A be-N host can only be reached through the override, never compiled in
+    // as a production build alias.
+    expect(getBuildAPIBaseURL("production", url)).toBeNull()
+  })
+
+  it("persists ?apiBase= from the first load into localStorage", () => {
+    window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+    window.history.replaceState({}, "", "/login?apiBase=" + url)
+    try {
+      hydrateDevAPIBaseURLFromQuery()
+      expect(window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
+        url
+      )
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      window.history.replaceState({}, "", "/")
+    }
+  })
+})
+
+describe("backroom-only preview hosts (br-N)", () => {
+  const url = "https://br-146-api.heyditto.ai"
+
+  it("accepts br-N-api wherever pr-N-api and be-N-api are accepted", () => {
+    expect(normalizeDevAPIBaseURL(url)).toBe(url)
+    expect(normalizeDevAPIBaseURL("br-146-api.heyditto.ai")).toBe(url)
+    expect(normalizeDevAPIBaseURL("https://br-0-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://br-146-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(normalizeDevAPIBaseURL("https://bx-146-api.heyditto.ai")).toBeNull()
+  })
+
+  it("derives the br-N option and share host", () => {
+    expect(getDevAPIBaseOptionByURL(url)).toMatchObject({
+      id: "br-146",
+      label: "Backroom PR 146",
+      host: "br-146-api.heyditto.ai",
+      shareHost: "br-146-share.heyditto.ai",
+      shareUrl: "https://br-146-share.heyditto.ai",
+      queryValue: url,
+    })
+    expect(getShareBaseURL(url)).toBe("https://br-146-share.heyditto.ai")
   })
 })

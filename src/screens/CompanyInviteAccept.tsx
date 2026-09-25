@@ -13,58 +13,23 @@ import {
   createResource,
   createSignal,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
 } from "solid-js"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import {
+  AccountAvatar,
+  accountDetail,
+  type AccountIdentity,
+  accountLabel,
+} from "@/components/AccountIdentity"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
-import type { DittoAccountSession } from "@/lib/firebase"
 import { getErrorMessage } from "@/types/errors"
-
-type AccountIdentity = Pick<
-  DittoAccountSession,
-  "uid" | "email" | "displayName" | "photoURL"
->
-
-const accountLabel = (account: AccountIdentity): string =>
-  account.displayName?.trim() || account.email || msg("Ditto account")
-
-const accountInitial = (account: AccountIdentity): string =>
-  accountLabel(account).charAt(0).toUpperCase() || "D"
-
-const accountDetail = (account: AccountIdentity): string => {
-  const detail = account.email || account.uid
-  return detail === accountLabel(account) ? "" : detail
-}
-
-function AccountAvatar(props: {
-  account: AccountIdentity
-  class?: string
-}): JSX.Element {
-  return (
-    <Avatar class={props.class}>
-      <Show
-        when={props.account.photoURL}
-        fallback={
-          <AvatarFallback class="text-xs font-semibold text-muted-foreground">
-            {accountInitial(props.account)}
-          </AvatarFallback>
-        }
-      >
-        {(photoURL) => (
-          <AvatarImage src={photoURL()} alt="" class="object-cover" />
-        )}
-      </Show>
-    </Avatar>
-  )
-}
 
 // CompanyInviteAccept is the standalone landing page for a shareable company
 // invite link (/companies/join/:token). Wrapped in AuthenticatedRoute, so a

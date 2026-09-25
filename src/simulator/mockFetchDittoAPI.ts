@@ -3,6 +3,8 @@
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
+import type { InstructionView } from "@/api/instructionExtensions"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -43,6 +45,8 @@ export interface FetchDittoAPIOptions {
   body?: unknown
   headers?: Record<string, string>
 }
+
+const instructionViews = new Map<string, InstructionView>()
 
 type SimulatorArtifact = {
   id: string
@@ -232,6 +236,27 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  makeArtifact(
+    "78de8810-a4a9-4022-b6fc-2a27f88635bc",
+    "uploads/attachment-preview.png",
+    "Attachment preview image",
+    "",
+    {
+      artifactType: "attachment",
+      fileType: "png",
+      contentType: "image/png",
+      editable: false,
+      originalFilename: "attachment-preview.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+    }
+  ),
+  makeArtifact(
+    "1126babb-9f20-4128-95d3-3fa464c94b28",
+    "notes/attachment-preview.md",
+    "Attachment preview note",
+    "# Attachment preview\n\nThis note verifies that file mentions open the original artifact."
+  ),
   // A DittoCode app project (mirrors real runner output: .md-wrapped files
   // sharing metadata.projectDir), so the Files → Projects grid and the
   // open-project flow are exercisable in the simulator.
@@ -271,6 +296,96 @@ let simulatorArtifacts = [
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
+
+// A demo inference endpoint so Settings → Inference endpoints renders its
+// cards in the simulator. `both` billing showcases lowest-cost routing across
+// the caller's keys and Ditto's providers.
+const simInferenceEndpoint = {
+  id: "sim-endpoint-coding",
+  slug: "coding",
+  name: "Coding harness",
+  model: "anthropic/claude-sonnet-5",
+  kgId: "",
+  ownerUid: SIMULATOR_USER_ID,
+  systemPrompt: "",
+  streamGranularity: "tool",
+  spendPeriod: "monthly",
+  spendLimitTokens: null,
+  spentTokens: 0,
+  tools: [],
+  aliases: {},
+  modelRoutes: {},
+  modelMode: "default",
+  billingMode: "both",
+  routingMode: "cheap",
+  // Keep this company-owned so the expanded Developer settings scenario
+  // exercises the permission query that formerly collapsed the editor.
+  companyId: "sim-company",
+  createdByUid: SIMULATOR_USER_ID,
+  accessPolicy: null,
+  kindRoutes: {},
+  contextCompaction: "balanced",
+  providerOptions: {},
+  memoryDepth: 8,
+  maxToolRounds: 8,
+  recallEnabled: true,
+  recordEnabled: true,
+  recordTrace: true,
+  recordAttachments: true,
+  traceRetentionDays: 30,
+  toolCompression: true,
+  precompactAtTokens: 0,
+  resultCompression: "grouped",
+  status: "active",
+  activation: null,
+  createdAt: "2026-08-01T00:00:00.000Z",
+  updatedAt: "2026-09-06T00:00:00.000Z",
+}
+
+// A realistic non-zero savings summary so the SavingsCard shows the difference
+// the gateway makes. The card splits the wholesale provider_discount out of the
+// optimization headline (reroute, tool/context compression, memory ledger) and
+// shows it on its own line, so the headline % reflects only Ditto's work.
+const simInferenceSavings = {
+  windowDays: 30,
+  requests: 128,
+  tokensSaved: 1_842_000,
+  usdSaved: 6.94,
+  usdBilled: 11.42,
+  savedShare: 0.378,
+  byStrategy: [
+    {
+      strategy: "kind_route",
+      requests: 34,
+      tokensSaved: 612_000,
+      usdSaved: 2.71,
+    },
+    {
+      strategy: "provider_discount",
+      requests: 128,
+      tokensSaved: 0,
+      usdSaved: 1.86,
+    },
+    {
+      strategy: "tool_compression",
+      requests: 96,
+      tokensSaved: 720_000,
+      usdSaved: 1.12,
+    },
+    {
+      strategy: "context_compaction",
+      requests: 22,
+      tokensSaved: 340_000,
+      usdSaved: 0.68,
+    },
+    {
+      strategy: "memory_ledger",
+      requests: 71,
+      tokensSaved: 170_000,
+      usdSaved: 0.57,
+    },
+  ],
+}
 let simulatorUserAcknowledgements: Array<{
   acknowledgementKey: string
   metadata?: Record<string, unknown>
@@ -443,7 +558,7 @@ const simulatorUser = {
   },
   preferences: {
     preferredModels: {
-      mainModel: "openai/gpt-5.6-luna",
+      mainModel: "openai/gpt-6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -454,13 +569,10 @@ const simulatorUser = {
       googleSearch: true,
       readLinks: true,
     },
-    memory: {
-      shortTermMemoryCount: 20,
-      longTermMemoryChain: [],
-    },
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
+      realtimeModel: "smart",
     },
     reasoningEffort: "medium",
   },
@@ -602,6 +714,14 @@ const simulatorKeyStorageProviders = [
     docsUrl: "https://platform.openai.com/api-keys",
   },
   {
+    id: "openai-compatible",
+    displayName: "OpenAI-compatible",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://heyditto.ai/docs",
+    acceptsBaseUrl: true,
+  },
+  {
     id: "claude",
     displayName: "Claude",
     category: "llm",
@@ -736,6 +856,22 @@ const simulatorHippiusStorageStatus = {
 
 const simulatorOpenRouterModels = [
   {
+    id: "openai/gpt-6-luna",
+    canonicalSlug: "openai/gpt-6-luna",
+    name: "GPT-6 Luna",
+    created: 1810000001,
+    description: "Fast, cost-efficient GPT-6 simulator model.",
+    contextLength: 1050000,
+    maxCompletionTokens: 128000,
+    inputModalities: ["text", "image", "file"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning", "reasoning_effort"],
+    pricing: { prompt: "0.0000001", completion: "0.0000005", request: "0" },
+    free: false,
+    recommended: true,
+    zeroDataRetentionSupported: true,
+  },
+  {
     id: "openai/gpt-5.6-luna",
     canonicalSlug: "openai/gpt-5.6-luna",
     name: "GPT-5.6 Luna",
@@ -748,7 +884,7 @@ const simulatorOpenRouterModels = [
     supportedParameters: ["tools", "temperature"],
     pricing: { prompt: "0.000001", completion: "0.000006", request: "0" },
     free: false,
-    recommended: true,
+    recommended: false,
     zeroDataRetentionSupported: true,
   },
   {
@@ -815,6 +951,25 @@ const simulatorOpenRouterModels = [
     recommended: false,
     zeroDataRetentionSupported: false,
   },
+  // Keep Settings -> Models vertically scrollable in the simulator. The
+  // stability harness needs a real catalog-sized list to detect reset-induced
+  // loss of the nested list position.
+  ...Array.from({ length: 32 }, (_, index) => ({
+    id: `simulator/catalog-${index + 1}`,
+    canonicalSlug: `simulator/catalog-${index + 1}`,
+    name: `Simulator Catalog ${index + 1}`,
+    created: 1760000000 - index,
+    description: "Catalog-sized simulator entry for scroll stability coverage.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "0.000001", completion: "0.000003", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  })),
 ]
 
 const simulatorGMModels = [
@@ -854,6 +1009,22 @@ const simulatorGMModels = [
 
 const simulatorNativeProviderModels = {
   openai: [
+    {
+      id: "openai/gpt-6-luna",
+      canonicalSlug: "gpt-6-luna",
+      name: "GPT-6 Luna",
+      created: 1810000001,
+      description: "OpenAI simulator model available through BYOK.",
+      contextLength: 1050000,
+      maxCompletionTokens: 128000,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
     {
       id: "openai/gpt-5.6-luna",
       canonicalSlug: "gpt-5.6-luna",
@@ -964,18 +1135,18 @@ const simulatorNativeProviderModels = {
 
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
-  openrouterName: "openai/gpt-5.6-luna",
-  displayName: "GPT-5.6 Luna",
-  description: "Cost-effective frontier simulator model for local UI checks.",
+  openrouterName: "openai/gpt-6-luna",
+  displayName: "GPT-6 Luna",
+  description: "Efficient frontier simulator model for local UI checks.",
   version: "simulator",
   provider: "openai",
-  modelFamily: "gpt-5.6",
-  modelFamilyDisplayName: "GPT-5.6",
+  modelFamily: "gpt-6",
+  modelFamilyDisplayName: "GPT-6",
   modelFlavor: "Luna",
-  speedLevel: 8,
-  intelligenceLevel: 7,
-  creativityLevel: 6,
-  staminaLevel: 7,
+  speedLevel: 10,
+  intelligenceLevel: 9,
+  creativityLevel: 8,
+  staminaLevel: 10,
   characterClass: "Balanced",
   personality: "Responsive",
   specialAbility: "Local simulator responses",
@@ -987,9 +1158,9 @@ const simulatorMainModel = {
   isDateTagged: false,
   attachableImageCount: 4,
   attachableAudioFiles: 0,
-  costPerMillionInputTokens: 0,
-  costPerMillionOutputTokens: 0,
-  maxReasoningLevel: 3,
+  costPerMillionInputTokens: 0.1,
+  costPerMillionOutputTokens: 0.5,
+  maxReasoningLevel: 5,
   zeroDataRetentionSupported: true,
 }
 
@@ -1371,6 +1542,90 @@ type SimulatorCrossAppGrant = {
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 
+const simulatorOnboardingTemplate = {
+  id: "google-docs-notion",
+  version: 1,
+  name: "Google Docs to Notion",
+  description:
+    "Turn selected Google Docs into organized Notion pages with a reviewable assistant.",
+  agentName: "Docs to Notion assistant",
+  instructions:
+    "Help the user read the Google Doc they choose and draft a clear Notion page. Confirm the destination before writing.",
+  requirements: [
+    {
+      id: "google-docs",
+      label: "Google Docs",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "googledocs",
+      required: true,
+    },
+    {
+      id: "notion",
+      label: "Notion",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "notion",
+      required: true,
+    },
+  ],
+  firstPrompt: "Choose the Google Doc to work from and the Notion destination.",
+}
+let simulatorOnboardingJourney: Record<string, unknown> | undefined
+
+const simulatorJourney = (revision = 1) => ({
+  id: "sim-onboarding-journey",
+  templateId: simulatorOnboardingTemplate.id,
+  templateVersion: 1,
+  revision,
+  stage: "setting_up",
+  dismissed: false,
+  agentId: "sim-template-agent",
+  acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
+  requirements: simulatorOnboardingTemplate.requirements.map((requirement) => ({
+    ...requirement,
+    status: "unresolved",
+    accounts:
+      requirement.id === "google-docs"
+        ? [
+            {
+              id: "sim-google-docs",
+              label: "Work",
+              alias: "work",
+              identity: { name: "Taylor Morgan", email: "taylor@example.com" },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_personal",
+              alias: "personal",
+              identity: {
+                name: "Taylor Morgan",
+                email: "personal@example.com",
+              },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_expired",
+              alias: "Previous workspace",
+              status: "EXPIRED",
+            },
+          ]
+        : [
+            {
+              id: "sim-notion",
+              alias: "Studio workspace",
+              identity: {
+                name: "Studio workspace",
+                email: "studio@example.com",
+              },
+              status: "ACTIVE",
+            },
+          ],
+  })),
+  createdAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1390,6 +1645,98 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
+    return { handled: true, status: 200, body: simulatorOnboardingTemplate }
+  }
+  if (method === "GET" && path === "/api/v5/onboarding/journeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        journeys: simulatorOnboardingJourney
+          ? [simulatorOnboardingJourney]
+          : [],
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/onboarding/journeys") {
+    simulatorOnboardingJourney ??= simulatorJourney()
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey"
+  ) {
+    return simulatorOnboardingJourney
+      ? { handled: true, status: 200, body: simulatorOnboardingJourney }
+      : {
+          handled: true,
+          status: 404,
+          body: { message: "Journey not found", status: 404 },
+        }
+  }
+  if (
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey" &&
+    method === "PATCH"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    simulatorOnboardingJourney = {
+      ...current,
+      dismissed: Boolean((options.body as { dismissed?: boolean })?.dismissed),
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  const resolveOnboarding = path.match(
+    /^\/api\/v5\/onboarding\/journeys\/sim-onboarding-journey\/requirements\/([^/]+)\/resolve$/
+  )
+  if (method === "POST" && resolveOnboarding) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const slot = decodeURIComponent(resolveOnboarding[1])
+    const connectionId = String(
+      (options.body as { connectionId?: string })?.connectionId ?? ""
+    )
+    simulatorOnboardingJourney = {
+      ...current,
+      revision: Number(current.revision) + 1,
+      requirements: (
+        current.requirements as Array<Record<string, unknown>>
+      ).map((requirement) =>
+        requirement.id === slot
+          ? { ...requirement, status: "connected", connectionId }
+          : requirement
+      ),
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "POST" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey/activate"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const ready = (
+      current.requirements as Array<Record<string, unknown>>
+    ).every((requirement) => requirement.status === "connected")
+    if (!ready)
+      return {
+        handled: true,
+        status: 409,
+        body: { message: "Required accounts are not connected", status: 409 },
+      }
+    simulatorOnboardingJourney = {
+      ...current,
+      stage: "ready",
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+
+  const sidebar = handleMockChatSidebar(path, {
+    method,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  })
+  if (sidebar) return sidebar
+
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and
   // REST fallbacks still need routes so nothing falls through to the network.
@@ -1408,6 +1755,40 @@ const handleSimulatorRequest = (
     /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
   ) {
     return { handled: true, status: 200, body: { items: [] } }
+  }
+  // Thread compaction history (useThreadCompactions). Empty by default so the
+  // scroll and stability harnesses see the same feed as before; inject a frame
+  // with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
+  // to exercise the live indicator, marker and dialog.
+  {
+    const historyMatch = path.match(
+      /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
+    )
+    if (method === "GET" && historyMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: { threadID: decodeURIComponent(historyMatch[1]), items: [] },
+      }
+    }
+    const compactionMatch = path.match(
+      /\/api\/v5\/threads\/([^/?]+)\/compaction(?:\?|$)/
+    )
+    if (method === "GET" && compactionMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          threadID: decodeURIComponent(compactionMatch[1]),
+          status: "idle",
+          rawBufferCount: 0,
+          triggerThreshold: 12,
+          keepCount: 5,
+          lastCompactedAt: null,
+          compactedState: null,
+        },
+      }
+    }
   }
   if (
     method === "GET" &&
@@ -1858,7 +2239,7 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         models: pageModels,
-        recommendedModelIds: ["openai/gpt-5.6-luna"],
+        recommendedModelIds: ["openai/gpt-6-luna"],
         filterOptions: {
           providers,
           inputModalities,
@@ -2127,6 +2508,7 @@ const handleSimulatorRequest = (
             graphPath: "",
             mode: "personal",
             role: "owner",
+            owned: true,
             canRead: true,
             canWrite: true,
           },
@@ -2140,6 +2522,7 @@ const handleSimulatorRequest = (
             graphPath: "",
             mode: "company",
             role: "owner",
+            owned: true,
             name: "Omni Aura graph",
             canRead: true,
             canWrite: true,
@@ -2157,6 +2540,7 @@ const handleSimulatorRequest = (
             graphPath: "ditto",
             mode: "company",
             role: "owner",
+            owned: true,
             name: "ditto",
             canRead: true,
             canWrite: true,
@@ -2174,12 +2558,26 @@ const handleSimulatorRequest = (
             graphPath: "ditto/subnet",
             mode: "company",
             role: "owner",
+            owned: true,
             name: "subnet",
             canRead: true,
             canWrite: true,
             companyID: "sim-company",
             companySlug: "omniaura",
             companyName: "Omni Aura",
+          },
+          {
+            alias: "weather-app",
+            kgID: "app_weather_simulator",
+            isMain: false,
+            appID: "weather-app",
+            graphSlug: "",
+            mode: "personal",
+            role: "viewer",
+            owned: false,
+            name: "Weather app",
+            canRead: true,
+            canWrite: false,
           },
         ],
       },
@@ -2217,16 +2615,79 @@ const handleSimulatorRequest = (
     }
   }
   if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
-    return { handled: true, status: 200, body: [] }
+    return {
+      handled: true,
+      status: 200,
+      body: path.includes("subscribers")
+        ? [
+            {
+              id: 71,
+              subscriberUserId: "sim-subscriber",
+              subscriberUsername: "atlas",
+              subscriberFirstName: "Atlas",
+              subscriberLastName: "Tester",
+              createdAt: simulatorTimestamp,
+              updatedAt: simulatorTimestamp,
+            },
+          ]
+        : [
+            {
+              id: 61,
+              ownerUserId: SIMULATOR_USER_ID,
+              friendUserId: "sim-friend",
+              friendUsername: "peyton",
+              friendFirstName: "Peyton",
+              friendLastName: "Tester",
+              status: "active",
+              createdAt: simulatorTimestamp,
+              updatedAt: simulatorTimestamp,
+            },
+          ],
+    }
   }
   if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
-    return { handled: true, status: 200, body: [] }
+    return {
+      handled: true,
+      status: 200,
+      body: [
+        {
+          id: 91,
+          graphUserId: "sim-sharer",
+          kgId: "shared_graph",
+          graphUsername: "ariadne",
+          graphFirstName: "Ariadne",
+          graphLastName: "Tester",
+          graphTitle: "Shared research",
+          graphDescription: "Simulator invitation",
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ],
+    }
   }
   if (
     method === "GET" &&
     /^\/api\/v4\/users\/[^/]+\/kg\/subscriptions/.test(path)
   ) {
-    return { handled: true, status: 200, body: [] }
+    return {
+      handled: true,
+      status: 200,
+      body: [
+        {
+          id: 81,
+          subscriberUserId: SIMULATOR_USER_ID,
+          graphUserId: "sim-graph-owner",
+          graphUsername: "minos",
+          graphFirstName: "Minos",
+          graphLastName: "Tester",
+          graphTitle: "Research workspace",
+          graphDescription: "Simulator subscription",
+          graphEnabled: true,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ],
+    }
   }
   if (path === "/api/v5/graphs/omniaura/shares") {
     if (method === "GET") {
@@ -2262,6 +2723,13 @@ const handleSimulatorRequest = (
       return { handled: true, status: 200, body: next }
     }
   }
+  if (method === "GET" && /^\/api\/v5\/graphs\/[^/]+\/shares$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { shares: simulatorGraphShares },
+    }
+  }
   const graphShareDelete = path.match(
     /^\/api\/v5\/graphs\/omniaura\/shares\/([^/?]+)$/
   )
@@ -2272,13 +2740,162 @@ const handleSimulatorRequest = (
     return { handled: true, status: 204 }
   }
 
+  // Workflows — enough scheduled rows to exercise the nested Settings scroller
+  // and real TanStack reset behavior without a backend.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/automations(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        automations: Array.from({ length: 18 }, (_, index) => ({
+          id: `sim-workflow-${index + 1}`,
+          userId: SIMULATOR_USER_ID,
+          kgId: "",
+          name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
+          description: `Stable scheduled workflow row ${index + 1}`,
+          enabled: true,
+          status: "active",
+          triggerType: "cron",
+          cronExpr: `${index % 60} 9 * * *`,
+          timezone: "America/New_York",
+          executionMode: "agentic",
+          goal: `Summarize simulator project ${index + 1}`,
+          script: "",
+          model: "",
+          recipeId: "",
+          allowedTools: [],
+          autoApproveTools: [],
+          maxCostMillicents: 0,
+          timeoutSeconds: 180,
+          maxToolCalls: 64,
+          maxTurns: 8,
+          budgetMillicents: 0,
+          spentMillicents: 0,
+          maxRuns: 0,
+          runCount: index,
+          consecutiveFailures: 0,
+          disableOnFailureCount: 0,
+          concurrencyPolicy: "skip",
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        })),
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/recipes(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { recipes: [] } }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/recipe-actions(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { actions: [] } }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/automation-tools$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: Array.from({ length: 80 }, (_, index) => ({
+          name: `simulator_tool_${String(index + 1).padStart(2, "0")}`,
+          label: `Simulator tool ${index + 1}`,
+          group: index < 40 ? "built-in" : "settings",
+          description: `Deterministic simulator tool ${index + 1} for Code Mode reference stability.`,
+          parameters: {
+            type: "object",
+            properties: {
+              query: {
+                type: "string",
+                description: "The input to process.",
+              },
+            },
+            required: ["query"],
+          },
+          returns: "A deterministic simulator result.",
+          requiresApproval: false,
+        })),
+        defaultModel: "",
+        limits: {
+          minCronIntervalSeconds: 600,
+          maxAutomationsPerUser: 100,
+          maxTimeoutSeconds: 1800,
+          maxToolCalls: 200,
+          maxTurns: 30,
+        },
+      },
+    }
+  }
+
   // Companies + member roster — the chat feed's sender-tag resolver (group-chat
   // attribution on shared graphs) mounts these on the chat hot path. The
   // simulator user has no companies, so sender tags stay off and the scroll
   // harness never escapes to a real backend. MOST-SPECIFIC FIRST: members
   // before any future bare /companies handlers.
   if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
-    return { handled: true, status: 200, body: { members: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        members:
+          path === "/api/v5/companies/sim-company/members"
+            ? [
+                {
+                  id: "sim-member-owner",
+                  userUid: SIMULATOR_USER_ID,
+                  email: "owner@example.com",
+                  name: "Peyton",
+                  handle: "peyton",
+                  role: "owner",
+                  status: "active",
+                  createdAt: simulatorTimestamp,
+                },
+                {
+                  id: "sim-member-2",
+                  userUid: "sim-member-2",
+                  email: "maya@example.com",
+                  name: "Maya Chen",
+                  handle: "maya",
+                  role: "member",
+                  status: "active",
+                  createdAt: simulatorTimestamp,
+                },
+              ]
+            : [],
+      },
+    }
+  }
+  // Org inference (backend#2443): credits/usage cards on Settings → Usage and
+  // the per-key share list mount for the simulator's one company.
+  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/credits$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        balanceTokens: 0,
+        balanceMillicents: 0,
+        allowances: [],
+        purchases: [],
+        canManage: true,
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/companies\/[^/]+\/usage(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { rows: [] } }
+  }
+  if (method === "GET" && /^\/api\/v5\/keys\/[^/]+\/shares$/.test(path)) {
+    return { handled: true, status: 200, body: { shares: [] } }
   }
   if (method === "GET" && path === "/api/v5/companies") {
     return {
@@ -2298,6 +2915,146 @@ const handleSimulatorRequest = (
           },
         ],
       },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/company-invitations") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        invitations: [
+          {
+            companyID: "sim-invited-company",
+            companySlug: "northstar",
+            companyName: "Northstar Labs",
+            role: "member",
+            inviterUsername: "alex",
+            inviterEmail: "alex@example.com",
+            createdAt: simulatorTimestamp,
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/company-join-options") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        companies: [
+          {
+            id: "sim-join-company",
+            slug: "example-team",
+            name: "Example Team",
+            description: "Available through your verified domain",
+            autoJoinRole: "member",
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/domains") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        domains: [
+          { id: "sim-domain-1", domain: "example.com", autoJoinRole: "member" },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/invites") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        invites: [
+          {
+            id: "sim-invite-1",
+            email: "pending@example.com",
+            role: "member",
+            status: "pending",
+            expiresAt: "2026-12-01T00:00:00.000Z",
+            acceptURL: "/companies/join/sim-pending",
+          },
+        ],
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/companies/sim-company/mcp-connection-requests"
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        requests: [
+          {
+            id: "sim-mcp-request-1",
+            userUid: "sim-member-2",
+            requesterName: "Maya Chen",
+            requesterEmail: "maya@example.com",
+            mcpServerId: "sim-mcp",
+            mcpServerName: "Company Search",
+            mcpServerDescription: "Search shared memories",
+            status: "pending",
+            requestedAt: simulatorTimestamp,
+          },
+        ],
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/companies/sim-company/invite-links"
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        links: [
+          {
+            id: "sim-link-1",
+            url: "/companies/join/sim-link",
+            token: "sim-link",
+            audience: "anyone",
+            allowedDomains: [],
+            allowedEmails: [],
+            role: "member",
+            useCount: 2,
+            createdAt: simulatorTimestamp,
+            expiresAt: "",
+            revokedAt: "",
+            active: true,
+          },
+        ],
+      },
+    }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/companies/sim-company/metrics/subscribers"
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        kgID: "app_omniaura_simulator",
+        currentSubscribers: 7,
+        series: [
+          { date: "2026-04-01", new: 2, cumulative: 2 },
+          { date: "2026-04-02", new: 5, cumulative: 7 },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/lifecycle") {
+    return {
+      handled: true,
+      status: 200,
+      body: { apps: 1, graphs: 1, keys: 0, members: 2, domains: 1 },
     }
   }
   if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
@@ -2322,10 +3079,43 @@ const handleSimulatorRequest = (
   }
 
   if (method === "GET" && path === "/api/v5/graphs") {
-    return { handled: true, status: 200, body: { graphs: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        graphs: [
+          {
+            appID: "sim-research",
+            kgID: "app_sim_research",
+            name: "Research",
+            kind: "graph",
+            role: "owner",
+            slug: "research",
+            path: "research",
+            isMain: false,
+          },
+          {
+            appID: "sim-writing",
+            kgID: "app_sim_writing",
+            name: "Writing",
+            kind: "graph",
+            role: "owner",
+            slug: "writing",
+            path: "writing",
+            isMain: false,
+          },
+        ],
+      },
+    }
   }
   if (method === "GET" && path === "/api/v5/graph-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
+    return { handled: true, status: 200, body: { transfers: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/mcp/tools") {
+    return { handled: true, status: 200, body: { tools: [] } }
   }
   if (method === "GET" && path === "/api/v5/entitlements") {
     return {
@@ -2591,6 +3381,47 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Teleport: the Storage tab reads targets to decide whether to offer the
+  // mirror switch; the Teleport tab lists capsules. No capsules by default.
+  if (path.startsWith("/api/v5/teleport/")) {
+    if (method === "GET" && path === "/api/v5/teleport/targets") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          targets: [
+            {
+              target: "ditto-primary",
+              providerId: "hippius",
+              label: "Ditto storage",
+              required: true,
+              available: true,
+            },
+          ],
+          quotaGb: 250,
+          capsuleLimit: -1,
+        },
+      }
+    }
+    if (method === "GET" && path === "/api/v5/teleport/capsules") {
+      return { handled: true, status: 200, body: { capsules: [] } }
+    }
+    if (method === "DELETE") return { handled: true, status: 204 }
+    if (/\/generations$/.test(path)) {
+      return { handled: true, status: 200, body: { generations: [] } }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mirrors: [],
+        headGeneration: 0,
+        bytesTotal: 0,
+        offloadReady: false,
+      },
+    }
+  }
+
   if (path.startsWith("/api/v5/key-storage")) {
     return {
       handled: true,
@@ -2692,7 +3523,23 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { voices: [] },
+      body: {
+        voices: [
+          ["Aoede", "FEMALE"],
+          ["Kore", "FEMALE"],
+          ["Leda", "FEMALE"],
+          ["Zephyr", "FEMALE"],
+          ["Charon", "MALE"],
+          ["Fenrir", "MALE"],
+          ["Orus", "MALE"],
+          ["Puck", "MALE"],
+        ].map(([shortName, ssmlGender]) => ({
+          name: `en-US-Chirp3-HD-${shortName}`,
+          languageCodes: ["en-US"],
+          ssmlGender,
+          naturalSampleRateHertz: 24_000,
+        })),
+      },
     }
   }
 
@@ -2734,11 +3581,564 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Remote Control: placement + host presence for Router session threads, the
+  // account's linked devices, and turn delivery. The "named" simulator session
+  // runs on an online laptop, the "placeholder" one in Ditto Code, and the
+  // legacy one has no live placement (plain chat composer).
+  {
+    const sessionMatch = path.match(
+      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+    )
+    if (sessionMatch) {
+      const threadId = decodeURIComponent(sessionMatch[1])
+      const action = sessionMatch[2]
+      const headless = threadId === "external:inference-sim-placeholder"
+      if (method === "GET" && action === "/commands") {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            mode: headless ? "headless" : "tui",
+            commands: [
+              {
+                name: "review-pr",
+                description:
+                  "Review a pull request against the repo's checklist",
+                source: "skill",
+                argsHint: "<pr-number>",
+                headless: true,
+              },
+              {
+                name: "release-notes",
+                description: "Draft release notes from merged PRs",
+                source: "skill",
+                headless: true,
+              },
+              {
+                name: "deploy-preview",
+                description: "Deploy this branch to a preview lane",
+                source: "custom",
+                argsHint: "[lane]",
+                headless: true,
+              },
+              {
+                name: "compact",
+                description: "Compact the conversation context",
+                source: "builtin",
+                argsHint: "[focus]",
+                headless: true,
+              },
+              {
+                name: "clear",
+                description: "Start a fresh conversation",
+                source: "builtin",
+                headless: true,
+              },
+              {
+                name: "model",
+                description: "Pick the model interactively",
+                source: "builtin",
+                headless: false,
+              },
+              {
+                name: "plan",
+                description: "Switch into plan mode",
+                source: "plugin",
+                headless: false,
+              },
+            ],
+          },
+        }
+      }
+      if (method === "POST" && action?.startsWith("/prompts/")) {
+        return { handled: true, status: 200, body: { status: "answered" } }
+      }
+      if (method === "POST" && action === "/turns") {
+        const offline = threadId.endsWith("sim-offline")
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            turnId: `sim-turn-${Date.now()}`,
+            status: offline ? "host_offline" : "delivered",
+          },
+        }
+      }
+      if (method === "POST" && action === "/interrupt") {
+        return { handled: true, status: 200, body: { status: "interrupted" } }
+      }
+      if (method === "GET" && !action) {
+        if (threadId === "external:inference-sim-named") {
+          return {
+            handled: true,
+            status: 200,
+            body: {
+              placement: { kind: "local", hostId: "sim-host-laptop" },
+              host: {
+                id: "sim-host-laptop",
+                name: "Peyton's MacBook Pro",
+                kind: "cli",
+                platform: "darwin",
+                online: true,
+                lastSeenAt: simulatorTimestamp,
+              },
+              harness: "claude-code",
+              mode: "tui",
+            },
+          }
+        }
+        if (threadId === "external:inference-sim-placeholder") {
+          return {
+            handled: true,
+            status: 200,
+            body: {
+              placement: {
+                kind: "cloud",
+                executionRef: "sim-execution",
+              },
+              harness: "codex",
+              mode: "headless",
+              lastTurn: {
+                turnId: "sim-turn-1",
+                status: "running",
+                startedAt: simulatorTimestamp,
+              },
+              pendingPrompt: {
+                promptId: "sim-prompt-1",
+                kind: "permission",
+                text: "Allow Bash: bun run build?",
+                options: [
+                  { id: "allow", label: "Allow" },
+                  { id: "allow-session", label: "Allow for this session" },
+                  { id: "deny", label: "Deny" },
+                ],
+                default: "allow",
+              },
+            },
+          }
+        }
+        return {
+          handled: true,
+          status: 200,
+          body: { placement: { kind: "none" } },
+        }
+      }
+    }
+  }
+
+  if (path === "/api/v5/hosts") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        hosts: [
+          {
+            id: "sim-host-laptop",
+            name: "Peyton's MacBook Pro",
+            kind: "cli",
+            platform: "darwin",
+            online: true,
+            lastSeenAt: simulatorTimestamp,
+            sessions: [
+              {
+                threadId: "external:inference-sim-named",
+                harness: "claude-code",
+                cwd: "~/code/ditto/ditto-app",
+                mode: "tui",
+                status: "idle",
+              },
+            ],
+          },
+          {
+            id: "sim-host-mini",
+            name: "Mac mini",
+            kind: "desktop",
+            platform: "darwin",
+            online: false,
+            lastSeenAt: "2026-04-29T21:10:00.000Z",
+            sessions: [],
+          },
+        ],
+      },
+    }
+  }
+
+  if (path === "/api/v5/inference/endpoints") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        baseUrl: "https://router.heyditto.ai/v1",
+        endpoints: [simInferenceEndpoint],
+        limit: -1,
+        used: 1,
+      },
+    }
+  }
+
+  if (path === "/api/v5/inference/tools") {
+    return { handled: true, status: 200, body: { tools: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/sessions\/[^/]+\/traces$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        session: {
+          id: "sim-session-1",
+          endpointId: "sim-endpoint-2",
+          sessionKey: "sim",
+          firstSeenAt: simulatorTimestamp,
+          lastSeenAt: simulatorTimestamp,
+        },
+        traces: [1, 2].map((n) => ({
+          id: `sim-trace-${n}`,
+          sessionId: "sim-session-1",
+          model: n === 1 ? "Claude Sonnet" : "Claude Haiku",
+          createdAt: `2026-04-30T09:4${n}:00.000Z`,
+          promptTokens: 2400,
+          completionTokens: 180,
+        })),
+      },
+    }
+  }
+  if (/^\/api\/v5\/inference\/traces\/[^/]+\/content$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        systemPrompt:
+          "You are a coding assistant. Inspect the repository, make focused changes, and verify them with tests.",
+        systemPromptAvailable: true,
+        trace: {
+          request: {
+            messages: [
+              {
+                role: "user",
+                content:
+                  "Find and fix the login redirect loop, then run the tests.",
+              },
+              {
+                role: "assistant",
+                content: "I’ll inspect the callback.",
+                tool_calls: [
+                  {
+                    id: "read-1",
+                    function: {
+                      name: "Read",
+                      arguments: '{"file_path":"src/auth/callback.ts"}',
+                    },
+                  },
+                ],
+              },
+              {
+                role: "tool",
+                tool_call_id: "read-1",
+                content:
+                  "The callback redirects before authentication is ready.",
+              },
+              {
+                role: "user",
+                content:
+                  "<system-reminder>Keep working until verified.</system-reminder>",
+              },
+            ],
+          },
+          response: { content: "The redirect now preserves the destination." },
+          usage: {
+            promptTokens: 2400,
+            completionTokens: 180,
+            cachedTokens: 2100,
+          },
+          timing: { durationMs: 3200 },
+          toolCalls: [],
+          memory: { injected: 0 },
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/keys$/.test(path)) {
+    return { handled: true, status: 200, body: { keys: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: [
+          {
+            requested: "anthropic/claude-sonnet-5",
+            resolvedModel: "anthropic/claude-sonnet-5",
+            count: 84,
+            lastSeenAt: simulatorTimestamp,
+            kinds: { chat: 48, tool_round: 29, compaction: 7 },
+          },
+          {
+            requested: "openai/gpt-5.5",
+            resolvedModel: "openai/gpt-5.4-mini",
+            count: 31,
+            lastSeenAt: simulatorTimestamp,
+            kinds: { aside: 19, structured_output: 12 },
+          },
+        ],
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/savings$/.test(path)) {
+    return { handled: true, status: 200, body: simInferenceSavings }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/sessions$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
+  if (method === "GET" && path === "/api/v5/agents") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        agents: [
+          {
+            id: "sim-account-1",
+            agentUserID: "agent-user-1",
+            agentCaller: "Research agent",
+            status: "active",
+            readonly: false,
+            readScope: "restricted",
+            claimedAt: simulatorTimestamp,
+            lastUsedAt: simulatorTimestamp,
+            threadGrantCount: 1,
+          },
+          {
+            id: "sim-account-2",
+            agentUserID: "agent-user-2",
+            agentCaller: "Writing agent",
+            status: "paused",
+            readonly: true,
+            readScope: "all",
+            claimedAt: simulatorTimestamp,
+            lastUsedAt: simulatorTimestamp,
+            threadGrantCount: 0,
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && /^\/api\/v5\/agents\/[^/]+\/threads$/.test(path)) {
+    return { handled: true, status: 200, body: { threadIds: ["main"] } }
+  }
+
+  const instructionMatch = path.match(
+    /^\/api\/v5\/(?:chat-agents\/([^/]+)\/)?instruction-extensions(?:\?.*)?$/
+  )
+  if (instructionMatch) {
+    const agentId = instructionMatch[1]
+      ? decodeURIComponent(instructionMatch[1])
+      : ""
+    let view =
+      instructionViews.get(agentId) ??
+      ({
+        scope: { userId: SIMULATOR_USER_ID, agentId },
+        revision: 1,
+        eligible: true,
+        status: "pending",
+        nextSyncAt: simulatorTimestamp,
+        effective: [],
+        effectivePrompt: "",
+        settings: {
+          enabled: true,
+          syncEnabled: true,
+          cadence: "weekly",
+          extensions: [],
+        },
+      } as InstructionView)
+    if (method === "PUT") {
+      const body = options.body as {
+        revision: number
+        settings: InstructionView["settings"]
+      }
+      if (body.revision !== view.revision)
+        return {
+          handled: true,
+          status: 409,
+          body: { message: "instructions changed; reload before saving" },
+        }
+      view = {
+        ...view,
+        revision: view.revision + 1,
+        settings: structuredClone(body.settings),
+      }
+      view.effective = view.settings.enabled
+        ? view.settings.extensions.filter((e) => e.enabled)
+        : []
+      view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      instructionViews.set(agentId, view)
+    }
+    return { handled: true, status: 200, body: view }
+  }
+
+  // First-class agents (sidebar folders, connections).
+  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: "sim-agent",
+          kind: "chat",
+          name: "Simulator agent",
+          mainThreadId: "sim-agent",
+          kgId: "",
+          status: "active",
+          pinned: false,
+          threadCount: 1,
+          lastActivityAt: simulatorTimestamp,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+          metadata: {},
+          connections: [],
+        },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        agents: [
+          ...(simulatorOnboardingJourney
+            ? [
+                {
+                  id: "sim-template-agent",
+                  kind: "chat",
+                  name: "Docs to Notion assistant",
+                  mainThreadId: "sim-template-thread",
+                  kgId: "",
+                  status: "active",
+                  pinned: false,
+                  threadCount: 1,
+                  lastActivityAt: simulatorTimestamp,
+                  createdAt: simulatorTimestamp,
+                  updatedAt: simulatorTimestamp,
+                  metadata: {},
+                  connections: [],
+                },
+              ]
+            : []),
+          {
+            id: "sim-chat-agent",
+            kind: "chat",
+            name: "Research agent",
+            mainThreadId: "main",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 1,
+            lastActivityAt: simulatorTimestamp,
+            createdAt: simulatorTimestamp,
+            updatedAt: simulatorTimestamp,
+            metadata: {},
+            connections: [],
+          },
+        ],
+      },
+    }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
+    if (method === "POST") {
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: `sim-thread-${Date.now()}`,
+          type: "chat",
+          title: "New Thread",
+          status: "active",
+          pinned: false,
+          agentId: "sim-agent",
+          threadKind: "normal",
+          metadata: null,
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+
+  if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
+    return { handled: true, status: 200, body: { sessions: [] } }
+  }
+
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/connections(\/[^/]+)?(\?.*)?$/.test(path)
+  ) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return { handled: true, status: 200, body: { connections: [] } }
+  }
+
+  if (/^\/api\/v2\/oauth\/grants(\/[^/]+)?(\?.*)?$/.test(path)) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        grants: [
+          {
+            id: "sim-oauth-1",
+            clientId: "sim-client",
+            name: "Claude Desktop",
+            agentId: "sim-chat-agent",
+            scope: "memory:read memory:write",
+            authorizationExpiresAt: null,
+            createdAt: simulatorTimestamp,
+            lastUsedAt: simulatorTimestamp,
+            revokedAt: null,
+          },
+        ],
+      },
+    }
+  }
+
+  if (path === "/api/v5/consent-profile/simulator-app") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        appID: "simulator-app",
+        name: "Simulator App",
+        description: "A registered third-party Ditto App fixture.",
+        ownerName: "Ditto QA",
+        enabled: true,
+        rationale: {
+          "memory:read": "Use selected memories in the app.",
+        },
+        endpoints: [],
+      },
+    }
+  }
+
   if (path === "/api/v2/mcp/keys") {
     return {
       handled: true,
       status: 200,
-      body: { keys: [] },
+      body: {
+        keys: [
+          {
+            id: 44,
+            name: "Codex key",
+            createdAt: simulatorTimestamp,
+            lastUsedAt: simulatorTimestamp,
+            revokedAt: null,
+            expiresAt: null,
+            agentId: "sim-chat-agent",
+          },
+        ],
+      },
     }
   }
 
@@ -2838,6 +4238,7 @@ const handleSimulatorRequest = (
         >
         voice?: {
           readAloudVoice?: string
+          realtimeModel?: "fast" | "smart"
         }
         reasoningEffort?: string
       }
@@ -2936,6 +4337,157 @@ const handleSimulatorRequest = (
       status: 200,
       body: getSimulatorGoogleStatus(),
     }
+  }
+
+  if (method === "GET" && /^\/api\/v5\/users\/[^/]+\/connections$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connections: [] },
+    }
+  }
+
+  const composioCatalogMatch = path.match(
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
+  )
+  if (method === "GET" && composioCatalogMatch) {
+    const params = new URLSearchParams(composioCatalogMatch[1] ?? "")
+    const query = (params.get("query") ?? "").toLowerCase()
+    const status = params.get("status") ?? ""
+    const category = params.get("category") ?? ""
+    const catalog = [
+      {
+        slug: "gmail",
+        name: "Gmail",
+        description: "Read, draft, and send email from Ditto.",
+        categories: ["Productivity", "Communication"],
+        toolCount: 42,
+        triggerCount: 3,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/gmail.png",
+        source: "composio",
+        connections: [
+          {
+            id: "sim-gmail",
+            status: "ACTIVE",
+            alias: "peyton@example.com",
+            label: "Personal",
+            identity: { email: "peyton@example.com", name: "Peyton" },
+          },
+        ],
+        connectionStatus: "connected",
+        maxConnections: 10,
+      },
+      {
+        slug: "notion",
+        name: "Notion",
+        description: "Search, create, and update pages and databases.",
+        categories: ["Productivity"],
+        toolCount: 53,
+        triggerCount: 0,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/notion.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "linear",
+        name: "Linear",
+        description: "Search and manage issues, projects, and comments.",
+        categories: ["Developer tools", "Project management"],
+        toolCount: 46,
+        triggerCount: 2,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/linear.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "hubspot",
+        name: "HubSpot",
+        description: "Work with contacts, companies, deals, and tickets.",
+        categories: ["CRM"],
+        toolCount: 244,
+        triggerCount: 8,
+        authSchemes: ["OAUTH2"],
+        noAuth: false,
+        iconUrl: "https://assets.heyditto.ai/apps/hubspot.png",
+        source: "composio",
+        connections: [],
+        connectionStatus: "needs_attention",
+        maxConnections: 10,
+      },
+    ]
+    const filtered = catalog.filter(
+      (app) =>
+        (!query ||
+          app.name.toLowerCase().includes(query) ||
+          app.description.toLowerCase().includes(query)) &&
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        apps: filtered,
+        total: filtered.length,
+        categories: [
+          "Communication",
+          "CRM",
+          "Developer tools",
+          "Productivity",
+          "Project management",
+        ],
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connect$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        redirectUrl: "https://connect.composio.dev/simulator",
+        connectedAccountId: "sim-connected-account",
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+\/complete$/.test(
+      path
+    )
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        connectedAccountId: "sim-connected-account",
+        status: "active",
+        reused: false,
+      },
+    }
+  }
+
+  if (
+    method === "DELETE" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { success: true } }
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
@@ -3039,6 +4591,7 @@ const handleSimulatorRequest = (
 
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -3078,6 +4631,44 @@ const handleSimulatorRequest = (
     ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    if (params.get("mode") === "overview") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: [],
+          edges: [],
+          clusters: clusters.map((cluster) => ({
+            ...cluster,
+            fingerprint: `simulator-${cluster.id}`,
+          })),
+          clusterEdges,
+          hasMoreClusters: false,
+        },
+      }
+    }
+    if (params.get("mode") === "cluster") {
+      const clusterId = Number(params.get("clusterId"))
+      if (params.get("fingerprint") !== `simulator-${clusterId}`) {
+        return { handled: true, status: 409, body: { error: "Stale cluster" } }
+      }
+      const matchingNodes = nodes.filter((node) => node.clusterId === clusterId)
+      const visibleNodes = matchingNodes.slice(0, 60)
+      const ids = new Set(visibleNodes.map((node) => node.id))
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: visibleNodes,
+          edges: edges
+            .filter((edge) => ids.has(edge.src) && ids.has(edge.dst))
+            .slice(0, 300),
+          clusters: clusters.filter((cluster) => cluster.id === clusterId),
+          clusterEdges: [],
+          hasMoreSubjects: matchingNodes.length > visibleNodes.length,
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -3591,6 +5182,28 @@ const handleSimulatorRequest = (
     }
   }
 
+  const smartNameMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/smart-name(?:\?|$)/
+  )
+  if (smartNameMatch && method === "POST") {
+    const id = decodeURIComponent(smartNameMatch[2])
+    const artifact = simulatorArtifacts.find((item) => item.id === id)
+    if (!artifact) return { handled: true, status: 404 }
+    const dir = artifact.path.slice(0, artifact.path.lastIndexOf("/") + 1)
+    const extension = artifact.path.match(/\.[^./]+$/)?.[0] ?? ""
+    const filename = `memory-map-sketch${extension}`
+    const updated = {
+      ...artifact,
+      path: dir + filename,
+      title: filename,
+      revision: artifact.revision + 1,
+    }
+    simulatorArtifacts = simulatorArtifacts.map((item) =>
+      item.id === id ? updated : item
+    )
+    return { handled: true, status: 200, body: updated }
+  }
+
   // Artifact subjects (knowledge-graph subjects extracted from a file). Must be
   // matched BEFORE the generic /artifacts/{id} handler below, which would
   // otherwise swallow this path and return an artifact body.
@@ -3808,6 +5421,260 @@ const handleSimulatorRequest = (
         content: artifact.content,
         hint: "",
       },
+    }
+  }
+
+  // ----- Settings ▸ Usage receipts and Settings ▸ Feedback -----
+  // Both surfaces are query-backed and always reachable from Settings, so the
+  // stability harness needs deterministic answers here or the queries fall
+  // through to a real fetch and retry for the whole scenario.
+  if (method === "GET" && path.startsWith("/api/v5/me/receipts")) {
+    const legParam = new URL(path, "http://sim").searchParams.get("leg") ?? ""
+    const receipts = [
+      {
+        id: 9101,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        serviceName: "chat",
+        model: "openai/gpt-5.6-luna",
+        provider: "openai",
+        dittoTokens: 42_000,
+        estimatedTokens: 42_000,
+        inputTokens: 1_200,
+        outputTokens: 380,
+        totalTokens: 1_580,
+        cachedInputTokens: 0,
+      },
+      {
+        id: 9102,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        serviceName: "inference",
+        appID: "sim-app-dittobench",
+        model: "screener",
+        provider: "openai",
+        billing: "user",
+        dittoTokens: 15_500,
+        estimatedTokens: 15_500,
+        inputTokens: 900,
+        outputTokens: 120,
+        totalTokens: 1_020,
+        cachedInputTokens: 300,
+      },
+      {
+        id: 9103,
+        timestamp: simulatorTimestamp,
+        leg: "byok",
+        serviceName: "chat",
+        model: "anthropic/claude-sonnet-5",
+        provider: "anthropic",
+        dittoTokens: 0,
+        estimatedTokens: 8_800,
+        inputTokens: 640,
+        outputTokens: 210,
+        totalTokens: 850,
+        cachedInputTokens: 0,
+      },
+    ].filter((receipt) => !legParam || receipt.leg === legParam)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        since: simulatorTimestamp,
+        receipts,
+        summary: [
+          {
+            leg: "ditto",
+            calls: 1,
+            dittoTokens: 42_000,
+            estimatedTokens: 42_000,
+          },
+          {
+            leg: "ditto",
+            appID: "sim-app-dittobench",
+            appName: "DittoBench",
+            calls: 1,
+            dittoTokens: 15_500,
+            estimatedTokens: 15_500,
+          },
+          { leg: "byok", calls: 1, dittoTokens: 0, estimatedTokens: 8_800 },
+        ],
+        limit: 100,
+        offset: 0,
+      },
+    }
+  }
+
+  const feedbackReports = [
+    {
+      id: "sim-feedback-1",
+      userId: SIMULATOR_USER_ID,
+      category: "bug",
+      status: "in_progress",
+      statusSource: "issue_sync",
+      title: "Voice input stops after a few seconds",
+      summary: "Recording ends by itself on iOS when the screen dims.",
+      userMessageQuote: "the mic keeps cutting out on my phone",
+      ticketNumber: 12,
+      draftRevision: 2,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      lastTeamReplyAt: simulatorTimestamp,
+      expectedBehavior: "Recording continues until I stop it.",
+      actualBehavior: "It stops after roughly three seconds.",
+      impact: "medium",
+      reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
+      attachments: [
+        {
+          id: "sim-feedback-att-1",
+          kind: "screenshot",
+          filename: "voice.png",
+          contentType: "image/png",
+          included: true,
+          addedBy: "agent",
+          url: "",
+        },
+      ],
+      engineering: { state: "in_progress", linkedCount: 1 },
+    },
+    {
+      id: "sim-feedback-2",
+      userId: SIMULATOR_USER_ID,
+      category: "feature",
+      status: "new",
+      statusSource: "system",
+      title: "Pin favourite Dittos to the top",
+      summary: "A way to keep three Dittos always visible in the sidebar.",
+      userMessageQuote: "let me pin my favourite dittos",
+      ticketNumber: 13,
+      draftRevision: 1,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      attachments: [],
+      engineering: { state: "untracked", linkedCount: 0 },
+    },
+    {
+      id: "sim-feedback-3",
+      userId: SIMULATOR_USER_ID,
+      category: "improvement",
+      status: "resolved",
+      statusSource: "issue_sync",
+      title: "Export includes archived memories",
+      summary: "The backup should skip archived memories by default.",
+      userMessageQuote: "my export has stuff I archived",
+      ticketNumber: 9,
+      draftRevision: 1,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      lastTeamReplyAt: simulatorTimestamp,
+      attachments: [],
+      engineering: { state: "shipped", linkedCount: 1 },
+    },
+  ]
+  const feedbackBase = `/api/v4/users/${SIMULATOR_USER_ID}/feedback-`
+  if (path.startsWith(feedbackBase)) {
+    const url = new URL(path, "http://sim")
+    const rest = url.pathname.slice(feedbackBase.length)
+    if (method === "GET" && rest === "summary") {
+      return {
+        handled: true,
+        status: 200,
+        body: { counts: { new: 1, in_progress: 1, resolved: 1 }, total: 3 },
+      }
+    }
+    if (method === "GET" && rest === "reports") {
+      const status = url.searchParams.get("status") ?? ""
+      const open = new Set(["new", "triaging", "planned", "in_progress"])
+      const filtered = feedbackReports.filter((report) => {
+        if (!status) return true
+        if (status === "open") return open.has(report.status)
+        if (status === "closed") return !open.has(report.status)
+        return report.status === status
+      })
+      return { handled: true, status: 200, body: filtered }
+    }
+    if (rest.startsWith("report-by-ticket/")) {
+      const ticket = Number(
+        rest.slice("report-by-ticket/".length).replace(/^FB-/i, "")
+      )
+      const report = feedbackReports.find(
+        (entry) => entry.ticketNumber === ticket
+      )
+      return report
+        ? { handled: true, status: 200, body: report }
+        : { handled: true, status: 404, body: { message: "no such ticket" } }
+    }
+    if (rest.startsWith("report-by-tool-call/")) {
+      return { handled: true, status: 404, body: { message: "not filed yet" } }
+    }
+    if (rest.startsWith("reports/")) {
+      const [reportId, sub] = rest.slice("reports/".length).split("/")
+      const report = feedbackReports.find((entry) => entry.id === reportId)
+      if (!report)
+        return {
+          handled: true,
+          status: 404,
+          body: { message: "no such report" },
+        }
+      if (sub === "messages") {
+        if (method === "POST") {
+          return {
+            handled: true,
+            status: 201,
+            body: {
+              id: `sim-feedback-msg-${Date.now()}`,
+              reportId,
+              authorType: "human",
+              visibility: "user",
+              body: String(
+                (options.body as { body?: string } | undefined)?.body ?? ""
+              ),
+              createdAt: simulatorTimestamp,
+            },
+          }
+        }
+        return {
+          handled: true,
+          status: 200,
+          body:
+            reportId === "sim-feedback-1"
+              ? [
+                  {
+                    id: "sim-feedback-msg-1",
+                    reportId,
+                    authorType: "human",
+                    visibility: "user",
+                    body: "Thanks — we can reproduce this on iOS 26 and an engineer is on it.",
+                    createdAt: simulatorTimestamp,
+                  },
+                ]
+              : [],
+        }
+      }
+      if (sub === "attachments") {
+        if (method === "GET")
+          return { handled: true, status: 200, body: report.attachments }
+        return { handled: true, status: 200, body: report.attachments[0] ?? {} }
+      }
+      if (sub === "submit" && method === "POST") {
+        return {
+          handled: true,
+          status: 200,
+          body: { ...report, status: "new" },
+        }
+      }
+      if (method === "DELETE") return { handled: true, status: 204 }
+      if (method === "PATCH") {
+        return {
+          handled: true,
+          status: 200,
+          body: { ...report, ...((options.body as object) ?? {}) },
+        }
+      }
+      return { handled: true, status: 200, body: report }
     }
   }
 

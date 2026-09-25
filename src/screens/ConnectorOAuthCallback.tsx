@@ -1,23 +1,25 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
-import { createSignal, Match, onMount, Switch } from "solid-js"
-import { connectProvider } from "@/api/connectors"
+import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import { type Challenge, connectProvider } from "@/api/connectors"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { takePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
 
-type Phase = "working" | "done" | "error"
+type Phase = "working" | "choose" | "done" | "error"
 
 /**
  * Chat-connector OAuth callback (/connect/oauth/:provider).
  *
  * The provider redirected here with ?code&state after the user authorized.
  * Completes the connector's challenge flow: pairs the code + returned state
- * param with the encrypted challenge blob saved before the redirect, posts
- * them to the connect endpoint, then lands the user back on
- * Settings → Connections where the new connection (and its initial background
- * sync) is visible.
+ * param with the encrypted challenge blob saved before the redirect and posts
+ * them to the connect endpoint. The exchange may finish the connection
+ * directly (Slack) or hand back a "select" challenge first (Discord's
+ * choose-your-servers step — nothing syncs until the user picks), then lands
+ * the user back on Settings → Connections.
  *
  * Same-tab flow by design — no popup/postMessage machinery — so it behaves on
  * mobile browsers where popups are unreliable.
@@ -27,6 +29,11 @@ export default function ConnectorOAuthCallback() {
   const navigate = useNavigate()
   const [phase, setPhase] = createSignal<Phase>("working")
   const [detail, setDetail] = createSignal("")
+  const [selectChallenge, setSelectChallenge] = createSignal<Challenge | null>(
+    null
+  )
+  const [picked, setPicked] = createSignal<Set<string>>(new Set())
+  const [submitting, setSubmitting] = createSignal(false)
 
   const finishToConnections = () => {
     // Open the Settings surface directly on the Connections tab, so the user
@@ -34,6 +41,60 @@ export default function ConnectorOAuthCallback() {
     setSettingsSurfaceTab("connections")
     requestSettings()
     navigate("/", { replace: true })
+  }
+
+  const succeed = () => {
+    track("connectors", {
+      action: "oauth_callback_succeeded",
+      provider: params.provider,
+    })
+    setPhase("done")
+    // Brief beat so the success state is perceivable, then back to settings.
+    window.setTimeout(finishToConnections, 900)
+  }
+
+  const fail = (message: string) => {
+    track("connectors", {
+      action: "oauth_callback_failed",
+      provider: params.provider,
+    })
+    setDetail(message)
+    setPhase("error")
+  }
+
+  const togglePick = (id: string) => {
+    setPicked((prev) =>
+      nextConnectorChallengeSelection(
+        prev,
+        id,
+        selectChallenge()?.multiSelect !== false
+      )
+    )
+  }
+
+  // Submits the "select" challenge answer (e.g. chosen Discord servers) as the
+  // comma-joined option ids under the challenge's field.
+  const submitSelection = async () => {
+    const ch = selectChallenge()
+    if (!ch || picked().size === 0) return
+    setSubmitting(true)
+    try {
+      const result = await connectProvider(params.provider, {
+        [ch.field]: [...picked()].join(","),
+        _state: ch.state,
+      })
+      if (result.err) {
+        fail(result.err.message)
+        return
+      }
+      if (!result.ok.connection) {
+        fail("No connection was returned. Start over and try again.")
+        return
+      }
+      succeed()
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   onMount(() => {
@@ -69,33 +130,92 @@ export default function ConnectorOAuthCallback() {
         _state: pending.state,
       })
       if (result.err) {
-        track("connectors", { action: "oauth_callback_failed", provider })
-        setDetail(result.err.message)
-        setPhase("error")
+        fail(result.err.message)
+        return
+      }
+      // A follow-up "select" challenge (Discord: pick which servers to import)
+      // pauses the flow for explicit user choice — nothing has synced yet.
+      const ch = result.ok.challenge
+      if (ch?.kind === "select" && (ch.options?.length ?? 0) > 0) {
+        setSelectChallenge(ch)
+        setPhase("choose")
         return
       }
       if (!result.ok.connection) {
-        track("connectors", { action: "oauth_callback_failed", provider })
-        setDetail("No connection was returned. Start over and try again.")
-        setPhase("error")
+        fail("No connection was returned. Start over and try again.")
         return
       }
-      track("connectors", { action: "oauth_callback_succeeded", provider })
-      setPhase("done")
-      // Brief beat so the success state is perceivable, then back to settings.
-      window.setTimeout(finishToConnections, 900)
+      succeed()
     })()
   })
 
   return (
     <div class="flex h-screen items-center justify-center p-6">
-      <div class="flex max-w-sm flex-col items-center gap-3 text-center">
+      <div class="flex w-full max-w-sm flex-col items-center gap-3 text-center">
         <Switch>
           <Match when={phase() === "working"}>
             <Loader2 class="h-8 w-8 animate-spin text-primary" />
             <p class="text-sm text-muted-foreground">
               Finishing the connection…
             </p>
+          </Match>
+          <Match when={phase() === "choose"}>
+            <div class="w-full space-y-3 text-left">
+              <p class="text-sm font-medium">{selectChallenge()?.prompt}</p>
+              <div class="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-2">
+                <For each={selectChallenge()?.options ?? []}>
+                  {(opt) => (
+                    <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50">
+                      <input
+                        type={
+                          selectChallenge()?.multiSelect === false
+                            ? "radio"
+                            : "checkbox"
+                        }
+                        name={
+                          selectChallenge()?.multiSelect === false
+                            ? selectChallenge()?.field
+                            : undefined
+                        }
+                        class="h-4 w-4 accent-primary"
+                        checked={picked().has(opt.id)}
+                        onChange={() => togglePick(opt.id)}
+                        disabled={submitting()}
+                      />
+                      <span class="truncate">{opt.label}</span>
+                    </label>
+                  )}
+                </For>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs text-muted-foreground">
+                  {picked().size} selected
+                </p>
+                <div class="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={finishToConnections}
+                    disabled={submitting()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => void submitSelection()}
+                    disabled={picked().size === 0 || submitting()}
+                  >
+                    <Show when={submitting()}>
+                      <Loader2
+                        class="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    </Show>
+                    Import selected
+                  </Button>
+                </div>
+              </div>
+            </div>
           </Match>
           <Match when={phase() === "done"}>
             <CheckCircle2 class="h-8 w-8 text-green-500" />

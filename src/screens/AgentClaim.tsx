@@ -1,19 +1,36 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
+import {
+  Bot,
+  CheckCircle,
+  KeyRound,
+  Loader2,
+  Server,
+  XCircle,
+} from "lucide-solid"
 import {
   createEffect,
+  createMemo,
   createSignal,
+  For,
   Match,
   onMount,
   Show,
   Switch,
 } from "solid-js"
+import type { AgentClaimResponse } from "@/api/agentAccounts"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 import { useAuth } from "@/hooks/useAuth"
-import { msg, T, useT } from "@/i18n"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { usePlanTierName } from "@/hooks/usePlanTierName"
+import { msg, T, useT, Var } from "@/i18n"
+import { cn } from "@/lib/utils"
+
+/** Plan tier that activates agent-created endpoints (backend default). */
+const ACTIVATION_TIER = 3
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
@@ -66,7 +83,14 @@ export default function AgentClaim() {
     t?: string
     token?: string
     claimToken?: string
+    /** Endpoint id the agent asked the user to activate (FUNNEL-CONTRACT §2). */
+    activate?: string
   }>()
+  const activateEndpointId = () =>
+    (Array.isArray(searchParams.activate)
+      ? searchParams.activate[0]
+      : (searchParams.activate ?? "")
+    ).trim()
   const urlToken = () =>
     (
       searchParams.t ??
@@ -79,6 +103,26 @@ export default function AgentClaim() {
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const [claimedAgentUserID, setClaimedAgentUserID] = createSignal("")
+  const [claimResult, setClaimResult] = createSignal<AgentClaimResponse | null>(
+    null
+  )
+  const pendingEndpoints = createMemo(
+    () => claimResult()?.pendingEndpoints ?? []
+  )
+  const activatedEndpoints = createMemo(
+    () => claimResult()?.activatedEndpoints ?? []
+  )
+  const requiredTier = () =>
+    claimResult()?.activation?.requiredTier ?? ACTIVATION_TIER
+  const apiTierName = usePlanTierName(requiredTier())
+  const tierName = () =>
+    claimResult()?.activation?.requiredTierName || apiTierName()
+  const priceHint = () => claimResult()?.activation?.priceHint ?? ""
+  const openUpgrade = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+    navigate("/")
+  }
 
   const claim = async (rawValue: string) => {
     const token = tokenFromInput(rawValue)
@@ -96,6 +140,7 @@ export default function AgentClaim() {
     try {
       const result = await claimMutation.mutateAsync(token)
       setClaimedAgentUserID(result.userID)
+      setClaimResult(result)
       setClaimState("success")
     } catch (err) {
       setClaimState("error")
@@ -162,7 +207,87 @@ export default function AgentClaim() {
                     {claimedAgentUserID()}
                   </p>
                 </div>
-                <Button onClick={() => navigate("/")} class="w-full">
+                <Show when={activatedEndpoints().length > 0}>
+                  <div class="space-y-2 text-left">
+                    <p class="text-sm font-medium">
+                      <T>Endpoints now active</T>
+                    </p>
+                    <ul class="space-y-1">
+                      <For each={activatedEndpoints()}>
+                        {(endpoint) => (
+                          <li class="flex items-center gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
+                            <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <code class="font-medium">{endpoint.slug}</code>
+                            <Show when={endpoint.model}>
+                              <Badge variant="outline" class="ml-auto">
+                                {endpoint.model}
+                              </Badge>
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </div>
+                </Show>
+                <Show when={pendingEndpoints().length > 0}>
+                  <div
+                    role="status"
+                    class="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-3 text-left"
+                  >
+                    <p class="text-sm">
+                      <T>
+                        Your agent created{" "}
+                        <Var>{pendingEndpoints().length}</Var> inference
+                        endpoint(s). They stay inactive until your plan includes{" "}
+                        <Var>{tierName()}</Var>.
+                      </T>
+                    </p>
+                    <ul class="space-y-1">
+                      <For each={pendingEndpoints()}>
+                        {(endpoint) => (
+                          <li
+                            class={cn(
+                              "flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
+                              endpoint.id === activateEndpointId()
+                                ? "border-primary/50 bg-primary/5"
+                                : "border-border/60 bg-card"
+                            )}
+                          >
+                            <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <code class="font-medium">{endpoint.slug}</code>
+                            <Badge variant="destructive" class="ml-auto">
+                              <T>
+                                Waiting for <Var>{tierName()}</Var>
+                              </T>
+                            </Badge>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                    <Button onClick={openUpgrade} class="w-full">
+                      <Show
+                        when={priceHint()}
+                        fallback={
+                          <T>
+                            Upgrade to <Var>{tierName()}</Var> to activate
+                          </T>
+                        }
+                      >
+                        <T>
+                          Upgrade to <Var>{tierName()}</Var> (
+                          <Var>{priceHint()}</Var>) to activate
+                        </T>
+                      </Show>
+                    </Button>
+                  </div>
+                </Show>
+                <Button
+                  onClick={() => navigate("/")}
+                  class="w-full"
+                  variant={
+                    pendingEndpoints().length > 0 ? "outline" : "default"
+                  }
+                >
                   <T>Go to Ditto</T>
                 </Button>
               </div>

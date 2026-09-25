@@ -44,6 +44,10 @@ vi.mock("lucide-solid", () => {
     Search: Icon,
     Tag: Icon,
     X: Icon,
+    Check: Icon,
+    ChevronDown: Icon,
+    Lock: Icon,
+    Wrench: Icon,
   }
 })
 
@@ -119,6 +123,218 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentTools", () => ({
+  useRequestCompanyMCPConnectionAccess: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
+  useAgentTools: () => ({
+    isPending: false,
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    data: {
+      workspaceKind: "personal",
+      personalConnectionPolicy: "allow_all",
+      connections: [],
+      tools: [
+        {
+          name: "search_web",
+          label: "Search Web",
+          description: "Search live sources",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "read_links",
+          label: "Read Links",
+          description: "Read linked pages",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "browser_navigate",
+          label: "Browser Navigate",
+          description: "Navigate the browser",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "create_image",
+          label: "Create Image",
+          description: "Generate an image",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "fetch_memories",
+          label: "Fetch Memories",
+          description: "Fetch full memory text",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "create_workflow",
+          label: "Create Workflow",
+          description: "Create a workflow",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "artifacts",
+          label: "Artifacts",
+          description: "Create and edit artifacts",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "generate_docx",
+          label: "Generate Docx",
+          description: "Create a Word document",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "gen_ui",
+          label: "Gen UI",
+          description: "Show interactive app controls",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "discover_capabilities",
+          label: "Discover Capabilities",
+          description: "Explain Ditto features",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "file_feedback_for_team",
+          label: "File Feedback For Team",
+          description: "Draft product feedback",
+          group: "ditto",
+          connectionId: "",
+          connectionName: "",
+          personalConnection: false,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "github__get_file_contents",
+          label: "Get File Contents",
+          description: "Read a GitHub file",
+          group: "github",
+          connectionId: "github-app",
+          connectionName: "GitHub",
+          personalConnection: true,
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__notion__notion_search_pages",
+          label: "Search Pages",
+          description: "Search pages in Notion",
+          group: "composio",
+          connectionId: "notion",
+          connectionName: "Notion",
+          personalConnection: true,
+          access: "read_only",
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__notion__notion_create_page",
+          label: "Create Page",
+          description: "Create a page in Notion",
+          group: "composio",
+          connectionId: "notion",
+          connectionName: "Notion",
+          personalConnection: true,
+          access: "write",
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__notion__notion_delete_page",
+          label: "Delete Page",
+          description: "Delete a page in Notion",
+          group: "composio",
+          connectionId: "notion",
+          connectionName: "Notion",
+          personalConnection: true,
+          access: "destructive",
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__jira__jira_search_issues",
+          label: "Search Issues",
+          description: "Search Jira issues",
+          group: "composio",
+          connectionId: "jira",
+          connectionName: "Jira",
+          personalConnection: true,
+          access: "read_only",
+          available: true,
+          blockedReason: "",
+        },
+        {
+          name: "composio__jira__jira_delete_issue",
+          label: "Delete Issue",
+          description: "Delete an issue in Jira",
+          group: "composio",
+          connectionId: "jira",
+          connectionName: "Jira",
+          personalConnection: true,
+          access: "destructive",
+          available: true,
+          blockedReason: "",
+        },
+      ],
+    },
+  }),
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
@@ -187,7 +403,232 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledOnce()
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ allowedTools: [] })
+    )
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("saves a fixed allowlist when tools are customized", async () => {
+    mockCreateThread.mockResolvedValue({ id: "thread-123" })
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+    await Promise.resolve()
+
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedTools: [
+          "search_web",
+          "read_links",
+          "browser_navigate",
+          "create_image",
+          "fetch_memories",
+          "create_workflow",
+          "artifacts",
+          "generate_docx",
+          "gen_ui",
+          "discover_capabilities",
+          "file_feedback_for_team",
+          "composio__notion__notion_search_pages",
+          "composio__notion__notion_create_page",
+          "composio__notion__notion_delete_page",
+          "composio__jira__jira_search_issues",
+          "composio__jira__jira_delete_issue",
+        ],
+      })
+    )
+  })
+
+  it("keeps individual tool controls behind a source disclosure", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+
+    expect(
+      screen.queryByRole("button", { name: /Disable Get File Contents/i })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+
+    expect(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    ).toBeInTheDocument()
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0)
+  })
+
+  it("organizes Ditto tools into capability disclosures", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/i }))
+
+    expect(
+      screen.getByRole("switch", { name: "Browser category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Memory category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Research category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Images category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Documents category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Workflows category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "App assistance category" })
+    ).toBeChecked()
+    expect(screen.queryByText("More")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Browser Navigate" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Browser/ }))
+
+    expect(
+      screen.getByRole("button", { name: "Disable Browser Navigate" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Fetch Memories" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("switch", { name: "Browser category" }))
+
+    expect(
+      screen.getByRole("button", { name: "Enable Browser Navigate" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+
+    expect(
+      screen.queryByRole("button", { name: "Enable Browser Navigate" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Disable Fetch Memories" })
+    ).toBeInTheDocument()
+  })
+
+  it("organizes connected apps into app and action controls", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    expect(
+      screen.getByRole("switch", { name: "Connected apps tools" })
+    ).toBeChecked()
+    expect(screen.queryByText("Notion")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+
+    expect(
+      screen.getByRole("switch", {
+        name: "Read-only connected app tools",
+      })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Write connected app tools" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Jira actions" })).toBeChecked()
+    expect(
+      screen.queryByRole("button", { name: "Disable Create Page" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /Notion/ }))
+
+    expect(
+      screen.getByRole("switch", { name: "Notion Read-only actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Destructive actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Page" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Enable Create Page" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Disable Search Pages" })
+    ).toBeInTheDocument()
+  })
+
+  it("re-enables an access level only for apps that are already on", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+
+    fireEvent.click(screen.getByRole("switch", { name: "Jira actions" }))
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /Jira/ }))
+    expect(
+      screen.getByRole("switch", { name: "Jira Read-only actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira Destructive actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Issue" })
+    ).toBeInTheDocument()
   })
 })

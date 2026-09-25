@@ -2,15 +2,21 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
+import { revalidateCredential } from "@/lib/sessionRevocation"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
   const unsubscribeAuth = vi.fn()
+  const state = {
+    emittedUser: null as Record<string, unknown> | null,
+    sessions: [] as Array<{ id: string; uid?: string; email: string | null }>,
+  }
   return {
+    state,
     auth: {
       currentUser: null,
-      onAuthStateChanged: vi.fn((callback: (user: null) => void) => {
-        Promise.resolve().then(() => callback(null))
+      onAuthStateChanged: vi.fn((callback: (user: unknown) => void) => {
+        Promise.resolve().then(() => callback(state.emittedUser))
         return unsubscribeAuth
       }),
     },
@@ -33,6 +39,7 @@ const revenueCatMocks = vi.hoisted(() => ({
 
 const queryClientMocks = vi.hoisted(() => ({
   clearQueryCaches: vi.fn(),
+  invalidateQueries: vi.fn(async () => {}),
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -53,7 +60,9 @@ vi.mock("@/lib/firebase", () => ({
   beginAddAccountSession: firebaseMocks.beginAddAccountSession,
   getActiveAccountID: () => "default",
   getActiveAuth: () => firebaseMocks.auth,
-  listAccountSessions: () => [],
+  hydrateAccountSession: vi.fn(),
+  listSignedInUsers: vi.fn(async () => []),
+  listAccountSessions: () => firebaseMocks.state.sessions,
   onAccountSessionsChanged: vi.fn(() => vi.fn()),
   onActiveAuthChanged: vi.fn(() => vi.fn()),
   removeAccountSession: firebaseMocks.removeAccountSession,
@@ -61,13 +70,30 @@ vi.mock("@/lib/firebase", () => ({
   syncActiveAccountSession: vi.fn(),
 }))
 
+vi.mock("../lib/sharedSession", () => ({
+  enrollAccount: vi.fn(async () => false),
+  mirrorRemove: vi.fn(async () => false),
+  mirrorSignIn: vi.fn(async () => false),
+  mirrorSwitch: vi.fn(async () => false),
+  readSharedSession: vi.fn(async () => null),
+  requestHandoff: vi.fn(async () => null),
+  sharedSessionSupported: () => false,
+}))
+
 vi.mock("../lib/revenueCatPurchases", () => ({
   initRevenueCatPurchases: revenueCatMocks.initRevenueCatPurchases,
   logOutRevenueCatPurchases: revenueCatMocks.logOutRevenueCatPurchases,
 }))
 
+// Unrelated to these tests, and it reaches for the real query client on a
+// timer as soon as a user signs in.
+vi.mock("../lib/prefetchQueries", () => ({
+  prefetchQueries: vi.fn(),
+}))
+
 vi.mock("../lib/queryClient", () => ({
   clearQueryCaches: queryClientMocks.clearQueryCaches,
+  queryClient: { invalidateQueries: queryClientMocks.invalidateQueries },
 }))
 
 function SignOutButton() {
@@ -96,6 +122,8 @@ function AuthActionButtons() {
 describe("AuthProvider signOut", () => {
   beforeEach(() => {
     capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = []
     localStorage.clear()
     vi.clearAllMocks()
   })
@@ -210,5 +238,178 @@ describe("AuthProvider signOut", () => {
     finishRemoval()
     await Promise.resolve()
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+})
+
+describe("AuthProvider email drift", () => {
+  beforeEach(() => {
+    capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = []
+    localStorage.clear()
+    vi.clearAllMocks()
+  })
+
+  const signedInWith = (email: string | null) => {
+    const getIdToken = vi.fn(async () => "token")
+    firebaseMocks.state.emittedUser = {
+      uid: "user-123",
+      email,
+      photoURL: null,
+      getIdToken,
+    }
+    return getIdToken
+  }
+
+  const renderProvider = () =>
+    render(() => (
+      <AuthProvider>
+        <span data-testid="ready">ready</span>
+      </AuthProvider>
+    ))
+
+  it("refreshes the token and profile when the stored address no longer matches", async () => {
+    // An email change is completed out of band, so this mismatch is the only
+    // signal the app gets that it happened.
+    firebaseMocks.state.sessions = [{ id: "default", email: "old@example.com" }]
+    const getIdToken = signedInWith("new@example.com")
+
+    renderProvider()
+
+    await waitFor(() => {
+      expect(getIdToken).toHaveBeenCalledWith(true)
+    })
+    await waitFor(() => {
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-123"],
+      })
+    })
+  })
+
+  it("leaves an unchanged address alone", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", email: "same@example.com" },
+    ]
+    const getIdToken = signedInWith("same@example.com")
+
+    renderProvider()
+
+    await screen.findByTestId("ready")
+    await Promise.resolve()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("does not fire on a first sign-in, when nothing was stored yet", async () => {
+    firebaseMocks.state.sessions = []
+    const getIdToken = signedInWith("first@example.com")
+
+    renderProvider()
+
+    await screen.findByTestId("ready")
+    await Promise.resolve()
+    expect(getIdToken).not.toHaveBeenCalledWith(true)
+    expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("keeps other accounts' cached profiles untouched", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", email: "old@example.com" },
+      { id: "account-2", email: "other@example.com" },
+    ]
+    signedInWith("new@example.com")
+
+    renderProvider()
+
+    await waitFor(() => {
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledOnce()
+    })
+    // Scoped to the active uid, never a global cache clear.
+    expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["user", "user-123"],
+    })
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+})
+
+// ============================================================================
+// A password change on another device revokes this browser's credential.
+// Firebase already does that part; what the app owes the user is to stop
+// rendering a signed-in shell over an account it can no longer reach.
+// ============================================================================
+
+function revokedUser(uid: string) {
+  return {
+    uid,
+    getIdToken: vi.fn(async () => {
+      throw Object.assign(new Error("token revoked"), {
+        code: "auth/user-token-expired",
+      })
+    }),
+  } as unknown as Parameters<typeof revalidateCredential>[0]
+}
+
+describe("AuthProvider revoked credentials", () => {
+  beforeEach(() => {
+    capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = []
+    localStorage.clear()
+    vi.clearAllMocks()
+  })
+
+  it("signs out the account whose credential Firebase revoked", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "account-1", uid: "uid-1", email: "one@example.com" },
+      { id: "account-2", uid: "uid-2", email: "two@example.com" },
+    ]
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    await revalidateCredential(revokedUser("uid-2"))
+
+    await waitFor(() => {
+      expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+        "account-2"
+      )
+    })
+  })
+
+  it("clears cached data after removing the last revoked account", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "uid-1", email: "one@example.com" },
+    ]
+    firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+      firebaseMocks.state.sessions = []
+    })
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+    await revalidateCredential(revokedUser("uid-1"))
+    await waitFor(() => {
+      expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+    })
+  })
+
+  it("leaves other signed-in accounts alone", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "account-1", uid: "uid-1", email: "one@example.com" },
+    ]
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    await revalidateCredential(revokedUser("uid-unknown"))
+
+    expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
   })
 })

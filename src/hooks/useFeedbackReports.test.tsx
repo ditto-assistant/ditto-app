@@ -33,6 +33,8 @@ const report: FeedbackReport = {
   title: "Export freezes",
   summary: "The export freezes at 50%.",
   createdAt: "2026-07-10T15:00:00Z",
+  reproductionSteps: [],
+  attachments: [],
 }
 
 const spec: FeedbackReportSpec = {

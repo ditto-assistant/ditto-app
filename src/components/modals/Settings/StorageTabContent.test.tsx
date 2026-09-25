@@ -39,6 +39,13 @@ const status = (buckets = [bucket()]) => ({
   updatedAt: new Date("2026-06-29T18:00:00Z"),
 })
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "storage-test" }) }),
+}))
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ getQueryData: () => mocks.status }),
+}))
+
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
@@ -89,7 +96,17 @@ vi.mock("@/components/ui/switch", () => ({
   ),
 }))
 
+// An API without the teleport routes: the mirror switch stays hidden.
+vi.mock("@/hooks/useTeleport", () => ({
+  useTeleportTargets: () => ({
+    isSuccess: false,
+    isPending: false,
+    isError: true,
+  }),
+}))
+
 vi.mock("@/hooks/useHippiusStorage", () => ({
+  hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
     isLoading: false,
     isPending: false,
@@ -134,6 +151,9 @@ describe("StorageTabContent", () => {
   it("can disable the only configured bucket from the bucket list", async () => {
     render(() => <StorageTabContent />)
 
+    expect(
+      screen.queryByLabelText("Teleport mirror for first-test-bucket")
+    ).toBeNull()
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
 
     await waitFor(() =>

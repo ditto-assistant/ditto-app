@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
+  AtSign,
   AudioLines,
   Bot,
   Brain,
@@ -63,11 +64,15 @@ import {
   getPromptRequestContext,
   getStreamStatus,
   prompt,
+  type PromptContextMention,
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
+import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -114,11 +119,19 @@ import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { createChatAgentThread } from "@/api/chatAgents"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
-import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
+import {
+  agentArtifactKeys,
+  useAgentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -149,6 +162,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
@@ -173,8 +187,29 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
-import { useGitHubRepos } from "@/hooks/useGitHub"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
+import { useComposioApps } from "@/hooks/useComposioApps"
+import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import type { MCPServer } from "@/api/mcpServers"
+import {
+  activeComposerContextMentions,
+  activeContextMentions,
+  appMentionToken,
+  artifactMentionToken,
+  type ComposerContextMention,
+  composerMentionDisplayToken,
+  fuzzyFileScore,
+  githubRepoMentionToken,
+  mcpServerMentionToken,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
+} from "@/lib/contextMentions"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -192,8 +227,25 @@ import type { Model, Vendor } from "@/types/llm"
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoComposerFocusLeaseUntil?: number
   }
 }
+
+const COMPOSER_FOCUS_LEASE_MS = 5_000
+
+// Treat a recently typed desktop composer as the focus owner long enough for
+// lazy picker/query work or a transient remount to finish. Intentional focus
+// moves cancel the lease in the pointer/blur handlers below.
+const renewComposerFocusLease = () => {
+  window.__dittoComposerFocusLeaseUntil = Date.now() + COMPOSER_FOCUS_LEASE_MS
+}
+
+const clearComposerFocusLease = () => {
+  delete window.__dittoComposerFocusLeaseUntil
+}
+
+const hasComposerFocusLease = () =>
+  (window.__dittoComposerFocusLeaseUntil ?? 0) > Date.now()
 
 const QUEUE_AUTO_RUN_DELAY_MS = 1000
 const QUEUE_REORDER_COOLDOWN_MS = 3000
@@ -221,7 +273,8 @@ interface QueuePauseRequest {
 export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
-  skipMemories = false
+  skipMemories = false,
+  contextMentions: PromptContextMention[] = []
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -230,6 +283,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(contextMentions.length > 0 ? { contextMentions } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -293,10 +347,20 @@ function isMarkdownContentType(contentType: string): boolean {
   return normalized === "text/markdown" || normalized === "text/x-markdown"
 }
 
-function documentContentTypeFor(
+// Returns the document content type to send as the attachment's `type`, or null
+// when the file is not a document at all.
+//
+// Returning null matters: this value becomes `metadata.input[].type` verbatim,
+// and the backend's PDF encoder base64s whatever bytes it downloads into a
+// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
+// file to "application/pdf" therefore ships a corrupt PDF that makes the
+// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
+// routeAttachmentFiles should have kept non-documents out of this lane, and if
+// one still arrives the caller surfaces an upload failure instead of lying.
+export function documentContentTypeFor(
   file: File,
   responseContentType: string
-): UploadedDocument["contentType"] {
+): UploadedDocument["contentType"] | null {
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -306,7 +370,142 @@ function documentContentTypeFor(
     return "text/csv"
   }
   if (isDocxFile(file)) return DOCX_CONTENT_TYPE
-  return "application/pdf"
+  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
+    return "application/pdf"
+  }
+  return null
+}
+
+/** Which lane each picked file belongs in, plus why anything was rejected. */
+export type AttachmentRouting = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+  /** Files of a kind Ditto never accepts (e.g. a .zip). */
+  unsupported: File[]
+  /** Supported kinds the SELECTED MODEL can't take. */
+  unsupportedImageCount: number
+  unsupportedDocumentCount: number
+  unsupportedAudioCount: number
+  /** .docx files rejected because the docx flag is off for this account. */
+  docxDisabledCount: number
+}
+
+export type AttachmentRoutingCapabilities = {
+  supportsImageInput: boolean
+  supportsFileInput: boolean
+  supportsAudioInput: boolean
+  docxEnabled: boolean
+}
+
+/**
+ * Routes picked files into lanes by their ACTUAL type.
+ *
+ * Every attachment entry point (file picker, drag-drop) must go through this.
+ * Routing on which control was used is unsafe: `<input accept>` is a hint, not
+ * a guarantee, and Android's system document picker ignores it outright — so
+ * the "document" picker hands back PNG screenshots. Those used to land in the
+ * document lane and get labeled application/pdf, which failed the whole turn.
+ *
+ * `onFileError` reports per-file problems (a malformed .docx name) as they're
+ * found; counts are returned so the caller can summarize the rest in one toast
+ * per category.
+ *
+ * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
+ * microtask. Deep .docx inspection is the only async check and lives in
+ * validateDocxDocuments, which callers invoke only when a .docx is present.
+ */
+export function routeAttachmentFiles(
+  files: File[],
+  capabilities: AttachmentRoutingCapabilities,
+  onFileError: (message: string) => void
+): AttachmentRouting {
+  const routing: AttachmentRouting = {
+    images: [],
+    documents: [],
+    audios: [],
+    unsupported: [],
+    unsupportedImageCount: 0,
+    unsupportedDocumentCount: 0,
+    unsupportedAudioCount: 0,
+    docxDisabledCount: 0,
+  }
+
+  for (const file of files) {
+    if (!validateFileSizeCallback(file)) continue
+
+    const wordFormatError = validateDocxFilename(file)
+    if (wordFormatError) {
+      onFileError(wordFormatError)
+      continue
+    }
+
+    // Images first: an image is an image no matter which control produced it.
+    if (isImageFile(file)) {
+      if (capabilities.supportsImageInput) routing.images.push(file)
+      else routing.unsupportedImageCount += 1
+      continue
+    }
+
+    if (
+      isPDFFile(file) ||
+      isMarkdownFile(file) ||
+      isCsvFile(file) ||
+      isDocxFile(file)
+    ) {
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
+        continue
+      }
+      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      if (isDocxFile(file) && !capabilities.docxEnabled) {
+        routing.docxDisabledCount += 1
+        continue
+      }
+      routing.documents.push(file)
+      continue
+    }
+
+    if (isAudioFile(file)) {
+      if (capabilities.supportsAudioInput) routing.audios.push(file)
+      else routing.unsupportedAudioCount += 1
+      continue
+    }
+
+    routing.unsupported.push(file)
+  }
+
+  return routing
+}
+
+/** True when `documents` contains a .docx needing async structural validation. */
+function needsDocxValidation(documents: File[]): boolean {
+  return documents.some(isDocxFile)
+}
+
+/**
+ * Drops .docx files that fail deep validation, reporting each. Call ONLY when
+ * needsDocxValidation is true — awaiting it unconditionally would defer every
+ * attachment by a microtask.
+ */
+async function validateDocxDocuments(
+  documents: File[],
+  onFileError: (message: string) => void
+): Promise<File[]> {
+  const valid: File[] = []
+  for (const file of documents) {
+    if (!isDocxFile(file)) {
+      valid.push(file)
+      continue
+    }
+    try {
+      await validateDocxFileAsync(file)
+      valid.push(file)
+    } catch (error) {
+      onFileError(getErrorMessage(error))
+    }
+  }
+  return valid
 }
 
 function formatMarkdownPasteFilename(date = new Date()): string {
@@ -823,6 +1022,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    addCompaction,
     setTokenUsage,
     isSessionStreaming,
     isAnySessionStreaming,
@@ -1024,48 +1224,337 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // @ repo mention popover state
+  // Unified @ mention popover state. Every source query stays lazy until the
+  // user starts a mention, so the always-mounted composer never pays for app,
+  // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
+  const [composerMentions, setComposerMentions] = createSignal<
+    ComposerContextMention[]
+  >([])
+  const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  const mentionFiles = useAgentArtifactsInfinite(
+    () => activeThreadId() ?? MAIN_SESSION_ID,
+    () => ({ compact: true }),
+    () => 100,
+    { enabled: () => mentionActive() && !pendingAgentThread() }
+  )
+  // Fetch the catalog once into the existing scoped cache, never per keystroke.
+  createEffect(() => {
+    if (
+      mentionActive() &&
+      !pendingAgentThread() &&
+      mentionFiles.status === "success" &&
+      mentionFiles.hasNextPage &&
+      !mentionFiles.isFetching &&
+      !mentionFiles.isFetchNextPageError
+    ) {
+      void mentionFiles.fetchNextPage()
+    }
+  })
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const githubStatus = useGitHubStatus({ enabled: mentionActive })
+  const googleStatus = useGoogleStatus({ enabled: mentionActive })
+  const mcpServers = useMCPServersList(mentionActive)
+  const composioApps = useComposioApps(() => ({
+    enabled: mentionActive(),
+    status: "connected",
+    limit: 100,
+  }))
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
   // every New Chat mount, so an isLoading-only guard let the idle-pending
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
-  const mentionRepos = createMemo(() =>
-    githubRepos.isPending || githubRepos.status !== "success"
-      ? []
-      : (githubRepos.data ?? [])
-  )
+  let retainedMentionScope = ""
+  let retainedMentionItems: MentionOption[] = []
+  const mentionItems = createMemo<MentionOption[]>(() => {
+    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+      activeThreadId() ?? MAIN_SESSION_ID
+    }`
+    if (!mentionActive()) {
+      if (retainedMentionScope !== scope) {
+        retainedMentionScope = scope
+        retainedMentionItems = []
+      }
+      return retainedMentionItems
+    }
 
-  const mentionFiltered = createMemo(() => {
-    const allRepos = mentionRepos()
-    const q = mentionQuery().toLowerCase()
-    if (!q) return allRepos.slice(0, 8)
-    return allRepos
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+    const nativeGitHubConnected =
+      githubStatus.status === "success" && !!githubStatus.data?.connected
+    // Read THIS query without owning its Solid Query data resource, and
+    // without treating `status` as a witness that `data` is present: they are
+    // separate properties of the result store, so the guard below admits a
+    // successful status with absent data, and `.data.pages` would throw out of
+    // this memo into the app-root boundary. `AppCatalog` reads the same query
+    // from a `createEffect`, which cannot register either. (#2713)
+    //
+    // Scope, so the next reader does not over-trust this: the memo is NOT free
+    // of resource ownership. `mentionFiles.data.pages` further down and
+    // `githubRepos.data` above are still tracked `.data` reads, and
+    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
+    // on the first mention-open and can still throw the same shape. Those are
+    // #2716's to fix; only the composio read is hardened here.
+    const connectedApps =
+      composioApps.status !== "success"
+        ? []
+        : (untrackedQueryData(composioApps)?.pages ?? [])
+            .flatMap((page) => page.apps)
+            .filter((app) => app.connectionStatus === "connected")
+            .filter(
+              (app) =>
+                app.slug.toLowerCase() !== "github" || !nativeGitHubConnected
+            )
+            .map((app) => {
+              const token = appMentionToken(app.slug)
+              return {
+                key: `app:${app.slug}`,
+                kind: "app" as const,
+                label: app.name,
+                detail: app.description.trim() || "Connected app",
+                token,
+                iconUrl: app.iconUrl,
+                contextMention: {
+                  type: "app" as const,
+                  id: app.slug,
+                  token,
+                },
+              }
+            })
+    const githubApp: MentionOption[] = nativeGitHubConnected
+      ? [
+          {
+            key: "app:github",
+            kind: "app",
+            label: "GitHub",
+            detail: "Repositories, issues, and pull requests",
+            token: appMentionToken("github"),
+            iconKind: "github",
+            contextMention: {
+              type: "app",
+              id: "github",
+              token: appMentionToken("github"),
+            },
+          },
+        ]
+      : []
+    const googleWorkspaceConnected =
+      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+    const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
+      ? [
+          {
+            key: "app:google-workspace",
+            kind: "app",
+            label: "Google Workspace",
+            detail:
+              "Legacy Gmail, Drive, Calendar, Docs, and Sheets connection",
+            token: appMentionToken("google-workspace"),
+            iconKind: "google",
+            contextMention: {
+              type: "app",
+              id: "google-workspace",
+              token: appMentionToken("google-workspace"),
+            },
+          },
+        ]
+      : []
+    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
+    // React to successful cache revisions without reading Solid Query's data
+    // resource under the app-root Suspense owner.
+    void mcpServers.dataUpdatedAt
+    const cachedMCPServers =
+      mcpServers.status !== "success"
+        ? []
+        : (queryClient.getQueryData<{ servers: MCPServer[] }>([
+            "mcpServers",
+            authUser()?.uid,
+          ])?.servers ?? [])
+    const servers = cachedMCPServers
+      .filter((server) => server.enabled)
+      .map((server) => {
+        const token = mcpServerMentionToken(server.name, server.id)
+        return {
+          key: `mcp:${server.id}`,
+          kind: "mcp_server" as const,
+          label: server.name,
+          detail: server.description?.trim() || "Connected MCP server",
+          token,
+          contextMention: {
+            type: "mcp_server" as const,
+            id: server.id,
+            token,
+          },
+        }
+      })
+    const repos =
+      githubRepos.isPending || githubRepos.status !== "success"
+        ? []
+        : (githubRepos.data ?? []).map((repo) => {
+            const token = githubRepoMentionToken(repo.fullName)
+            return {
+              key: `repo:${repo.id}`,
+              kind: "repository" as const,
+              label: repo.name,
+              displayLabel: repo.fullName,
+              detail:
+                repo.description.trim() ||
+                repo.fullName.split("/")[0] ||
+                "GitHub repository",
+              token,
+              iconUrl: repo.ownerAvatarUrl,
+              iconKind: "github" as const,
+              private: repo.private,
+              trailing: repo.language || undefined,
+              contextMention: {
+                type: "github_repo" as const,
+                id: repo.fullName,
+                token,
+              },
+            }
+          })
+    const files: MentionOption[] =
+      mentionFiles.status !== "success" || pendingAgentThread()
+        ? []
+        : mentionFiles.data.pages
+            .flatMap((page) => page.items)
+            .filter(
+              (file) =>
+                file.artifactType !== "bookmark" &&
+                file.artifactType !== "memory"
+            )
+            .map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
+    retainedMentionScope = scope
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    return retainedMentionItems
   })
 
-  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
+  const mentionFiltered = createMemo(() => {
+    const q = mentionQuery().trim().toLowerCase()
+    const matches = (item: MentionOption) =>
+      !q ||
+      item.label.toLowerCase().includes(q) ||
+      item.detail.toLowerCase().includes(q) ||
+      item.token.slice(1).toLowerCase().includes(q)
+    const maxPerGroup = q ? 6 : 4
+    const kinds: MentionOption["kind"][] = [
+      "artifact",
+      "app",
+      "mcp_server",
+      "repository",
+    ]
+    return kinds.flatMap((kind) =>
+      mentionItems()
+        .filter(
+          (item) =>
+            item.kind === kind &&
+            (kind === "artifact"
+              ? Number.isFinite(
+                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
+                )
+              : matches(item))
+        )
+        .sort((a, b) =>
+          kind === "artifact"
+            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
+              fuzzyFileScore(q, `${b.label} ${b.detail}`)
+            : 0
+        )
+        .slice(0, maxPerGroup)
+    )
+  })
+
+  const contextMentionsForMessage = (value: string) => {
+    const selected = activeComposerContextMentions(
+      value,
+      composerMentions()
+    ).map(({ mention }) => mention)
+    const raw = activeContextMentions(
+      value,
+      mentionItems().flatMap((item) =>
+        item.contextMention ? [item.contextMention] : []
+      )
+    )
+    const seen = new Set<string>()
+    return [...selected, ...raw].filter((mention) => {
+      const key = `${mention.type}\0${mention.id}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }
+
+  const transportMessage = (value: string) =>
+    serializeComposerMentions(value, composerMentions())
+
+  const handleMentionSelect = (item: MentionOption) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
-    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    const nextMessage = before + "@" + repo.fullName + after
-    const caretPosition = before.length + repo.fullName.length + 1
-    setMessage(nextMessage) // Remove the extra " "
+    const replacementLength = mentionOpenedFromMenu()
+      ? 0
+      : mentionQuery().length + 1 // +1 for @
+    const after = msg.slice(start + replacementLength)
+    const insertedToken = item.contextMention
+      ? composerMentionDisplayToken(item.displayLabel ?? item.label)
+      : item.token
+    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
+    const nextMessage = before + insertedToken + trailingSpace + after
+    const caretPosition =
+      before.length + insertedToken.length + trailingSpace.length
+    if (item.contextMention) {
+      setComposerMentions((current) => [
+        ...current.filter(
+          ({ mention }) =>
+            mention.type !== item.contextMention!.type ||
+            mention.id !== item.contextMention!.id
+        ),
+        {
+          mention: item.contextMention!,
+          displayToken: insertedToken,
+          iconUrl: item.iconUrl,
+          iconKind: item.iconKind,
+        },
+      ])
+    }
+    setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
+    setMentionOpenedFromMenu(false)
     scheduleMentionTextareaFocus({ force: true, caretPosition })
+  }
+
+  const openMobileMentionMenu = () => {
+    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    clearComposerFocusLease()
+    setMentionStartPos(caretPosition)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(true)
+    setMentionActive(true)
+    textAreaRef?.blur()
+  }
+
+  const closeMobileMentionMenu = () => {
+    setMentionActive(false)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(false)
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -2299,10 +2788,21 @@ export default function SendMessage(props: SendMessageProps) {
           async () => {
             const res = await uploadFile(doc, "gallery")
             if (res instanceof Error) return res
+            const contentType = documentContentTypeFor(doc, res.contentType)
+            if (!contentType) {
+              // Routing should have kept this out of the document lane. Fail
+              // the upload loudly rather than mislabeling it and poisoning the
+              // whole turn server-side.
+              return new Error(
+                t(msg('"{{name}}" is not a supported document type.'), {
+                  name: doc.name,
+                })
+              )
+            }
             return {
               url: res.downloadURL,
               originalFilename: res.filename,
-              contentType: documentContentTypeFor(doc, res.contentType),
+              contentType,
             }
           }
         )
@@ -2387,6 +2887,7 @@ export default function SendMessage(props: SendMessageProps) {
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async (messageText: string) => {
+    const serializedMessageText = transportMessage(messageText)
     const userID = authUser()?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
@@ -2439,7 +2940,7 @@ export default function SendMessage(props: SendMessageProps) {
       const defaultText = "Please see the attached files in this message"
       const input: PromptV2Content[] = []
       if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: messageText })
+        input.push({ type: "text", content: serializedMessageText })
       } else if (hasAttachments) {
         input.push({ type: "text", content: defaultText })
       }
@@ -2460,7 +2961,8 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
       const content =
-        input.find((item) => item.type === "text")?.content ?? messageText
+        input.find((item) => item.type === "text")?.content ??
+        serializedMessageText
       if (
         !activeGraphTargetMatches(target, activeGraph()) ||
         activeAgentId() !== targetAgentID ||
@@ -2482,7 +2984,8 @@ export default function SendMessage(props: SendMessageProps) {
           metadata: queuedPromptMetadata(
             input,
             target.kgID,
-            !memoryRecallEnabled()
+            !memoryRecallEnabled(),
+            contextMentionsForMessage(messageText)
           ),
         },
       })
@@ -2545,6 +3048,27 @@ export default function SendMessage(props: SendMessageProps) {
     return promptInput.length > 0
       ? promptInput
       : [{ type: "text", content: row.content }]
+  }
+
+  const queuedPromptContextMentions = (
+    row: ChatSocketEvent
+  ): PromptContextMention[] => {
+    const metadata = queueEditMetadata(row, row.content)
+    const rawMentions = Array.isArray(metadata.contextMentions)
+      ? metadata.contextMentions
+      : []
+    const mentions = rawMentions.filter(
+      (mention): mention is PromptContextMention =>
+        !!mention &&
+        typeof mention === "object" &&
+        ((mention as { type?: unknown }).type === "app" ||
+          (mention as { type?: unknown }).type === "mcp_server" ||
+          (mention as { type?: unknown }).type === "github_repo" ||
+          (mention as { type?: unknown }).type === "artifact") &&
+        typeof (mention as { id?: unknown }).id === "string" &&
+        typeof (mention as { token?: unknown }).token === "string"
+    )
+    return activeContextMentions(row.content, mentions)
   }
 
   const releaseQueueEditLease = async (lease: QueueEditLease) => {
@@ -2885,6 +3409,7 @@ export default function SendMessage(props: SendMessageProps) {
         sessionId: targetThreadId,
         kgID: target.kgID,
         clientMessageID,
+        contextMentions: queuedPromptContextMentions(claimedPromptRow),
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
         },
@@ -2938,6 +3463,7 @@ export default function SendMessage(props: SendMessageProps) {
         onSeedMemories: (seedMemories) => {
           addSeedMemories(seedMemories)
         },
+        onCompaction: addCompaction,
       })
 
       completeQueueRowLocally(claimedPromptRow, agentID)
@@ -3173,9 +3699,30 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = submittedMessageText
+      const serializedMessageText = transportMessage(messageText)
+      const contextMentions = contextMentionsForMessage(messageText)
       const pendingThreadId = beforeSubmit()
-      const targetThreadId =
+      let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      // A thread started from an agent's write icon is created only now, on
+      // the first message, so abandoned composers never leave empty threads.
+      const pendingAgent = pendingAgentThread()
+      if (pendingAgent && !targetThreadId) {
+        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        if (created.err || !created.ok) {
+          toast.error(
+            created.err?.message || t(msg("Couldn't start a new thread."))
+          )
+          return
+        }
+        targetThreadId = created.ok.id
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+        queryClient.invalidateQueries({
+          queryKey: ["chatAgentThreads", pendingAgent.agentId],
+        })
+      }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
@@ -3286,7 +3833,10 @@ export default function SendMessage(props: SendMessageProps) {
         const defaultText = "Please see the attached files in this message"
 
         if (messageText.trim().length > 0) {
-          optimisticInput.push({ type: "text", content: messageText })
+          optimisticInput.push({
+            type: "text",
+            content: serializedMessageText,
+          })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
@@ -3334,7 +3884,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {
-          input.push({ type: "text", content: messageText })
+          input.push({ type: "text", content: serializedMessageText })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           input.push({ type: "text", content: defaultText })
@@ -3369,7 +3919,8 @@ export default function SendMessage(props: SendMessageProps) {
             throw new Error("The target chat thread is not ready.")
           }
           const content =
-            input.find((part) => part.type === "text")?.content ?? messageText
+            input.find((part) => part.type === "text")?.content ??
+            serializedMessageText
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -3383,7 +3934,8 @@ export default function SendMessage(props: SendMessageProps) {
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
-                !memoryRecallEnabled()
+                !memoryRecallEnabled(),
+                contextMentions
               ),
             },
           })
@@ -3424,6 +3976,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          contextMentions,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -3479,6 +4032,7 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+          onCompaction: addCompaction,
           onUsage: (usage) => {
             setTokenUsage(usage)
           },
@@ -3745,40 +4299,101 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const attachmentCapabilities = (): AttachmentRoutingCapabilities => ({
+    supportsImageInput: supportsImageInput(),
+    supportsFileInput: supportsFileInput(),
+    supportsAudioInput: supportsAudioInput(),
+    docxEnabled: !!docxEnabled(),
+  })
+
+  /**
+   * Applies a routing to the compose state and reports what was rejected.
+   *
+   * Stays synchronous unless a .docx needs deep validation — the `await` below
+   * is evaluated only on that branch, so ordinary attachments still land in the
+   * same tick the user picked or dropped them.
+   */
+  const commitAttachmentRouting = async (
+    routing: AttachmentRouting,
+    source: "picker" | "drop"
+  ) => {
+    const suffix = source === "drop" ? "_drop" : ""
+    if (routing.images.length > 0) {
+      track("compose", { action: "attach", context: `image${suffix}` })
+      setImages((prev) => [...prev, ...routing.images])
+    }
+    if (routing.audios.length > 0) {
+      track("compose", { action: "attach", context: `audio${suffix}` })
+      setAudios((prev) => [...prev, ...routing.audios])
+    }
+    reportAttachmentRoutingRejections(routing)
+
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          toast.error(message)
+        )
+      : routing.documents
+    if (documents.length > 0) {
+      track("compose", { action: "attach", context: `document${suffix}` })
+      setDocuments((prev) => [...prev, ...documents])
+    }
+  }
+
+  /** One toast per rejection category, shared by every attachment entry point. */
+  const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
+    if (routing.unsupportedImageCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support image input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedAudioCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support audio input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedDocumentCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support file input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.docxDisabledCount > 0) {
+      toast.error(
+        t(msg("Word document support is not enabled for this account yet."))
+      )
+    }
+    if (routing.unsupported.length > 0) {
+      toast.error(
+        t(
+          msg(
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+          ),
+          { count: routing.unsupported.length }
+        )
+      )
+    }
+  }
+
   const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    const validFiles: File[] = []
-    for (const file of Array.from(files)) {
-      if (!validateFileSizeCallback(file)) continue
-      const filenameError = validateDocxFilename(file)
-      if (filenameError) {
-        toast.error(filenameError)
-        continue
-      }
-      if (isDocxFile(file)) {
-        if (!docxEnabled()) {
-          toast.error(
-            t(msg("Word document support is not enabled for this account yet."))
-          )
-          continue
-        }
-        try {
-          await validateDocxFileAsync(file)
-        } catch (error) {
-          toast.error(getErrorMessage(error))
-          continue
-        }
-      }
-      validFiles.push(file)
-    }
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "document" })
-      setDocuments((prev) => [...prev, ...validFiles])
-    }
+    // Route by real file type, NOT by the fact that this is the document
+    // picker. Android's system picker ignores our `accept` filter, so users
+    // routinely pick screenshots here; those belong in the image lane.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "picker")
   }
 
   const handleAudioUpload = (
@@ -3835,13 +4450,39 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault()
-        const repo = mentionFiltered()[mentionIndex()]
-        if (repo) handleMentionSelect(repo)
+        const item = mentionFiltered()[mentionIndex()]
+        if (item) handleMentionSelect(item)
         return
       }
       if (e.key === "Escape") {
         e.preventDefault()
-        setMentionActive(false)
+        closeMobileMentionMenu()
+        return
+      }
+    }
+
+    // Home/End must edit text, not scroll: on Apple platforms the native
+    // binding scrolls to the top/bottom of the document, which chains out of
+    // the composer and pages the chat feed instead of moving the caret.
+    if (handleLineBoundaryKeyDown(e)) return
+
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setMessage(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
         return
       }
     }
@@ -3901,8 +4542,14 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
+    if (shouldAutoFocusTextarea()) {
+      renewComposerFocusLease()
+    }
     const val = e.currentTarget.value
     setMessage(val)
+    setComposerMentions((current) =>
+      activeComposerContextMentions(val, current)
+    )
 
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
@@ -3918,12 +4565,13 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
-          scheduleMentionTextareaFocus()
+          setMentionOpenedFromMenu(false)
           return
         }
       }
     }
     setMentionActive(false)
+    setMentionOpenedFromMenu(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -4045,109 +4693,14 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.dataTransfer?.files
     if (!files || files.length === 0) return
 
-    // Categorize files by type
-    const imageFiles: File[] = []
-    const documentFiles: File[] = []
-    const audioFiles: File[] = []
-    const unsupportedFiles: File[] = []
-    let unsupportedImageCount = 0
-    let unsupportedDocumentCount = 0
-    let unsupportedAudioCount = 0
-
-    for (const file of Array.from(files)) {
-      if (!validateFileSizeCallback(file)) {
-        continue // Skip files that are too large
-      }
-
-      const wordFormatError = validateDocxFilename(file)
-      if (wordFormatError) {
-        toast.error(wordFormatError)
-        continue
-      }
-
-      if (isImageFile(file)) {
-        if (supportsImageInput()) {
-          imageFiles.push(file)
-        } else {
-          unsupportedImageCount += 1
-        }
-      } else if (
-        isPDFFile(file) ||
-        isMarkdownFile(file) ||
-        isCsvFile(file) ||
-        isDocxFile(file)
-      ) {
-        if (!supportsFileInput()) {
-          unsupportedDocumentCount += 1
-          continue
-        }
-        if (isDocxFile(file)) {
-          try {
-            await validateDocxFileAsync(file)
-          } catch (error) {
-            toast.error(getErrorMessage(error))
-            continue
-          }
-        }
-        documentFiles.push(file)
-      } else if (isAudioFile(file)) {
-        if (supportsAudioInput()) {
-          audioFiles.push(file)
-        } else {
-          unsupportedAudioCount += 1
-        }
-      } else {
-        unsupportedFiles.push(file)
-      }
-    }
-
-    // Add valid files to their respective lists
-    if (imageFiles.length > 0) {
-      track("compose", { action: "attach", context: "image_drop" })
-      setImages((prev) => [...prev, ...imageFiles])
-    }
-    if (documentFiles.length > 0) {
-      track("compose", { action: "attach", context: "document_drop" })
-      setDocuments((prev) => [...prev, ...documentFiles])
-    }
-    if (audioFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio_drop" })
-      setAudios((prev) => [...prev, ...audioFiles])
-    }
-
-    if (unsupportedImageCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support image input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (unsupportedAudioCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support audio input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (unsupportedDocumentCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support file input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-
-    // Show toast for unsupported files
-    if (unsupportedFiles.length > 0) {
-      toast.error(
-        t(
-          msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
-          ),
-          { count: unsupportedFiles.length }
-        )
-      )
-    }
+    // Same routing as the file pickers — one implementation so the two entry
+    // points can never disagree about what a file is.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "drop")
   }
 
   const handleGalleryClick = () => {
@@ -4180,6 +4733,11 @@ export default function SendMessage(props: SendMessageProps) {
   const startLiveMode = () => {
     if (isSimulator) return gate()
     liveMode.startLiveMode()
+  }
+
+  const startMeetingMode = () => {
+    if (isSimulator) return gate()
+    liveMode.startMeetingMode()
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
@@ -4427,8 +4985,28 @@ export default function SendMessage(props: SendMessageProps) {
       scheduleTextareaFocusForExplicitRequest()
     })
 
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!hasComposerFocusLease()) return
+      if (!(event.target instanceof Element)) {
+        clearComposerFocusLease()
+        return
+      }
+      if (
+        event.target === textAreaRef ||
+        event.target.closest("[data-repo-mention-popover]")
+      ) {
+        return
+      }
+      clearComposerFocusLease()
+    }
+
     scheduleInitialDesktopTextareaFocus()
     scheduleMobileTextareaFocusAfterSurfaceReturn()
+    if (hasComposerFocusLease()) {
+      scheduleTextareaFocusBurst()
+    }
+    document.addEventListener("pointerdown", handlePointerDown, true)
+    window.addEventListener("blur", clearComposerFocusLease)
     document.addEventListener("visibilitychange", onVisible)
     window.addEventListener(
       "focus",
@@ -4441,6 +5019,8 @@ export default function SendMessage(props: SendMessageProps) {
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
+      document.removeEventListener("pointerdown", handlePointerDown, true)
+      window.removeEventListener("blur", clearComposerFocusLease)
       window.removeEventListener(
         "focus",
         scheduleMobileTextareaFocusAfterSurfaceReturn
@@ -4790,9 +5370,10 @@ export default function SendMessage(props: SendMessageProps) {
                                     </Button>
                                   </Show>
                                   <div class="min-w-0 flex-1">
-                                    <div class="line-clamp-2 text-sm">
-                                      {row.content}
-                                    </div>
+                                    <ContextMentionText
+                                      text={row.content}
+                                      class="line-clamp-2 text-sm"
+                                    />
                                     <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
@@ -4978,18 +5559,61 @@ export default function SendMessage(props: SendMessageProps) {
                   )}
                 </Show>
               </div>
+              <div class="flex flex-wrap gap-2" aria-label="Attached files">
+                <For
+                  each={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  ).filter(({ mention }) => mention.type === "artifact")}
+                >
+                  {(item) => (
+                    <ArtifactMentionPreview
+                      id={item.mention.id}
+                      label={item.displayToken.slice(1)}
+                      showFile
+                    />
+                  )}
+                </For>
+              </div>
               <div class="composer-message-box-row relative w-full mb-2">
-                <RepoMentionPopover
-                  query={mentionQuery()}
-                  repos={mentionRepos()}
-                  isLoading={githubRepos.isLoading}
-                  visible={mentionActive()}
-                  selectedIndex={mentionIndex()}
-                  onSelect={handleMentionSelect}
-                  onDismiss={() => setMentionActive(false)}
+                <Suspense fallback={null}>
+                  <RepoMentionPopover
+                    items={mentionFiltered()}
+                    isLoading={
+                      githubRepos.isPending ||
+                      mcpServers.isPending ||
+                      composioApps.isPending ||
+                      mentionFiles.isFetching
+                    }
+                    filesError={
+                      mentionFiles.isError || mentionFiles.isFetchNextPageError
+                    }
+                    onRetryFiles={() => {
+                      void mentionFiles.refetch()
+                    }}
+                    visible={mentionActive()}
+                    selectedIndex={mentionIndex()}
+                    onSelect={handleMentionSelect}
+                    mode={isPhoneComposer() ? "sheet" : "popover"}
+                    query={mentionQuery()}
+                    onQueryChange={(query) => {
+                      setMentionQuery(query)
+                      setMentionIndex(0)
+                    }}
+                    onClose={closeMobileMentionMenu}
+                  />
+                </Suspense>
+                <ComposerMentionOverlay
+                  message={message()}
+                  mentions={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  )}
+                  scrollTop={composerScrollTop()}
                 />
                 <Textarea
                   ref={textAreaRef}
+                  data-testid="message-textarea"
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
                     keyboardShortcut("focus-chat-input"),
@@ -4997,17 +5621,54 @@ export default function SendMessage(props: SendMessageProps) {
                   )}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-autocomplete="list"
+                  aria-controls={
+                    mentionActive() ? "composer-mention-listbox" : undefined
+                  }
+                  aria-expanded={mentionActive()}
+                  aria-activedescendant={
+                    mentionActive() && mentionFiltered().length > 0
+                      ? `composer-mention-option-${mentionIndex()}`
+                      : undefined
+                  }
                   aria-describedby={
                     editingMessage()
                       ? "composer-workspace-status message-edit-status"
                       : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
+                  onScroll={(event) =>
+                    setComposerScrollTop(event.currentTarget.scrollTop)
+                  }
                   onFocus={() => {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
                   }}
-                  onBlur={() => setIsTextareaFocused(false)}
+                  onBlur={(event) => {
+                    setIsTextareaFocused(false)
+                    if (!hasComposerFocusLease()) return
+                    if (!shouldAutoFocusTextarea()) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      event.relatedTarget instanceof Element &&
+                      !event.relatedTarget.closest(
+                        "[data-repo-mention-popover]"
+                      )
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      document.visibilityState === "hidden" ||
+                      hasActiveModalRoot()
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    scheduleMentionTextareaFocus({ force: true })
+                  }}
                   placeholder={
                     shouldQueueSubmit()
                       ? composerHasText()
@@ -5024,10 +5685,22 @@ export default function SendMessage(props: SendMessageProps) {
                         : t(msg("Message Ditto"))
                   }
                   disabled={isUploading()}
-                  class={textareaClass()}
+                  class={cn(
+                    textareaClass(),
+                    activeComposerContextMentions(message(), composerMentions())
+                      .length > 0 &&
+                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
+                  )}
                   style={{
                     "background-color":
-                      effectiveTheme() === "light" ? "var(--card)" : undefined,
+                      activeComposerContextMentions(
+                        message(),
+                        composerMentions()
+                      ).length > 0
+                        ? "transparent"
+                        : effectiveTheme() === "light"
+                          ? "var(--card)"
+                          : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()
@@ -5065,6 +5738,26 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
+                      <Show when={isPhoneComposer()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={openMobileMentionMenu}
+                              aria-label={t(msg("Add connected source"))}
+                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AtSign class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <T>Add connected source</T>
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
                       <Show
                         when={!shouldUseCompactMediaControls && hasCamera()}
                       >
@@ -5356,6 +6049,30 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Button
                                     variant="ghost"
                                     size="icon"
+                                    onClick={startMeetingMode}
+                                    disabled={
+                                      isUploading() || isWaitingForResponse()
+                                    }
+                                    aria-label={t(msg("Meeting mode"))}
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <FileText class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : isWaitingForResponse()
+                                      ? t(msg("Waiting for response..."))
+                                      : t(msg("Meeting mode"))}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
                                     aria-label={t(msg("Audio message"))}
@@ -5404,6 +6121,19 @@ export default function SendMessage(props: SendMessageProps) {
                                 <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>
                                   <T>Live Mode</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startMeetingMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <FileText class="mr-2 h-4 w-4" />
+                                <span>
+                                  <T>Meeting Mode</T>
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem

@@ -19,6 +19,10 @@ on:
       - "package.json"
       - "bun.lock"
 
+# The dispatch below authenticates with LANDING_ASTRO_TOKEN (a PAT scoped to
+# landing-astro) and never touches this repo, so GITHUB_TOKEN needs nothing.
+permissions: {}
+
 jobs:
   dispatch:
     runs-on: [self-hosted]

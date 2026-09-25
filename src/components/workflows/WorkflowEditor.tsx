@@ -43,14 +43,31 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
+import { toRecipeSteps } from "./workflowSteps"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
 interface WFStep {
+  // Editor-local key for <For>; NOT the persisted step id.
   id: number
   type: "agentic" | "script"
   goal: string
   script: string
+  // Carried straight through from the loaded workflow so a save preserves what
+  // this editor does not expose. Without backendId a save replaces the step,
+  // which mints a new id and breaks any run suspended on it; without
+  // autoApproveTools a save silently disarms the pre-authorization that keeps a
+  // scheduled workflow from parking on its first gated tool call.
+  backendId?: string
+  name?: string
+  autoApproveTools?: string[]
+  allowedTools?: string[]
+  // outputKey names this step's result for later steps; inputMapping says which
+  // earlier results this step reads. Neither is editable here, so both are
+  // carried through verbatim — rewriting or dropping them breaks every workflow
+  // that threads data between steps.
+  outputKey?: string
+  inputMapping?: unknown
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -95,7 +112,17 @@ export const WorkflowEditor: Component<{
   // edited). Steps derived from a linear step flow; branches live in the
   // advanced editor.
   seedName?: string
-  seedSteps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+  seedSteps?: {
+    type: "agentic" | "script"
+    goal?: string
+    script?: string
+    backendId?: string
+    name?: string
+    autoApproveTools?: string[]
+    allowedTools?: string[]
+    outputKey?: string
+    inputMapping?: unknown
+  }[]
   seedSchedule?: {
     runMode: RunMode
     cronExpr?: string
@@ -123,6 +150,12 @@ export const WorkflowEditor: Component<{
         type: s.type,
         goal: s.goal ?? "",
         script: s.script ?? "",
+        backendId: s.backendId,
+        name: s.name,
+        autoApproveTools: s.autoApproveTools,
+        allowedTools: s.allowedTools,
+        outputKey: s.outputKey,
+        inputMapping: s.inputMapping,
       }))
     return [blankStep()]
   }
@@ -259,9 +292,12 @@ export const WorkflowEditor: Component<{
         "steps",
         d.steps.map((s) => ({
           id: nextStepId++,
-          type: s.kind === "script" ? "script" : "agentic",
+          type: s.kind === "script" ? "script" : ("agentic" as const),
           goal: s.goal ?? "",
           script: s.script ?? "",
+          // A drafted flow can thread data between steps; keep the keys it chose.
+          outputKey: s.outputKey || undefined,
+          inputMapping: s.inputMapping ?? undefined,
         }))
       )
     } catch {
@@ -295,14 +331,7 @@ export const WorkflowEditor: Component<{
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
     status: "active",
-    steps: f.steps.map((s, i) => ({
-      name: `Step ${i + 1}`,
-      kind: s.type,
-      goal: s.type === "agentic" ? s.goal.trim() : undefined,
-      script: s.type === "script" ? s.script : undefined,
-      outputKey: `step${i + 1}`,
-      onError: "stop" as const,
-    })),
+    steps: toRecipeSteps(f.steps),
     edges: [],
     inputSchema: [],
   })

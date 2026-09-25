@@ -79,6 +79,26 @@ export const CompanyDomainsListSchema = z.object({
   domains: z.array(CompanyDomainSchema).default([]),
 })
 
+export const CompanyMCPConnectionRequestSchema = z.object({
+  id: z.string(),
+  userUid: z.string(),
+  requesterName: z.string(),
+  requesterEmail: z.string().optional().default(""),
+  mcpServerId: z.string(),
+  mcpServerName: z.string(),
+  mcpServerDescription: z.string().optional().default(""),
+  status: z.enum(["pending", "approved"]),
+  requestedAt: z.string(),
+  reviewedAt: z.string().optional().default(""),
+  reviewedByUid: z.string().optional().default(""),
+})
+export type CompanyMCPConnectionRequest = z.infer<
+  typeof CompanyMCPConnectionRequestSchema
+>
+export const CompanyMCPConnectionRequestsListSchema = z.object({
+  requests: z.array(CompanyMCPConnectionRequestSchema).default([]),
+})
+
 export const SubscriberSeriesPointSchema = z.object({
   date: z.string().default(""),
   new: z.number().default(0),
@@ -359,6 +379,18 @@ export function deleteCompanyDomain(companyId: string, domainId: string) {
     `/api/v5/companies/${enc(companyId)}/domains/${enc(domainId)}`,
     z.unknown(),
     { method: "DELETE" }
+  )
+}
+
+export function reviewCompanyMCPConnectionRequest(
+  companyId: string,
+  requestId: string,
+  status: "approved" | "denied"
+) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/mcp-connection-requests/${enc(requestId)}`,
+    z.object({ id: z.string(), status: z.enum(["approved", "denied"]) }),
+    { method: "PATCH", body: { status } }
   )
 }
 

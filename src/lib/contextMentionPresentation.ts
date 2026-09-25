@@ -1,0 +1,162 @@
+import githubIcon from "@lobehub/icons-static-svg/icons/github.svg?raw"
+import googleIcon from "@lobehub/icons-static-svg/icons/google.svg?raw"
+import notionIcon from "@lobehub/icons-static-svg/icons/notion.svg?raw"
+import perplexityIcon from "@lobehub/icons-static-svg/icons/perplexity-color.svg?raw"
+import discordIcon from "@/components/connectors/brand-icons/discord.svg?raw"
+import slackIcon from "@/components/connectors/brand-icons/slack.svg?raw"
+import telegramIcon from "@/components/connectors/brand-icons/telegram.svg?raw"
+import whatsappIcon from "@/components/connectors/brand-icons/whatsapp.svg?raw"
+import gmailIcon from "@/components/apps/google-icons/gmail.svg?raw"
+import googleCalendarIcon from "@/components/apps/google-icons/google-calendar.svg?raw"
+import googleDocsIcon from "@/components/apps/google-icons/google-docs.svg?raw"
+import googleDriveIcon from "@/components/apps/google-icons/google-drive.svg?raw"
+import googleSheetsIcon from "@/components/apps/google-icons/google-sheets.svg?raw"
+
+export type ContextMentionKind =
+  | "app"
+  | "mcp_server"
+  | "github_repo"
+  | "artifact"
+
+export interface ContextMentionDisplay {
+  kind: ContextMentionKind
+  id: string
+  label: string
+  accessibleLabel: string
+  iconMarkup: string
+  href?: string
+}
+
+const linkedinIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect width="24" height="24" rx="3" fill="#0A66C2"/><path fill="#fff" d="M7.2 9.35H4.25V19H7.2V9.35ZM5.72 4.5a1.72 1.72 0 1 0 0 3.44 1.72 1.72 0 0 0 0-3.44ZM19.75 13.47c0-2.9-1.55-4.25-3.62-4.25a3.12 3.12 0 0 0-2.83 1.56V9.35h-2.95V19h2.95v-4.78c0-1.26.24-2.48 1.8-2.48 1.54 0 1.56 1.44 1.56 2.56V19h2.95l.14-5.53Z"/></svg>`
+
+const genericAppIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>`
+const serverIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>`
+
+const appLabels: Record<string, string> = {
+  composio: "Composio",
+  discord: "Discord",
+  gmail: "Gmail",
+  github: "GitHub",
+  googlecalendar: "Google Calendar",
+  "google-calendar": "Google Calendar",
+  googledocs: "Google Docs",
+  "google-docs": "Google Docs",
+  googledrive: "Google Drive",
+  "google-drive": "Google Drive",
+  googlesheets: "Google Sheets",
+  "google-sheets": "Google Sheets",
+  "google-workspace": "Google Workspace",
+  hubspot: "HubSpot",
+  jira: "Jira",
+  linkedin: "LinkedIn",
+  notion: "Notion",
+  outlook: "Outlook",
+  perplexityai: "Perplexity AI",
+  slack: "Slack",
+  supabase: "Supabase",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+}
+
+const appIcons: Record<string, string> = {
+  discord: discordIcon,
+  gmail: gmailIcon,
+  github: githubIcon,
+  googlecalendar: googleCalendarIcon,
+  "google-calendar": googleCalendarIcon,
+  googledocs: googleDocsIcon,
+  "google-docs": googleDocsIcon,
+  googledrive: googleDriveIcon,
+  "google-drive": googleDriveIcon,
+  googlesheets: googleSheetsIcon,
+  "google-sheets": googleSheetsIcon,
+  "google-workspace": googleIcon,
+  linkedin: linkedinIcon,
+  notion: notionIcon,
+  perplexityai: perplexityIcon,
+  slack: slackIcon,
+  telegram: telegramIcon,
+  whatsapp: whatsappIcon,
+}
+
+export const humanizeContextMention = (value: string) =>
+  value
+    .replace(/-[a-z0-9]{8}$/i, "")
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ")
+
+export const resolveContextMentionDisplay = (
+  kind: ContextMentionKind,
+  id: string,
+  label?: string
+): ContextMentionDisplay => {
+  if (kind === "artifact") {
+    const displayLabel =
+      label || id.replace(/--[0-9a-f-]{36}$/i, "").replaceAll("-", " ")
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `File: ${displayLabel}`,
+      iconMarkup:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6v20h12V6zM14 2v6h6M8 13h8M8 17h8"/></svg>',
+    }
+  }
+  if (kind === "github_repo") {
+    return {
+      kind,
+      id,
+      label: label || id,
+      accessibleLabel: `GitHub repository: ${label || id}`,
+      iconMarkup: githubIcon,
+      href: `https://github.com/${id}`,
+    }
+  }
+
+  if (kind === "mcp_server") {
+    const displayLabel = label || humanizeContextMention(id)
+    return {
+      kind,
+      id,
+      label: displayLabel,
+      accessibleLabel: `MCP server: ${displayLabel}`,
+      iconMarkup: serverIcon,
+    }
+  }
+
+  const slug = id.toLowerCase()
+  const displayLabel = label || appLabels[slug] || humanizeContextMention(id)
+  return {
+    kind,
+    id,
+    label: displayLabel,
+    accessibleLabel: `App: ${displayLabel}`,
+    iconMarkup: appIcons[slug] || genericAppIcon,
+  }
+}
+
+export const serializedContextMentionPattern =
+  /@repo:([\w.-]+\/[\w.-]+)|@(app|mcp|file):([\w.-]+)/g
+
+export const decorateContextMentionsForMarkdown = (markdown: string) =>
+  markdown.replace(
+    /(?:^|\s)(?:@(?:repo:)?([\w.-]+\/[\w.-]+)|@(app|mcp|file):([\w.-]+))/g,
+    (
+      match,
+      repo: string | undefined,
+      integrationKind: string,
+      slug: string
+    ) => {
+      const prefix = /^\s/.test(match) ? match[0] : ""
+      if (repo) return `${prefix}[${repo}](ditto-context://github_repo/${repo})`
+      const kind =
+        integrationKind === "file"
+          ? "artifact"
+          : integrationKind === "app"
+            ? "app"
+            : "mcp_server"
+      return `${prefix}[${slug}](ditto-context://${kind}/${slug})`
+    }
+  )
