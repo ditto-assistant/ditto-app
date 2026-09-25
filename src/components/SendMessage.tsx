@@ -6373,10 +6373,15 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       if (!isAuthLoading()) {
-        request.expiresAt ??= Date.now() + 1500
-        if (Date.now() >= request.expiresAt) {
-          finish()
-          return
+        // Native launch must survive slow model/workspace loading and shell
+        // placement. The recovery deadline is for desktop/browser focus only;
+        // native is bounded by readiness, navigation and user cancellation.
+        if (!nativeIOSLaunch) {
+          request.expiresAt ??= Date.now() + 1500
+          if (Date.now() >= request.expiresAt) {
+            finish()
+            return
+          }
         }
         const textarea = textAreaRef
         const launchDraft =
@@ -6426,6 +6431,10 @@ export default function SendMessage(props: SendMessageProps) {
           }
           request.focusedTextarea = textarea
           request.detached = false
+        } else if (nativeIOSLaunch) {
+          // Time spent hidden, detached or behind a modal is not stable time.
+          stableTextarea = undefined
+          stableRect = undefined
         }
       }
       initialFocusFrame = requestAnimationFrame(attempt)

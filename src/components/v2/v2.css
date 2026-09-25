@@ -15233,7 +15233,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   body.platform-native.platform-ios.ios-keyboard-open
     .v2-product-shell
     .v2-mobile-command-region {
-    padding-bottom: 8px;
+    padding-bottom: 12px;
   }
 
   /* WKWebView can retain the textarea caret at its pre-keyboard viewport

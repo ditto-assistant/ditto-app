@@ -2941,6 +2941,40 @@ describe("SendMessage", () => {
       }
     })
 
+    it.each(["hidden", "detached", "moving"])(
+      "keeps native iOS launch focus pending through a slow %s composer",
+      (state) => {
+        vi.useFakeTimers()
+        const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+        try {
+          Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+          mockIsNativePlatform = true
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const parent = textarea.parentElement!
+          let top = 700
+          vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(70, top, 240, 48)
+          )
+          if (state === "hidden") parent.setAttribute("aria-hidden", "true")
+          if (state === "detached") textarea.remove()
+          for (let i = 0; i < 20; i++) {
+            if (state === "moving") top -= 2
+            vi.advanceTimersByTime(100)
+          }
+          expect(focusSpy).not.toHaveBeenCalled()
+          parent.removeAttribute("aria-hidden")
+          if (state === "detached") parent.appendChild(textarea)
+          vi.advanceTimersByTime(350)
+          expect(document.activeElement).toBe(textarea)
+          expect(focusSpy).toHaveBeenCalledOnce()
+        } finally {
+          focusSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
+
     it.each(["pointerdown", "keydown", "blur"])(
       "cancels native iOS launch focus after %s during settling",
       (event) => {

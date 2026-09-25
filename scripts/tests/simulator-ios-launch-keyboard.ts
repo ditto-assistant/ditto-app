@@ -21,25 +21,44 @@ try {
         ...devices["iPhone 13"],
         viewport: { width, height: 844 },
       })
-      await page.addInitScript((theme) => {
-        const testWindow = window as unknown as {
-          CapacitorCustomPlatform: { name: string }
-          composerFocusCalls: number
-          keyboardViewportHeight: number
-        }
-        testWindow.CapacitorCustomPlatform = { name: "ios" }
-        testWindow.composerFocusCalls = 0
-        testWindow.keyboardViewportHeight = 844
-        const originalFocus = HTMLTextAreaElement.prototype.focus
-        HTMLTextAreaElement.prototype.focus = function (options) {
-          testWindow.composerFocusCalls++
-          originalFocus.call(this, options)
-        }
-        Object.defineProperty(window.visualViewport, "height", {
-          get: () => testWindow.keyboardViewportHeight,
-        })
-        localStorage.setItem("ditto-ui-theme", theme)
-      }, theme)
+      await page.addInitScript(
+        ({ theme, slowStartup }) => {
+          const testWindow = window as unknown as {
+            CapacitorCustomPlatform: { name: string }
+            composerFocusCalls: number
+            keyboardViewportHeight: number
+          }
+          testWindow.CapacitorCustomPlatform = { name: "ios" }
+          testWindow.composerFocusCalls = 0
+          testWindow.keyboardViewportHeight = 844
+          const originalFocus = HTMLTextAreaElement.prototype.focus
+          HTMLTextAreaElement.prototype.focus = function (options) {
+            testWindow.composerFocusCalls++
+            originalFocus.call(this, options)
+          }
+          Object.defineProperty(window.visualViewport, "height", {
+            get: () => testWindow.keyboardViewportHeight,
+          })
+          localStorage.setItem("ditto-ui-theme", theme)
+          if (slowStartup) {
+            // Reproduce a real native cold shell that cannot expose the composer
+            // within the old 1.5-second launch-request deadline.
+            const observer = new MutationObserver(() => {
+              const textarea = document.querySelector<HTMLTextAreaElement>(
+                ".composer-message-box-row textarea"
+              )
+              if (!textarea) return
+              observer.disconnect()
+              textarea.hidden = true
+              setTimeout(() => {
+                textarea.hidden = false
+              }, 2500)
+            })
+            observer.observe(document, { childList: true, subtree: true })
+          }
+        },
+        { theme, slowStartup: width === 390 }
+      )
       await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001")
       const textarea = page.locator(".composer-message-box-row textarea")
       await textarea.waitFor({ state: "visible" })
@@ -64,7 +83,7 @@ try {
       )
       assert.equal(
         await footer.evaluate((node) => getComputedStyle(node).paddingBottom),
-        "8px",
+        "12px",
         "open keyboard replaces the device inset with control clearance"
       )
       const innerPadding = await page
@@ -109,7 +128,9 @@ try {
         1,
         "returning to the app must not reopen a dismissed keyboard"
       )
-      console.log(`PASS WebKit ${width}px ${theme}: launch, spacing, dismissal`)
+      console.log(
+        `PASS WebKit ${width}px ${theme}: ${width === 390 ? "slow" : "normal"} launch, spacing, dismissal`
+      )
       await page.close()
     }
   }
