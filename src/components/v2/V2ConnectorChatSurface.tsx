@@ -2142,17 +2142,17 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
-        <MessageActions
-          message={item().message}
-          actions={props.actions}
-          contextPoint={contextPoint()}
-          onCloseContext={closeContext}
-          restoreContextFocus={() => row?.focus()}
-        />
       </div>
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
       </span>
+      <MessageActions
+        message={item().message}
+        actions={props.actions}
+        contextPoint={contextPoint()}
+        onCloseContext={closeContext}
+        restoreContextFocus={() => row?.focus()}
+      />
     </div>
   )
 }

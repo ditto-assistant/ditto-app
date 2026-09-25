@@ -676,41 +676,49 @@ button.v2-connector-attachment-state {
   display: flex;
   align-self: flex-start;
   gap: 2px;
-  margin: 0;
-  max-height: 0;
-  overflow: hidden;
+  margin-top: 2px;
   opacity: 0;
-  transition:
-    max-height 160ms ease,
-    margin-top 160ms ease,
-    opacity 120ms ease;
+  transition: opacity 120ms ease;
 }
 
 .connector-message:hover .v2-connector-message-actions,
 .connector-message:focus-within .v2-connector-message-actions,
 .v2-connector-message-actions:has([aria-expanded="true"]) {
-  max-height: 32px;
-  margin-top: 4px;
-  overflow: visible;
   opacity: 1;
 }
 
-/* Let the message itself make room for its contextual controls, rather than
-   layering a detached toolbar over neighboring bubbles. */
+/* Float the existing controls so even a short reply keeps its text width.
+   Touch continues to use the existing menu and swipe/tap gestures below. */
 @media (hover: hover) and (pointer: fine) {
+  .v2-connector-chat-stream .connector-message {
+    position: relative;
+  }
+
+  .v2-connector-chat-stream .v2-connector-message-actions {
+    position: absolute;
+    top: -10px;
+    right: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover, var(--card));
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+    pointer-events: none;
+  }
+
+  .v2-connector-chat-stream
+    .connector-message:is(:hover, :focus-within)
+    .v2-connector-message-actions,
+  .v2-connector-chat-stream
+    .v2-connector-message-actions:has([aria-expanded="true"]) {
+    pointer-events: auto;
+  }
+
   .v2-connector-chat-stream .v2-connector-reaction-picker {
     left: auto;
     right: 0;
-  }
-}
-
-.connector-message.is-own .v2-connector-message-actions {
-  align-self: flex-end;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-connector-message-actions {
-    transition: none;
   }
 }
 

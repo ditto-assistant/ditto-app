@@ -1661,11 +1661,6 @@ describe("V2ConnectorChatSurface message actions", () => {
     ))
     const rows = [...container.querySelectorAll(".connector-message")]
     expect(rows).toHaveLength(3)
-    const bubbleActions = rows[0].querySelector<HTMLElement>(
-      '[data-testid="message-actions"]'
-    )
-    expect(bubbleActions?.parentElement).toHaveClass("connector-bubble-column")
-    expect(bubbleActions?.parentElement?.lastElementChild).toBe(bubbleActions)
     expect(
       rows[0].querySelector(".v2-connector-author-line")?.textContent
     ).toContain("Maya Chen")
