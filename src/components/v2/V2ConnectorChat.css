@@ -139,6 +139,7 @@
 .v2-connector-chat[data-conversation-layout="channel"]
   .connector-message.is-own
   :is(
+    .v2-image-collage,
     .v2-connector-attachment,
     .v2-connector-attachment-image,
     .v2-connector-attachment-chip

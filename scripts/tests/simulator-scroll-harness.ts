@@ -7707,7 +7707,12 @@ async function main() {
               ].map((attachment) => {
                 const column = attachment.closest(".connector-bubble-column")!
                 const row = attachment.closest(".connector-message")!
-                const box = attachment.getBoundingClientRect()
+                // Collage tiles occupy different positions within one message
+                // attachment. Align the collage as a whole with the channel.
+                const alignedElement =
+                  attachment.closest<HTMLElement>(".v2-image-collage") ??
+                  attachment
+                const box = alignedElement.getBoundingClientRect()
                 const leftDelta = box.left - column.getBoundingClientRect().left
                 if (box.width <= 0 || Math.abs(leftDelta) > 1)
                   throw new Error(
