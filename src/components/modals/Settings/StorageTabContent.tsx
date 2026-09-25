@@ -935,7 +935,7 @@ const StorageTabContent: Component = () => {
         <Match
           when={!status() && (statusQuery.isLoading || statusQuery.isPending)}
         >
-          <div class="grid border-y border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
+          <div class="grid border-b border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
             <Skeleton class="h-64 rounded-lg" />
             <Skeleton class="h-[520px] rounded-lg" />
           </div>
@@ -943,7 +943,7 @@ const StorageTabContent: Component = () => {
         <Match when={!status() && statusQuery.isError}>
           <div
             role="alert"
-            class="border-y border-border p-6 text-sm text-muted-foreground"
+            class="border-b border-border p-6 text-sm text-muted-foreground"
           >
             <p>
               <T>Couldn't load storage settings.</T>
@@ -961,7 +961,7 @@ const StorageTabContent: Component = () => {
         </Match>
         <Match when={true}>
           <div class="space-y-4">
-            <div class="grid border-y border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
+            <div class="grid border-b border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
               <section class="border-b border-border p-4 md:border-b-0">
                 <div class="flex items-center justify-between gap-3">
                   <div class="flex items-center gap-2 text-sm font-semibold">
