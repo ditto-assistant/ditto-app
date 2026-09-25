@@ -213,4 +213,55 @@ describe("CustomScrollToBottom", () => {
 
     expect(state.scrollTop).toBe(1800)
   })
+
+  it("shows the jump button when streaming text creates overflow without a scroll event", async () => {
+    vi.useFakeTimers()
+    let notifyMutation!: MutationCallback
+    let observedOptions!: MutationObserverInit
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: MutationCallback) {
+          notifyMutation = callback
+        }
+        observe(_target: Node, options: MutationObserverInit) {
+          observedOptions = options
+        }
+        disconnect() {}
+      }
+    )
+
+    try {
+      const state = {
+        scrollTop: 0,
+        scrollHeight: 600,
+        clientHeight: 600,
+      }
+      const { container } = render(() => (
+        <CustomScrollToBottom
+          class="messages-container"
+          scrollViewClassName="messages-scroll-view"
+          isStreaming
+        >
+          <div>Streaming reply</div>
+        </CustomScrollToBottom>
+      ))
+      const scrollView = container.querySelector<HTMLElement>(
+        ".messages-scroll-view"
+      )!
+      setScrollGeometry(scrollView, state)
+
+      state.scrollHeight = 1400
+      state.scrollTop = 500
+      notifyMutation([], {} as MutationObserver)
+      vi.advanceTimersByTime(80)
+
+      expect(observedOptions.characterData).toBe(true)
+      expect(
+        container.querySelector<HTMLButtonElement>(".follow-button")
+      ).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
