@@ -5,7 +5,108 @@
  */
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
-import { devices, webkit } from "playwright"
+import { devices, type Page, webkit } from "playwright"
+
+const composerSelector = ".composer-message-box-row textarea"
+const simulatorURL = new URL(
+  process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
+)
+type StartupProbe = {
+  CapacitorCustomPlatform: { name: string }
+  composerFocusCalls: number
+  keyboardViewportHeight: number
+  focusedComposer: HTMLTextAreaElement | null
+  focusedMain: Element | null
+  startupRemovals: string[]
+  startupFocusLosses: number
+  startupRequests: Array<{ path: string; done: boolean }>
+  startupRestoredQueries: number
+  startupPersistedQueries: number
+}
+
+// Delay the simulator's real query responses, preserving their normal data and
+// persistence behavior. A cached reload used to focus the composer and then
+// detach it as these responses settled. Hiding the input until startup ended
+// masked that failure instead of exercising it.
+async function delayStartupQueries(page: Page) {
+  await page.route("**/src/simulator/mockFetchDittoAPI.ts*", async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    const anchor = "const requestPath = requestPathFor(url);"
+    assert.ok(source.includes(anchor), "simulator query delay anchor exists")
+    await route.fulfill({
+      response,
+      body: source.replace(
+        anchor,
+        `${anchor}
+        const startupRequest = { path: requestPath, done: false };
+        window.startupRequests.push(startupRequest);
+        await new Promise(resolve => setTimeout(resolve,
+          requestPath.includes("knowledge-graphs") ? 1200 :
+          requestPath.includes("terms-of-service") ? 800 :
+          requestPath.includes("tos-status") ? 2000 : 400));
+        startupRequest.done = true;`
+      ),
+    })
+  })
+}
+
+async function assertStartupStable(page: Page, phase: string) {
+  await page.waitForFunction(() => {
+    const probe = window as unknown as StartupProbe
+    return (
+      probe.startupRequests.length > 0 &&
+      probe.startupRequests.every((request) => request.done)
+    )
+  })
+  // Query success can expose another lazy surface/query. Cover those follow-on
+  // effects and persisted cache writes before declaring the launch settled.
+  await page.waitForTimeout(2500)
+  const state = await page.evaluate((selector) => {
+    const probe = window as unknown as StartupProbe
+    const textarea = document.querySelector(selector)
+    return {
+      focusCalls: probe.composerFocusCalls,
+      focused: document.activeElement === textarea,
+      sameComposer: textarea === probe.focusedComposer,
+      sameMain:
+        probe.focusedMain !== null &&
+        document.querySelector("#main-content") === probe.focusedMain,
+      removals: probe.startupRemovals,
+      focusLosses: probe.startupFocusLosses,
+      requests: probe.startupRequests,
+      restoredQueries: probe.startupRestoredQueries,
+    }
+  }, composerSelector)
+  assert.ok(
+    state.requests.every((request) => request.done),
+    `${phase}: queries settled`
+  )
+  assert.equal(state.focusCalls, 1, `${phase}: exactly one launch focus call`)
+  assert.equal(state.focused, true, `${phase}: keyboard focus survives startup`)
+  assert.equal(
+    state.sameComposer,
+    true,
+    `${phase}: composer identity survives startup`
+  )
+  assert.equal(
+    state.sameMain,
+    true,
+    `${phase}: main-content identity survives startup`
+  )
+  assert.deepEqual(
+    state.removals,
+    [],
+    `${phase}: focused composer and main stay attached`
+  )
+  assert.equal(state.focusLosses, 0, `${phase}: no startup focus loss`)
+  if (phase.endsWith("cached")) {
+    assert.ok(
+      state.restoredQueries > 0,
+      `${phase}: real persisted queries restored`
+    )
+  }
+}
 
 const css = (await readFile("src/components/v2/v2.css", "utf8"))
   .replace(/@import\s+[^;]+;/g, "")
@@ -21,50 +122,117 @@ try {
         ...devices["iPhone 13"],
         viewport: { width, height: 844 },
       })
+      // Editor saves must not reset the probe midway through a launch. Keep
+      // Vite's token-authenticated HMR socket local to this test; application
+      // sockets and all query responses retain their normal behavior.
+      await page.routeWebSocket(
+        (url) =>
+          url.host === simulatorURL.host && url.searchParams.has("token"),
+        () => {}
+      )
       await page.addInitScript(
-        ({ theme, slowStartup }) => {
-          const testWindow = window as unknown as {
-            CapacitorCustomPlatform: { name: string }
-            composerFocusCalls: number
-            keyboardViewportHeight: number
-          }
+        ({ theme, composerSelector }) => {
+          const testWindow = window as unknown as StartupProbe
           testWindow.CapacitorCustomPlatform = { name: "ios" }
           testWindow.composerFocusCalls = 0
           testWindow.keyboardViewportHeight = 844
+          testWindow.focusedComposer = null
+          testWindow.focusedMain = null
+          testWindow.startupRemovals = []
+          testWindow.startupFocusLosses = 0
+          testWindow.startupRequests = []
+          testWindow.startupRestoredQueries = 0
+          testWindow.startupPersistedQueries = 0
+          const persistedQueryCount = (value: unknown): number => {
+            if (typeof value !== "string") return 0
+            try {
+              const cache = JSON.parse(value) as {
+                clientState?: { queries?: unknown[] }
+              }
+              return cache.clientState?.queries?.length ?? 0
+            } catch {
+              return 0
+            }
+          }
+          const originalGet = IDBObjectStore.prototype.get
+          IDBObjectStore.prototype.get = function (key) {
+            const request = originalGet.call(this, key)
+            if (this.name === "query-cache") {
+              request.addEventListener("success", () => {
+                testWindow.startupRestoredQueries = persistedQueryCount(
+                  request.result
+                )
+              })
+            }
+            return request
+          }
+          const originalPut = IDBObjectStore.prototype.put
+          IDBObjectStore.prototype.put = function (value, key) {
+            const request = originalPut.call(this, value, key)
+            if (this.name === "query-cache") {
+              request.addEventListener("success", () => {
+                testWindow.startupPersistedQueries = persistedQueryCount(value)
+              })
+            }
+            return request
+          }
           const originalFocus = HTMLTextAreaElement.prototype.focus
           HTMLTextAreaElement.prototype.focus = function (options) {
-            testWindow.composerFocusCalls++
+            if (this.matches(composerSelector)) {
+              testWindow.composerFocusCalls++
+              testWindow.focusedComposer ??= this
+              testWindow.focusedMain ??= document.querySelector("#main-content")
+            }
             originalFocus.call(this, options)
           }
+          window.addEventListener("focusout", (event) => {
+            if (event.target === testWindow.focusedComposer) {
+              testWindow.startupFocusLosses++
+            }
+          })
+          new MutationObserver((records) => {
+            for (const record of records) {
+              for (const removed of record.removedNodes) {
+                for (const [label, target] of [
+                  ["composer", testWindow.focusedComposer],
+                  ["main-content", testWindow.focusedMain],
+                ] as const) {
+                  if (
+                    target &&
+                    (removed === target || removed.contains(target))
+                  ) {
+                    testWindow.startupRemovals.push(label)
+                  }
+                }
+              }
+            }
+          }).observe(document, { childList: true, subtree: true })
           Object.defineProperty(window.visualViewport, "height", {
             get: () => testWindow.keyboardViewportHeight,
           })
           localStorage.setItem("ditto-ui-theme", theme)
-          if (slowStartup) {
-            // Reproduce a real native cold shell that cannot expose the composer
-            // within the old 1.5-second launch-request deadline.
-            const observer = new MutationObserver(() => {
-              const textarea = document.querySelector<HTMLTextAreaElement>(
-                ".composer-message-box-row textarea"
-              )
-              if (!textarea) return
-              observer.disconnect()
-              textarea.hidden = true
-              setTimeout(() => {
-                textarea.hidden = false
-              }, 2500)
-            })
-            observer.observe(document, { childList: true, subtree: true })
-          }
         },
-        { theme, slowStartup: width === 390 }
+        { theme, composerSelector }
       )
-      await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001")
-      const textarea = page.locator(".composer-message-box-row textarea")
+      await delayStartupQueries(page)
+      await page.goto(simulatorURL.href)
+      const textarea = page.locator(composerSelector)
       await textarea.waitFor({ state: "visible" })
       await page.waitForFunction(() =>
         document.activeElement?.matches(".composer-message-box-row textarea")
       )
+      await assertStartupStable(page, `${width}px ${theme} cold`)
+      // Preserve the browser's actual persisted TanStack cache across reload.
+      // Empty-cache launch alone did not reproduce the reported focus loss.
+      await page.waitForFunction(
+        () => (window as unknown as StartupProbe).startupPersistedQueries > 0
+      )
+      await page.reload()
+      await textarea.waitFor({ state: "visible" })
+      await page.waitForFunction(() =>
+        document.activeElement?.matches(".composer-message-box-row textarea")
+      )
+      await assertStartupStable(page, `${width}px ${theme} cached`)
       await page.addStyleTag({ content: css })
       const footer = page.locator(".v2-mobile-command-region")
       assert.equal(
@@ -129,7 +297,7 @@ try {
         "returning to the app must not reopen a dismissed keyboard"
       )
       console.log(
-        `PASS WebKit ${width}px ${theme}: ${width === 390 ? "slow" : "normal"} launch, spacing, dismissal`
+        `PASS WebKit ${width}px ${theme}: delayed cold/cached launch, stable focus and DOM, spacing, dismissal`
       )
       await page.close()
     }

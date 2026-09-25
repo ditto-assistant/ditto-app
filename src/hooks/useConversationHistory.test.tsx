@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -142,6 +142,61 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("cached conversation startup", () => {
+  it("keeps the focused composer mounted when the startup refetch settles", async () => {
+    const key = ["conversations", "user-1", "", "main"]
+    queryClient.setQueryData(
+      key,
+      { pages: [{ items: [], nextCursor: "older" }], pageParams: [""] },
+      { updatedAt: 1 }
+    )
+    const resolvers: Array<
+      (response: { items: []; nextCursor: string }) => void
+    > = []
+    fetchMock.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve))
+    )
+    const fallback = vi.fn(() => <span>Loading shell</span>)
+    const Harness = () => {
+      const history = useConversationHistory()
+      return (
+        <div>
+          <span data-testid="pagination">
+            {String(history.hasNextPage())}/
+            {String(history.hasUnrevealedPages())}
+          </span>
+          <textarea aria-label="Composer" />
+        </div>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={fallback()}>
+          <ConversationProvider>
+            <Harness />
+          </ConversationProvider>
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const textarea = view.getByRole("textbox")
+    expect(view.getByTestId("pagination").textContent).toBe("true/false")
+    textarea.focus()
+    fallback.mockClear()
+
+    for (const resolveFetch of resolvers) {
+      resolveFetch({ items: [], nextCursor: "" })
+    }
+
+    await waitFor(() =>
+      expect(view.getByTestId("pagination").textContent).toBe("false/false")
+    )
+    expect(fallback).not.toHaveBeenCalled()
+    expect(view.getByRole("textbox")).toBe(textarea)
+    expect(document.activeElement).toBe(textarea)
+  })
 })
 
 describe("selected read acknowledgement", () => {

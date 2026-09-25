@@ -28,6 +28,7 @@ import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   captureChatScrollState,
   restoreChatScrollState,
@@ -1174,13 +1175,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   )
 
-  // Access query.data inside createMemo, only including visible pages.
-  const rawMessages = createMemo(() => {
+  // Keep query resource reads out of render tracking. A persisted feed can
+  // render immediately while its startup refetch is still pending; subscribing
+  // an ancestor Suspense here detaches that feed and its focused composer when
+  // the refetch emits, even though the query already has successful data.
+  const rawMessages = createQueryProjection(() => {
     conversationCacheVersion()
     const isPending = query.isLoading || query.isPending
-    // While the query is pending we must NOT read `query.data` — doing so
-    // suspends this subtree (Solid Query suspends on `.data` reads during
-    // render). But an optimistic pair written by addOptimisticMessage — and the
+    // While the query is pending, use the authoritative cache snapshot. An
+    // optimistic pair written by addOptimisticMessage — and the
     // finalized pair written on stream end — live in the query CACHE even while
     // the cold conversation query is still settling / has just re-keyed. Pull
     // that cache snapshot directly (getQueryData never suspends) and prefer it
@@ -1197,7 +1200,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
     )?.pages
     // Read the observer even when the synchronous cache snapshot wins this
-    // render. That keeps the memo subscribed to later background refetches;
+    // update. That keeps the projection subscribed to background refetches;
     // getQueryData itself is intentionally non-reactive. Placeholder data is
     // the PREVIOUS thread's feed (placeholderData: previousData) — never render
     // it as this thread's messages; an uncached switch shows the skeleton until
@@ -1318,12 +1321,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setPendingCommandRevision((revision) => revision + 1)
   })
 
-  // Helper to check if there are more cached pages to reveal
-  // Not a memo - computed fresh each call to ensure reactive tracking
+  // Shell controls call the pagination accessors during rendering. Project
+  // the resource once here so those callers cannot register their boundaries.
+  const cachedPageCount = createQueryProjection(() =>
+    query.isPending ? 0 : (query.data?.pages.length ?? 0)
+  )
+
+  // Helper to check if there are more cached pages to reveal.
   const checkHasUnrevealedPages = () => {
     if (query.isLoading || query.isPending) return false
-    const totalPages = query.data?.pages.length ?? 0
-    return visiblePageCount() < totalPages
+    return visiblePageCount() < cachedPageCount()
   }
 
   // Smart "load more" that reveals cached pages first, then fetches from server
@@ -3224,14 +3231,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
       if (query.isLoading || query.isPending) return false
-      const totalPages = query.data?.pages.length ?? 0
-      return visiblePageCount() < totalPages || query.hasNextPage
+      return visiblePageCount() < cachedPageCount() || query.hasNextPage
     },
     hasUnrevealedPages: () => {
       // More cached pages than currently visible
       if (query.isLoading || query.isPending) return false
-      const totalPages = query.data?.pages.length ?? 0
-      return visiblePageCount() < totalPages
+      return visiblePageCount() < cachedPageCount()
     },
     fetchNextPage: loadMore,
     refetch: query.refetch,

@@ -213,6 +213,7 @@ import {
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
 import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -439,7 +440,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
+  // This reads the same persisted queue as the composer. Reading its resource
+  // in a memo subscribes the whole feed to Suspense before the startup refetch
+  // settles, detaching the already-focused composer when that response lands.
+  const failedPrompts = createQueryProjection<ChatSocketEvent[]>(() => {
     if (
       chatQueueQuery.isLoading ||
       chatQueueQuery.isPending ||
@@ -646,7 +650,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // The accessible graph identifies its owning company; the company list gives
   // the caller's role in that company. Cached query keys make these shared with
   // the existing sender-attribution reads rather than additional requests.
-  const canModerateActiveGraph = createMemo(() => {
+  const canModerateActiveGraph = createQueryProjection(() => {
     if (
       accessibleGraphs.isLoading ||
       accessibleGraphs.isPending ||
