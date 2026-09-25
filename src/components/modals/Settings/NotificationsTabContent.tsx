@@ -3,14 +3,13 @@ import { FLAG_NOTIFICATIONS } from "@/api/features"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
-  nativeNotificationRegistrationState,
   refreshDittoLiveActivityCapabilities,
   refreshNativeNotificationPermission,
   requestNativeNotificationPermission,
 } from "@/components/NativeNotificationsController"
 import { Button } from "@/components/ui/button"
 import { Switch as SettingsSwitch } from "@/components/ui/switch"
-import { Bell, CheckCircle2, Info, Settings2 } from "@/components/v2/V2AppIcons"
+import { Bell, Info, Settings2 } from "@/components/v2/V2AppIcons"
 import {
   V2SettingsEmpty,
   V2SettingsGroup,
@@ -110,25 +109,6 @@ function statusLabel(t: ReturnType<typeof useT>): string {
       return t(msg("Not requested"))
     case "unavailable":
       return t(msg("Available in the iPhone and Android apps"))
-  }
-}
-
-function registrationLabel(t: ReturnType<typeof useT>): string {
-  switch (nativeNotificationRegistrationState()) {
-    case "registered":
-      return t(msg("This {{device}} is connected"), {
-        device: nativeDeviceName(t),
-      })
-    case "registering":
-      return t(msg("Connecting this {{device}}"), {
-        device: nativeDeviceName(t),
-      })
-    case "error":
-      return t(msg("Ditto could not register this {{device}} yet"), {
-        device: nativeDeviceName(t),
-      })
-    case "idle":
-      return t(msg("Waiting for notification access"))
   }
 }
 
@@ -253,11 +233,6 @@ const NotificationsTabContent: Component = () => {
                       : t(msg("Enable"))}
                 </Button>
               }
-            />
-            <V2SettingsRow
-              icon={<CheckCircle2 aria-hidden="true" />}
-              title={t(msg("Device connection"))}
-              description={registrationLabel(t)}
             />
           </Show>
           <Show when={nativeIOS}>
