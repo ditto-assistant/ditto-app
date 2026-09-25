@@ -150,6 +150,28 @@
   background: var(--v2-surface);
   content: "";
 }
+/* Native settings panels use --background. Carry that same canvas through
+   the content gutters instead of exposing a lighter strip on either edge. */
+body.platform-native
+  .v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-studio-settings-content::before {
+  background: var(--background);
+}
+/* Profile bypasses the regular panel, and Usage adds padding around it.
+   Let the shared backdrop show through both wrappers and the legacy shell.
+   The shell override must beat v2.css's important surface background. */
+body.platform-native
+  .v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-studio-settings-content
+  :is(
+    .v2-account-surface,
+    .v2-settings-surface,
+    .main-surface-shell[data-main-surface="settings"]
+  ) {
+  background: transparent !important;
+}
 .v2-studio-shell .v2-studio-settings-content > .settings-surface-content,
 .v2-studio-shell
   .v2-studio-settings-content
@@ -1506,16 +1528,6 @@ html
     border-radius: 0;
   }
 
-  &
-    :is(
-      .v2-profile-service-row,
-      .v2-account-plan,
-      .v2-account-links > button,
-      .v2-studio-company-trigger
-    ) {
-    border-radius: 0 !important;
-  }
-
   & .v2-studio-profile-form div.text-sm.text-muted-foreground {
     font-size: 0.875rem;
     font-weight: 400;
@@ -1568,9 +1580,47 @@ html
       select,
       textarea,
       summary
+    ):not(
+      :where(
+        .v2-profile-service-row,
+        .v2-account-plan,
+        .v2-account-links > button,
+        .v2-studio-company-trigger
+      )
     ) {
     min-height: 44px !important;
     border-radius: 8px !important;
+  }
+
+  /* Navigation rows are excluded from the control defaults above: rounding a
+     bottom-only border leaves the ends looking clipped. */
+  &
+    :is(
+      .v2-profile-service-row,
+      .v2-account-plan,
+      .v2-account-links > button,
+      .v2-studio-company-trigger
+    ) {
+    border-radius: 0 !important;
+  }
+
+  &
+    :is(
+      .v2-profile-service-row,
+      .v2-account-links > button,
+      .v2-account-language
+    ) {
+    min-height: 62px !important;
+    padding: 12px 16px;
+  }
+
+  & .v2-account-plan {
+    padding: 18px 16px;
+  }
+
+  & .v2-profile-service-row {
+    /* The legacy row's top border otherwise doubles adjacent dividers. */
+    border-top: 0;
   }
 
   &

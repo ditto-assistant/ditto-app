@@ -34,6 +34,47 @@ describe("modal-accessibility", () => {
     document.body.innerHTML = ""
   })
 
+  it("focuses an explicitly targeted dialog during its offscreen entrance", async () => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    modal.tabIndex = -1
+    const logo = document.createElement("button")
+    logo.textContent = "Ditto home"
+    modal.appendChild(logo)
+    document.body.appendChild(modal)
+    setVisibleRect(modal)
+    vi.spyOn(modal, "getBoundingClientRect").mockReturnValue({
+      ...modal.getBoundingClientRect(),
+      x: -100,
+      left: -100,
+      right: 0,
+    })
+
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      initialFocusTarget: modal,
+      onClose: vi.fn(),
+    })
+    await Promise.resolve()
+    expect(document.activeElement).toBe(modal)
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    })
+    modal.dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(logo)
+    release()
+
+    // Return-focus targets still need to be onscreen: the entrance exception
+    // must not send focus back to a hidden or departing surface.
+    logo.focus()
+    restoreFocusAfterModalClose(modal)
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(logo)
+  })
+
   it("respects an Escape already handled by a child overlay", () => {
     const modal = document.createElement("div")
     modal.dataset.modalRoot = "true"

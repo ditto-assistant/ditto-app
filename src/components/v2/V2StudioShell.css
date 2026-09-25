@@ -58,6 +58,11 @@
 .v2-studio-brand .v2-app-mark {
   display: none;
 }
+/* The mobile dialog receives initial focus for announcement and tab order.
+   Only its interactive descendants need a visible keyboard focus ring. */
+.v2-studio-mobile-overlay .v2-mobile-sidebar:focus {
+  outline: none;
+}
 .v2-studio-icon-button {
   display: inline-flex;
   align-items: center;

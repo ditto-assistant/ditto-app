@@ -1368,6 +1368,10 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
     if (!panelRef) return
     const release = activateModalFocusTrap({
       modalElement: panelRef,
+      // Before the first pointer interaction, WebKit can treat automatic logo
+      // focus as keyboard focus. Enter the dialog without selecting an action;
+      // Tab still reaches the logo and keeps its normal focus indicator.
+      initialFocusTarget: panelRef,
       onClose: props.onClose,
     })
     onCleanup(release)
