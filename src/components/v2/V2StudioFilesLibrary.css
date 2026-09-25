@@ -609,6 +609,8 @@
     .v2-files-surface
     .v2-files-library-pane
     > .v2-depth-scroll {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
     padding: 0;
   }
   .v2-studio-shell.v2-product-shell .v2-files-surface .v2-storage-folders {
@@ -630,6 +632,8 @@
     .v2-files-surface
     .v2-storage-folder-rail.is-circular {
     height: 104px;
+    /* The mobile scroller has no gutters for the rail's bleed to cancel. */
+    margin-inline: 0;
   }
   .v2-studio-shell.v2-product-shell
     .v2-files-surface
