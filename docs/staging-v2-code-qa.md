@@ -39,12 +39,19 @@ to production, even though the frontend origin is the stable V2 site.
 
 ## Repository-scoped test
 
+Use the disposable public repository
+[`ditto-assistant/ditto-code-qa-fixture`](https://github.com/ditto-assistant/ditto-code-qa-fixture).
+Its `fixture.json` deliberately contains no secrets and has `demo_counter: 7`.
+The read-only task should report that value and show a clean `git status`.
+
 The GitHub connection is a separate manual OAuth authorization. Use a dedicated
-GitHub QA identity with a disposable repository and only the necessary app
-access. Never link a production account, copy a stored OAuth token from a
-snapshot, or install the app on Omar's production repositories just to make
-this fixture pass. After a staging database refresh, reconnect the dedicated
-GitHub QA identity if the snapshot reset removed its link.
+GitHub QA identity invited as a read-only collaborator to **this repository
+only**, so the current `/user/repos` picker can find it. Authorize the Ditto
+GitHub app for that QA identity, with no other repository access. Never link a
+production account, copy a stored OAuth token from a snapshot, or install the
+app on Omar's production repositories just to make this fixture pass. After a
+staging database refresh, reconnect the dedicated GitHub QA identity if the
+snapshot reset removed its link.
 
 Once connected, run a read-only repository-scoped Pi task, check a clean repo
 status, and send a PONG message to **Staging Code QA** on both a wide viewport
