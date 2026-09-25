@@ -6966,7 +6966,19 @@ async function main() {
             )
           })
           await pane
-            .getByRole("button", { name: "Show file source", exact: true })
+            .getByRole("textbox", {
+              name: "Document content",
+              exact: true,
+            })
+            .waitFor({ state: "visible" })
+          await pane
+            .getByRole("button", {
+              name: "More file actions for Launch Partner Checklist",
+              exact: true,
+            })
+            .click()
+          await page
+            .getByRole("menuitem", { name: "Show file source", exact: true })
             .click()
           const editor = pane.getByRole("textbox", {
             name: "Edit Launch Partner Checklist",

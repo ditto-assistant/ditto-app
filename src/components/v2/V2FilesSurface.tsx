@@ -163,6 +163,7 @@ export default function V2FilesSurface() {
               }
             >
               <V2FilePreview
+                focusDocument
                 target={target()}
                 onBack={directory.showList}
                 backLabel={
@@ -172,9 +173,7 @@ export default function V2FilesSurface() {
                         folder: directory.categoryLabel(),
                       })
                 }
-                backText={
-                  isWide() ? "Close preview" : directory.categoryLabel()
-                }
+                backText={directory.categoryLabel()}
                 onArtifactResolved={directory.noteOpenedArtifact}
               />
             </Suspense>
