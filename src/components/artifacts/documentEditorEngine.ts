@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 8059)
-Total output lines: 981
-
 import { Editor, Extension, Node as TiptapNode } from "@tiptap/core"
 import {
   DOMSerializer,
@@ -478,7 +475,12 @@ const DocumentMetadata = Extension.create({
   addProseMirrorPlugins() {
     return [
       new Plugin({
-        filte…59 tokens truncated…
+        filterTransaction: (transaction) => {
+          if (!transaction.docChanged) return true
+          let supported = true
+          transaction.doc.descendants((node) => {
+            if (
+              ["paragraph", "heading"].includes(node.type.name) &&
               node.attrs.lineHeight !== null &&
               !supportedLineHeight.test(String(node.attrs.lineHeight))
             )
