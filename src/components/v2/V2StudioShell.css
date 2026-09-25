@@ -405,13 +405,6 @@
   height: 15px;
 }
 
-.v2-studio-telegram-avatar {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  object-fit: cover;
-}
 .v2-studio-recent-row .v2-thread-row-menu {
   position: static;
   transform: none;
