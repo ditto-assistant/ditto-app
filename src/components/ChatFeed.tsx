@@ -99,6 +99,7 @@ import {
 import {
   captureChatScrollState,
   type ChatScrollSnapshot,
+  clearChatStreamReaderSnapshot,
   clearGestureBuffer,
   collapseGestureBuffer,
   DEFAULT_CHAT_SCROLL_SELECTOR,
@@ -2026,6 +2027,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
+  let readerWasAwayBeforeStream = false
   let streamScrollGuardActive = false
   let lastStreamScrollIntentAt = 0
   const prefersReducedMotion = useReducedMotion()
@@ -2119,7 +2121,13 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       requestAnimationFrame(captureStreamReaderSnapshot)
     }
     const handleScroll = () => {
-      if (!shouldTrackStreamReaderScroll() || !userScrollDuringStream) return
+      if (!shouldTrackStreamReaderScroll()) {
+        readerWasAwayBeforeStream = shouldPreserveChatScroll(
+          captureChatScrollState(getStreamScrollContainer())
+        )
+        return
+      }
+      if (!userScrollDuringStream) return
       captureStreamReaderSnapshot()
     }
 
@@ -2154,6 +2162,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     // pulling the reader back to where they had scrolled.
     const resumeFollow = () => {
       userScrollDuringStream = false
+      readerWasAwayBeforeStream = false
       streamReaderSnapshot = null
     }
 
@@ -2223,10 +2232,19 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           clearCollapseTimer()
           runCollapseCleanup()
           disposeStreamScrollResetGuard()
-          streamReaderSnapshot = null
-          userScrollDuringStream = false
-          streamScrollGuardActive = true
+          // A reader already in older history needs an anchor before the
+          // streaming spacer changes layout, even without another scroll input.
           const scrollContainer = getStreamScrollContainer()
+          const initialSnapshot = captureChatScrollState(scrollContainer)
+          const wasReadingHistory =
+            readerWasAwayBeforeStream &&
+            shouldPreserveChatScroll(initialSnapshot)
+          streamReaderSnapshot = wasReadingHistory
+            ? rememberChatStreamReaderSnapshot(initialSnapshot)
+            : null
+          if (!wasReadingHistory) clearChatStreamReaderSnapshot()
+          userScrollDuringStream = wasReadingHistory
+          streamScrollGuardActive = true
           streamScrollResetGuard = scrollContainer
             ? installScrollResetGuard(scrollContainer, {
                 restoreFrames: 1,
@@ -2234,6 +2252,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
               })
             : undefined
           expandGestureBuffer(containerRef)
+          if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
         } else if (wasStreaming) {
           clearCollapseTimer()
           collapseTimer = setTimeout(() => {

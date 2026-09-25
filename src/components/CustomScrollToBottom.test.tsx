@@ -49,18 +49,6 @@ function flushNextRaf() {
   frame[1](performance.now())
 }
 
-function dispatchTouchMove(
-  element: HTMLElement,
-  type: "touchstart" | "touchmove",
-  clientY: number
-) {
-  const event = new Event(type, { bubbles: true })
-  Object.defineProperty(event, "touches", {
-    value: [{ clientY }],
-  })
-  element.dispatchEvent(event)
-}
-
 describe("CustomScrollToBottom", () => {
   beforeEach(() => {
     rafQueue.clear()
@@ -134,9 +122,7 @@ describe("CustomScrollToBottom", () => {
     const write = vi.spyOn(scrollView, "scrollTop", "set")
     try {
       // Input callers still check synchronously; only the RO delivery defers.
-      scrollView.dispatchEvent(
-        new WheelEvent("wheel", { deltaY: 10, bubbles: true })
-      )
+      scrollView.dispatchEvent(new Event("scroll"))
       expect(atTop).toHaveBeenLastCalledWith(false)
       expect(controls.mock.lastCall?.[0]?.visible).toBe(true)
       reads.forEach((read) => read.mockClear())
@@ -378,7 +364,7 @@ describe("CustomScrollToBottom", () => {
     expect(state.scrollTop).toBe(1800)
   })
 
-  it("hands the jump affordance off only after the reader scrolls back down", async () => {
+  it("keeps the jump affordance available while the reader scrolls up", async () => {
     const state = {
       scrollTop: 1800,
       scrollHeight: 2400,
@@ -406,27 +392,75 @@ describe("CustomScrollToBottom", () => {
     setScrollGeometry(scrollView!, state)
 
     scrollView!.dispatchEvent(new Event("scroll"))
-    dispatchTouchMove(scrollView!, "touchstart", 200)
     state.scrollTop = 900
-    dispatchTouchMove(scrollView!, "touchmove", 260)
-    scrollView!.dispatchEvent(new Event("scroll"))
-    await Promise.resolve()
-
-    expect(controls.at(-1)?.visible).toBe(false)
-    expect(container.querySelector(".follow-button")).toBeNull()
-
-    state.scrollTop = 1020
-    dispatchTouchMove(scrollView!, "touchmove", 200)
     scrollView!.dispatchEvent(new Event("scroll"))
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(true)
     expect(container.querySelector(".follow-button")).toBeNull()
 
-    dispatchTouchMove(scrollView!, "touchmove", 260)
+    state.scrollTop = 1020
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+
+    expect(controls.at(-1)?.visible).toBe(true)
+    expect(container.querySelector(".follow-button")).toBeNull()
+
+    state.scrollTop = 1800
+    scrollView!.dispatchEvent(new Event("scroll"))
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(false)
+  })
+
+  it("updates the external jump control when streamed text changes overflow", async () => {
+    vi.useFakeTimers()
+    let notifyMutation!: MutationCallback
+    let observedOptions!: MutationObserverInit
+    vi.stubGlobal(
+      "MutationObserver",
+      class {
+        constructor(callback: MutationCallback) {
+          notifyMutation = callback
+        }
+        observe(_target: Node, options: MutationObserverInit) {
+          observedOptions = options
+        }
+        disconnect() {}
+      }
+    )
+
+    try {
+      const state = { scrollTop: 0, scrollHeight: 600, clientHeight: 600 }
+      const controls: ScrollToBottomControl[] = []
+      const { container } = render(() => (
+        <CustomScrollToBottom
+          scrollViewClassName="messages-scroll-view"
+          externalScrollControl
+          isStreaming
+          onScrollControlChange={(control) => {
+            if (control) controls.push(control)
+          }}
+        >
+          <div>Streaming reply</div>
+        </CustomScrollToBottom>
+      ))
+      const scrollView = container.querySelector<HTMLElement>(
+        ".messages-scroll-view"
+      )!
+      setScrollGeometry(scrollView, state)
+
+      state.scrollHeight = 1400
+      state.scrollTop = 500
+      notifyMutation([], {} as MutationObserver)
+      vi.advanceTimersByTime(80)
+      await Promise.resolve()
+
+      expect(observedOptions.characterData).toBe(true)
+      expect(controls.at(-1)?.visible).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("reports the oldest edge for an external header control", async () => {
