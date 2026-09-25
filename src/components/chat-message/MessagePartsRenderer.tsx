@@ -123,6 +123,8 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { parseTurnCompaction } from "@/api/turnCompaction"
+import { TurnCompactionPart } from "./TurnCompactionPart"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import {
   captureChatScrollState,
@@ -1116,6 +1118,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
+      case "compaction": {
+        const snapshot = parseTurnCompaction(part.content)
+        if (!snapshot) return null
+        return (
+          <TurnCompactionPart
+            snapshot={snapshot}
+            open={collapsedStates()[snapshot.id] ?? false}
+            onOpenChange={(open) => setOpenState(snapshot.id, open)}
+            superseded={nonImageParts()
+              .slice(index + 1)
+              .some(
+                (p) =>
+                  p.type === "compaction" && !!parseTurnCompaction(p.content)
+              )}
+          />
+        )
+      }
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage

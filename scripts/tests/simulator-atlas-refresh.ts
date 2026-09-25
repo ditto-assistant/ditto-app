@@ -48,8 +48,8 @@ async function openEmptyAtlas(): Promise<Page> {
 
   const url = new URL(baseURL)
   url.searchParams.set("skipTos", "1")
+  url.searchParams.set("snapshot", "memories:map")
   await page.goto(url.toString(), { waitUntil: "networkidle" })
-  await page.getByRole("button", { name: "Memories" }).click()
   await page.getByText("Your memories are saved.").waitFor({ timeout: 20_000 })
   if (await page.getByRole("button", { name: "Start a chat" }).isVisible()) {
     throw new Error("saved memories were presented as an empty account")

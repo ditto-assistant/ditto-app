@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { T } from "@/i18n"
-import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import {
   nativeNotificationPermission,
   refreshNativeNotificationPermission,
@@ -19,9 +18,10 @@ import {
 import { isNativePlatform } from "@/lib/platform"
 
 const IGNORE_KEY = "ditto.notifications.ignore-permission-prompt"
-// Survive shell remounts, but not a new app launch. The preference is per
-// installation, not per account, just like the OS permission itself.
-let handledThisOpening = false
+// In-memory launch state survives shell remounts and foreground transitions,
+// including temporary inactivity from Control Center or the OS permission sheet.
+// Only a new JS process may offer the prompt again after Ignore for now.
+let handledThisLaunch = false
 let ignoredForever = false
 
 function shouldIgnore(): boolean {
@@ -44,7 +44,6 @@ export default function NativeNotificationPermissionPrompt(props: {
   let disposed = false
   let listener: PluginListenerHandle | undefined
   let checkVersion = 0
-  let returningFromSettings = false
 
   const check = async () => {
     const version = ++checkVersion
@@ -59,15 +58,9 @@ export default function NativeNotificationPermissionPrompt(props: {
         if (!isActive) {
           ++checkVersion
           setReady(false)
-          if (!busy()) handledThisOpening = false
           return
         }
-        // The OS permission sheet and Settings both leave the foreground.
-        // Returning from either must not immediately ask the same question.
-        if (returningFromSettings) {
-          returningFromSettings = false
-          handledThisOpening = true
-        }
+        // Refresh externally changed permission without restarting this launch.
         void check()
       })
       if (disposed) {
@@ -87,17 +80,18 @@ export default function NativeNotificationPermissionPrompt(props: {
 
   createEffect(() => {
     const permission = nativeNotificationPermission()
-    if (!props.enabled || permission === "granted") setOpen(false)
+    if (!props.enabled || permission === "granted" || permission === "denied")
+      setOpen(false)
     if (
       !props.enabled ||
       !ready() ||
       busy() ||
-      handledThisOpening ||
+      handledThisLaunch ||
       shouldIgnore() ||
-      (permission !== "prompt" && permission !== "denied")
+      permission !== "prompt"
     )
       return
-    handledThisOpening = true
+    handledThisLaunch = true
     setError(false)
     setOpen(true)
   })
@@ -117,12 +111,6 @@ export default function NativeNotificationPermissionPrompt(props: {
     setBusy(true)
     setError(false)
     try {
-      if (nativeNotificationPermission() === "denied") {
-        returningFromSettings = true
-        if (await openNativeAppSettings()) setOpen(false)
-        else returningFromSettings = false
-        return
-      }
       const permission = await requestNativeNotificationPermission()
       if (permission === "unavailable") setError(true)
       else setOpen(false)
@@ -149,20 +137,10 @@ export default function NativeNotificationPermissionPrompt(props: {
             <T>Enable notifications?</T>
           </DialogTitle>
           <DialogDescription>
-            <Show
-              when={nativeNotificationPermission() === "denied"}
-              fallback={
-                <T>
-                  Get notified when replies and tasks are ready, even while
-                  Ditto is closed. You can change this in Settings anytime.
-                </T>
-              }
-            >
-              <T>
-                Notifications are blocked for Ditto. Tap Allow to open your
-                device settings and turn them on.
-              </T>
-            </Show>
+            <T>
+              Get notified when replies and tasks are ready, even while Ditto is
+              closed. You can change this in Settings anytime.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <Show when={error()}>
@@ -202,6 +180,6 @@ export default function NativeNotificationPermissionPrompt(props: {
 
 /** Test-only reset simulating a new app process. */
 export function resetNativeNotificationPromptForTests(): void {
-  handledThisOpening = false
+  handledThisLaunch = false
   ignoredForever = false
 }
