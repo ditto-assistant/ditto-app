@@ -767,7 +767,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   </div>
                 }
               >
-                <div class="py-1.5 px-2 flex flex-col gap-1">
+                <div class="v2-model-picker-list py-1.5 px-2 flex flex-col gap-1">
                   <For each={pickerSections()}>
                     {(section) => (
                       <section class="space-y-1">

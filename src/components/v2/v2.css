@@ -15479,6 +15479,26 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     overflow: visible;
   }
 
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-list {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-model-picker-list
+    > section
+    > div:first-child {
+    padding-left: 8px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-model-picker-list
+    .model-family-select {
+    padding-left: 8px;
+  }
+
   .v2-product-shell .v2-mobile-command-region .v2-model-picker button {
     min-height: 44px;
     touch-action: pan-x pan-y;
