@@ -11475,7 +11475,22 @@ button.v2-search-result {
   background: var(--v2-raised);
 }
 
-.v2-thread-avatar-photo {
+.v2-telegram-avatar {
+  display: inline-grid;
+  position: relative;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.5em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.v2-telegram-avatar img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;

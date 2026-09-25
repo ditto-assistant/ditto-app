@@ -30,6 +30,7 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       jobs: Record<
         string,
         {
+          outputs?: Record<string, string>
           needs?: string | string[]
           if?: string
           steps: Array<{
@@ -63,6 +64,11 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       ["changes", ...required],
       name
     )
+    assert.equal(
+      config.jobs.changes.outputs?.browser,
+      "${{ steps.changed.outputs.browser }}",
+      `${name}: browser scope output`
+    )
     // An explicit status function suppresses Actions' implicit success() guard:
     // !cancelled() is false for user/supersession cancellation, but remains true
     // after upstream failure or skips so the required gate can report failure.
@@ -77,7 +83,13 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       assert.equal(job.needs, "changes", `${name}: ${jobName}`)
       assert.equal(
         job.if,
-        "${{ needs.changes.outputs.js == 'true' }}",
+        [
+          "simulator-scroll",
+          "simulator-stability",
+          "ui-stability-contracts",
+        ].includes(jobName)
+          ? "${{ needs.changes.outputs.browser == 'true' }}"
+          : "${{ needs.changes.outputs.js == 'true' }}",
         `${name}: ${jobName}`
       )
       const checkout = job.steps.find((step) =>

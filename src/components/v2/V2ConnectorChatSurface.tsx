@@ -29,6 +29,7 @@ import {
   Switch,
   untrack,
 } from "solid-js"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "solid-js/web"
@@ -350,6 +351,7 @@ interface V2ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
+  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
@@ -1443,6 +1445,9 @@ const PlatformMessageRow: Component<{
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
   const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
+  const [lowResolutionAvatarUrl, setLowResolutionAvatarUrl] = createSignal<
+    string | null
+  >(null)
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
@@ -1988,13 +1993,29 @@ const PlatformMessageRow: Component<{
           data-accent={speakerAccent(senderName())}
           aria-hidden="true"
         >
-          <Show when={avatarUrl()} fallback={speakerInitials(senderName())}>
+          <Show
+            when={avatarUrl() && avatarUrl() !== lowResolutionAvatarUrl()}
+            fallback={speakerInitials(senderName())}
+          >
             <img
               class="connector-avatar-photo"
               src={avatarUrl() ?? undefined}
               alt=""
               loading="lazy"
               draggable={false}
+              onLoad={(event) => {
+                if (
+                  item().message.senderAvatarUrl?.includes(
+                    "/connectors/telegram/avatars/"
+                  ) &&
+                  (event.currentTarget.naturalWidth < 128 ||
+                    event.currentTarget.naturalHeight < 128)
+                )
+                  setLowResolutionAvatarUrl(event.currentTarget.src)
+              }}
+              onError={(event) =>
+                setLowResolutionAvatarUrl(event.currentTarget.src)
+              }
             />
           </Show>
         </div>
@@ -2674,8 +2695,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let scrollRef: HTMLDivElement | undefined
   const setScrollRef = (element: HTMLDivElement): void => {
     scrollRef = element
+    requestAnimationFrame(refreshScrollControl)
   }
   const [pinned, setPinned] = createSignal(true)
+  const [showJumpToLatest, setShowJumpToLatest] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
   /**
    * Until this moment, follow the stream's growth to the bottom even if the
@@ -2711,6 +2734,32 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
+
+  const refreshScrollControl = (): void => {
+    const el = scrollRef
+    setShowJumpToLatest(
+      !!el && el.scrollHeight > el.clientHeight + 1 && !isAtBottom(el)
+    )
+  }
+
+  const jumpToLatest = (): void => {
+    declareIntentionalScroll()
+    setPinned(true)
+    rememberConnectorScrollAnchor(readerKey(), null)
+    scrollToBottom()
+    refreshScrollControl()
+  }
+
+  createEffect(() => {
+    props.onScrollControlChange?.({
+      visible: !!props.privateMode && showJumpToLatest(),
+      isStreaming: !!props.privatePendingMessageId,
+      label: t(msg("Jump to latest")),
+      description: t(msg("Jump to the newest message")),
+      activate: jumpToLatest,
+    })
+  })
+  onCleanup(() => props.onScrollControlChange?.(null))
 
   /**
    * When the reader last did something that could scroll this container.
@@ -2989,6 +3038,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // so it is left alone.
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
+      refreshScrollControl()
       if (anchorRestorePending) return
       if (!pinned() && !coldOpenFollow && Date.now() > followSendUntil) return
       setPinned(true)
@@ -3093,6 +3143,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           lastFollowHeight = 0
           lastFollowViewport = 0
           lastFollowTop = 0
+          setShowJumpToLatest(false)
         }
         // A remount and an uncached switch arrive with an empty transcript;
         // the rows land a moment later and this runs again for them.
@@ -3110,6 +3161,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         queueMicrotask(() => {
           if (token !== landingToken) return
           land()
+          refreshScrollControl()
         })
       }
     )
@@ -3404,6 +3456,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         class="v2-connector-chat-scroll"
         onScroll={(event) => {
           const el = event.currentTarget
+          refreshScrollControl()
           if (coldOpenFollow && !anchorRestorePending) {
             // A stable-height move away from the bottom is a deliberate
             // scrollIntoView/scrollTo target. It must remain visible even

@@ -26,7 +26,7 @@ import {
 } from "lucide-solid"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
@@ -1817,28 +1817,11 @@ function ScopedChatsPanel(props: {
 }
 
 /**
- * One conversation's peer photo. Owner-scoped route, so the URL embeds the
- * signed-in user's id; no cached photo (404) falls back to the caller's
- * generic mark.
+ * A Telegram conversation uses its peer photo or a colored initial.
  */
-function ConnectorChatAvatar(props: { threadId: string }) {
-  const avatarUrl = useConnectorAvatar(() => {
-    const tid = props.threadId
-    return tid && /^(user|chat|channel):/.test(tid)
-      ? (uid: string) =>
-          `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}?cache=avatar-v2`
-      : undefined
-  })
+function ConnectorChatAvatar(props: { threadId: string; title: string }) {
   return (
-    <Show when={avatarUrl()} fallback={<MessageCircle size={17} />}>
-      <img
-        src={avatarUrl() ?? undefined}
-        alt=""
-        width={17}
-        height={17}
-        style={{ "border-radius": "50%", "object-fit": "cover" }}
-      />
-    </Show>
+    <V2TelegramAvatar threadId={props.threadId} title={props.title} size={24} />
   )
 }
 
@@ -1876,7 +1859,10 @@ function ConversationList(props: {
                 when={conversation.threadId?.match(/^(user|chat|channel):/)}
                 fallback={<MessageCircle size={17} />}
               >
-                <ConnectorChatAvatar threadId={conversation.threadId!} />
+                <ConnectorChatAvatar
+                  threadId={conversation.threadId!}
+                  title={conversation.title}
+                />
               </Show>
               <span>
                 <V2ThreadTitle

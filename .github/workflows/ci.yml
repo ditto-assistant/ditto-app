@@ -22,6 +22,7 @@ jobs:
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     outputs:
       js: ${{ steps.changed.outputs.js }}
+      browser: ${{ steps.changed.outputs.browser }}
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -44,21 +45,19 @@ jobs:
             head="${{ github.sha }}"
           else
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           changed_files="$(git diff --name-only "$base" "$head")"
 
-          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|faircopy\.config\.ts|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml)' <<< "$changed_files"; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "js=false" >> "$GITHUB_OUTPUT"
-          fi
+          printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -264,7 +263,7 @@ jobs:
 
   simulator-scroll:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     # Runs directly on the self-hosted runners (no container). Chromium and its
     # system libs are provisioned once on the host (`playwright install-deps` +
     # `playwright install chromium`); the browsers live in the shared, persistent
@@ -317,7 +316,7 @@ jobs:
   # both jobs reuse the shared host-level Playwright browser cache.
   simulator-stability:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     # Same host setup as simulator-scroll: Chromium + system libs are
     # provisioned once on the self-hosted runners and shared via the
     # persistent PLAYWRIGHT_BROWSERS_PATH below.
@@ -367,7 +366,7 @@ jobs:
 
   ui-stability-contracts:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -424,6 +423,7 @@ jobs:
       - name: Fail closed when app validation was skipped, cancelled, or failed
         env:
           APP_CHANGED: ${{ needs.changes.outputs.js }}
+          BROWSER_CHANGED: ${{ needs.changes.outputs.browser }}
           CHANGES: ${{ needs.changes.result }}
           LINT: ${{ needs.lint.result }}
           KNIP: ${{ needs.knip.result }}
