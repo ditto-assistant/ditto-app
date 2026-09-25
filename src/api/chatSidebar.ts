@@ -4,6 +4,7 @@ import {
   type Session,
   SessionMetadataSchema,
   SessionSchema,
+  ThreadKindSchema,
 } from "@/api/sessions"
 
 const DateLikeSchema = z.coerce.date().transform((date) => date.toISOString())
@@ -35,7 +36,7 @@ const ChatSidebarItemRawSchema = z.object({
   updatedAt: DateLikeSchema,
   lastActivityAt: DateLikeSchema.optional(),
   agentId: z.string().optional().default(""),
-  threadKind: z.enum(["main", "normal", "subagent"]).optional(),
+  threadKind: ThreadKindSchema.optional(),
   provider: z.string().optional().default(""),
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
