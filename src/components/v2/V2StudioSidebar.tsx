@@ -29,7 +29,7 @@ import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
 import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
-import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import {
   DropdownMenu,
@@ -284,31 +284,16 @@ function V2StudioAccount(props: { onNavigate?: () => void }) {
 
 function TelegramConversationAvatar(props: {
   threadId: string | undefined
-  logoKey: string | undefined
+  title: string
   enabled: boolean
 }) {
-  const avatarUrl = useConnectorAvatar(() => {
-    const threadId = props.threadId
-    if (!props.enabled || !threadId || !/^(user|chat|channel):/.test(threadId))
-      return undefined
-    return (uid: string) =>
-      `/api/v5/users/${uid}/connectors/telegram/avatars/${threadId}?cache=avatar-v2`
-  })
   return (
-    <Show
-      when={avatarUrl()}
-      fallback={
-        <ConnectorLogo provider="telegram" logoKey={props.logoKey} size={17} />
-      }
-    >
-      <img
-        class="v2-studio-telegram-avatar"
-        src={avatarUrl() ?? undefined}
-        alt=""
-        width={28}
-        height={28}
-      />
-    </Show>
+    <V2TelegramAvatar
+      threadId={props.threadId}
+      title={props.title}
+      size={28}
+      enabled={props.enabled}
+    />
   )
 }
 
@@ -544,7 +529,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             >
               <TelegramConversationAvatar
                 threadId={row.session().metadata?.threadId}
-                logoKey={row.session().metadata?.logoKey}
+                title={displayTitle()}
                 enabled={!!row.avatarEnabled}
               />
             </Show>

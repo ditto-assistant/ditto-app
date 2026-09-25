@@ -1443,6 +1443,9 @@ const PlatformMessageRow: Component<{
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
   const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
+  const [lowResolutionAvatarUrl, setLowResolutionAvatarUrl] = createSignal<
+    string | null
+  >(null)
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
@@ -1988,13 +1991,29 @@ const PlatformMessageRow: Component<{
           data-accent={speakerAccent(senderName())}
           aria-hidden="true"
         >
-          <Show when={avatarUrl()} fallback={speakerInitials(senderName())}>
+          <Show
+            when={avatarUrl() && avatarUrl() !== lowResolutionAvatarUrl()}
+            fallback={speakerInitials(senderName())}
+          >
             <img
               class="connector-avatar-photo"
               src={avatarUrl() ?? undefined}
               alt=""
               loading="lazy"
               draggable={false}
+              onLoad={(event) => {
+                if (
+                  item().message.senderAvatarUrl?.includes(
+                    "/connectors/telegram/avatars/"
+                  ) &&
+                  (event.currentTarget.naturalWidth < 128 ||
+                    event.currentTarget.naturalHeight < 128)
+                )
+                  setLowResolutionAvatarUrl(event.currentTarget.src)
+              }}
+              onError={(event) =>
+                setLowResolutionAvatarUrl(event.currentTarget.src)
+              }
             />
           </Show>
         </div>
