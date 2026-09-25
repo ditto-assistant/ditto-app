@@ -1143,7 +1143,7 @@ opencode mcp list`
                     type="button"
                     aria-pressed={activeIntegration().id === surface.id}
                     class={cn(
-                      "-mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center border-b-2 px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                       activeIntegration().id === surface.id
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground"

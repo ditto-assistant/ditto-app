@@ -16814,14 +16814,23 @@ html.dark
 }
 
 /* Settings still renders some legacy primitives. Keep their selected state
-   tonal and use the same foreground/background pair as segmented selectors. */
+   tonal and use the same foreground/background pair as segmented selectors.
+   MCP surface tabs own their underline instead of using a rounded fill. */
+.v2-settings-panel-system .v2-mcp-surface-tab {
+  min-height: var(--v2-target-min);
+  font-size: var(--v2-font-control);
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+}
+
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :is(button[role="tab"], button[role="radio"], button[aria-pressed]):not(
     [role="switch"]
   ):not(.v2-settings-row-open):not(.v2-interface-segment):not(
     .v2-personalization-theme-card
-  ):not(.v2-personalization-advanced-theme) {
+  ):not(.v2-personalization-advanced-theme):not(.v2-mcp-surface-tab) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
   border-radius: var(--v2-settings-selection-radius, 10px) !important;
@@ -16843,7 +16852,7 @@ html.dark
     .v2-interface-segment
   ):not(.v2-personalization-theme-card):not(
     .v2-personalization-advanced-theme
-  ) {
+  ):not(.v2-mcp-surface-tab) {
   border-color: transparent !important;
   background: var(--v2-control-selected) !important;
   color: var(--v2-control-selected-ink) !important;
