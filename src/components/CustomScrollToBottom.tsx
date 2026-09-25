@@ -13,6 +13,8 @@ import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { createIOSFeedResizePreserver } from "@/lib/iosFeedResize"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
@@ -86,7 +88,8 @@ export interface ScrollToBottomControl {
  * CustomScrollToBottom - Geometry-only scroll wrapper
  *
  * Scroll preservation for layout mutations (finalize, buffer collapse, pagination)
- * lives in chat-scroll.ts and call sites — not here.
+ * lives in chat-scroll.ts and call sites. Native viewport-height changes also
+ * preserve the previous reading intent as the keyboard/composer animates.
  *
  * Responsibilities:
  * 1. Initial scroll to bottom after content loads (scrollOnReady false→true)
@@ -380,8 +383,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
+    const nativeResize = isNativeIOSPlatform()
+      ? createIOSFeedResizePreserver(el, () => props.resetKey)
+      : undefined
     let resizeFrame: number | undefined
     const observer = new ResizeObserver(() => {
+      // Scroll-only writes settle native height changes before this frame is
+      // painted. Reactive overflow controls still update outside RO delivery.
+      nativeResize?.resize()
       // Measure/update outside ResizeObserver delivery: hidden-to-visible
       // startup layout can otherwise feed back into WebKit's resize loop.
       if (resizeFrame !== undefined) return
@@ -411,6 +420,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      nativeResize?.dispose()
       mutationObserver.disconnect()
     })
   })

@@ -19,6 +19,7 @@ import {
   isNativePlatform,
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
+import { iosViewportTransitionDuration } from "@/lib/iosViewportTransition"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
@@ -111,6 +112,7 @@ function App() {
 
   onMount(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
+    const isNativeIOS = isIOS && isNativePlatform()
     applyPlatformClasses()
 
     // --- Android PWA viewport height fix ---
@@ -158,6 +160,33 @@ function App() {
     // behave as if the software keyboard is present.
     let initialHeight = window.visualViewport?.height ?? window.innerHeight
     let dismissedKeyboardFocus: HTMLElement | null = null
+    let previousViewportHeight = initialHeight
+    let previousViewportWidth =
+      window.visualViewport?.width ?? window.innerWidth
+    let lastViewportResize = Number.NEGATIVE_INFINITY
+    let viewportPointerDown = false
+    let viewportTouchDown = false
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const stopViewportTransition = () => {
+      document.documentElement.style.setProperty(
+        "--ios-native-viewport-transition",
+        "0ms"
+      )
+    }
+    const onViewportPointerDown = () => {
+      viewportPointerDown = true
+      stopViewportTransition()
+    }
+    const onViewportPointerUp = () => {
+      viewportPointerDown = false
+    }
+    const onViewportTouchStart = () => {
+      viewportTouchDown = true
+      stopViewportTransition()
+    }
+    const onViewportTouchEnd = (event: TouchEvent) => {
+      viewportTouchDown = event.touches.length > 0
+    }
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
@@ -192,6 +221,36 @@ function App() {
       // Platform-neutral mirror so cross-platform CSS (e.g. the home/welcome
       // hero collapsing up) can react to the keyboard without an iOS gate.
       document.body.classList.toggle("kb-open", keyboardState.isKeyboardOpen)
+      if (isNativeIOS) {
+        const now = performance.now()
+        const duration = iosViewportTransitionDuration({
+          height: vv.height,
+          width: vv.width,
+          previousHeight: previousViewportHeight,
+          previousWidth: previousViewportWidth,
+          elapsedSinceResize: now - lastViewportResize,
+          interacting: viewportPointerDown || viewportTouchDown,
+          reducedMotion: reducedMotion.matches,
+        })
+        if (duration !== null) {
+          document.documentElement.style.setProperty(
+            "--ios-native-viewport-transition",
+            `${duration}ms`
+          )
+        }
+        if (
+          vv.height !== previousViewportHeight ||
+          vv.width !== previousViewportWidth
+        ) {
+          previousViewportHeight = vv.height
+          previousViewportWidth = vv.width
+          lastViewportResize = now
+        }
+        document.documentElement.style.setProperty(
+          "--ios-native-keyboard-inset",
+          `${Math.max(0, window.innerHeight - vv.height)}px`
+        )
+      }
     }
 
     const clearKeyboardState = () => {
@@ -224,6 +283,18 @@ function App() {
     }
 
     if (isIOS && window.visualViewport) {
+      if (isNativeIOS) {
+        window.addEventListener("pointerdown", onViewportPointerDown, {
+          passive: true,
+        })
+        window.addEventListener("pointerup", onViewportPointerUp)
+        window.addEventListener("pointercancel", onViewportPointerUp)
+        window.addEventListener("touchstart", onViewportTouchStart, {
+          passive: true,
+        })
+        window.addEventListener("touchend", onViewportTouchEnd)
+        window.addEventListener("touchcancel", onViewportTouchEnd)
+      }
       window.visualViewport.addEventListener("resize", handleKeyboard)
       window.visualViewport.addEventListener("scroll", handleKeyboard)
       window.addEventListener("focusin", handleKeyboard)
@@ -254,6 +325,12 @@ function App() {
       }
 
       if (isIOS) {
+        window.removeEventListener("pointerdown", onViewportPointerDown)
+        window.removeEventListener("pointerup", onViewportPointerUp)
+        window.removeEventListener("pointercancel", onViewportPointerUp)
+        window.removeEventListener("touchstart", onViewportTouchStart)
+        window.removeEventListener("touchend", onViewportTouchEnd)
+        window.removeEventListener("touchcancel", onViewportTouchEnd)
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
         window.visualViewport?.removeEventListener("scroll", handleKeyboard)
         window.removeEventListener("focusin", handleKeyboard)
@@ -277,6 +354,12 @@ function App() {
         )
         document.documentElement.style.removeProperty(
           "--ios-visual-viewport-offset-top"
+        )
+        document.documentElement.style.removeProperty(
+          "--ios-native-keyboard-inset"
+        )
+        document.documentElement.style.removeProperty(
+          "--ios-native-viewport-transition"
         )
       }
     })
