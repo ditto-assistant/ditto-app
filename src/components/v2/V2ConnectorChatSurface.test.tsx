@@ -1295,7 +1295,9 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reply in Slack" })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
@@ -1329,7 +1331,9 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reply in Discord" })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
       "Posts via a bot webhook"
