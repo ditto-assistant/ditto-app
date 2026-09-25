@@ -227,7 +227,7 @@ describe("ComposeProvider message editing", () => {
 
 describe("ComposeProvider graph-scoped drafts", () => {
   it("seeds a queued starter only when the real thread draft is empty", async () => {
-    promptStorageMock.promptData = { prompt: "" }
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
     queueComposerPrefill("user-a", "main", "Choose a source document")
     const compose = renderComposeProvider()
 
@@ -240,7 +240,11 @@ describe("ComposeProvider graph-scoped drafts", () => {
   })
 
   it("preserves an existing draft and consumes the queued starter", async () => {
-    promptStorageMock.promptData = { prompt: "My unfinished request" }
+    promptStorageMock.hydration = {
+      prompt: "My unfinished request",
+      updatedAt: 1,
+      source: "local",
+    }
     queueComposerPrefill("user-a", "main", "Template starter")
     const compose = renderComposeProvider()
 
@@ -252,7 +256,7 @@ describe("ComposeProvider graph-scoped drafts", () => {
     )
 
     cleanup()
-    promptStorageMock.promptData = { prompt: "" }
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
     const remounted = renderComposeProvider()
     await waitFor(() => expect(remounted().message()).toBe(""))
   })
