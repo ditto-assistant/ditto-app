@@ -158,6 +158,20 @@ body.platform-native
   .v2-studio-settings-content::before {
   background: var(--background);
 }
+/* Profile bypasses the regular panel, and Usage adds padding around it.
+   Let the shared backdrop show through both wrappers and the legacy shell.
+   The shell override must beat v2.css's important surface background. */
+body.platform-native
+  .v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-studio-settings-content
+  :is(
+    .v2-account-surface,
+    .v2-settings-surface,
+    .main-surface-shell[data-main-surface="settings"]
+  ) {
+  background: transparent !important;
+}
 .v2-studio-shell .v2-studio-settings-content > .settings-surface-content,
 .v2-studio-shell
   .v2-studio-settings-content
