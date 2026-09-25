@@ -687,24 +687,23 @@ button.v2-connector-attachment-state {
   opacity: 1;
 }
 
-/* Float the existing controls so even a short reply keeps its text width.
-   Touch continues to use the existing menu and swipe/tap gestures below. */
+/* Keep actions attached to the message they belong to. Individual quiet
+   controls appear just above the bubble on hover/focus, like a contextual
+   message toolbar, without a detached tray or a full-row-wide anchor. Touch
+   continues to use the existing menu and swipe/tap gestures below. */
 @media (hover: hover) and (pointer: fine) {
-  .v2-connector-chat-stream .connector-message {
+  .v2-connector-chat-stream .v2-connector-bubble-stack {
     position: relative;
+    width: fit-content;
+    max-width: 100%;
   }
 
   .v2-connector-chat-stream .v2-connector-message-actions {
     position: absolute;
-    top: -10px;
+    bottom: calc(100% + 4px);
     right: 0;
     z-index: 2;
     margin: 0;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--popover, var(--card));
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
     pointer-events: none;
   }
 

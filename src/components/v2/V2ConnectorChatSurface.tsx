@@ -1898,6 +1898,43 @@ const PlatformMessageRow: Component<{
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  const renderAttachments = () => (
+    <Key
+      each={groupConnectorAttachments(
+        connectorMessageAttachments(item().message)
+      )}
+      by={(group) =>
+        `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
+      }
+    >
+      {(group) => {
+        const current = group()
+        if (current.kind === "other") {
+          const attachment = () => {
+            const value = group()
+            return value.kind === "other"
+              ? value.attachment
+              : current.attachment
+          }
+          return <ConnectorAttachmentView attachment={attachment()} />
+        }
+        const images = () => {
+          const value = group()
+          return value.kind === "images"
+            ? value.attachments
+            : current.attachments
+        }
+        return current.attachments.length === 1 ? (
+          <ConnectorAttachmentView attachment={images()[0]} />
+        ) : (
+          <ConnectorImageCollage
+            images={images()}
+            messageId={`${item().message.id}-${current.start}`}
+          />
+        )
+      }}
+    </Key>
+  )
   return (
     <div
       class="connector-message"
@@ -2061,67 +2098,60 @@ const PlatformMessageRow: Component<{
             onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
           />
         </Show>
-        {/* Attachment-only messages (text "") skip the bubble entirely —
-            their attachments stand alone. */}
-        <Show when={connectorMessageHasText(item().message)}>
-          <div class="connector-bubble">
-            <span class="sr-only">
-              {item().message.isFromSelf ? t(msg("You")) : senderName()}
-              {": "}
-            </span>
-            <MarkdownRenderer>
-              {normalizePlatformMarkup(item().message.text, props.platform)}
-            </MarkdownRenderer>
-            <Show when={connectorMessageWasEdited(item().message)}>
-              <span class="v2-connector-edited" data-testid="edited-marker">
-                {t(msg("edited"))}
+        {/* Attachment-only messages skip the bubble. Keep actions with the
+            bubble or attachment stack that they belong to. */}
+        <Show
+          when={connectorMessageHasText(item().message)}
+          fallback={
+            <div class="v2-connector-bubble-stack">
+              {renderAttachments()}
+              <MessageActions
+                message={item().message}
+                actions={props.actions}
+                contextPoint={contextPoint()}
+                onCloseContext={closeContext}
+                restoreContextFocus={() => row?.focus()}
+              />
+            </div>
+          }
+        >
+          <div class="v2-connector-bubble-stack">
+            <div class="connector-bubble">
+              <span class="sr-only">
+                {item().message.isFromSelf ? t(msg("You")) : senderName()}
+                {": "}
               </span>
-            </Show>
-            <span class="v2-connector-hover-time" aria-hidden="true">
-              {connectorTimeLabel(item().sentAt)}
-            </span>
-            {/* Telegram keeps reactions inside the bubble they belong to. */}
-            <ReactionPills
+              <MarkdownRenderer>
+                {normalizePlatformMarkup(item().message.text, props.platform)}
+              </MarkdownRenderer>
+              <Show when={connectorMessageWasEdited(item().message)}>
+                <span class="v2-connector-edited" data-testid="edited-marker">
+                  {t(msg("edited"))}
+                </span>
+              </Show>
+              <span class="v2-connector-hover-time" aria-hidden="true">
+                {connectorTimeLabel(item().sentAt)}
+              </span>
+              {/* Telegram keeps reactions inside the bubble they belong to. */}
+              <ReactionPills
+                message={item().message}
+                onReact={(emoji) =>
+                  props.actions.onReact(item().message, emoji)
+                }
+              />
+            </div>
+            <MessageActions
               message={item().message}
-              onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+              actions={props.actions}
+              contextPoint={contextPoint()}
+              onCloseContext={closeContext}
+              restoreContextFocus={() => row?.focus()}
             />
           </div>
         </Show>
-        <Key
-          each={groupConnectorAttachments(
-            connectorMessageAttachments(item().message)
-          )}
-          by={(group) =>
-            `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
-          }
-        >
-          {(group) => {
-            const current = group()
-            if (current.kind === "other") {
-              const attachment = () => {
-                const value = group()
-                return value.kind === "other"
-                  ? value.attachment
-                  : current.attachment
-              }
-              return <ConnectorAttachmentView attachment={attachment()} />
-            }
-            const images = () => {
-              const value = group()
-              return value.kind === "images"
-                ? value.attachments
-                : current.attachments
-            }
-            return current.attachments.length === 1 ? (
-              <ConnectorAttachmentView attachment={images()[0]} />
-            ) : (
-              <ConnectorImageCollage
-                images={images()}
-                messageId={`${item().message.id}-${current.start}`}
-              />
-            )
-          }}
-        </Key>
+        <Show when={connectorMessageHasText(item().message)}>
+          {renderAttachments()}
+        </Show>
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
         <Show when={!connectorMessageHasText(item().message)}>
@@ -2143,13 +2173,6 @@ const PlatformMessageRow: Component<{
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
       </span>
-      <MessageActions
-        message={item().message}
-        actions={props.actions}
-        contextPoint={contextPoint()}
-        onCloseContext={closeContext}
-        restoreContextFocus={() => row?.focus()}
-      />
     </div>
   )
 }
