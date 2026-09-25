@@ -59,6 +59,17 @@
   }
 }
 
+/* At tablet widths the focused private composer opens a context row inside
+   the dock. Reserve its full height in both modes so the transcript stays put. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .v2-product-shell .has-inline-connector .v2-connector-composer,
+  .v2-product-shell
+    .has-inline-connector
+    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    min-height: max(var(--connector-composer-space, 86px), 188px);
+  }
+}
+
 @media (min-width: 1024px) {
   /* Match the native composer card's vertical footprint and command rail.
      The private composer otherwise gives the transcript a different viewport
