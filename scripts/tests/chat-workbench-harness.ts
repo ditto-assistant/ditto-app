@@ -225,15 +225,11 @@ async function run(page: Page, result: Result) {
     })
   })
 
-  // Metadata is disclosed; the answer and usable actions remain primary.
+  // Execution is disclosed above the answer; pricing remains beneath it.
   const usageButton = response.locator(
     'button[title="Token usage and billing for this message"]'
   )
-  assert.equal(
-    await usageButton.isVisible(),
-    false,
-    "Usage leaked outside collapsed Details"
-  )
+  assert.equal(await usageButton.isVisible(), true, "Pricing footer is hidden")
   assert.equal(
     await response
       .getByRole("button", { name: "Like response", exact: true })
@@ -251,7 +247,7 @@ async function run(page: Page, result: Result) {
     page,
     result,
     "answer",
-    "Answer first; one Details disclosure and compact actions."
+    "Details above the answer; one quiet pricing footer beneath it."
   )
   const readerBeforeDetails = await page.evaluate(() =>
     window.__dittoReadChatScroll?.()
@@ -260,9 +256,30 @@ async function run(page: Page, result: Result) {
     .getByRole("heading", { name: answerTitle })
     .boundingBox()
   await details.click()
-  await usageButton.waitFor({ state: "visible" })
-  assert.equal(await usageButton.count(), 1, "Usage duplicated in Details")
+  assert.equal(await usageButton.count(), 1, "Pricing footer was duplicated")
   assert.equal(await response.locator(".chat-response-details").count(), 1)
+  assert(
+    await response.evaluate((element) => {
+      const details = element.querySelector(".chat-response-details")
+      const answer = element.querySelector(".markdown-content")
+      const pricing = element.querySelector(".chat-token-usage")
+      return (
+        !!details &&
+        !!answer &&
+        !!pricing &&
+        !!(
+          details.compareDocumentPosition(answer) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ) &&
+        !!(
+          answer.compareDocumentPosition(pricing) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ) &&
+        !pricing.closest(".chat-response-details")
+      )
+    }),
+    "Details, answer, and pricing are out of order"
+  )
   const headingAfter = await response
     .getByRole("heading", { name: answerTitle })
     .boundingBox()
@@ -291,11 +308,11 @@ async function run(page: Page, result: Result) {
     page,
     result,
     "details",
-    "Exactly one usage entry; the answer remains separate and readable while Details expands."
+    "Exactly one pricing footer; the answer remains readable while Details expands."
   )
   await details.click()
   result.assertions.push(
-    "Answer stays readable before and after Details; one usage record; compact actions."
+    "Details stays above the readable answer; one pricing footer stays beneath it."
   )
 
   // An old telemetry-only record never claims success/failure or offers an
