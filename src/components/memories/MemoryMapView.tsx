@@ -33,7 +33,13 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
-import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
+import {
+  getKGGraph,
+  getKGGraphCluster,
+  type GraphNode,
+  type KGGraph,
+} from "@/api/kg"
+import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -235,7 +241,12 @@ interface NeighborLink {
   score: number // strongest component, for sorting
 }
 
-const MemoryMapView: Component = () => {
+interface MemoryMapViewProps {
+  cluster?: { id: number; fingerprint: string }
+  onStale?: () => void
+}
+
+const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   const t = useT()
   // Keyed on the RESOLVED kg_id (not the short ?graph= alias) so the atlas reads
   // the active graph's OWNER namespace — a transferred/company graph's pairs live
@@ -243,15 +254,28 @@ const MemoryMapView: Component = () => {
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
   const memoryCount = useMemoryCount()
-  const [data, { refetch }] = createResource<KGGraph, string>(
-    activeKgID,
-    (kg) =>
-      getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-        (res) => {
-          if (res.err) throw res.err
-          return res.ok ?? { nodes: [], edges: [] }
+  const [data, { refetch }] = createResource(
+    () => {
+      const kg = activeKgID()
+      if (kg === undefined) return undefined
+      return { kg, cluster: props.cluster }
+    },
+    async ({ kg, cluster }): Promise<KGGraph> => {
+      const res = cluster
+        ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
+        : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
+      if (res.err) {
+        if (
+          cluster &&
+          res.err instanceof DittoHTTPError &&
+          res.err.status === 409
+        ) {
+          props.onStale?.()
         }
-      )
+        throw res.err
+      }
+      return res.ok ?? { nodes: [], edges: [] }
+    }
   )
   // Reading an errored resource throws into the nearest error boundary. Keep
   // ordinary load and retry failures inside this view's own error state.
@@ -1402,8 +1426,8 @@ const MemoryMapView: Component = () => {
             onKeyDown={(e) => {
               if (e.key === "Enter") focusTopMatch()
             }}
-            placeholder={t(msg("Search subjects…"))}
-            aria-label={t(msg("Search subjects"))}
+            placeholder={t(msg("Search shown subjects…"))}
+            aria-label={t(msg("Search shown subjects"))}
             class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-16 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
           />
           <Show when={query().trim()}>
@@ -1420,10 +1444,19 @@ const MemoryMapView: Component = () => {
         <Show when={(graphData()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
-              <T>
-                <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
-                <Var>{renderedEdgeCount()}</Var> links
-              </T>
+              <Show
+                when={graphData()?.hasMoreSubjects}
+                fallback={
+                  <T>
+                    <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
+                    <Var>{renderedEdgeCount()}</Var> links
+                  </T>
+                }
+              >
+                <T>
+                  Showing top <Var>{graphData()!.nodes.length}</Var> subjects
+                </T>
+              </Show>
             </span>
             <Show when={pendingNodeCount() > 0}>
               <span

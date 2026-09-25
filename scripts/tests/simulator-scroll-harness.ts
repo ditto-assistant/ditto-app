@@ -724,11 +724,80 @@ async function main() {
         },
       },
       {
+        id: "remote-stream-preserves-existing-reader-position",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.3)
+          const streamID = `scroll-reader-${viewport.id}`
+          const frame = {
+            topic: `thread:sim-user-001${String.fromCharCode(0)}sim-history-long`,
+            graphID: "",
+            threadID: "sim-history-long",
+            agentID: "sim-history-long",
+            streamID,
+            turnID: streamID,
+          }
+          const emit = (type: string, content = "") =>
+            page.evaluate(
+              ({ type, content, frame }) =>
+                window.__dittoSimulator?.emitChatFrame({
+                  ...frame,
+                  type,
+                  content,
+                  data: { content },
+                }) ?? false,
+              { type, content, frame }
+            )
+
+          if (!(await emit("stream.start", "Remote reply"))) {
+            throw new Error("simulator chat socket did not accept stream.start")
+          }
+          await page.locator(".follow-button--streaming").waitFor({
+            state: "visible",
+            timeout: 5_000,
+          })
+          // Make an older row grow above the visible anchor. Native anchoring
+          // is disabled here so this checks ChatFeed's explicit stream restore.
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            const list =
+              scrollView?.querySelector<HTMLElement>(".messages-list")
+            if (!scrollView || !list) throw new Error("missing message list")
+            scrollView.style.overflowAnchor = "none"
+            list.style.paddingTop = "240px"
+          })
+          await emit("chat.content", "A new streamed paragraph below history.")
+          await page.waitForTimeout(200)
+          const during = await readScroll(page)
+          assertAnchorPreserved(before, during)
+          await emit("stream.done")
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            scrollView?.style.removeProperty("overflow-anchor")
+            scrollView
+              ?.querySelector<HTMLElement>(".messages-list")
+              ?.style.removeProperty("padding-top")
+          })
+          return {
+            beforeTop: before.scrollTop,
+            duringTop: during.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
         id: "stream-end-reader-position",
         run: async () => {
           await sendMessage(page, `stream-end ${viewport.id}`)
           await page.waitForTimeout(700)
           const before = await setScrollFraction(page, 0.3)
+          await page.locator(".follow-button--streaming").waitFor({
+            state: "visible",
+            timeout: 5_000,
+          })
           trace(`${viewport.id}/stream-end-reader-position: before`, before)
           await waitForStreamParagraph(page, 4)
           await page.waitForTimeout(150)

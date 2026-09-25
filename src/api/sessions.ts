@@ -73,7 +73,13 @@ const SessionTypeSchema = z
  * "agent" row), a `normal` thread the user or a session opened under it, or a
  * `subagent` thread. Older payloads omit it; treat those as main threads.
  */
-export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
+export const ThreadKindSchema = z.enum([
+  "main",
+  "normal",
+  "subagent",
+  "mcp_session",
+  "router_session",
+])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
 
 const SessionBaseSchema = z.object({
