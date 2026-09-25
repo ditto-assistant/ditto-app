@@ -115,9 +115,15 @@ function recallSummary(
         )
         .join("\n")
     : normalizePlatformMarkup(body, platform)
+  // Recalled-memory previews render as plain text, so show the link label
+  // rather than the Markdown destination used by full connector messages.
+  const plainExcerpt = excerpt.replace(
+    /\[([^\]]+)\]\(<(?:https?:\/\/|mailto:)[^>]+>\)/g,
+    "$1"
+  )
   return {
     id: memory.pairID,
-    preview: memoryExcerpt(excerpt, "", 240),
+    preview: memoryExcerpt(plainExcerpt, "", 240),
     source: RECALL_PROVIDERS[platform],
     ...(title ? { title } : {}),
     ...metadata,
