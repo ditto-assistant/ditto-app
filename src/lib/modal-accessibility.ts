@@ -125,7 +125,10 @@ function isFocusable(element: HTMLElement) {
   )
 }
 
-function isElementVisibleForFocus(element: HTMLElement) {
+function isElementVisibleForFocus(
+  element: HTMLElement,
+  allowOffscreen = false
+) {
   if (element === document.body || element === document.documentElement) {
     return false
   }
@@ -139,10 +142,11 @@ function isElementVisibleForFocus(element: HTMLElement) {
   return (
     rect.width > 0 &&
     rect.height > 0 &&
-    rect.bottom > 0 &&
-    rect.right > 0 &&
-    rect.top < window.innerHeight &&
-    rect.left < window.innerWidth
+    (allowOffscreen ||
+      (rect.bottom > 0 &&
+        rect.right > 0 &&
+        rect.top < window.innerHeight &&
+        rect.left < window.innerWidth))
   )
 }
 
@@ -276,7 +280,13 @@ export function activateModalFocusTrap({
 
   queueMicrotask(() => {
     const preferredFocusTarget =
-      initialFocusTarget && isElementVisibleForFocus(initialFocusTarget)
+      initialFocusTarget &&
+      // A dialog can begin its entrance animation just outside the viewport.
+      // Honor an explicit container target instead of selecting its first action.
+      isElementVisibleForFocus(
+        initialFocusTarget,
+        initialFocusTarget === modalElement
+      )
         ? initialFocusTarget
         : null
     const fallbackFocusTarget =
@@ -320,7 +330,7 @@ export function activateModalFocusTrap({
       return
     }
 
-    if (activeElement === lastElement) {
+    if (activeElement === modalElement || activeElement === lastElement) {
       event.preventDefault()
       firstElement.focus()
     }
