@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
+import { V2SettingsPage } from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -357,7 +358,7 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <div class="space-y-6">
+    <V2SettingsPage class="v2-teleport-settings-page grid-cols-1">
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />
@@ -645,7 +646,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </V2SettingsPage>
   )
 }
 

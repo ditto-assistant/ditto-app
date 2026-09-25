@@ -102,6 +102,26 @@
     padding: 16px;
   }
 }
+@media (max-width: 559px) {
+  /* Connection marks are larger than the generic Settings glyph. Let the
+     mark size its column, and give the copy a full line beside it. */
+  .v2-studio-shell
+    .v2-studio-catalog:not([data-view="browse"])
+    .v2-connection-row[data-has-icon="true"] {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog:not([data-view="browse"])
+    .v2-connection-row[data-has-icon="true"]
+    > .v2-settings-row-meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .v2-connection-category-chips button {
     transition: none;

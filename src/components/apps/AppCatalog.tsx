@@ -677,7 +677,13 @@ export const AppCatalog: Component<{
       { value: "", label: t(msg("All categories")), icon: Shapes },
       ...Array.from(values.values())
         .sort((left, right) => left.localeCompare(right))
-        .map((value) => ({ value, label: value, icon: categoryIcon(value) })),
+        .map((value) => ({
+          value,
+          label: value
+            .replace(/^ai\b/i, "AI")
+            .replace(/^./u, (first) => first.toLocaleUpperCase()),
+          icon: categoryIcon(value),
+        })),
     ]
   })
   const visibleCount = createMemo(() => {
