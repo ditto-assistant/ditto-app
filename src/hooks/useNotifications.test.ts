@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
   activityIslandNotifications,
@@ -21,6 +22,7 @@ const toast = vi.hoisted(() =>
 vi.mock("sonner-solid", () => ({ toast }))
 
 vi.mock("@/lib/platform", () => ({
+  getPlatformString: () => "ios",
   isNativePlatform: () => true,
   isNativeIOSPlatform: () => true,
 }))
@@ -42,6 +44,7 @@ vi.mock("@/api/notifications", async (importOriginal) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   notificationsApi.markNotificationRead.mockResolvedValue({})
+  resetActivityIslandPresentationForTests(true)
   resetActivityIslandNotificationsForTests()
   resetForegroundNotificationsForTest()
   setNativeNotificationAppActive(true)

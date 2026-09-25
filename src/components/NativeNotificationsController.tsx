@@ -53,6 +53,10 @@ import {
   setNativeNotificationAppActive,
   suppressForegroundNotification,
 } from "@/lib/foregroundNotifications"
+import {
+  nativeNotificationPermission,
+  refreshNativeNotificationPermission,
+} from "@/lib/nativeNotificationPermission"
 import { resolveNativeNotificationHref } from "@/lib/nativeNotificationNavigation"
 import {
   isNativeAndroidPlatform,
@@ -61,64 +65,10 @@ import {
 } from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export type NativeNotificationPermission =
-  | "unavailable"
-  | "prompt"
-  | "granted"
-  | "denied"
-export type NativeNotificationRegistrationState =
-  | "idle"
-  | "registering"
-  | "registered"
-  | "error"
-
-const [nativeNotificationPermission, setNativeNotificationPermission] =
-  createSignal<NativeNotificationPermission>("unavailable")
-const [nativeNotificationRegistrationState, setRegistrationState] =
-  createSignal<NativeNotificationRegistrationState>("idle")
 const [dittoLiveActivityCapabilities, setDittoLiveActivityCapabilities] =
   createSignal<DittoLiveActivityCapabilities>(
     UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
   )
-
-function normalizePermission(permission: string): NativeNotificationPermission {
-  if (permission === "granted") return "granted"
-  if (permission === "denied") return "denied"
-  return "prompt"
-}
-
-export async function refreshNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativePlatform()) {
-    setNativeNotificationPermission("unavailable")
-    return "unavailable"
-  }
-
-  try {
-    const permission = normalizePermission(
-      (await FirebaseMessaging.checkPermissions()).receive
-    )
-    setNativeNotificationPermission(permission)
-    return permission
-  } catch (error) {
-    console.warn("[notifications] Unable to check native permission", error)
-    setNativeNotificationPermission("unavailable")
-    return "unavailable"
-  }
-}
-
-export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativePlatform()) return "unavailable"
-  try {
-    const permission = normalizePermission(
-      (await FirebaseMessaging.requestPermissions()).receive
-    )
-    setNativeNotificationPermission(permission)
-    return permission
-  } catch (error) {
-    console.warn("[notifications] Unable to request native permission", error)
-    return refreshNativeNotificationPermission()
-  }
-}
 
 export async function refreshDittoLiveActivityCapabilities(): Promise<DittoLiveActivityCapabilities> {
   const capabilities = await getDittoLiveActivityCapabilities()
@@ -253,11 +203,17 @@ export default function NativeNotificationsController() {
   }
 
   const registerToken = async (uid: string, token: string): Promise<void> => {
-    if (!uid || !token) return
+    if (
+      disposed ||
+      !uid ||
+      !token ||
+      auth.user()?.uid !== uid ||
+      nativeNotificationPermission() !== "granted"
+    )
+      return
     if (registeredUID === uid && registeredToken === token) return
     const version = registrationVersion + 1
     registrationVersion = version
-    setRegistrationState("registering")
     try {
       await registerNativeNotificationDevice(getDeviceID(), {
         token,
@@ -267,11 +223,9 @@ export default function NativeNotificationsController() {
       if (registrationVersion !== version || auth.user()?.uid !== uid) return
       registeredUID = uid
       registeredToken = token
-      setRegistrationState("registered")
     } catch (error) {
       if (registrationVersion !== version) return
       console.warn("[notifications] Unable to register device token", error)
-      setRegistrationState("error")
     }
   }
 
@@ -597,7 +551,6 @@ export default function NativeNotificationsController() {
           registrationVersion += 1
           registeredUID = ""
           registeredToken = ""
-          setRegistrationState("idle")
           syncedJobStatuses.clear()
           if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
 
@@ -605,7 +558,6 @@ export default function NativeNotificationsController() {
             () => undefined
           )
           if (!uid) {
-            setRegistrationState("idle")
             return
           }
           if (permission === "granted") {
@@ -623,12 +575,19 @@ export default function NativeNotificationsController() {
         }
 
         if (!uid) {
-          setRegistrationState("idle")
           void FirebaseMessaging.deleteToken().catch(() => undefined)
           if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
           return
         }
-        if (permission !== "granted") return
+        if (permission !== "granted") {
+          // Forget the successful registration when access is revoked so a
+          // later grant reconnects even if FCM returns the same token. Ignore
+          // any registration response that was already in flight.
+          registrationVersion += 1
+          registeredUID = ""
+          registeredToken = ""
+          return
+        }
         void FirebaseMessaging.getToken().then(({ token }) =>
           registerToken(uid, token)
         )
@@ -692,5 +651,10 @@ export default function NativeNotificationsController() {
 export {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
-  nativeNotificationRegistrationState,
+  refreshNativeNotificationPermission,
 }
+
+export {
+  requestNativeNotificationPermission,
+  type NativeNotificationPermission,
+} from "@/lib/nativeNotificationPermission"

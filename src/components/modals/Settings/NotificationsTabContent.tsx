@@ -3,14 +3,13 @@ import { FLAG_NOTIFICATIONS } from "@/api/features"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
-  nativeNotificationRegistrationState,
   refreshDittoLiveActivityCapabilities,
   refreshNativeNotificationPermission,
   requestNativeNotificationPermission,
 } from "@/components/NativeNotificationsController"
 import { Button } from "@/components/ui/button"
 import { Switch as SettingsSwitch } from "@/components/ui/switch"
-import { Bell, CheckCircle2, Info, Settings2 } from "@/components/v2/V2AppIcons"
+import { Bell, Info, Settings2 } from "@/components/v2/V2AppIcons"
 import {
   V2SettingsEmpty,
   V2SettingsGroup,
@@ -29,6 +28,7 @@ import {
   liquidActivityIslandAlertsEnabled,
   setLiquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
+import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import {
   isNativeAndroidPlatform,
@@ -112,25 +112,6 @@ function statusLabel(t: ReturnType<typeof useT>): string {
   }
 }
 
-function registrationLabel(t: ReturnType<typeof useT>): string {
-  switch (nativeNotificationRegistrationState()) {
-    case "registered":
-      return t(msg("This {{device}} is connected"), {
-        device: nativeDeviceName(t),
-      })
-    case "registering":
-      return t(msg("Connecting this {{device}}"), {
-        device: nativeDeviceName(t),
-      })
-    case "error":
-      return t(msg("Ditto could not register this {{device}} yet"), {
-        device: nativeDeviceName(t),
-      })
-    case "idle":
-      return t(msg("Waiting for notification access"))
-  }
-}
-
 /**
  * Durable notification preferences plus native iOS delivery controls.
  *
@@ -202,7 +183,13 @@ const NotificationsTabContent: Component = () => {
             )
           )}
           action={
-            <Show when={nativeIOS && liquidActivityIslandAlertsEnabled()}>
+            <Show
+              when={
+                nativeIOS &&
+                activityIslandPresentationMode() === "physical" &&
+                liquidActivityIslandAlertsEnabled()
+              }
+            >
               <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
                 {t(msg("Preview liquid alert"))}
               </Button>
@@ -247,11 +234,6 @@ const NotificationsTabContent: Component = () => {
                 </Button>
               }
             />
-            <V2SettingsRow
-              icon={<CheckCircle2 aria-hidden="true" />}
-              title={t(msg("Device connection"))}
-              description={registrationLabel(t)}
-            />
           </Show>
           <Show when={nativeIOS}>
             <V2SettingsRow
@@ -285,12 +267,16 @@ const NotificationsTabContent: Component = () => {
                 </Show>
               }
             />
+          </Show>
+          <Show
+            when={nativeIOS && activityIslandPresentationMode() === "physical"}
+          >
             <V2SettingsRow
               icon={<Info aria-hidden="true" />}
               title={t(msg("Liquid in-app alerts"))}
               description={t(
                 msg(
-                  "Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
+                  "Grow alerts below the physical Dynamic Island while the app is open."
                 )
               )}
               action={

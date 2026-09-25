@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   native: true,
   ios: false,
+  physical: true,
   toast: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
@@ -12,6 +13,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.native,
   isNativeIOSPlatform: () => mocks.ios,
+}))
+
+vi.mock("@/lib/activityIslandDevice", () => ({
+  activityIslandPresentationMode: () =>
+    mocks.physical ? "physical" : "software",
 }))
 
 vi.mock("@/lib/activityIslandNotifications", () => ({
@@ -40,6 +46,7 @@ describe("foreground native notification policy", () => {
     setVisibleNotificationThread("", "")
     mocks.native = true
     mocks.ios = false
+    mocks.physical = true
     vi.clearAllMocks()
   })
 
@@ -154,3 +161,21 @@ describe("foreground native notification policy", () => {
     expect(mocks.toast).toHaveBeenCalledTimes(1)
   })
 })
+
+it.each([true, false])(
+  "only delivers liquid alerts with a physical island (%s)",
+  (physical) => {
+    resetForegroundNotificationsForTest()
+    vi.clearAllMocks()
+    mocks.ios = true
+    mocks.physical = physical
+    presentForegroundNotification({
+      id: "hardware",
+      kind: "test",
+      title: "Ready",
+      body: "Done",
+    })
+    expect(mocks.island).toHaveBeenCalledTimes(physical ? 1 : 0)
+    expect(mocks.toast).toHaveBeenCalledTimes(physical ? 0 : 1)
+  }
+)
