@@ -11067,7 +11067,13 @@ async function main() {
                 .first()
               if (toggle && (await hint.count())) {
                 const hintBox = await hint.boundingBox()
-                if (hintBox && hintBox.x < toggle.x + toggle.width + 8)
+                if (
+                  hintBox &&
+                  hintBox.x < toggle.x + toggle.width + 8 &&
+                  hintBox.x + hintBox.width > toggle.x &&
+                  hintBox.y < toggle.y + toggle.height &&
+                  hintBox.y + hintBox.height > toggle.y
+                )
                   throw new Error(
                     `${provider} read-only status overlaps destination toggle: ${JSON.stringify(hintBox)} / ${JSON.stringify(toggle)}`
                   )

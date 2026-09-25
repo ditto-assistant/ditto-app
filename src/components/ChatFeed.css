@@ -102,7 +102,6 @@
     .has-inline-connector
     .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
     row-gap: 0;
-    margin-bottom: 5px;
   }
 }
 

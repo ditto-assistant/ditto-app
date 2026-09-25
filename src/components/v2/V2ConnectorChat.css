@@ -287,10 +287,17 @@
 /* The backend does not provide source dimensions. Reserve a thumbnail before
    authenticated bytes arrive and keep the same geometry through image decode. */
 .v2-connector-attachment.is-image {
+  position: relative;
   width: 260px;
   max-width: 100%;
   aspect-ratio: 4 / 3;
   margin-top: 2px;
+  overflow: hidden;
+}
+
+.v2-connector-attachment.is-image > * {
+  position: absolute;
+  inset: 0;
 }
 
 .v2-connector-attachment.is-image .v2-connector-attachment-image-link {
