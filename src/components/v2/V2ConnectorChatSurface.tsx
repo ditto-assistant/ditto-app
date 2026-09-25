@@ -121,7 +121,12 @@ import {
   connectorVisibleReactions,
   filterConnectorParticipants,
 } from "@/lib/connectorChat"
-import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import {
+  type ConnectorPlatform,
+  normalizePlatformMarkup,
+  speakerAccent,
+  speakerInitials,
+} from "@/lib/connectorTranscript"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -1437,6 +1442,7 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  platform: ConnectorPlatform
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
@@ -2050,7 +2056,9 @@ const PlatformMessageRow: Component<{
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
-            <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
+            <MarkdownRenderer>
+              {normalizePlatformMarkup(item().message.text, props.platform)}
+            </MarkdownRenderer>
             {/* Telegram keeps the time (and "edited") inside the bubble, at
                 the end of the last line. Phones lay it out that way; wider
                 screens keep the run-boundary time below and show only the
@@ -3569,6 +3577,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                       </Show>
                       <PlatformMessageRow
                         item={item()}
+                        platform={platform()}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId
