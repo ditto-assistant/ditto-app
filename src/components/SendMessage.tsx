@@ -1022,6 +1022,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    addCompaction,
     setTokenUsage,
     isSessionStreaming,
     isAnySessionStreaming,
@@ -3470,6 +3471,7 @@ export default function SendMessage(props: SendMessageProps) {
         onSeedMemories: (seedMemories) => {
           addSeedMemories(seedMemories)
         },
+        onCompaction: addCompaction,
       })
 
       completeQueueRowLocally(claimedPromptRow, agentID)
@@ -4038,6 +4040,7 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+          onCompaction: addCompaction,
           onUsage: (usage) => {
             setTokenUsage(usage)
           },

@@ -225,6 +225,12 @@ const simulatorUrlWithSearch = (search: Record<string, string>) => {
   return url.toString()
 }
 
+const oauthConsentSimulatorUrl = (search: Record<string, string>) => {
+  const url = new URL(simulatorUrlWithSearch(search))
+  url.pathname = "/oauth/consent"
+  return url.toString()
+}
+
 async function prepareSimulatorContext(page: Page) {
   await page.addInitScript((dismissedVersion: string) => {
     localStorage.setItem("ditto-simulator-email", "stability@omniaura.ai")
@@ -335,19 +341,165 @@ async function waitForSimulator(page: Page) {
   )
 }
 
+async function runOAuthConsentLayout(page: Page) {
+  const common = {
+    oauthConsent: "1",
+    redirect_uri: "https://client.example/callback",
+    state: "simulator-state",
+    code_challenge: "simulator-challenge",
+    code_challenge_method: "S256",
+    response_type: "code",
+    scope:
+      "openid email profile credits:spend memory:read memory:write memory:delete memory:publish offline_access",
+  }
+  await page.goto(
+    oauthConsentSimulatorUrl({
+      ...common,
+      client_id: "https://claude.ai/.well-known/mcp-oauth-client-metadata",
+    }),
+    { waitUntil: "commit", timeout: 20_000 }
+  )
+  await page.getByText("Authorize Application", { exact: true }).waitFor()
+
+  const mcpPermissionLists = await page
+    .getByLabel("Requested permissions")
+    .count()
+  const mcpSpendingControls = await page
+    .getByRole("checkbox", { name: "Spend your Ditto credits" })
+    .count()
+  if (mcpPermissionLists !== 0 || mcpSpendingControls !== 0) {
+    throw new Error(
+      `MCP consent exposed app-only controls: ${JSON.stringify({ mcpPermissionLists, mcpSpendingControls })}`
+    )
+  }
+
+  const scrollRoot = page.getByTestId("oauth-consent-scroll")
+  const before = await scrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+    overflowY: getComputedStyle(element).overflowY,
+  }))
+  if (
+    before.scrollHeight <= before.clientHeight ||
+    before.overflowY !== "auto"
+  ) {
+    throw new Error(
+      `OAuth consent is not vertically scrollable: ${JSON.stringify(before)}`
+    )
+  }
+  await scrollRoot.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  await page.getByRole("button", { name: "Continue" }).scrollIntoViewIfNeeded()
+  const after = await scrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+  }))
+  if (after.scrollTop <= 0) {
+    throw new Error(`OAuth consent did not scroll: ${JSON.stringify(after)}`)
+  }
+  const continueVisible = await page
+    .getByRole("button", { name: "Continue" })
+    .isVisible()
+  if (!continueVisible) throw new Error("Continue action is not reachable")
+
+  await page.setViewportSize({ width: 390, height: 667 })
+  await page.reload({ waitUntil: "commit", timeout: 20_000 })
+  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  const mobileScrollRoot = page.getByTestId("oauth-consent-scroll")
+  const mobileBefore = await mobileScrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+    overflowY: getComputedStyle(element).overflowY,
+  }))
+  if (
+    mobileBefore.scrollHeight <= mobileBefore.clientHeight ||
+    mobileBefore.overflowY !== "auto"
+  ) {
+    throw new Error(
+      `Mobile OAuth consent is not vertically scrollable: ${JSON.stringify(mobileBefore)}`
+    )
+  }
+  await mobileScrollRoot.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  await page.getByRole("button", { name: "Continue" }).scrollIntoViewIfNeeded()
+  const mobileAfter = await mobileScrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+  }))
+  if (mobileAfter.scrollTop <= 0) {
+    throw new Error(
+      `Mobile OAuth consent did not scroll: ${JSON.stringify(mobileAfter)}`
+    )
+  }
+
+  await page.goto(
+    oauthConsentSimulatorUrl({ ...common, client_id: "simulator-app" }),
+    { waitUntil: "commit", timeout: 20_000 }
+  )
+  await page
+    .getByText("Sign in to Simulator App with Ditto", { exact: true })
+    .waitFor()
+  const appPermissionLists = await page
+    .getByLabel("Requested permissions")
+    .count()
+  const appSpendingControls = await page
+    .getByRole("checkbox", { name: "Spend your Ditto credits" })
+    .count()
+  if (appPermissionLists !== 1 || appSpendingControls !== 1) {
+    throw new Error(
+      `Registered app consent lost app controls: ${JSON.stringify({ appPermissionLists, appSpendingControls })}`
+    )
+  }
+
+  return {
+    desktopViewport: { width: 980, height: 480 },
+    mobileViewport: page.viewportSize(),
+    mcpPermissionLists,
+    mcpSpendingControls,
+    before,
+    after,
+    continueVisible,
+    mobileBefore,
+    mobileAfter,
+    appPermissionLists,
+    appSpendingControls,
+  }
+}
+
 async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
   await page.goto(simulatorUrlWithSearch({ snapshot: "memories:map" }), {
     waitUntil: "commit",
     timeout: 20_000,
   })
-  await page.waitForFunction(
-    () =>
-      !!window.__dittoSimulator &&
-      !!document.querySelector("#memory-map-legend"),
-    undefined,
-    { timeout: 30_000 }
-  )
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: 30_000,
+  })
   await dismissBlockingOverlays(page)
+
+  // The overview intentionally has no subject-graph legend. Enter a topic
+  // first, then exercise the legend in the bounded subject view.
+  const topics = page.getByRole("list", { name: "Memory topics" })
+  await topics.waitFor({ state: "visible", timeout: 30_000 })
+  const topicCount = await topics.getByRole("button").count()
+  if (
+    topicCount < 1 ||
+    (await page.locator("#memory-map-legend").count()) !== 0
+  ) {
+    throw new Error(
+      `Expected topic overview before legend test: ${JSON.stringify({ topicCount, legendCount: await page.locator("#memory-map-legend").count() })}`
+    )
+  }
+  await topics.getByRole("button").first().click()
+  await page.getByRole("button", { name: "All topics" }).waitFor()
+  await page
+    .locator("#memory-map-legend")
+    .waitFor({ state: "attached", timeout: 30_000 })
 
   const toggle = page.getByRole("button", { name: "Legend" })
   const panel = page.locator("#memory-map-legend")
@@ -398,6 +550,7 @@ async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
 
   return {
     initiallyOpen,
+    topicCount,
     keyboardToggle: true,
     pointerToggle: true,
   }
@@ -5784,6 +5937,9 @@ async function main() {
   const compactPage = await browser.newPage({
     viewport: { width: 1275, height: 567 },
   })
+  const oauthConsentPage = await browser.newPage({
+    viewport: { width: 980, height: 480 },
+  })
   for (const target of [
     page,
     accountPage,
@@ -5791,6 +5947,7 @@ async function main() {
     mobilePage,
     compactIOSPage,
     compactPage,
+    oauthConsentPage,
   ]) {
     target.on("console", async (message) => {
       if (message.type() !== "error") return
@@ -5962,6 +6119,11 @@ async function main() {
       page: compactIOSPage,
       run: () => runMobileModelsSettingsLayout(compactIOSPage),
     },
+    {
+      id: "oauth-consent-scrolls-and-separates-mcp-from-app-permissions",
+      page: oauthConsentPage,
+      run: () => runOAuthConsentLayout(oauthConsentPage),
+    },
     // These scenarios navigate their shared pages to the Memories surface, so
     // keep them last to avoid leaving graph queries pending for shell tests.
     {
@@ -5981,19 +6143,40 @@ async function main() {
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    results.push(
-      await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-      })
-    )
-  }
+  // A page's scenarios intentionally share state and must stay ordered (the
+  // memory-map cases, for example, run last). Distinct browser.newPage()
+  // contexts are independent, so run those sequences concurrently. Keep the
+  // report in declaration order to make failures comparable across runs.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        results[index] = await runScenario(target, scenario.id, scenario.run, {
+          allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+        })
+      }
+    })
+  )
 
-  await page.close().catch(() => undefined)
-  await mobilePage.close().catch(() => undefined)
-  await compactIOSPage.close().catch(() => undefined)
-  await compactPage.close().catch(() => undefined)
+  await Promise.all(
+    [
+      page,
+      accountPage,
+      friendsPage,
+      mobilePage,
+      compactIOSPage,
+      compactPage,
+      oauthConsentPage,
+    ].map((target) => target.close().catch(() => undefined))
+  )
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length
