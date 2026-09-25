@@ -4481,9 +4481,7 @@ async function main() {
           await setScrollFraction(page, 0.35)
 
           const jumpControl = page.getByTestId("composer-scroll-to-bottom")
-          if (await jumpControl.isVisible()) {
-            throw new Error("jump to latest appeared while scrolling up")
-          }
+          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
 
           await page
             .locator(".messages-scroll-view")
@@ -7191,6 +7189,73 @@ async function main() {
             )
           }
           return { lifted, settled, retainedBuffer }
+        },
+      },
+      {
+        id: "remote-stream-preserves-existing-reader-position",
+        run: async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-history-long")
+          )
+          await page.locator('[data-message-id="sim-long-40"]').waitFor()
+          const before = await setScrollFraction(page, 0.3)
+          const streamID = `scroll-reader-${viewport.id}`
+          const frame = {
+            topic: `thread:sim-user-001${String.fromCharCode(0)}sim-history-long`,
+            graphID: "",
+            threadID: "sim-history-long",
+            agentID: "sim-history-long",
+            streamID,
+            turnID: streamID,
+          }
+          const emit = (type: string, content = "") =>
+            page.evaluate(
+              ({ type, content, frame }) =>
+                window.__dittoSimulator?.emitChatFrame({
+                  ...frame,
+                  type,
+                  content,
+                  data: { content },
+                }) ?? false,
+              { type, content, frame }
+            )
+
+          if (!(await emit("stream.start", "Remote reply"))) {
+            throw new Error("simulator chat socket did not accept stream.start")
+          }
+          await page.getByTestId("composer-scroll-to-bottom").waitFor({
+            state: "visible",
+            timeout: 5_000,
+          })
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            const list =
+              scrollView?.querySelector<HTMLElement>(".messages-list")
+            if (!scrollView || !list) throw new Error("missing message list")
+            scrollView.style.overflowAnchor = "none"
+            list.style.paddingTop = "240px"
+          })
+          await emit("chat.content", "A new streamed paragraph below history.")
+          await page.waitForTimeout(200)
+          const during = await readScroll(page)
+          assertAnchorPreserved(before, during)
+          await emit("stream.done")
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            scrollView?.style.removeProperty("overflow-anchor")
+            scrollView
+              ?.querySelector<HTMLElement>(".messages-list")
+              ?.style.removeProperty("padding-top")
+          })
+          return {
+            beforeTop: before.scrollTop,
+            duringTop: during.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
         },
       },
       {
@@ -10971,6 +11036,21 @@ async function main() {
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-ditto").click()
+          await parkConnectorReader(page, 0.35)
+          const jumpToLatest = page.getByTestId("composer-scroll-to-bottom")
+          await jumpToLatest.waitFor({ state: "visible", timeout: 5_000 })
+          await jumpToLatest.click()
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector<HTMLElement>(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
           await page

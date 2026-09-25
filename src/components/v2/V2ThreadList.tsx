@@ -16,7 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
-import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
@@ -377,6 +377,10 @@ export default function V2ThreadList(props: {
                       <Match when={session.metadata?.provider}>
                         <ConnectorChatAvatar
                           threadId={session.metadata?.threadId}
+                          title={
+                            connectorTitles().get(session.id) || session.title
+                          }
+                          provider={session.metadata?.provider}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
@@ -453,6 +457,10 @@ export default function V2ThreadList(props: {
                       <Match when={session.metadata?.provider}>
                         <ConnectorChatAvatar
                           threadId={session.metadata?.threadId}
+                          title={
+                            connectorTitles().get(session.id) || session.title
+                          }
+                          provider={session.metadata?.provider}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
@@ -614,6 +622,11 @@ export default function V2ThreadList(props: {
                                 <span class="v2-thread-mark" aria-hidden="true">
                                   <ConnectorChatAvatar
                                     threadId={session.metadata?.threadId}
+                                    title={
+                                      connectorTitles().get(session.id) ||
+                                      session.title
+                                    }
+                                    provider={session.metadata?.provider}
                                     logoKey={folder.logoKey}
                                   />
                                 </span>
@@ -959,35 +972,24 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
 
 /**
- * One connector chat's peer photo in the sidebar. The avatar route is
- * owner-scoped, so the URL needs the signed-in user's id alongside the peer
- * ref the session metadata carries. No cached photo (404) or any load error
- * falls back to the connector's brand mark - the generic Telegram glyph is
- * the correct answer for a peer that simply has no photo.
+ * Telegram chats use a photo or colored initial at the same size. Other
+ * connectors keep their provider mark.
  */
 function ConnectorChatAvatar(props: {
   threadId: string | undefined
   logoKey: string
+  title: string
+  provider: string | undefined
 }) {
-  const avatarUrl = useConnectorAvatar(() => {
-    const tid = props.threadId
-    return tid && /^(user|chat|channel):/.test(tid)
-      ? (uid: string) =>
-          `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}?cache=avatar-v2`
-      : undefined
-  })
   return (
     <Show
-      when={avatarUrl()}
+      when={props.provider?.toLowerCase() === "telegram"}
       fallback={<ConnectorLogo logoKey={props.logoKey} size={14} />}
     >
-      <img
-        class="v2-thread-avatar-photo"
-        src={avatarUrl() ?? undefined}
-        alt=""
-        width={34}
-        height={34}
-        style={{ "border-radius": "50%", "object-fit": "cover" }}
+      <V2TelegramAvatar
+        threadId={props.threadId}
+        title={props.title}
+        size={34}
       />
     </Show>
   )

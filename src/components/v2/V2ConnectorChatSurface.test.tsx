@@ -392,6 +392,49 @@ describe("V2ConnectorChatSurface title ownership", () => {
 })
 
 describe("V2ConnectorChatSurface initial scroll", () => {
+  it("publishes a private jump control when the reader moves into history", async () => {
+    const onScrollControlChange = vi.fn()
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        privateMode
+        onScrollControlChange={onScrollControlChange}
+      />
+    ))
+    const scroller = document.querySelector<HTMLElement>(
+      ".v2-connector-chat-scroll"
+    )!
+    const state = { top: 500, height: 1000, viewport: 500 }
+    Object.defineProperties(scroller, {
+      scrollTop: {
+        configurable: true,
+        get: () => state.top,
+        set: (value: number) => {
+          state.top = Math.max(0, Math.min(value, 500))
+        },
+      },
+      scrollHeight: { configurable: true, get: () => state.height },
+      clientHeight: { configurable: true, get: () => state.viewport },
+    })
+
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    state.top = 200
+    fireEvent.scroll(scroller)
+    await waitFor(() => {
+      expect(onScrollControlChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ visible: true })
+      )
+    })
+
+    onScrollControlChange.mock.lastCall?.[0]?.activate()
+    expect(state.top).toBe(500)
+    await waitFor(() => {
+      expect(onScrollControlChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ visible: false })
+      )
+    })
+  })
+
   it("keeps the newest message in view through layout scrolls until the reader scrolls", async () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const scroller = document.querySelector<HTMLElement>(

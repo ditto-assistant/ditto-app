@@ -19,6 +19,23 @@ test("requires every app validation to succeed", () => {
     false
   )
   assert.equal(requiredAppGate({ ...complete, SCROLL: undefined }), false)
+  const toolingOnly = {
+    ...complete,
+    SCROLL: "skipped" as const,
+    STABILITY: "skipped" as const,
+    CONTRACTS: "skipped" as const,
+  }
+  assert.equal(requiredAppGate(toolingOnly, "false"), true)
+  assert.equal(requiredAppGate(toolingOnly, "true"), false)
+  assert.equal(
+    requiredAppGate({ ...toolingOnly, TEST: "skipped" }, "false"),
+    false
+  )
+  assert.equal(
+    requiredAppGate({ ...toolingOnly, SCROLL: "failure" }, "false"),
+    false
+  )
+  assert.equal(requiredAppGate(toolingOnly, undefined), false)
 })
 
 test("skips app validation only after a successful no-app-change result", () => {
@@ -39,6 +56,7 @@ test("change detection and every required result must be explicit", () => {
   )
   assert.equal(requiredAppGate({}), false)
   assert.equal(appValidationGate("true", "success", complete), true)
+  assert.equal(appValidationGate("true", "success", complete, "false"), false)
   assert.equal(appValidationGate("false", "success", {}), true)
   for (const changes of [
     "failure",
