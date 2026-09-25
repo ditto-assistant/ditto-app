@@ -1817,9 +1817,7 @@ function ScopedChatsPanel(props: {
 }
 
 /**
- * One conversation's peer photo. Owner-scoped route, so the URL embeds the
- * signed-in user's id; no cached photo (404) falls back to the caller's
- * generic mark.
+ * A Telegram conversation uses its peer photo or a colored initial.
  */
 function ConnectorChatAvatar(props: { threadId: string; title: string }) {
   return (

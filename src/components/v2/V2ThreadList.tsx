@@ -972,11 +972,8 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
 
 /**
- * One connector chat's peer photo in the sidebar. The avatar route is
- * owner-scoped, so the URL needs the signed-in user's id alongside the peer
- * ref the session metadata carries. No cached photo (404) or any load error
- * falls back to the connector's brand mark - the generic Telegram glyph is
- * the correct answer for a peer that simply has no photo.
+ * Telegram chats use a photo or colored initial at the same size. Other
+ * connectors keep their provider mark.
  */
 function ConnectorChatAvatar(props: {
   threadId: string | undefined
