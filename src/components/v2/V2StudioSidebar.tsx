@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { v2DestinationForSurface } from "@/lib/v2Shell"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
