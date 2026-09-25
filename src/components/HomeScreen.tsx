@@ -16,6 +16,7 @@ import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
+import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
@@ -202,19 +203,19 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
+  const consentPending = () =>
+    showTOS() ||
+    tosCheck.loading ||
+    !tosCheck.hasAccepted ||
+    aiDataConsent.isPromptOpen() ||
+    aiDataConsent.isLoading() ||
+    !aiDataConsent.hasAccepted()
+
   const blockUsernamePrompt = () => {
     // Re-read on every deck resolution so the modal takes over the instant the
     // onboarding card stops owning the handle question.
     v2OnboardingStateRevision()
-    return (
-      v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") ||
-      showTOS() ||
-      tosCheck.loading ||
-      !tosCheck.hasAccepted ||
-      aiDataConsent.isPromptOpen() ||
-      aiDataConsent.isLoading() ||
-      !aiDataConsent.hasAccepted()
-    )
+    return v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") || consentPending()
   }
 
   const handleNativeCameraOpen = async () => {
@@ -375,6 +376,10 @@ export default function HomeScreen() {
       />
 
       <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
+
+      <NativeNotificationPermissionPrompt
+        enabled={!!user()?.uid && !consentPending()}
+      />
 
       <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>

@@ -1,8 +1,13 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import NotificationsTabContent from "./NotificationsTabContent"
-const mocks = vi.hoisted(() => ({ platform: "web", physical: false }))
+const mocks = vi.hoisted(() => ({
+  platform: "web",
+  physical: false,
+  permission: (): string => "prompt",
+}))
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.platform !== "web",
   isNativeIOSPlatform: () => mocks.platform === "ios",
@@ -22,8 +27,7 @@ vi.mock("@/hooks/useNotificationInbox", () => ({
   }),
 }))
 vi.mock("@/components/NativeNotificationsController", () => ({
-  nativeNotificationPermission: () => "prompt",
-  nativeNotificationRegistrationState: () => "idle",
+  nativeNotificationPermission: () => mocks.permission(),
   dittoLiveActivityCapabilities: () => ({ supported: true, enabled: true }),
   refreshDittoLiveActivityCapabilities: vi.fn(),
   refreshNativeNotificationPermission: vi.fn(),
@@ -46,6 +50,7 @@ describe("native notification setting visibility", () => {
           <NotificationsTabContent />
         </TranslationProvider>
       ))
+      expect(screen.queryByText("Device connection")).not.toBeInTheDocument()
       expect(!!screen.queryByText("Live Activities")).toBe(live)
       expect(!!screen.queryByText("Liquid in-app alerts")).toBe(liquid)
       expect(
@@ -53,4 +58,27 @@ describe("native notification setting visibility", () => {
       ).toBe(liquid)
     }
   )
+})
+
+it("updates the permission status and recovery action when access is revoked and restored", () => {
+  const [permission, setPermission] = createSignal("granted")
+  mocks.permission = permission
+  mocks.platform = "ios"
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
+  expect(screen.queryByText(/This .* is connected/)).not.toBeInTheDocument()
+  setPermission("denied")
+  expect(screen.getByText("Blocked in iPhone settings")).toBeInTheDocument()
+  expect(
+    screen.getByRole("button", { name: "Open Settings" })
+  ).toBeInTheDocument()
+  setPermission("granted")
+  expect(
+    screen.queryByRole("button", { name: "Open Settings" })
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
 })

@@ -11,7 +11,6 @@ import {
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
-import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import { markNotificationRead } from "@/api/notifications"
 import {
   registerLiveActivityToken,
@@ -66,14 +65,6 @@ import {
 } from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export type NativeNotificationRegistrationState =
-  | "idle"
-  | "registering"
-  | "registered"
-  | "error"
-
-const [nativeNotificationRegistrationState, setRegistrationState] =
-  createSignal<NativeNotificationRegistrationState>("idle")
 const [dittoLiveActivityCapabilities, setDittoLiveActivityCapabilities] =
   createSignal<DittoLiveActivityCapabilities>(
     UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES
@@ -212,11 +203,17 @@ export default function NativeNotificationsController() {
   }
 
   const registerToken = async (uid: string, token: string): Promise<void> => {
-    if (!uid || !token) return
+    if (
+      disposed ||
+      !uid ||
+      !token ||
+      auth.user()?.uid !== uid ||
+      nativeNotificationPermission() !== "granted"
+    )
+      return
     if (registeredUID === uid && registeredToken === token) return
     const version = registrationVersion + 1
     registrationVersion = version
-    setRegistrationState("registering")
     try {
       await registerNativeNotificationDevice(getDeviceID(), {
         token,
@@ -226,11 +223,9 @@ export default function NativeNotificationsController() {
       if (registrationVersion !== version || auth.user()?.uid !== uid) return
       registeredUID = uid
       registeredToken = token
-      setRegistrationState("registered")
     } catch (error) {
       if (registrationVersion !== version) return
       console.warn("[notifications] Unable to register device token", error)
-      setRegistrationState("error")
     }
   }
 
@@ -556,7 +551,6 @@ export default function NativeNotificationsController() {
           registrationVersion += 1
           registeredUID = ""
           registeredToken = ""
-          setRegistrationState("idle")
           syncedJobStatuses.clear()
           if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
 
@@ -564,7 +558,6 @@ export default function NativeNotificationsController() {
             () => undefined
           )
           if (!uid) {
-            setRegistrationState("idle")
             return
           }
           if (permission === "granted") {
@@ -582,12 +575,19 @@ export default function NativeNotificationsController() {
         }
 
         if (!uid) {
-          setRegistrationState("idle")
           void FirebaseMessaging.deleteToken().catch(() => undefined)
           if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
           return
         }
-        if (permission !== "granted") return
+        if (permission !== "granted") {
+          // Forget the successful registration when access is revoked so a
+          // later grant reconnects even if FCM returns the same token. Ignore
+          // any registration response that was already in flight.
+          registrationVersion += 1
+          registeredUID = ""
+          registeredToken = ""
+          return
+        }
         void FirebaseMessaging.getToken().then(({ token }) =>
           registerToken(uid, token)
         )
@@ -645,13 +645,12 @@ export default function NativeNotificationsController() {
     void liveActivityListener?.remove()
   })
 
-  return <NativeNotificationPermissionPrompt enabled={!!auth.user()?.uid} />
+  return null
 }
 
 export {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
-  nativeNotificationRegistrationState,
   refreshNativeNotificationPermission,
 }
 
