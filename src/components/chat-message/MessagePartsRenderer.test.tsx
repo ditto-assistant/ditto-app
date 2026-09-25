@@ -189,6 +189,71 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it.each([false, true])(
+    "keeps compaction snapshots inspectable with compactAssistant=%s",
+    (compactAssistant) => {
+      const part = (id: string, summary: string): ContentV2 => ({
+        type: "compaction",
+        content: JSON.stringify({
+          id,
+          createdAt: "2026-09-17T20:00:00Z",
+          stage: "fold",
+          turn: 4,
+          foldedMessages: 8,
+          charsBefore: 9000,
+          charsAfter: 1000,
+          summary,
+        }),
+      })
+      const parts: ContentV2[] = [
+        { type: "text", content: "Before the fold" },
+        part("one", "First immutable summary"),
+        { type: "text", content: "Continuing the work" },
+        part("two", "Second immutable summary"),
+        { type: "text", content: "Finished after both" },
+        { type: "compaction", content: "invalid compaction payload" },
+      ]
+      const [liveParts, setLiveParts] = createSignal(parts)
+      const view = render(() => (
+        <MessagePartsRenderer
+          parts={liveParts()}
+          keyPrefix="compaction-test"
+          compactAssistant={compactAssistant}
+        />
+      ))
+      const markers = screen.getAllByTestId("turn-compaction-part")
+      expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
+        "one",
+        "two",
+      ])
+      expect(markers[0]).toHaveTextContent("Superseded")
+      expect(markers[1]).not.toHaveTextContent("Superseded")
+      expect(
+        screen.queryByText("invalid compaction payload")
+      ).not.toBeInTheDocument()
+      const buttons = screen.getAllByRole("button", {
+        name: /Working context compacted/,
+      })
+      fireEvent.click(buttons[0])
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      fireEvent.click(buttons[1])
+      expect(screen.getByText("Second immutable summary")).toBeVisible()
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      setLiveParts([...parts, { type: "text", content: "New streamed text" }])
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      expect(screen.getByText("Second immutable summary")).toBeVisible()
+      view.unmount()
+      render(() => (
+        <MessagePartsRenderer
+          parts={JSON.parse(JSON.stringify(parts))}
+          keyPrefix="reloaded"
+          compactAssistant={compactAssistant}
+        />
+      ))
+      expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
+    }
+  )
+
   it("renders every Code Mode destructive proposal as its own approval card", () => {
     const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
       type: "tool_result" as const,
