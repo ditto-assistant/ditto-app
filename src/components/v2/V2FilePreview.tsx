@@ -538,7 +538,7 @@ export default function V2FilePreview(props: {
     on(
       fullscreen,
       (isFullscreen) => {
-        if (isFullscreen) rootRef?.focus()
+        if (isFullscreen || isDesktop()) rootRef?.focus()
         else fullscreenRef?.focus()
       },
       { defer: true }
@@ -1110,21 +1110,25 @@ export default function V2FilePreview(props: {
               </button>
             </Show>
           </div>
-          <button
-            type="button"
-            class="v2-preview-action"
-            classList={{
-              "v2-preview-document-secondary": displayKind() === "markdown",
-            }}
-            ref={(element) => {
-              fullscreenRef = element
-            }}
-            aria-pressed={fullscreen()}
-            aria-label={fullscreen() ? "Exit full screen" : "View full screen"}
-            onClick={toggleFullscreen}
-          >
-            <V2Icon name={fullscreen() ? "collapse" : "expand"} />
-          </button>
+          <Show when={!isDesktop()}>
+            <button
+              type="button"
+              class="v2-preview-action"
+              classList={{
+                "v2-preview-document-secondary": displayKind() === "markdown",
+              }}
+              ref={(element) => {
+                fullscreenRef = element
+              }}
+              aria-pressed={fullscreen()}
+              aria-label={
+                fullscreen() ? "Exit full screen" : "View full screen"
+              }
+              onClick={toggleFullscreen}
+            >
+              <V2Icon name={fullscreen() ? "collapse" : "expand"} />
+            </button>
+          </Show>
           <DropdownMenu>
             <DropdownMenuTrigger
               as="button"
@@ -1155,17 +1159,19 @@ export default function V2FilePreview(props: {
                     </span>
                   </DropdownMenuItem>
                 </Show>
-                <DropdownMenuItem
-                  class="v2-preview-mobile-document-action"
-                  onSelect={toggleFullscreen}
-                >
-                  <V2Icon name={fullscreen() ? "collapse" : "expand"} />
-                  <span>
-                    {fullscreen()
-                      ? t(msg("Exit full screen"))
-                      : t(msg("View full screen"))}
-                  </span>
-                </DropdownMenuItem>
+                <Show when={!isDesktop()}>
+                  <DropdownMenuItem
+                    class="v2-preview-mobile-document-action"
+                    onSelect={toggleFullscreen}
+                  >
+                    <V2Icon name={fullscreen() ? "collapse" : "expand"} />
+                    <span>
+                      {fullscreen()
+                        ? t(msg("Exit full screen"))
+                        : t(msg("View full screen"))}
+                    </span>
+                  </DropdownMenuItem>
+                </Show>
               </Show>
               <DropdownMenuItem onClick={() => setShareOpen(true)}>
                 <V2Icon name="share" />

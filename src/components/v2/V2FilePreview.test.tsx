@@ -356,8 +356,8 @@ describe("V2FilePreview", () => {
 
     expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
     expect(
-      screen.getByRole("button", { name: "View full screen" })
-    ).toBeInTheDocument()
+      screen.queryByRole("button", { name: "View full screen" })
+    ).not.toBeInTheDocument()
   })
 
   it("returns to files with one Escape from a clean focused document", async () => {
