@@ -118,12 +118,55 @@ try {
             const headerBox = header.getBoundingClientRect()
             const feedBox = feed.getBoundingClientRect()
             const footerBox = footer.getBoundingClientRect()
+            const inputBox = input.getBoundingClientRect()
+            const clips: string[] = []
+            for (
+              let parent = input.parentElement;
+              parent;
+              parent = parent.parentElement
+            ) {
+              const style = getComputedStyle(parent)
+              const box = parent.getBoundingClientRect()
+              const clipX = ["hidden", "clip", "scroll", "auto"].includes(
+                style.overflowX
+              )
+              const clipY = ["hidden", "clip", "scroll", "auto"].includes(
+                style.overflowY
+              )
+              if (
+                (clipX &&
+                  (inputBox.left < box.left - 1 ||
+                    inputBox.right > box.right + 1)) ||
+                (clipY &&
+                  (inputBox.top < box.top - 1 ||
+                    inputBox.bottom > box.bottom + 1)) ||
+                style.visibility === "hidden" ||
+                style.display === "none" ||
+                Number(style.opacity) === 0
+              )
+                clips.push(`${parent.tagName}.${parent.className}`)
+            }
+            const hit = document.elementFromPoint(
+              inputBox.left + inputBox.width / 2,
+              inputBox.top + inputBox.height / 2
+            )
             return {
               phase,
               viewport: vv.height,
               headerTop: headerBox.top - vv.offsetTop,
               headerHeight: headerBox.height,
               footerTop: footerBox.top - vv.offsetTop,
+              footerBottom: footerBox.bottom - vv.offsetTop,
+              inputTop: inputBox.top - vv.offsetTop,
+              inputBottom: inputBox.bottom - vv.offsetTop,
+              inputLeft: inputBox.left - vv.offsetLeft,
+              inputRight: inputBox.right - vv.offsetLeft,
+              viewportWidth: vv.width,
+              inputWidth: inputBox.width,
+              inputHeight: inputBox.height,
+              inputClips: clips,
+              inputHit: hit === input || input.contains(hit),
+              hitElement: hit ? `${hit.tagName}.${hit.className}` : null,
               feedBottom: feedBox.bottom - vv.offsetTop,
               distanceFromBottom:
                 feed.scrollHeight - feed.clientHeight - feed.scrollTop,
@@ -244,6 +287,29 @@ try {
       )
       for (const frame of result.frames) {
         const prefix = `${mode}/${frame.phase} vv=${frame.viewport}`
+        if (frame.footerBottom > frame.viewport + 1)
+          errors.push(
+            `${prefix}: footer bottom ${frame.footerBottom.toFixed(2)} exceeds visible viewport`
+          )
+        if (
+          frame.inputTop < -1 ||
+          frame.inputBottom > frame.viewport + 1 ||
+          frame.inputLeft < -1 ||
+          frame.inputRight > frame.viewportWidth + 1 ||
+          frame.inputWidth <= 0 ||
+          frame.inputHeight <= 0
+        )
+          errors.push(
+            `${prefix}: textarea outside visible viewport (${frame.inputTop.toFixed(2)}..${frame.inputBottom.toFixed(2)})`
+          )
+        if (frame.inputClips.length)
+          errors.push(
+            `${prefix}: textarea clipped by ${frame.inputClips.join(", ")}`
+          )
+        if (!frame.inputHit)
+          errors.push(
+            `${prefix}: textarea center hits ${frame.hitElement ?? "nothing"}`
+          )
         if (
           Math.abs(frame.headerTop - initial.headerTop) > 1 ||
           Math.abs(frame.headerHeight - initial.headerHeight) > 1

@@ -56,20 +56,13 @@ body.platform-ios.ios-keyboard-open .v2-product-shell {
   height: var(--ios-visual-viewport-height, 100dvh);
 }
 
-/* Native WKWebView keeps its layout viewport while the keyboard changes the
-   visual viewport. Keep the stage/header backing surface at that stable size;
-   only the main grid row yields space to the keyboard. Follow every viewport
-   update, including interactive dismissal below the keyboard-state threshold. */
+/* Native keyboard geometry must take effect in the same layout update. Keep
+   following partial viewport changes during interactive dismissal as well;
+   the keyboard-open threshold is for state, not for clipping the composer. */
 body.platform-native.platform-ios .v2-product-shell {
   top: var(--ios-visual-viewport-offset-top, 0px);
   bottom: auto;
-  height: 100%;
-}
-
-body.platform-native.platform-ios .v2-product-shell .v2-main-content {
-  align-self: start;
-  height: max(0px, calc(100% - var(--ios-native-keyboard-inset, 0px)));
-  transition: height var(--ios-native-viewport-transition, 0ms) ease-out;
+  height: var(--ios-visual-viewport-height, 100dvh);
 }
 
 .v2-product-shell *,
