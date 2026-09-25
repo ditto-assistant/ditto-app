@@ -3390,6 +3390,7 @@ describe("SendMessage", () => {
 
         it("opens inline options and returns focus after changing reasoning", async () => {
           const { textarea, deck, trigger } = renderModelDrawer()
+          expect(within(trigger).getByText("Reasoning: Med")).toBeVisible()
           fireEvent.pointerDown(trigger, {
             button: 0,
             pointerId: 7,
@@ -3417,9 +3418,14 @@ describe("SendMessage", () => {
             name: "Model context options",
           })
           expect(drawer).toHaveAttribute("data-active", "true")
-          expect(
-            within(drawer).getByRole("menuitem", { name: /Choose model/ })
-          ).toBeVisible()
+          const chooseModel = within(drawer).getByRole("menuitem", {
+            name: /Choose model/,
+          })
+          expect(chooseModel).toBeVisible()
+          expect(Array.from(drawer.querySelectorAll("button"))).toEqual([
+            ...within(drawer).getAllByRole("menuitemradio"),
+            chooseModel,
+          ])
           expect(
             within(drawer).getByRole("menuitemradio", { name: "Automatic" })
           ).toHaveAttribute("aria-checked", "false")

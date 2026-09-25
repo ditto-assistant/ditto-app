@@ -7353,6 +7353,11 @@ export default function SendMessage(props: SendMessageProps) {
                   <div
                     class="v2-composer-context-deck"
                     data-layout={v2ComposerLayout()}
+                    style={{
+                      "--v2-model-drawer-rows": Math.ceil(
+                        (availableReasoningLevels().length + 1) / 3
+                      ),
+                    }}
                     aria-hidden={v2ComposerLayout() === "idle"}
                   >
                     <div
@@ -7484,6 +7489,19 @@ export default function SendMessage(props: SendMessageProps) {
                           cancelV2ComposerContextTap(event)
                         }}
                       >
+                        <Show
+                          when={
+                            !fusionActive() &&
+                            currentModelButtonState() === "ready" &&
+                            availableReasoningLevels().length > 0
+                          }
+                        >
+                          <span class="v2-composer-model-reasoning">
+                            {t(msg("Reasoning: {{level}}"), {
+                              level: currentReasoningLabel(),
+                            })}
+                          </span>
+                        </Show>
                         <span class="v2-composer-model-logo" aria-hidden="true">
                           {getModelIcon(
                             currentModelDisplayName(),
@@ -7515,22 +7533,6 @@ export default function SendMessage(props: SendMessageProps) {
                       aria-label="Model context options"
                       aria-hidden={v2ComposerLayout() !== "model"}
                     >
-                      <div class="v2-composer-model-drawer-section">
-                        <div class="v2-composer-context-menu-label">Model</div>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="v2-composer-context-menu-item v2-composer-model-choice"
-                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
-                          onClick={openV2ModelSwitch}
-                        >
-                          <V2Icon name="bolt" />
-                          <span>Choose model</span>
-                          <span class="v2-composer-menu-value">
-                            {currentModelLabel()}
-                          </span>
-                        </button>
-                      </div>
                       <div class="v2-composer-model-drawer-section">
                         <div class="v2-composer-context-menu-label">
                           Reasoning effort
@@ -7585,6 +7587,42 @@ export default function SendMessage(props: SendMessageProps) {
                             )}
                           </For>
                         </div>
+                      </div>
+                      <div class="v2-composer-model-drawer-section v2-composer-model-identity-section">
+                        <div class="v2-composer-context-menu-label">Model</div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="v2-composer-context-menu-item v2-composer-model-choice"
+                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                          aria-label={t(msg("Choose model: {{model}}"), {
+                            model: currentModelLabel(),
+                          })}
+                          onClick={openV2ModelSwitch}
+                        >
+                          <span
+                            class="v2-composer-model-choice-logo"
+                            aria-hidden="true"
+                          >
+                            {getModelIcon(
+                              currentModelDisplayName(),
+                              currentModelDetails()?.provider as
+                                | Vendor
+                                | undefined,
+                              "size-5"
+                            ) ?? <Bot class="size-5" />}
+                          </span>
+                          <span class="v2-composer-model-choice-name">
+                            {currentModelDisplayName()}
+                          </span>
+                          <ChevronDown
+                            class="v2-composer-model-choice-chevron"
+                            aria-hidden="true"
+                          />
+                          <span class="v2-composer-menu-value">
+                            <T>Choose model</T>
+                          </span>
+                        </button>
                       </div>
                     </div>
 

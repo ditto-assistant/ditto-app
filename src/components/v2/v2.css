@@ -14489,6 +14489,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
+.v2-composer-model-reasoning {
+  flex: none;
+  margin-inline-end: auto;
+}
+
 .v2-composer-model-logo {
   display: inline-flex;
   width: 16px;
@@ -14607,7 +14612,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
      and grows the choices upward inside the same composer card. This mirrors the
      header memory drawer: no portaled popover and no second floating surface. */
   .v2-composer-context-deck[data-layout="model"] {
-    height: min(236px, 52vh);
+    height: min(calc(104px + var(--v2-model-drawer-rows, 2) * 48px), 52vh);
     max-height: min(52vh, 380px);
     grid-template-rows: minmax(0, 1fr) var(--v2-target-min);
   }
@@ -14616,9 +14621,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-composer-model-drawer-panel {
     display: grid;
     grid-area: 1 / 1;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
-    gap: 8px;
-    padding: 2px 4px 8px;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+    align-content: start;
+    gap: 24px;
+    padding: 12px 12px 8px;
   }
 
   .v2-composer-context-deck[data-layout="model"] .v2-composer-context-panel {
@@ -14626,7 +14633,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-composer-model-drawer-panel .v2-composer-reasoning-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -14688,9 +14695,43 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 /* Model identity remains readable even in the narrow-phone menu. */
 .v2-composer-context-menu-item.v2-composer-model-choice {
   display: grid !important;
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
   column-gap: 9px !important;
   row-gap: 3px !important;
+}
+
+.v2-composer-model-choice-logo {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-composer-model-choice-name {
+  grid-column: 2;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.v2-composer-model-choice-chevron {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
+}
+
+.v2-composer-reasoning-options .v2-composer-context-menu-item {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.v2-composer-reasoning-options [aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  font-weight: 600;
 }
 
 .v2-composer-model-choice .v2-composer-menu-value {
@@ -15368,6 +15409,10 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-composer-reasoning-options {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
+
+    @media (max-width: 380px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .v2-product-shell

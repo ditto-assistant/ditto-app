@@ -64,10 +64,10 @@ describe("V2 composer context style contract", () => {
       /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).toMatch(
-      /\.v2-composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(236px, 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--v2-target-min\);/
+      /\.v2-composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--v2-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--v2-target-min\);/
     )
     expect(desktopStyles).toMatch(
-      /\.v2-composer-context-deck\[data-layout="model"\][\s\S]*?\.v2-composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 0\.9fr\) minmax\(0, 1\.4fr\);/
+      /\.v2-composer-context-deck\[data-layout="model"\][\s\S]*?\.v2-composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 1\.25fr\) minmax\(0, 1fr\);/
     )
     expect(desktopStyles).toMatch(
       /\.v2-composer-context-deck\[data-layout="model"\][\s\S]*?\.v2-composer-context-panel \{[\s\S]*?grid-area: 2 \/ 1;/
