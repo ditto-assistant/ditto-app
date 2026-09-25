@@ -11037,6 +11037,21 @@ async function main() {
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-ditto").click()
           await parkConnectorReader(page, 0.35)
+          const jumpToLatest = page.getByTestId("composer-scroll-to-bottom")
+          await jumpToLatest.waitFor({ state: "visible", timeout: 5_000 })
+          await jumpToLatest.click()
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector<HTMLElement>(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
+          await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
           await page
             .getByRole("button", { name: "Send message", exact: true })

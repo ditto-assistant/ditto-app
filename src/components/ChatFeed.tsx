@@ -397,6 +397,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   >()
   const [mainScrollToBottomControl, setMainScrollToBottomControl] =
     createSignal<ScrollToBottomControl | null>(null)
+  const [connectorScrollToBottomControl, setConnectorScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
   const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
@@ -1309,7 +1311,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // Temporary Chats own their own scroller; while that surface is up its
       // control is the one the composer shelf should show.
       if (mainSurface() === "temporary") return v2TemporaryChatScrollControl()
-      const control = mainScrollToBottomControl()
+      const control = connectorDittoSession()
+        ? connectorScrollToBottomControl()
+        : mainScrollToBottomControl()
       if (!control) return null
 
       // The Cards drawer overlays the chat surface, so mainSurface() still
@@ -1654,6 +1658,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     openConnectorDittoChat(mountedConnectorSession().id)
                   }
                   privateMode={!!connectorDittoSession()}
+                  onScrollControlChange={setConnectorScrollToBottomControl}
                   externalDestinationToggle
                   privatePendingMessageId={
                     streamingAssistant()?.pendingMessageId
