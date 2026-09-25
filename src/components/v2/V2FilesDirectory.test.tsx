@@ -71,6 +71,7 @@ const mocks = vi.hoisted(() => ({
   agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
   createArtifact: vi.fn(),
   openFiles: vi.fn(),
+  openImage: vi.fn(),
   storageStatus: {
     configured: false,
     enabled: false,
@@ -104,6 +105,10 @@ const mocks = vi.hoisted(() => ({
   /** The SERVER's agent roster, as useThreads exposes it. */
   sidebarAgents: [] as unknown[],
   chatAgents: [] as unknown[],
+}))
+
+vi.mock("@/hooks/useImageViewerHandler", () => ({
+  useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
 }))
 
 vi.mock("@/hooks/useChatAgents", () => ({
@@ -378,6 +383,119 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
+    const image = {
+      ...artifact,
+      id: "photo-a",
+      title: "Beach",
+      path: "photos/beach.jpg",
+      originalFilename: "beach.jpg",
+      fileType: "jpg",
+      contentType: "image/jpeg",
+      fileURL: "https://example.com/original.jpg",
+      previewURL: "https://example.com/thumbnail.jpg",
+    }
+    const next = {
+      ...image,
+      id: "photo-b",
+      title: "Mountain",
+      originalFilename: "mountain.jpg",
+    }
+    const hidden = { ...image, id: "photo-hidden", agentId: "different-agent" }
+    mocks.feed.loaded = [{ items: [next, image, hidden, artifact] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    directory.selectAgentFilter("agent-9")
+    directory.selectSort("name")
+    directory.openArtifact(image)
+    expect(directory.view()).toBe("list")
+    expect(directory.previewTarget()).toBeNull()
+    expect(mocks.openImage).toHaveBeenCalledWith(
+      "https://example.com/original.jpg",
+      expect.objectContaining({
+        filename: "beach.jpg",
+        artifact: expect.objectContaining({
+          id: "photo-a",
+          agentId: "agent-9",
+          kg: "",
+        }),
+        gallery: [
+          expect.objectContaining({
+            artifact: expect.objectContaining({ id: "photo-a" }),
+          }),
+          expect.objectContaining({
+            artifact: expect.objectContaining({ id: "photo-b" }),
+          }),
+        ],
+      })
+    )
+    expect(directory.agentFilter()).toBe("agent-9")
+    expect(directory.sort()).toBe("name")
+  })
+
+  it("keeps the detail loader for images without a safe display URL", () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.openArtifact({
+      ...artifact,
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "javascript:alert(1)",
+    })
+    expect(mocks.openImage).not.toHaveBeenCalled()
+    expect(directory.view()).toBe("editor")
+    expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
+  })
+
+  it("captures the image opener before Recents reorder and preserves its row", () => {
+    const image = {
+      ...artifact,
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "https://example.com/photo.png",
+    }
+    mocks.feed.loaded = [{ items: [image, otherArtifact] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <V2FileDirectoryList variant="main" />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.noteOpenedArtifact(image)
+    directory.noteOpenedArtifact(otherArtifact)
+    directory.selectCategory("recents")
+    const row = screen.getByRole("button", { name: "Open Project brief" })
+    row.focus()
+    mocks.openImage.mockImplementationOnce(() => {
+      expect(document.activeElement).toBe(row)
+    })
+    directory.openArtifact(image)
+    expect(screen.getByRole("button", { name: "Open Project brief" })).toBe(row)
+  })
+
   it("opens a task's Projects directory instead of retaining an old file preview", async () => {
     render(() => (
       <V2FilesDirectoryProvider>
@@ -563,7 +681,14 @@ describe("V2FilesDirectory", () => {
       return { directory, unmount: rendered.unmount }
     }
 
-    it.each(["category", "list", "create", "artifact", "preview"] as const)(
+    it.each([
+      "category",
+      "list",
+      "create",
+      "artifact",
+      "preview",
+      "image",
+    ] as const)(
       "ignores a delayed project after navigating to %s",
       async (destination) => {
         const pending = deferred()
@@ -575,6 +700,13 @@ describe("V2FilesDirectory", () => {
         if (destination === "list") directory.showList()
         if (destination === "create") directory.showCreate()
         if (destination === "artifact") directory.openArtifact(otherArtifact)
+        if (destination === "image")
+          directory.openArtifact({
+            ...artifact,
+            contentType: "image/png",
+            fileType: "png",
+            fileURL: "https://example.com/photo.png",
+          })
         if (destination === "preview")
           directory.openArtifactById("selected-file", "main")
         const chosenView = directory.view()
