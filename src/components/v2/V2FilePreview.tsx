@@ -58,6 +58,8 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import V2DocumentWorkspace from "@/components/v2/V2DocumentWorkspace"
 import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
 import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
@@ -135,6 +137,7 @@ export default function V2FilePreview(props: {
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
   const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const documentReturnFocus =
     document.activeElement instanceof HTMLElement &&
     document.activeElement !== document.body
@@ -494,10 +497,13 @@ export default function V2FilePreview(props: {
 
   createEffect(
     on(
-      () => [draftKey(), displayKind(), props.focusDocument] as const,
-      ([key, kind, focusDocument]) => {
+      () =>
+        [draftKey(), displayKind(), props.focusDocument, isDesktop()] as const,
+      ([key, kind, focusDocument, desktop]) => {
         if (!key || kind === "unknown") return
-        setFullscreen(kind === "markdown" && !!focusDocument)
+        // Focused Files documents use the whole app shell on desktop. Mobile
+        // opens them as a full-screen surface to preserve the narrow viewport.
+        setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
         setIsEditing(true)
       }
     )
