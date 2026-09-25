@@ -32,6 +32,15 @@ html
       var(--v2-message-rail-max)
     ) !important;
   }
+  /* Connected threads share the composer with private Ditto replies. Match
+     the connector field's existing 720px rail across the destination toggle. */
+  html
+    .v2-product-shell.v2-studio-shell:has(.v2-connector-chat)
+    .v2-primary-compose-shell
+    .composer-form-body {
+    max-width: 720px;
+    width: min(calc(100% - 2 * var(--v2-chat-gutter)), 720px) !important;
+  }
 }
 @media (max-width: 1023px) {
   html .v2-product-shell.v2-studio-shell {
