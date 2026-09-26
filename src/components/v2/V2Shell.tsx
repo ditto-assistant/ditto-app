@@ -35,7 +35,11 @@ import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  agentTasksView,
+  mainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1097,7 +1101,7 @@ function V2ShellHeader(props: {
     const surface = mainSurface()
     if (surface !== "chat") {
       return {
-        "agent-tasks": "Tasks",
+        "agent-tasks": agentTasksView() === "code" ? "Code" : "Tasks",
         browser: "Browser",
         files: "Library",
         friends: "Friends",

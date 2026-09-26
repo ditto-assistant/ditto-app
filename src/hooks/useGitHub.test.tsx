@@ -177,6 +177,7 @@ vi.mock("@/api/github", () => ({
   exchangeGitHubCode: mocks.exchangeGitHubCode,
   disconnectGitHub: mocks.disconnectGitHub,
   getGitHubStatus: mocks.getGitHubStatus,
+  getDittoCodeInstallation: async () => null,
   GitHubReauthorizationRequiredError: mocks.GitHubReauthorizationRequiredError,
   listGitHubRepos: mocks.listGitHubRepos,
 }))

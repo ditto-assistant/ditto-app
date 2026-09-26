@@ -12,6 +12,7 @@ import {
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
+  requestCode,
   requestFiles,
   requestFriends,
   requestMainAgent,
@@ -23,6 +24,7 @@ import {
 import type { useThreads } from "@/hooks/useThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
@@ -333,9 +335,15 @@ declare global {
           defaultBranch: string
         }>
         repoDelayMs?: number
+        /** Clear (false) or force (true) the seeded re-auth state. */
+        reauthorizationRequired?: boolean
+        /** Ditto Code app installed; null = backend without the endpoint. */
+        installed?: boolean | null
       }) => Promise<void>
       /** Open the agent-tasks panel (right pane) deterministically. */
       openAgentTasks: () => void
+      /** Open Ditto Code mode (`/code`); a jobId opens that task in it. */
+      openCode: (jobId?: string) => void
       /** Open one exact task in the contextual desktop pane. */
       openAgentTask: (jobId: string) => void
       /** Refetch the agent jobs + workflows queries (background — keeps data). */
@@ -1386,9 +1394,20 @@ export function installSimulatorControls(
       await queryClient.resetQueries({
         queryKey: ["github-repos", SIMULATOR_USER_ID],
       })
+      await queryClient.resetQueries({
+        queryKey: ["github-installation", SIMULATOR_USER_ID],
+      })
     },
     openAgentTasks: () => {
       requestAgentTasks()
+    },
+    openCode: (jobId) => {
+      if (jobId) {
+        selectCodeTask({ uid: SIMULATOR_USER_ID, kgID: "", jobId })
+      } else {
+        clearCodeTask(SIMULATOR_USER_ID, "")
+        requestCode()
+      }
     },
     openAgentTask: (jobId) => {
       requestAgentTask({

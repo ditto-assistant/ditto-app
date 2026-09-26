@@ -56,6 +56,7 @@ import {
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
+  createSimulatorAgentJob,
   simulatorAgentJobById,
   simulatorAgentJobEvents,
   simulatorAgentJobList,
@@ -2569,6 +2570,13 @@ const handleSimulatorRequest = (
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
     return { handled: true, status: 200, body: simulatorAgentJobList() }
+  }
+  if (method === "POST" && /\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 201,
+      body: createSimulatorAgentJob(options.body),
+    }
   }
   const agentJobEventsMatch = path.match(
     /\/agent\/jobs\/([^/?]+)\/events(?:\?|$)/

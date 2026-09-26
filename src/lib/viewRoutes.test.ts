@@ -192,6 +192,30 @@ describe("V2 primary destination routes", () => {
     ).toBe(path)
   })
 
+  it.each(["/code", "/code/", "/tasks"])(
+    "parses %s as Ditto Code mode",
+    (path) => {
+      expect(parsePathToView(path)).toMatchObject({
+        surface: "agent-tasks",
+        codeView: true,
+      })
+    }
+  )
+
+  it("keeps the Tasks folder distinct from Code mode", () => {
+    expect(parsePathToView("/files/tasks").codeView).toBeUndefined()
+    const base = {
+      surface: "agent-tasks",
+      threadId: null,
+      settingsTab: "general",
+      memoriesTab: "map",
+    } as const
+    expect(buildViewPath({ ...base, agentTasksView: "code" })).toBe("/code")
+    expect(buildViewPath({ ...base, agentTasksView: "tasks" })).toBe(
+      "/files/tasks"
+    )
+  })
+
   it.each([
     ["/files/memories", "subjects"],
     ["/files/graph", "map"],
