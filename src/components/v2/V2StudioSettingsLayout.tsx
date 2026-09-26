@@ -10,9 +10,14 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  requestAI,
+  requestConnections,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import {
+  getSettingsTabSpace,
   type NavigationSpace,
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
@@ -53,6 +58,8 @@ interface StudioSettingsLayoutProps {
   space: NavigationSpace
   activeTab: SettingsSurfaceTab
   items: SettingsNavItem[]
+  /** Items for the compact mobile picker when it spans more than one space. */
+  pickerItems?: SettingsNavItem[]
   onSelect: (tab: SettingsSurfaceTab) => void
   children: JSX.Element
 }
@@ -70,6 +77,16 @@ export default function V2StudioSettingsLayout(
   const usesDesktopNavigation = () => isDesktop()
   const title = () => t(navigationSpaceTitle(props.space))
   const activeId = () => `studio-settings-tab-${props.activeTab}`
+  // The mobile picker can offer the other half of Customize; choosing one of
+  // its sections moves to that surface instead of rendering it here.
+  const selectFromPicker = (tab: SettingsSurfaceTab) => {
+    const target = getSettingsTabSpace(tab)
+    if (props.space === "settings" || target === props.space)
+      props.onSelect(tab)
+    else if (target === "ai") requestAI(tab)
+    else if (target === "connections") requestConnections(tab)
+    else props.onSelect(tab)
+  }
   return (
     <div
       class={
@@ -94,15 +111,24 @@ export default function V2StudioSettingsLayout(
             : "v2-studio-settings-pass-through"
         }
       >
+        <Show
+          when={
+            props.enabled &&
+            props.space !== "settings" &&
+            usesDesktopNavigation()
+          }
+        >
+          <V2CustomizeSwitch space={props.space} />
+        </Show>
         <Show when={props.enabled}>
           <Show
             when={usesDesktopNavigation()}
             fallback={
               <div class="v2-studio-settings-picker">
                 <SettingsSectionSelector
-                  items={props.items}
+                  items={props.pickerItems ?? props.items}
                   activeTab={props.activeTab}
-                  onSelect={props.onSelect}
+                  onSelect={selectFromPicker}
                   label={t(msg("{{space}} section"), { space: title() })}
                   asPageTitle
                 />
@@ -155,6 +181,39 @@ export default function V2StudioSettingsLayout(
           {props.children}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Agents & AI and Connections share the sidebar's single Customize entry, so
+ * the page itself says which half is open and switches between them.
+ */
+function V2CustomizeSwitch(props: { space: NavigationSpace }) {
+  const t = useT()
+  // Already inside a configuration surface, so no card surface to leave: the
+  // plain surface requests are enough (and need no thread context).
+  return (
+    <div
+      class="v2-customize-switch"
+      role="group"
+      aria-label={t(msg("Customize"))}
+      data-layout-key="customize-switch"
+    >
+      <button
+        type="button"
+        aria-pressed={props.space === "ai"}
+        onClick={() => props.space !== "ai" && requestAI()}
+      >
+        {t(msg("Agents & AI"))}
+      </button>
+      <button
+        type="button"
+        aria-pressed={props.space === "connections"}
+        onClick={() => props.space !== "connections" && requestConnections()}
+      >
+        {t(msg("Connections"))}
+      </button>
     </div>
   )
 }

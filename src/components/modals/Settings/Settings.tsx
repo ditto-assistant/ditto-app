@@ -362,6 +362,16 @@ export function SettingsSurfaceContent(props: {
   const visibleNavItems = createMemo(() =>
     visibleNavigationSpaceItems(space(), featureOn)
   )
+  // Agents & AI and Connections share the sidebar's Customize entry, so the
+  // compact mobile picker offers both halves (grouped by their section).
+  const customizePickerItems = createMemo(() =>
+    space() === "settings"
+      ? undefined
+      : [
+          ...visibleNavigationSpaceItems("ai", featureOn),
+          ...visibleNavigationSpaceItems("connections", featureOn),
+        ]
+  )
   const activeTabIsVisible = (): boolean =>
     allVisibleItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined
@@ -465,6 +475,7 @@ export function SettingsSurfaceContent(props: {
       space={space()}
       activeTab={activeTab()}
       items={visibleNavItems()}
+      pickerItems={customizePickerItems()}
       onSelect={selectTab}
     >
       <div class="settings-surface-content v2-settings-panel-system flex h-full min-h-0 bg-background text-foreground">

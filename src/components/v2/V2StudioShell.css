@@ -566,14 +566,53 @@
   border-top: 1px solid var(--v2-line);
   padding-top: 6px;
 }
-.v2-studio-sidebar:not(.is-collapsed) .v2-studio-sidebar-footer {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 4px;
+/* The footer is the account plus one Settings gear, Codex-style. */
+.v2-studio-sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .v2-studio-sidebar-footer
   :is(.v2-studio-account, .v2-studio-account-placeholder) {
-  grid-column: 1 / -1;
+  flex: 1;
+  min-width: 0;
+}
+.v2-studio-footer-settings-icon.is-selected {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer {
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer .v2-studio-account {
+  flex: none;
+  width: 44px;
+}
+.v2-studio-account-menu {
+  min-width: 220px;
+}
+.v2-studio-account-menu-identity {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px 4px;
+}
+.v2-studio-account-menu-identity strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-account-menu-identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-studio-account-menu [role="menuitem"] > :is(svg, .v2-icon),
+.v2-studio-more-menu [role="menuitem"] > :is(svg, .v2-icon) {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-studio-sidebar .v2-studio-more > span {
+  display: block;
+  min-width: 0;
 }
 .v2-studio-sidebar .v2-studio-theme-toggle {
   width: 100%;

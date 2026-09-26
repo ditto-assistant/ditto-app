@@ -5,9 +5,11 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { msg, useT } from "@/i18n"
 import {
+  V2_ALL_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
+  v2NavigationEntryIsCurrent,
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
 
@@ -44,11 +46,12 @@ export function V2DestinationButton(props: {
   const surfaces = useSurfaceCoordinator()
   const selected = () =>
     !props.suppressSelection &&
-    v2DestinationForSurface(mainSurface()) === props.destination
+    v2NavigationEntryIsCurrent(
+      props.destination,
+      v2DestinationForSurface(mainSurface())
+    )
   const definition = () =>
-    [...V2_PRIMARY_DESTINATIONS, V2_TEMPORARY_DESTINATION].find(
-      (item) => item.id === props.destination
-    )!
+    V2_ALL_DESTINATIONS.find((item) => item.id === props.destination)!
 
   const href = () => {
     const graph = activeGraphAlias()
@@ -124,7 +127,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "files":
       return msg("Files, folders, and tasks")
     case "ai":
-      return msg("Agents, workflows, and memory")
+      return msg("Agents, models, apps, and tools")
     case "connections":
       return msg("Connected services and tools")
     case "temporary":

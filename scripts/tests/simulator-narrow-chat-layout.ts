@@ -449,7 +449,7 @@ export async function runNarrowChatLayout(
         layout.left >= -1 &&
           layout.right <= testCase.viewport.width &&
           layout.width > 0 &&
-          layout.links === 5 &&
+          layout.links === 3 &&
           layout.smallTargets === 0,
         `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
       )

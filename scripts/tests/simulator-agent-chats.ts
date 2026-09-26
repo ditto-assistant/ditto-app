@@ -144,24 +144,23 @@ export async function navigateMobilePrimary(
 ) {
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  await menu
-    .getByRole("navigation", { name: "Primary navigation", exact: true })
-    .getByRole("link", {
-      name: destination === "Temporary" ? "Chats" : destination,
-      exact: true,
-    })
-    .click()
-  await menu.waitFor({ state: "detached" })
-  if (destination === "Temporary") {
-    await openMobileAppMenu(page)
-    await menu
-      .getByRole("button", { name: "Chat navigation options", exact: true })
-      .click()
+  const navigation = menu.getByRole("navigation", {
+    name: "Primary navigation",
+    exact: true,
+  })
+  if (destination === "Folders") {
+    await navigation.getByRole("link", { name: "Folders", exact: true }).click()
+  } else {
+    // Friends and Temporary chat live under the rail's More menu.
+    await navigation.getByRole("button", { name: "More", exact: true }).click()
     await page
-      .getByRole("menuitem", { name: "Temporary chat", exact: true })
+      .getByRole("menuitem", {
+        name: destination === "Friends" ? "Friends" : "Temporary chat",
+        exact: true,
+      })
       .click()
-    await menu.waitFor({ state: "detached" })
   }
+  await menu.waitFor({ state: "detached" })
 }
 
 /** Desktop keeps its direct action; mobile exposes the complete Create sheet. */

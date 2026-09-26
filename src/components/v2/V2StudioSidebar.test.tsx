@@ -811,22 +811,25 @@ describe("Studio sidebar live navigation", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-    ).toEqual([
-      "/",
-      "/files/recents",
-      "/ai/agents",
-      "/connections/apps",
-      "/friends",
-    ])
+    ).toEqual(["/", "/files/recents", "/ai/agents"])
+    expect(within(nav).getByRole("button", { name: "More" })).toBeVisible()
     await fireEvent.click(within(nav).getByRole("link", { name: /Folders/ }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
     await fireEvent.click(screen.getByRole("button", { name: "New chat" }))
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     await fireEvent.click(screen.getByRole("button", { name: "Search" }))
     expect(mocks.search).toHaveBeenCalledOnce()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" }),
+      { pointerType: "mouse", button: 0 }
     )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Account" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
   it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
@@ -946,7 +949,7 @@ describe("Studio sidebar live navigation", () => {
     expect(navigate).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBeVisible()
   })
   it("updates gated tabs from the feature cache without replacing focused Settings rows", () => {
@@ -985,7 +988,7 @@ describe("Studio sidebar live navigation", () => {
     })
     const recent = screen.getByRole("button", { name: "recent" })
     const profile = screen.getByRole("button", {
-      name: "Open Rowan Ellis account settings",
+      name: "Account menu for Rowan Ellis",
     })
     const context = recent.closest(".v2-studio-sidebar-scroll") as HTMLElement
     context.scrollTop = 120
@@ -993,7 +996,7 @@ describe("Studio sidebar live navigation", () => {
     expect(primary).not.toBeVisible()
     expect(recent).not.toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBe(profile)
     setSurface("chat")
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
@@ -1119,17 +1122,16 @@ describe("Studio sidebar live navigation", () => {
   it("keeps all primary destinations named when the sidebar collapses", () => {
     render(() => <V2StudioSidebar collapsed />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })
-    for (const label of [
-      "Chats",
-      "Folders",
-      "Agents & AI",
-      "Connections",
-      "Friends",
-    ]) {
+    for (const label of ["Chats", "Folders", "Customize"]) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
         "aria-label",
         label
       )
     }
+    // More is an icon in the rail, so it carries its name as a tooltip too.
+    expect(within(nav).getByRole("button", { name: "More" })).toHaveAttribute(
+      "title",
+      "More"
+    )
   })
 })
