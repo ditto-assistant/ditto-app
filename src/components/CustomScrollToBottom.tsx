@@ -14,7 +14,7 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { createIOSFeedResizePreserver } from "@/lib/iosFeedResize"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import {
   type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
@@ -391,7 +391,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
-    const nativeResize = isNativeIOSPlatform()
+    const nativeResize = isNativePlatform()
       ? createIOSFeedResizePreserver(el, () => props.resetKey)
       : undefined
     let resizeFrame: number | undefined

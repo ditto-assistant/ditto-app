@@ -11,9 +11,13 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 public class MainActivity extends BridgeActivity {
     // Android caps Back-gesture exclusion at 200dp per vertical edge. Keep one
@@ -80,7 +84,20 @@ public class MainActivity extends BridgeActivity {
         TypedValue background = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
         content.setBackgroundColor(background.data | 0xff000000);
+        Set<WindowInsetsAnimationCompat> imeAnimations = new HashSet<>();
+        Insets[] displayedIme = {Insets.NONE};
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            // Android dispatches the END insets before the keyboard starts
+            // moving. Hold the current IME inset until onProgress supplies the
+            // displayed frame, otherwise Capacitor shrinks the WebView early.
+            if (imeAnimations.isEmpty()) {
+                displayedIme[0] = insets.getInsets(WindowInsetsCompat.Type.ime());
+            } else {
+                insets = new WindowInsetsCompat.Builder(insets)
+                    .setInsets(WindowInsetsCompat.Type.ime(), displayedIme[0])
+                    .setVisible(WindowInsetsCompat.Type.ime(), displayedIme[0].bottom > 0)
+                    .build();
+            }
             Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
             Insets tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
             dittoGestureNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -91,6 +108,33 @@ public class MainActivity extends BridgeActivity {
             // only the remaining keyboard height, rather than adding both.
             return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
         });
+        ViewCompat.setWindowInsetsAnimationCallback(content,
+            new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override
+                public void onPrepare(WindowInsetsAnimationCompat animation) {
+                    if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
+                        imeAnimations.add(animation);
+                    }
+                }
+
+                @Override
+                public WindowInsetsCompat onProgress(WindowInsetsCompat insets,
+                    List<WindowInsetsAnimationCompat> runningAnimations) {
+                    if (!imeAnimations.isEmpty()) {
+                        displayedIme[0] = insets.getInsets(WindowInsetsCompat.Type.ime());
+                        ViewCompat.dispatchApplyWindowInsets(content, insets);
+                    }
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimationCompat animation) {
+                    if (imeAnimations.remove(animation) && imeAnimations.isEmpty()) {
+                        // Reconcile cancellations, reversals and the last frame.
+                        ViewCompat.requestApplyInsets(content);
+                    }
+                }
+            });
         ViewCompat.requestApplyInsets(content);
     }
 

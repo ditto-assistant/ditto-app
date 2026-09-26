@@ -47,6 +47,12 @@ body.platform-android .v2-product-shell {
   height: calc(var(--vh, 1vh) * 100);
 }
 
+/* Capacitor already resizes its Android WebView for the IME. During opening,
+   visualViewport can briefly subtract that same keyboard a second time. */
+body.platform-native.platform-android .v2-product-shell {
+  height: 100%;
+}
+
 /* The fixed iOS shell is sized against the layout viewport, while the soft
    keyboard only shrinks the visual viewport. Keep chat and composer together
    inside the measured visible area when an input has keyboard focus. */
@@ -62,7 +68,12 @@ body.platform-ios.ios-keyboard-open .v2-product-shell {
 body.platform-native.platform-ios .v2-product-shell {
   top: var(--ios-visual-viewport-offset-top, 0px);
   bottom: auto;
-  height: var(--ios-visual-viewport-height, 100dvh);
+  /* WKWebView reports the final visual viewport before UIKit finishes opening.
+     The native opening animator supplies the displayed height until it settles. */
+  height: var(
+    --ios-keyboard-opening-height,
+    var(--ios-visual-viewport-height, 100dvh)
+  );
 }
 
 .v2-product-shell *,
