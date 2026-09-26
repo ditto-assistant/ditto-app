@@ -23,6 +23,7 @@ import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import V2AgentRowMenu from "./V2AgentRowMenu"
+import V2DittoGroupMenu from "./V2DittoGroupMenu"
 import { buildV2ChatContacts } from "./v2ChatContacts"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
@@ -803,6 +804,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         total: number
       }
     >()
+    // Main Ditto and creation stay reachable before the first saved chat,
+    // including when every existing chat is pinned or filed in a section.
+    groups.set("ditto", { id: "ditto", label: "Ditto", rows: [], total: 1 })
     for (const session of rows().filter(
       (row) => !row.pinned && !inCustomSection(row)
     )) {
@@ -1313,6 +1317,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 agentId={agentId()}
                 agentName={props.contact().name}
                 mainThreadId={props.contact().mainThreadId}
+                onNavigate={onNavigate}
               />
             )}
           </Show>
@@ -1514,6 +1519,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               >
                 <GroupName />
               </button>
+            </Show>
+            <Show when={group.id === "ditto"}>
+              <div class="v2-studio-group-actions">
+                <V2DittoGroupMenu onNavigate={onNavigate} />
+              </div>
             </Show>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>

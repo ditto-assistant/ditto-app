@@ -13,6 +13,7 @@
 import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
+import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
 import {
   navigateMobilePrimary,
   openAgentChatDirectory,
@@ -3142,6 +3143,10 @@ async function main() {
         // hierarchy is covered independently of saved preferences: a row opens its main and detail, and
         // the chevron beside it expands that agent's threads in place. A busy
         // agent stays collapsed so it cannot bury the rest of the rail.
+        id: "v2-sidebar-create-actions",
+        run: () => runSidebarCreateActions(page),
+      },
+      {
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }

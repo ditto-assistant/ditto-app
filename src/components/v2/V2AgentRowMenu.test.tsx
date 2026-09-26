@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   registerThreadMetadata: vi.fn(),
   setEditingSession: vi.fn(),
   openEditor: vi.fn(),
+  openNewChat: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -30,6 +31,9 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({ createOpenHandler: () => mocks.openEditor }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openNewChat: mocks.openNewChat }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetchSession(...args),
@@ -58,6 +62,38 @@ afterEach(() => {
 })
 
 describe("V2AgentRowMenu", () => {
+  it.each(["main", "research"])(
+    "starts a new thread owned by %s and closes the mobile drawer",
+    async (agentId) => {
+      const onNavigate = vi.fn()
+      render(() => (
+        <V2AgentRowMenu
+          agentId={agentId}
+          agentName="Selected Ditto"
+          mainThreadId="different-main-thread"
+          onNavigate={onNavigate}
+        />
+      ))
+      fireEvent.pointerDown(
+        screen.getByRole("button", {
+          name: "Ditto actions for Selected Ditto",
+        }),
+        { button: 0, pointerType: "mouse" }
+      )
+      const item = await screen.findByRole("menuitem", { name: "New Thread" })
+      await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+      await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(item)
+      expect(mocks.openNewChat).toHaveBeenCalledExactlyOnceWith({
+        agentId,
+        agentName: "Selected Ditto",
+      })
+      expect(onNavigate).toHaveBeenCalledOnce()
+      expect(mocks.openEditor).not.toHaveBeenCalled()
+      expect(mocks.fetchSession).not.toHaveBeenCalled()
+    }
+  )
+
   it("opens the full canonical Ditto configuration from Chats", async () => {
     mocks.fetchSession.mockResolvedValue(session)
     render(() => (

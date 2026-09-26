@@ -116,6 +116,14 @@ vi.mock("./V2AgentRowMenu", () => ({
     <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
   ),
 }))
+vi.mock("./V2NewAgentSheet", () => ({
+  default: (props: { onClose: () => void; onCreated?: () => void }) => (
+    <div role="dialog" aria-label="New Ditto">
+      <button onClick={props.onClose}>Cancel</button>
+      <button onClick={props.onCreated}>Create Ditto</button>
+    </div>
+  ),
+}))
 vi.mock("./V2FilesSurface", () => ({
   V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
@@ -139,6 +147,7 @@ const mocks = vi.hoisted(() => ({
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
   avatarPaths: [] as string[],
+  avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
   rows: (() => []) as () => Session[],
   surface: "chat",
@@ -161,8 +170,14 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/api/connectors", () => ({
   fetchConnectorAvatar: (path: string | ((uid: string) => string)) => {
-    mocks.avatarPaths.push(typeof path === "string" ? path : path("viewer"))
-    return Promise.resolve({ ok: new Blob(["photo"], { type: "image/png" }) })
+    const url = typeof path === "string" ? path : path("viewer")
+    mocks.avatarPaths.push(url)
+    const blob = new Blob(["photo"], { type: "image/png" })
+    mocks.avatarUrls.set(
+      blob,
+      url.includes("user:42") ? "blob:telegram-dm" : "blob:telegram-group"
+    )
+    return Promise.resolve({ ok: blob })
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -321,6 +336,39 @@ afterEach(() => {
 })
 
 describe("Studio sidebar live navigation", () => {
+  it("keeps Ditto creation available before the first saved chat", () => {
+    mocks.rows = () => []
+    render(() => <V2StudioSidebar />)
+    expect(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "Ditto options" }
+      )
+    ).toBeVisible()
+  })
+  it.each([false, true])(
+    "opens Ditto creation from its group menu (mobile=%s)",
+    async (mobile) => {
+      const navigate = vi.fn()
+      render(() => <V2StudioSidebar mobile={mobile} onNavigate={navigate} />)
+      const group = screen.getByRole("region", { name: "Ditto" })
+      const trigger = within(group).getByRole("button", {
+        name: "Ditto options",
+      })
+      await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      await fireEvent.keyDown(
+        await screen.findByRole("menuitem", { name: "New Ditto" }),
+        { key: "Enter" }
+      )
+      const sheet = await screen.findByRole("dialog", { name: "New Ditto" })
+      expect(navigate).not.toHaveBeenCalled()
+      await fireEvent.click(
+        within(sheet).getByRole("button", { name: "Create Ditto" })
+      )
+      expect(navigate).toHaveBeenCalledOnce()
+    }
+  )
+
   it("groups real sessions and routes every chat to its actual ID", async () => {
     const navigate = vi.fn()
     render(() => <V2StudioSidebar onNavigate={navigate} />)
@@ -600,10 +648,10 @@ describe("Studio sidebar live navigation", () => {
   })
   it("shows Telegram DM and group photos only after expanding their app", async () => {
     const nativeUrl = URL
-    const createObjectURL = vi
-      .fn()
-      .mockReturnValueOnce("blob:telegram-dm")
-      .mockReturnValueOnce("blob:telegram-group")
+    // Fetch completion order is independent of row order.
+    const createObjectURL = vi.fn(
+      (blob: Blob) => mocks.avatarUrls.get(blob) ?? "blob:unknown"
+    )
     const revokeObjectURL = vi.fn()
     vi.stubGlobal(
       "URL",
