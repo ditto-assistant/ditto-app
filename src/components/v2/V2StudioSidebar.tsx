@@ -1,22 +1,23 @@
-import { Moon, Sun } from "lucide-solid"
+import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { usePinnedFolders } from "./usePinnedFolders"
-import { useV2FilesDirectory } from "./V2FilesDirectory"
-import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
   createMemo,
   createSignal,
   For,
+  type JSX,
+  Match,
   Show,
   Suspense,
+  Switch,
 } from "solid-js"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { isMCPSession, type Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
+import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
@@ -38,9 +39,13 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { v2DestinationForSurface } from "@/lib/v2Shell"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -48,15 +53,29 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
+import {
+  loadStudioRailPrefs,
+  persistStudioRailPrefs,
+  type StudioRailSort,
+  type StudioRailView,
+} from "./v2StudioRailPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   isChatSidebarConnectorProvider,
   normalizeChatSidebarProvider,
 } from "@/lib/chatSidebarProviders"
-import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import {
+  shouldShowV2ChatHistory,
+  V2_MORE_DESTINATIONS,
+  V2_PRIMARY_DESTINATIONS,
+  type V2PrimaryDestination,
+} from "@/lib/v2Shell"
+import { useAuth } from "@/hooks/useAuth"
+import { useChatSections } from "@/hooks/useChatSections"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
@@ -71,6 +90,8 @@ export default function V2StudioSidebar(props: {
   const navigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const desktopSettingsActive = () => settingsActive() && !props.mobile
+  const desktopFilesActive = () =>
+    !props.mobile && v2DestinationForSurface(mainSurface()) === "files"
   const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
   const navigate = (action: () => void) => {
     action()
@@ -108,9 +129,23 @@ export default function V2StudioSidebar(props: {
           aria-expanded={props.mobile ? undefined : !props.collapsed}
           onClick={props.onToggle}
         >
-          <V2Icon name={props.mobile ? "close" : "sidebar"} />
+          {/* The same glyph as the header button that opened the drawer, in
+              the same spot: it is one toggle, not an open and a close. */}
+          <V2Icon name="sidebar" />
         </button>
       </header>
+      <Show when={desktopSettingsActive()}>
+        <button
+          type="button"
+          class="v2-studio-nav-search v2-studio-settings-back"
+          onClick={() => navigate(surfaces.returnFromSettings)}
+        >
+          <V2Icon name="back" />
+          <span>
+            <T>Back to app</T>
+          </span>
+        </button>
+      </Show>
       <button
         type="button"
         class="v2-studio-create"
@@ -151,9 +186,15 @@ export default function V2StudioSidebar(props: {
               destination={destination.id}
               suppressSelection={settingsActive()}
               onNavigate={props.onNavigate}
+              tooltip={props.collapsed}
             />
           )}
         </For>
+        <V2StudioMoreMenu
+          collapsed={props.collapsed}
+          suppressSelection={settingsActive()}
+          onNavigate={props.onNavigate}
+        />
       </nav>
       <div
         id={props.mobile ? undefined : "v2-desktop-context-pane"}
@@ -164,7 +205,17 @@ export default function V2StudioSidebar(props: {
           props.collapsed || desktopSettingsActive() ? "true" : undefined
         }
       >
-        <V2PinnedFolders onNavigate={props.onNavigate} />
+        <Show when={desktopFilesActive()}>
+          <Suspense
+            fallback={
+              <p class="v2-studio-sidebar-status" role="status">
+                <T>Loading folders…</T>
+              </p>
+            }
+          >
+            <V2FilesSidebarDirectory />
+          </Suspense>
+        </Show>
         <div hidden={!showChatHistory()}>
           <Suspense
             fallback={
@@ -197,10 +248,20 @@ export default function V2StudioSidebar(props: {
         />
       </Show>
       <footer class="v2-studio-sidebar-footer">
-        <V2QuickTheme />
+        <Suspense
+          fallback={
+            <div class="v2-studio-account-placeholder" aria-hidden="true" />
+          }
+        >
+          <V2StudioAccount
+            collapsed={props.collapsed}
+            onNavigate={props.onNavigate}
+          />
+        </Suspense>
         <button
           type="button"
-          class="v2-studio-footer-settings"
+          class="v2-studio-icon-button v2-studio-footer-settings-icon"
+          classList={{ "is-selected": settingsActive() }}
           aria-label={
             settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
@@ -216,19 +277,7 @@ export default function V2StudioSidebar(props: {
           }
         >
           <V2Icon name={settingsActive() ? "back" : "sliders"} />
-          <span>
-            <Show when={settingsActive()} fallback={<T>Settings</T>}>
-              <T>Exit settings</T>
-            </Show>
-          </span>
         </button>
-        <Suspense
-          fallback={
-            <div class="v2-studio-account-placeholder" aria-hidden="true" />
-          }
-        >
-          <V2StudioAccount onNavigate={props.onNavigate} />
-        </Suspense>
       </footer>
     </div>
   )
@@ -256,29 +305,144 @@ function V2StudioSidebarSettings(props: {
   )
 }
 
-function V2StudioAccount(props: { onNavigate?: () => void }) {
+/**
+ * The footer is the account, and only the account (Claude/ChatGPT pattern):
+ * Settings, appearance and sign-out live in its menu instead of competing
+ * with navigation for the bottom of the rail.
+ */
+function V2StudioAccount(props: {
+  collapsed?: boolean
+  onNavigate?: () => void
+}) {
+  const t = useT()
   const identity = useV2ProfileIdentity()
   const surfaces = useSurfaceCoordinator()
+  const appearance = useAppearance()
+  const { signOut } = useAuth()
+  const dark = () => appearance.effectiveTheme() === "dark"
+  const go = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
   return (
-    <button
-      type="button"
-      class="v2-studio-account"
-      aria-label={`Open ${identity.name()} account settings`}
-      title={identity.name()}
-      onClick={() => {
-        surfaces.openSettings("general")
-        props.onNavigate?.()
-      }}
+    <DropdownMenu
+      modal={false}
+      placement={props.collapsed ? "right-end" : "top-start"}
+      gutter={6}
     >
-      <span class="v2-studio-avatar" aria-hidden="true">
-        {identity.initials()}
-      </span>
-      <span class="v2-studio-account-copy">
-        <strong>{identity.name()}</strong>
-        <small>{identity.detail()}</small>
-      </span>
-      <V2Icon name="down" />
-    </button>
+      <DropdownMenuTrigger
+        class="v2-studio-account"
+        aria-label={t(msg("Account menu for {{name}}"), {
+          name: identity.name(),
+        })}
+        title={identity.name()}
+      >
+        <span class="v2-studio-avatar" aria-hidden="true">
+          {identity.initials()}
+        </span>
+        <span class="v2-studio-account-copy">
+          <strong>{identity.name()}</strong>
+          <small>{identity.detail()}</small>
+        </span>
+        <V2Icon name="down" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-account-menu">
+        <div class="v2-studio-account-menu-identity">
+          <strong>{identity.name()}</strong>
+          <small>{identity.detail()}</small>
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openSettings("general"))}
+        >
+          <UserRound size={16} aria-hidden="true" />
+          <T>Account</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          closeOnSelect={false}
+          aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
+          onSelect={() =>
+            appearance.setAppearance({
+              theme:
+                `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
+            })
+          }
+        >
+          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
+            <Sun size={16} aria-hidden="true" />
+          </Show>
+          <Show when={dark()} fallback={<T>Dark mode</T>}>
+            <T>Light mode</T>
+          </Show>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Log out</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * Low-frequency destinations. Rendered as a row like the others so the nav
+ * column keeps one rhythm; it lights up when one of its destinations is open.
+ */
+function V2StudioMoreMenu(props: {
+  collapsed?: boolean
+  suppressSelection?: boolean
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const current = () => v2DestinationForSurface(mainSurface())
+  const selected = () =>
+    !props.suppressSelection &&
+    (V2_MORE_DESTINATIONS.includes(current() as V2PrimaryDestination) ||
+      mainSurface() === "archived")
+  const go = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
+  return (
+    <DropdownMenu
+      modal={false}
+      placement={props.collapsed ? "right-start" : "bottom-start"}
+      gutter={4}
+    >
+      <DropdownMenuTrigger
+        class="v2-sidebar-nav-button v2-studio-more"
+        classList={{ "is-selected": selected() }}
+        aria-label={t(msg("More"))}
+        title={props.collapsed ? t(msg("More")) : undefined}
+      >
+        <V2Icon name="more" class="v2-navigation-icon" aria-hidden="true" />
+        <span>
+          <strong>
+            <T>More</T>
+          </strong>
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-more-menu">
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openPrimary("friends"))}
+        >
+          <V2Icon name="people" size={16} />
+          <T>Friends</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openTemporaryChats())}
+        >
+          <V2Icon name="temporary-chat" size={16} />
+          <T>Temporary chat</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go(surfaces.openArchive)}>
+          <V2Icon name="folder" size={16} />
+          <T>Archive</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -291,18 +455,83 @@ function TelegramConversationAvatar(props: {
     <V2TelegramAvatar
       threadId={props.threadId}
       title={props.title}
-      size={28}
+      size={20}
       enabled={props.enabled}
     />
   )
 }
 
 function V2StudioRecentChats(props: { onNavigate?: () => void }) {
+  const t = useT()
   const onNavigate = props.onNavigate
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps" | "all">("apps")
+  const initialPrefs = loadStudioRailPrefs()
+  // "all" is a navigation, not a layout: it is never persisted, so a reload
+  // returns to the organization the user actually chose.
+  const [view, setViewSignal] = createSignal<StudioRailView | "all">(
+    initialPrefs.view
+  )
+  const [sort, setSortSignal] = createSignal<StudioRailSort>(initialPrefs.sort)
+  const [collapsedSections, setCollapsedSections] = createSignal<
+    ReadonlySet<string>
+  >(new Set(initialPrefs.collapsedSections))
+  const persistPrefs = () => {
+    const current = view()
+    persistStudioRailPrefs({
+      view: current === "all" ? "apps" : current,
+      sort: sort(),
+      collapsedSections: [...collapsedSections()],
+    })
+  }
+  const setView = (next: StudioRailView | "all") => {
+    setViewSignal(next)
+    if (next !== "all") persistPrefs()
+  }
+  const setSort = (next: StudioRailSort) => {
+    setSortSignal(next)
+    persistPrefs()
+  }
+  const chatSections = useChatSections()
+  const [renamingSection, setRenamingSection] = createSignal<string | null>(
+    null
+  )
+  const inCustomSection = (session: Session) =>
+    !!chatSections.sectionOf(session.id)
+  const newSection = async () => {
+    const created = await chatSections.create(t(msg("New section")))
+    if (!created) return
+    setCollapsedSections((current) => {
+      const next = new Set(current)
+      next.delete(`custom:${created.id}`)
+      return next
+    })
+    setRenamingSection(created.id)
+  }
+  const toggleSection = (id: string) => {
+    setCollapsedSections((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    persistPrefs()
+  }
+  const activityAt = (session: Session) =>
+    Date.parse(session.lastActivityAt || session.updatedAt) || 0
+  // "Priority" floats unread conversations above read ones; both modes then
+  // fall back to message activity, never to a shell refresh timestamp.
+  const sortRows = (sessions: readonly Session[]): Session[] =>
+    [...sessions].sort(
+      (left, right) =>
+        (sort() === "priority"
+          ? Number(threads.isThreadUnread(right)) -
+            Number(threads.isThreadUnread(left))
+          : 0) ||
+        activityAt(right) - activityAt(left) ||
+        left.id.localeCompare(right.id)
+    )
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -320,11 +549,12 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  // One list means ONE list: Ditto chats and connected conversations share a
+  // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
-    rows().filter((session) => !session.pinned && !session.metadata?.provider)
-  )
-  const connected = createMemo(() =>
-    rows().filter((session) => !session.pinned && !!session.metadata?.provider)
+    sortRows(
+      rows().filter((session) => !session.pinned && !inCustomSection(session))
+    )
   )
   const appGroups = createMemo(() => {
     const groups = new Map<
@@ -337,7 +567,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         total: number
       }
     >()
-    for (const session of rows().filter((row) => !row.pinned)) {
+    for (const session of rows().filter(
+      (row) => !row.pinned && !inCustomSection(row)
+    )) {
       const provider = normalizeChatSidebarProvider(session.metadata?.provider)
       const id = provider || "ditto"
       const group = groups.get(id) ?? {
@@ -411,58 +643,282 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       return next
     })
   }
-  const ChatOptions = () => (
-    <DropdownMenu modal={false}>
+  /**
+   * The rail's organize menu. It belongs to the chats SECTION, not to
+   * whichever group happens to render first, so it never jumps between the
+   * Pinned header and an app row as chats are pinned and unpinned.
+   */
+  const ChatOptions = () => {
+    const [open, setOpen] = createSignal(false)
+    return (
+      <DropdownMenu
+        modal={false}
+        placement="bottom-end"
+        open={open()}
+        onOpenChange={setOpen}
+      >
+        <DropdownMenuTrigger
+          class="v2-studio-icon-button v2-studio-section-action"
+          aria-label="Chat navigation options"
+          title={t(msg("Organize chats"))}
+        >
+          <V2Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          class="v2-floating-menu v2-portal-scope v2-studio-organize-menu"
+          onCloseAutoFocus={(event: Event) => {
+            // "New section" hands focus to the inline name field instead.
+            if (renamingSection()) event.preventDefault()
+          }}
+        >
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+              <span>
+                <T>Organize sidebar</T>
+              </span>
+              <span class="v2-composer-menu-value">
+                {view() === "recent" ? t(msg("One list")) : t(msg("By app"))}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+              <DropdownMenuRadioGroup
+                value={view() === "all" ? "apps" : view()}
+                onChange={(value) => setView(value as StudioRailView)}
+              >
+                <DropdownMenuRadioItem value="apps" closeOnSelect>
+                  <T>By app</T>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="recent" closeOnSelect>
+                  <T>One list</T>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+              <span>
+                <T>Sort chats by</T>
+              </span>
+              <span class="v2-composer-menu-value">
+                {sort() === "priority"
+                  ? t(msg("Unread first"))
+                  : t(msg("Last updated"))}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+              <DropdownMenuRadioGroup
+                value={sort()}
+                onChange={(value) => setSort(value as StudioRailSort)}
+              >
+                <DropdownMenuRadioItem value="updated" closeOnSelect>
+                  <T>Last updated</T>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="priority" closeOnSelect>
+                  <T>Unread first</T>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <Show when={chatSections.available()}>
+            <DropdownMenuItem onSelect={() => void newSection()}>
+              <V2Icon name="plus" size={16} />
+              <T>New section</T>
+            </DropdownMenuItem>
+          </Show>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              // "All chats" must undo an app-only directory view; otherwise
+              // Main Ditto and the user's agents disappear from the directory.
+              showAllV2Chats()
+              setView("all")
+              surfaces.openChatDirectory()
+              props.onNavigate?.()
+            }}
+          >
+            <T>All chats</T>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+  /**
+   * A Codex-style section: a quiet label that folds its body, with actions
+   * that fade in on hover. The actions keep their width while hidden so
+   * revealing them never shifts the label.
+   */
+  const Section = (section: {
+    id: string
+    label: string
+    actions?: JSX.Element
+    children: JSX.Element
+    renaming?: boolean
+    onRename?: (name: string | null) => void
+  }) => {
+    const collapsed = () => collapsedSections().has(section.id)
+    const bodyId = `v2-studio-section-${section.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    return (
+      <section
+        class="v2-studio-section"
+        aria-label={section.label}
+        data-section-id={section.id}
+      >
+        <div class="v2-studio-section-head">
+          <Show
+            when={section.renaming}
+            fallback={
+              <button
+                type="button"
+                class="v2-studio-section-toggle"
+                aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+                aria-expanded={!collapsed()}
+                aria-controls={bodyId}
+                onClick={() => toggleSection(section.id)}
+              >
+                <span>{section.label}</span>
+                <V2Icon name="down" size={12} />
+              </button>
+            }
+          >
+            <SectionNameInput
+              value={section.label}
+              onDone={(name) => section.onRename?.(name)}
+            />
+          </Show>
+          <Show when={section.actions}>
+            <span class="v2-studio-section-actions">{section.actions}</span>
+          </Show>
+        </div>
+        <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
+          {section.children}
+        </div>
+      </section>
+    )
+  }
+  /** Inline rename, committed on Enter or blur and abandoned on Escape. */
+  const SectionNameInput = (input: {
+    value: string
+    onDone: (name: string | null) => void
+  }) => {
+    let done = false
+    const finish = (name: string | null) => {
+      if (done) return
+      done = true
+      input.onDone(name)
+    }
+    return (
+      <input
+        class="v2-studio-section-rename"
+        value={input.value}
+        maxLength={60}
+        aria-label={t(msg("Section name"))}
+        ref={(element) =>
+          // After the menu that asked for the rename has closed and handed
+          // focus back, not before.
+          requestAnimationFrame(() => {
+            element.focus()
+            element.select()
+          })
+        }
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            finish(event.currentTarget.value)
+          } else if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            finish(null)
+          }
+        }}
+        onBlur={(event) => {
+          // The menu that asked for the rename is still animating out under
+          // the pointer, and hovering one of its items steals focus. That is
+          // not the user leaving the field: take focus back.
+          const next = event.relatedTarget as HTMLElement | null
+          if (next?.closest('[role="menu"]')) {
+            const field = event.currentTarget
+            requestAnimationFrame(() => field.isConnected && field.focus())
+            return
+          }
+          finish(event.currentTarget.value)
+        }}
+      />
+    )
+  }
+  const SectionOptions = (options: { section: ChatSection }) => (
+    <DropdownMenu modal={false} placement="bottom-end">
       <DropdownMenuTrigger
-        class="v2-studio-icon-button"
-        aria-label="Chat navigation options"
+        class="v2-studio-icon-button v2-studio-section-action"
+        aria-label={t(msg("Section options for {{name}}"), {
+          name: options.section.name,
+        })}
       >
         <V2Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
-        <DropdownMenuRadioGroup
-          value={view()}
-          onChange={(value) => setView(value as "recent" | "apps")}
-        >
-          <DropdownMenuRadioItem value="recent" closeOnSelect>
-            <T>Recents</T>
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="apps" closeOnSelect>
-            <T>Apps</T>
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => {
-            // "All chats" must undo an app-only directory view; otherwise
-            // Main Ditto and the user's agents disappear from the directory.
-            showAllV2Chats()
-            setView("all")
-            surfaces.openChatDirectory()
-            props.onNavigate?.()
-          }}
+          onSelect={() => setRenamingSection(options.section.id)}
         >
-          All chats
+          <T>Rename section</T>
         </DropdownMenuItem>
         <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openArchive()
-            props.onNavigate?.()
-          }}
+          onSelect={() => void chatSections.remove(options.section.id)}
         >
-          Archive
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openTemporaryChats()
-            props.onNavigate?.()
-          }}
-        >
-          Temporary chat
+          <T>Delete section</T>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
+  /** "Move to section" entries for a chat's own menu. */
+  const MoveToSection = (move: { session: Session }) => {
+    const current = () => chatSections.sectionOf(move.session.id)
+    return (
+      <Show when={chatSections.available()}>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+            <span>
+              <T>Move to section</T>
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+            <For each={chatSections.sections()}>
+              {(section) => (
+                <DropdownMenuItem
+                  disabled={current()?.id === section.id}
+                  onSelect={() =>
+                    void chatSections.file(section.id, move.session.id)
+                  }
+                >
+                  {section.name}
+                </DropdownMenuItem>
+              )}
+            </For>
+            <Show when={chatSections.sections().length > 0}>
+              <DropdownMenuSeparator />
+            </Show>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const created = await chatSections.create(t(msg("New section")))
+                if (!created) return
+                await chatSections.file(created.id, move.session.id)
+                setRenamingSection(created.id)
+              }}
+            >
+              <V2Icon name="plus" size={16} />
+              <T>New section</T>
+            </DropdownMenuItem>
+            <Show when={current()}>
+              <DropdownMenuItem
+                onSelect={() => void chatSections.unfile(move.session.id)}
+              >
+                <T>Remove from section</T>
+              </DropdownMenuItem>
+            </Show>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </Show>
+    )
+  }
   const ThreadRow = (row: {
     session: Accessor<Session>
     displayTitle?: string
@@ -547,7 +1003,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             </i>
           </Show>
         </button>
-        <V2ThreadRowMenu session={row.session()} />
+        <V2ThreadRowMenu
+          session={row.session()}
+          extraItems={<MoveToSection session={row.session()} />}
+          keepFocusOnClose={() => renamingSection() !== null}
+        />
       </div>
     )
   }
@@ -749,8 +1209,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const Group = (group: {
     label: string
     rows: Session[]
-    pinned?: boolean
-    options?: boolean
     provider?: string
     id?: string
     collapsible?: boolean
@@ -769,17 +1227,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     })
     const visibleRows = createMemo(() => {
       if (!group.scoped) return group.rows
-      const rows = dedupeSessions([...group.rows, ...lane.sessions()])
+      const rows = dedupeSessions([...group.rows, ...lane.sessions()]).filter(
+        (session) => !session.pinned && !inCustomSection(session)
+      )
       if (!group.provider) return rows
       // Connector thread shells can refresh independently of messages. Keep
       // the expanded app list in message-activity order when a selected row
       // re-enters the recent lane with a newer shell timestamp.
-      return rows.sort(
-        (left, right) =>
-          Date.parse(right.lastActivityAt || right.updatedAt) -
-            Date.parse(left.lastActivityAt || left.updatedAt) ||
-          left.id.localeCompare(right.id)
-      )
+      return sortRows(rows)
     })
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
@@ -797,7 +1252,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
         <Show when={group.collapsible}>
-          <V2Icon name="down" size={20} />
+          <V2Icon name="down" size={14} />
         </Show>
       </>
     )
@@ -824,14 +1279,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 <GroupName />
               </button>
             </Show>
-            <span class="v2-studio-group-actions">
-              <Show when={group.pinned}>
-                <V2Icon name="pin" size={12} />
-              </Show>
-              <Show when={group.options}>
-                <ChatOptions />
-              </Show>
-            </span>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
             <Show
@@ -885,59 +1332,90 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </Show>
     )
   }
+  const chatsLabel = () => (view() === "recent" ? "Recents" : "Chats")
   return (
     <>
-      <Show when={!rows().length}>
-        <div class="v2-studio-chats-tools">
-          <ChatOptions />
-        </div>
-        <p class="v2-studio-sidebar-status" role="status">
-          {threads.isPending()
-            ? "Loading chats…"
-            : threads.isError()
-              ? "Couldn’t load chats."
-              : "Your conversations will appear here."}
-        </p>
-        <Show when={threads.isError()}>
-          <button
-            type="button"
-            class="v2-studio-sidebar-retry"
-            onClick={() => void threads.refetchThreads()}
-          >
-            Try again
-          </button>
+      <Show when={pinned().length > 0}>
+        <Section id="pinned" label="Pinned">
+          <Key each={sortRows(pinned())} by="id">
+            {(session) => <ThreadRow session={session} />}
+          </Key>
+          <Show when={threads.hasPinnedNextPage()}>
+            <InfiniteListSentinel
+              hasMore={threads.hasPinnedNextPage}
+              isFetching={threads.isFetchingPinnedNextPage}
+              fetchNext={() => void threads.fetchNextPinnedPage()}
+              label="pinned chats"
+              quiet
+            />
+          </Show>
+        </Section>
+      </Show>
+      <For each={chatSections.sections()}>
+        {(section) => {
+          const sectionRows = createMemo(() => {
+            const order = new Map(
+              section.threadIds.map((id, index) => [id, index] as const)
+            )
+            return rows()
+              .filter((session) => !session.pinned && order.has(session.id))
+              .sort(
+                (left, right) =>
+                  (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0)
+              )
+          })
+          return (
+            <Section
+              id={`custom:${section.id}`}
+              label={section.name}
+              actions={<SectionOptions section={section} />}
+              renaming={renamingSection() === section.id}
+              onRename={(name) => {
+                setRenamingSection(null)
+                if (
+                  name !== null &&
+                  name.trim() &&
+                  name.trim() !== section.name
+                )
+                  void chatSections.rename(section.id, name)
+              }}
+            >
+              <Key each={sectionRows()} by="id">
+                {(session) => <ThreadRow session={session} avatarEnabled />}
+              </Key>
+              <Show when={!sectionRows().length}>
+                <p class="v2-studio-section-empty">
+                  <T>Move chats here from their ··· menu.</T>
+                </p>
+              </Show>
+            </Section>
+          )
+        }}
+      </For>
+      <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
+        <Show when={!rows().length}>
+          <p class="v2-studio-sidebar-status" role="status">
+            {threads.isPending()
+              ? "Loading chats…"
+              : threads.isError()
+                ? "Couldn’t load chats."
+                : "Your conversations will appear here."}
+          </p>
+          <Show when={threads.isError()}>
+            <button
+              type="button"
+              class="v2-studio-sidebar-retry"
+              onClick={() => void threads.refetchThreads()}
+            >
+              Try again
+            </button>
+          </Show>
         </Show>
-      </Show>
-      <Group label="Pinned" rows={pinned()} pinned options />
-      <Show when={threads.hasPinnedNextPage()}>
-        <InfiniteListSentinel
-          hasMore={threads.hasPinnedNextPage}
-          isFetching={threads.isFetchingPinnedNextPage}
-          fetchNext={() => void threads.fetchNextPinnedPage()}
-          label="pinned chats"
-          quiet
-        />
-      </Show>
-      <Show
-        when={view() === "all"}
-        fallback={
-          <Show
-            when={view() === "apps"}
-            fallback={
-              <>
-                <Group
-                  label="Recent chats"
-                  rows={recent()}
-                  options={!pinned().length}
-                />
-                <Group
-                  label="Connected conversations"
-                  rows={connected()}
-                  options={!pinned().length && !recent().length}
-                />
-              </>
-            }
-          >
+        <Switch>
+          <Match when={view() === "all"}>
+            <V2ChatContactsSidebar onNavigate={props.onNavigate} />
+          </Match>
+          <Match when={view() === "apps"}>
             <Key each={appGroups()} by="id">
               {(group) => (
                 <Group
@@ -948,32 +1426,27 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                   collapsible
                   scoped
                   total={group().total}
-                  options={
-                    !pinned().length && group().id === appGroups()[0]?.id
-                  }
                 />
               )}
             </Key>
-          </Show>
-        }
-      >
-        <Show when={!pinned().length && rows().length}>
-          <div class="v2-studio-chats-tools">
-            <ChatOptions />
-          </div>
+          </Match>
+          <Match when={view() === "recent"}>
+            <Key each={recent()} by="id">
+              {(session) => <ThreadRow session={session} avatarEnabled />}
+            </Key>
+          </Match>
+        </Switch>
+        <Show when={view() !== "all"}>
+          <InfiniteListSentinel
+            hasMore={threads.hasNextPage}
+            isFetching={threads.isFetchingNextPage}
+            isError={threads.isError}
+            fetchNext={() => void threads.fetchNextPage()}
+            label="older chats"
+            quiet
+          />
         </Show>
-        <V2ChatContactsSidebar onNavigate={props.onNavigate} />
-      </Show>
-      <Show when={view() !== "all"}>
-        <InfiniteListSentinel
-          hasMore={threads.hasNextPage}
-          isFetching={threads.isFetchingNextPage}
-          isError={threads.isError}
-          fetchNext={() => void threads.fetchNextPage()}
-          label="older chats"
-          quiet
-        />
-      </Show>
+      </Section>
     </>
   )
 }
@@ -995,73 +1468,5 @@ function appLabel(provider: string): string {
       (_, gap: string, letter: string) =>
         `${gap ? " " : ""}${letter.toUpperCase()}`
     )
-  )
-}
-
-function V2QuickTheme() {
-  const appearance = useAppearance()
-  const dark = () => appearance.effectiveTheme() === "dark"
-  return (
-    <button
-      class="v2-studio-theme-toggle"
-      type="button"
-      aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
-      onClick={() =>
-        appearance.setAppearance({
-          theme:
-            `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
-        })
-      }
-    >
-      <Show when={dark()} fallback={<Moon size={17} />}>
-        <Sun size={17} />
-      </Show>
-      <span>{dark() ? "Light mode" : "Dark mode"}</span>
-    </button>
-  )
-}
-function V2PinnedFolders(props: { onNavigate?: () => void }) {
-  const folders = usePinnedFolders()
-  const directory = useV2FilesDirectory()
-  const surfaces = useSurfaceCoordinator()
-  return (
-    <Show when={folders.items().length}>
-      <section class="v2-studio-pinned-folders" aria-label="Pinned folders">
-        <h2>Pinned folders</h2>
-        <For each={folders.items()}>
-          {(id) => (
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  directory.selectCategory(id)
-                  surfaces.openFiles({
-                    navigation: "browse",
-                    workspaceId: null,
-                  })
-                  props.onNavigate?.()
-                }}
-              >
-                <V2Icon name="folder" size={17} />
-                <span>
-                  {
-                    V2_FILE_CATEGORIES.find((category) => category.id === id)
-                      ?.label
-                  }
-                </span>
-              </button>
-              <button
-                class="v2-studio-unpin-folder"
-                type="button"
-                aria-label={`Unpin ${id} folder`}
-                onClick={() => folders.toggle(id)}
-              >
-                <V2Icon name="close" size={13} />
-              </button>
-            </div>
-          )}
-        </For>
-      </section>
-    </Show>
   )
 }

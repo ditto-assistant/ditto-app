@@ -9,11 +9,14 @@ import {
   LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
+  V2_ALL_DESTINATIONS,
   V2_DESKTOP_MEDIA_QUERY,
   V2_DOCK_DESTINATIONS,
+  V2_MORE_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
+  v2NavigationEntryIsCurrent,
 } from "./v2Shell"
 
 describe("V2 shell destination registry", () => {
@@ -24,9 +27,11 @@ describe("V2 shell destination registry", () => {
   })
 
   it("keeps the approved mobile information architecture in order", () => {
+    // Content first; Agents & AI and Connections share one Customize entry,
+    // and Friends / Temporary chat move under More.
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "files", "ai", "connections", "friends"])
+    ).toEqual(["chats", "files", "ai"])
     expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "files",
@@ -34,7 +39,19 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Agents & AI", "Connections", "Friends"])
+    ).toEqual(["Chats", "Folders", "Customize"])
+    expect(V2_MORE_DESTINATIONS).toEqual(["friends", "temporary"])
+    // Every visible or More destination resolves through the full registry.
+    for (const id of [
+      ...V2_PRIMARY_DESTINATIONS.map((destination) => destination.id),
+      ...V2_MORE_DESTINATIONS,
+      "connections" as const,
+    ]) {
+      expect(V2_ALL_DESTINATIONS.some((item) => item.id === id)).toBe(true)
+    }
+    expect(v2NavigationEntryIsCurrent("ai", "connections")).toBe(true)
+    expect(v2NavigationEntryIsCurrent("ai", "ai")).toBe(true)
+    expect(v2NavigationEntryIsCurrent("files", "ai")).toBe(false)
     expect(
       V2_PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"

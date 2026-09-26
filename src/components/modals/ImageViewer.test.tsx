@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { Show } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImageViewerProvider, useImageViewer } from "@/hooks/useImageViewer"
 import ImageViewer from "./ImageViewer"
 
 const authenticatedFetch = vi.hoisted(() => vi.fn())
+const closeViewer = vi.hoisted(() => vi.fn())
 const retryGallery = vi.fn()
 vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://api.example.test",
@@ -12,8 +14,17 @@ vi.mock("@/lib/fetch", () => ({ fetchWithDittoHeaders: authenticatedFetch }))
 vi.mock("@/components/modals/Modal", () => ({
   default: (props: any) => (
     <section>
-      <h1>{props.title}</h1>
-      {props.headerRightContent}
+      <Show
+        when={props.headerOverride?.("viewer-title", closeViewer)}
+        fallback={
+          <>
+            <h1>{props.title}</h1>
+            {props.headerRightContent}
+          </>
+        }
+      >
+        {(header) => header()}
+      </Show>
       {props.children}
     </section>
   ),
@@ -61,9 +72,14 @@ function Controls() {
         Open image
       </button>
       <button
+        onClick={() => viewer.setMediaUrl("https://storage.example/next.png")}
+      >
+        Open next image
+      </button>
+      <button
         onClick={() =>
           viewer.setMediaGallery(
-            "test-gallery",
+            "chat-gallery",
             [
               { url: "https://storage.example/wide.png", filename: "Wide" },
               {
@@ -75,7 +91,7 @@ function Controls() {
           )
         }
       >
-        Open gallery
+        Open chat gallery
       </button>
       <button
         onClick={() => {
@@ -90,7 +106,7 @@ function Controls() {
           viewer.updateMediaGalleryItem("retry-gallery", 1, "", true)
         }}
       >
-        Open failing gallery
+        Open failing chat gallery
       </button>
       <ImageViewer />
     </>
@@ -103,83 +119,42 @@ const setup = () =>
     </ImageViewerProvider>
   ))
 
+let resize = () => {}
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resize = callback
+      }
+      observe() {}
+      disconnect() {}
+    }
+  )
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
-  retryGallery.mockClear()
+  vi.restoreAllMocks()
 })
 
 describe("URL-only document preview", () => {
-  it("navigates full images with visible controls and arrow keys", () => {
-    setup()
-    fireEvent.click(screen.getByText("Open gallery"))
-    expect(screen.getByAltText("Media preview")).toHaveAttribute(
-      "src",
-      "https://storage.example/wide.png"
-    )
-    expect(screen.getByText("1 / 2")).toBeInTheDocument()
-    expect(
-      screen.getByRole("group", { name: "Image gallery" })
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole("button", { name: "Zoom in" })[0])
-    expect(
-      screen.getByAltText("Media preview").getAttribute("style")
-    ).toContain("scale(1.5)")
-    const browserBack = new KeyboardEvent("keydown", {
-      key: "ArrowLeft",
-      altKey: true,
-      cancelable: true,
-      bubbles: true,
-    })
-    document.dispatchEvent(browserBack)
-    expect(browserBack.defaultPrevented).toBe(false)
-    expect(screen.getByText("1 / 2")).toBeInTheDocument()
-    fireEvent.keyDown(document, { key: "ArrowRight" })
-    expect(screen.getByAltText("Media preview")).toHaveAttribute(
-      "src",
-      "https://storage.example/portrait.png"
-    )
-    expect(screen.getByText("2 / 2")).toBeInTheDocument()
-    expect(
-      screen.getByAltText("Media preview").getAttribute("style")
-    ).toContain("scale(1)")
-    const next = screen.getByRole("button", { name: "Next image" })
-    next.focus()
-    fireEvent.click(next)
-    expect(document.activeElement).toBe(next)
-    expect(next).toHaveAttribute("aria-disabled", "true")
-    fireEvent.click(screen.getByRole("button", { name: "Previous image" }))
-    expect(screen.getByAltText("Media preview")).toHaveAttribute(
-      "src",
-      "https://storage.example/wide.png"
-    )
-    fireEvent.click(screen.getByText("Open image"))
-    expect(screen.queryByText("1 / 2")).toBeNull()
-  })
-  it("shows a retry control when an authenticated gallery image fails", () => {
-    setup()
-    fireEvent.click(screen.getByText("Open failing gallery"))
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Attachment unavailable · Try again",
-      })
-    )
-    expect(retryGallery).toHaveBeenCalledOnce()
-    expect(screen.getByRole("status")).toHaveTextContent("Loading attachment…")
-  })
   it("loads Markdown with MIME metadata and resets to an image on the next open", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("# Pasted document"))
     vi.stubGlobal("fetch", fetch)
     setup()
     fireEvent.click(screen.getByText("Open Markdown"))
     await screen.findByText("# Pasted document")
-    expect(screen.getByText("Markdown Preview")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "pasted.md" })
+    ).toBeInTheDocument()
     expect(screen.queryByAltText("Media preview")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Zoom in")).not.toBeInTheDocument()
     expect(authenticatedFetch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText("Open image"))
-    expect(screen.getByAltText("Media preview")).toHaveAttribute(
+    expect(screen.getByAltText("photo.png")).toHaveAttribute(
       "src",
       "https://storage.example/photo.png"
     )
@@ -196,7 +171,9 @@ describe("URL-only document preview", () => {
     setup()
     fireEvent.click(screen.getByText("Open old Markdown"))
     await screen.findByText("Older attachment")
-    expect(screen.getByText("Markdown Preview")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "NOTES.MD" })
+    ).toBeInTheDocument()
   })
 
   it("uses authenticated downloads for API files and renders CSV cells", async () => {
@@ -244,5 +221,217 @@ describe("URL-only document preview", () => {
     expect(
       screen.getByRole("cell", { name: "Current file" })
     ).toBeInTheDocument()
+  })
+})
+
+describe("image and media viewing", () => {
+  it("keeps connected chat gallery navigation and retry available", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open chat gallery"))
+    expect(
+      screen.getByRole("button", { name: "Next image" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Next image" }))
+    expect(
+      screen.getByRole("heading", { name: "Portrait" })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByText("Open failing chat gallery"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Attachment unavailable · Try again" })
+    )
+    expect(retryGallery).toHaveBeenCalledOnce()
+  })
+  it("navigates the actual collection, preserves artifact identity for shared URLs, and shows only known metadata", () => {
+    const gallery = [
+      {
+        url: "https://storage.test/shared.png?signature=secret",
+        filename: "First.png",
+        contentType: "image/png",
+        sizeBytes: 1234,
+        artifact: { id: "first", agentId: "main", kg: "" },
+      },
+      {
+        url: "https://storage.test/shared.png?signature=secret",
+        filename: "Second.png",
+        contentType: "image/png",
+        sizeBytes: 0,
+        artifact: { id: "second", agentId: "main", kg: "" },
+      },
+      {
+        url: "https://storage.test/third.jpg",
+        filename: "Third.jpg",
+        contentType: "image/jpeg",
+        artifact: { id: "third", agentId: "main", kg: "" },
+      },
+    ]
+    let viewer!: ReturnType<typeof useImageViewer>
+    const Open = () => {
+      viewer = useImageViewer()
+      viewer.setMediaUrl(gallery[0].url, { ...gallery[0], gallery })
+      return <ImageViewer />
+    }
+    render(() => (
+      <ImageViewerProvider>
+        <Open />
+      </ImageViewerProvider>
+    ))
+    expect(screen.getByRole("status", { name: "" })).toHaveTextContent(
+      "Loading image"
+    )
+    const image = screen.getByAltText("First.png")
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 900 },
+    })
+    fireEvent.load(image)
+    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Previous image" })
+    ).toBeDisabled()
+    const information = screen.getByRole("button", {
+      name: "Image information",
+    })
+    fireEvent.click(information)
+    const panel = screen.getByRole("complementary", {
+      name: "Image information",
+    })
+    expect(panel).toHaveTextContent("1,600 × 900 px")
+    expect(panel).toHaveTextContent("1,234 bytes")
+    expect(panel).not.toHaveTextContent("signature")
+    fireEvent.keyDown(panel, { key: "Escape" })
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+    expect(information).toHaveFocus()
+    expect(closeViewer).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Actual size" }))
+    fireEvent.click(screen.getByRole("button", { name: "Next image" }))
+    expect(viewer.mediaMetadata().artifact?.id).toBe("second")
+    fireEvent.click(information)
+    expect(screen.queryByText("Size")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Close information" }))
+    expect(
+      screen.getByRole("heading", { name: "Second.png" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Second.png" })).toHaveAttribute(
+      "aria-current",
+      "true"
+    )
+    expect(screen.queryByRole("status", { name: "" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.keyDown(screen.getByLabelText("Image canvas"), {
+      key: "ArrowRight",
+    })
+    expect(viewer.mediaMetadata().artifact?.id).toBe("third")
+    expect(screen.getByRole("button", { name: "Next image" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "First.png" }))
+    expect(viewer.mediaGallery()).toBe(gallery)
+    expect(viewer.mediaMetadata().artifact?.id).toBe("first")
+    fireEvent.click(screen.getByRole("button", { name: "Close image viewer" }))
+    expect(closeViewer).toHaveBeenCalledOnce()
+  })
+
+  it("shows image load failures and omits collection controls for a single image", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    expect(
+      screen.queryByRole("button", { name: "Next image" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "Images in this collection" })
+    ).not.toBeInTheDocument()
+    fireEvent.error(screen.getByAltText("photo.png"))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Image couldn’t be loaded"
+    )
+    expect(
+      screen.getByRole("button", { name: "Download original" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled()
+    fireEvent.click(screen.getByText("Open next image"))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "" })).toHaveTextContent(
+      "Loading image"
+    )
+  })
+
+  it.each([
+    ["https://storage.test/movie.MP4?signature=abc#frame", undefined, "video"],
+    ["https://storage.test/audio.M4A?signature=abc", undefined, "audio"],
+    ["blob:opaque", "video/webm", "video"],
+    ["blob:opaque", "Audio/OGG; codecs=opus", "audio"],
+    ["https://storage.test/photo.png?name=.pdf", undefined, "image"],
+    ["https://storage.test/download", "image/png", "image"],
+  ])("opens %s with MIME %s as %s", (url, contentType, type) => {
+    const Open = () => {
+      useImageViewer().setMediaUrl(url, { contentType, filename: "Attachment" })
+      return <ImageViewer />
+    }
+    const { container } = render(() => (
+      <ImageViewerProvider>
+        <Open />
+      </ImageViewerProvider>
+    ))
+    expect(
+      container.querySelector(`.media-viewer-container.${type}`)
+    ).not.toBeNull()
+    expect(
+      container.querySelector(type === "image" ? "img" : type)
+    ).not.toBeNull()
+    expect(
+      screen.getByRole("heading", { name: "Attachment" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps one toolbar and stable image geometry while fitting, zooming, panning and switching files", () => {
+    const width = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockReturnValue(832)
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(696)
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    const image = screen.getByAltText("photo.png") as HTMLImageElement
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(image)
+    const canvas = screen.getByLabelText("Image canvas")
+    expect(screen.getAllByRole("button", { name: "Zoom in" })).toHaveLength(1)
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("50%")
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }))
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("75%")
+    expect(image.style.width).toBe("1600px")
+    expect(image.style.height).toBe("1200px")
+    fireEvent.click(screen.getByRole("button", { name: "Actual size" }))
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("100%")
+    fireEvent.mouseDown(canvas, { button: 0, clientX: 0, clientY: 0 })
+    fireEvent.mouseMove(canvas, { clientX: 5000, clientY: 5000 })
+    fireEvent.mouseUp(canvas)
+    expect(image.style.transform).toContain("translate(400px, 300px)")
+    fireEvent.keyDown(canvas, { key: "0" })
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("50%")
+    expect(image.style.transform).toContain("translate(0px, 0px)")
+    fireEvent.keyDown(canvas, { key: "+" })
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("75%")
+    fireEvent.keyDown(canvas, { key: "1" })
+    expect(screen.getByRole("button", { name: "Actual size" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Fit image" }))
+    width.mockReturnValue(432)
+    resize()
+    expect(screen.getByLabelText("Zoom level")).toHaveTextContent("25%")
+    fireEvent.keyDown(canvas, { key: "1" })
+    fireEvent.click(screen.getByText("Open next image"))
+    expect(screen.getByRole("button", { name: "Fit image" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByAltText("next.png").style.transform).toContain(
+      "translate(0px, 0px)"
+    )
   })
 })

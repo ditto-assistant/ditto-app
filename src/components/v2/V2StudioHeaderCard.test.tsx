@@ -352,7 +352,7 @@ describe("shared header card motion lifecycle", () => {
         80 + Number(view.drawers[name].dataset.height)
       )
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        name === "history" ? 54 : 0
+        Number(view.drawers[name].dataset.height)
       )
     }
   )
@@ -369,15 +369,18 @@ describe("shared header card motion lifecycle", () => {
       if (name !== "history") {
         expect(view.drawers[name].inert).toBe(true)
         expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
-      } else {
-        expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(54)
-        for (const animation of animations.filter(
-          (item) => item.playState === "running"
-        ))
-          animation.currentTime = animation.duration / 2
-        expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(27)
-        expect(view.backing.getBoundingClientRect().bottom).toBe(107)
       }
+      expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
+        Number(view.drawers[name].dataset.height)
+      )
+      for (const animation of animations.filter(
+        (item) => item.playState === "running"
+      )) {
+        animation.currentTime = animation.duration / 2
+      }
+      expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
+        Number(view.drawers[name].dataset.height) / 2
+      )
       await finishAnimations()
       expect(view.header.dataset.studioCardVisible).toBe("false")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(0)
@@ -468,7 +471,7 @@ describe("shared header card motion lifecycle", () => {
       ).toHaveLength(0)
       expect(view.header.dataset.studioCardVisible).toBe("true")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        name === "history" ? 54 : 0
+        Number(view.drawers[name].dataset.height)
       )
       await view.activate(null)
       expect(view.header.dataset.studioCardVisible).toBe("false")

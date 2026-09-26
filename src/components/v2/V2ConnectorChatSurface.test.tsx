@@ -1295,7 +1295,9 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reply in Slack" })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
     type("shipping now")
@@ -1329,7 +1331,9 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
       />
     ))
 
-    expect(screen.getByRole("button", { name: "Thread" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reply in Discord" })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/Synced via Ditto/)).toBeNull()
     expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
       "Posts via a bot webhook"
@@ -1576,6 +1580,120 @@ describe("V2ConnectorChatSurface message actions", () => {
     text: "I do",
     isFromSelf: true,
   }
+
+  it.each([
+    [
+      "slack",
+      "<https://example.com|the plan>",
+      "[the plan](<https://example.com>)",
+    ],
+    ["discord", "<@123> <:wave:456>", "@123 :wave:"],
+    [
+      "telegram",
+      "[the plan](https://example.com)",
+      "[the plan](https://example.com)",
+    ],
+    ["custom", "Keep <@123> literal", "Keep <@123> literal"],
+  ])(
+    "formats %s messages for display without changing stored text",
+    (provider, text, rendered) => {
+      const message = { ...theirMessage, text }
+      mocks.messages = [message]
+      render(() => (
+        <V2ConnectorChatSurface session={session({ metadata: { provider } })} />
+      ))
+      expect(
+        document.querySelector(".connector-bubble")?.textContent
+      ).toContain(rendered)
+      expect(message.text).toBe(text)
+    }
+  )
+
+  it.each([
+    ["slack", "channel", undefined, "channel"],
+    ["telegram", "group", undefined, "channel"],
+    ["telegram", "supergroup", undefined, "channel"],
+    ["discord", "group-dm", undefined, "channel"],
+    ["custom", " CHANNEL ", undefined, "channel"],
+    ["slack", "dm", "channel", "bubble"],
+    ["telegram", undefined, "group", "channel"],
+    ["slack", undefined, undefined, "bubble"],
+    ["custom", "unknown", undefined, "bubble"],
+  ])(
+    "uses declared conversation kind for %s (%s / %s)",
+    (provider, connectorThreadKind, threadKind, layout) => {
+      mocks.messages = [theirMessage]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            metadata: { provider, connectorThreadKind, threadKind },
+          })}
+        />
+      ))
+      expect(screen.getByTestId("v2-connector-chat")).toHaveAttribute(
+        "data-conversation-layout",
+        layout
+      )
+      expect(
+        document.querySelector(".v2-connector-author-line time") !== null
+      ).toBe(layout === "channel")
+    }
+  )
+
+  it("groups channel authors and times without replacing rows or losing reply actions", () => {
+    mocks.connection = { ...mocks.connection, provider: "slack" }
+    mocks.messages = [
+      theirMessage,
+      {
+        ...theirMessage,
+        id: "m-continuation",
+        messageId: "502",
+        text: "Anyone?",
+      },
+      myMessage,
+    ]
+    const initial = session({
+      metadata: { provider: "slack", threadKind: "channel" },
+    })
+    const [current, setCurrent] = createSignal(initial)
+    const { container } = render(() => (
+      <V2ConnectorChatSurface session={current()} />
+    ))
+    const rows = [...container.querySelectorAll(".connector-message")]
+    expect(rows).toHaveLength(3)
+    expect(
+      rows[0].querySelector(".v2-connector-author-line")?.textContent
+    ).toContain("Maya Chen")
+    expect(
+      rows[0].querySelector(".v2-connector-author-line time")
+    ).toHaveAttribute("datetime", theirMessage.sentAt)
+    expect(rows[1].querySelector(".v2-connector-author-line")).toBeNull()
+    expect(rows[1].querySelector("time")).toBeNull()
+    expect(
+      rows[2].querySelector(".v2-connector-author-line")?.textContent
+    ).toContain("You")
+    expect(rows[2].querySelector(".connector-avatar")).not.toBeNull()
+    fireEvent.click(rows[1].querySelector('[data-testid="action-reply"]')!)
+    type("My reply")
+    expect(field()).toHaveFocus()
+
+    setCurrent({
+      ...initial,
+      metadata: { provider: "slack", threadKind: "dm" },
+    })
+    container.querySelectorAll(".connector-message").forEach((row, index) => {
+      expect(row).toBe(rows[index])
+    })
+    expect(rows[0].querySelector("time")).toBeNull()
+    expect(rows[1].querySelector("time")).not.toBeNull()
+    expect(rows[2].querySelector(".connector-avatar")).toBeNull()
+    expect(field()).toHaveFocus()
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "My reply",
+      expect.objectContaining({ replyToMessageId: "502" })
+    )
+  })
 
   it("opens message actions at a right-click and replies to the selected provider message", async () => {
     mocks.messages = [theirMessage]
@@ -1844,24 +1962,36 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(screen.getByTestId("edited-marker")).toBeTruthy()
   })
 
-  // Structure only — jsdom does no layout. The phone geometry (time inside the
-  // bubble, no action bar beside it) is asserted in a real browser by the
-  // stability harness scenario `v2-connector-touch-gestures`.
-  it("keeps the time and the edited marker together inside the bubble", () => {
-    mocks.messages = [{ ...theirMessage, editedAt: "2026-09-03T10:00:00Z" }]
-    render(() => <V2ConnectorChatSurface session={session()} />)
-    const meta = screen.getByTestId("bubble-meta")
-    expect(meta.closest(".connector-bubble")).toBeTruthy()
-    expect(meta.contains(screen.getByTestId("edited-marker"))).toBe(true)
-    const time = meta.querySelector("time")
-    expect(time?.getAttribute("datetime")).toBe(theirMessage.sentAt)
-    expect(time?.textContent?.trim()).not.toBe("")
-    const reserved = meta
-      .closest<HTMLElement>(".connector-bubble")
-      ?.style.getPropertyValue("--v2-connector-meta-ch")
-    expect(Number(reserved)).toBeGreaterThan(
-      (time?.textContent ?? "").trim().length
-    )
+  it("keeps one timestamp at each sender run end and preserves edited markers", () => {
+    const continuation = {
+      ...theirMessage,
+      id: "m-continuation",
+      messageId: "502",
+      text: "Can someone confirm?",
+    }
+    mocks.messages = [
+      { ...theirMessage, editedAt: "2026-09-03T10:00:00Z" },
+      continuation,
+      myMessage,
+    ]
+    const { container } = render(() => (
+      <V2ConnectorChatSurface session={session()} />
+    ))
+    const rows = container.querySelectorAll(".connector-message")
+    expect(rows).toHaveLength(3)
+    expect(rows[0].querySelector("time")).toBeNull()
+    expect(rows[1]).toHaveClass("is-continuation", "is-run-end")
+    expect(rows[2]).toHaveClass("is-run-end", "is-own")
+    expect(container.querySelectorAll(".connector-bubble time")).toHaveLength(0)
+    const times = container.querySelectorAll(".v2-connector-time")
+    expect(times).toHaveLength(2)
+    expect(times[0].closest("[data-message-id]")).toBe(rows[1])
+    expect(times[0]).toHaveAttribute("datetime", continuation.sentAt)
+    expect(times[0].textContent?.trim()).not.toBe("")
+    expect(times[1].closest("[data-message-id]")).toBe(rows[2])
+    expect(
+      screen.getByTestId("edited-marker").closest(".connector-bubble")
+    ).toBe(rows[0].querySelector(".connector-bubble"))
   })
 })
 

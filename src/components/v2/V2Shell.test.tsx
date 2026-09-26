@@ -1,3 +1,15 @@
+vi.mock("@/hooks/useChatSections", () => ({
+  useChatSections: () => ({
+    sections: () => [],
+    available: () => false,
+    sectionOf: () => undefined,
+    create: async () => null,
+    rename: async () => {},
+    remove: async () => {},
+    file: async () => {},
+    unfile: async () => {},
+  }),
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -59,13 +71,6 @@ vi.mock("@/components/appearance-provider", () => ({
     appearance: () => ({ theme: "tide-dark" }),
     effectiveTheme: () => "dark",
     setAppearance: vi.fn(),
-  }),
-}))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
   }),
 }))
 const mocks = vi.hoisted(() => ({
@@ -205,6 +210,9 @@ vi.mock("@/components/v2/V2MobileSidebarWave", () => ({
 
 vi.mock("@/components/v2/V2CreateSheet", () => ({
   default: () => <button type="button">Create</button>,
+}))
+vi.mock("@/components/v2/V2FilesSurface", () => ({
+  V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
@@ -489,6 +497,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     returnFromSettings: mocks.returnFromSettings,
     openFriendSearch: mocks.openFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
+    openArchive: vi.fn(),
   }),
 }))
 
@@ -502,7 +511,12 @@ vi.mock("@/hooks/useModal", () => ({
 
 const firePointer = async (
   element: Element,
-  type: "pointerdown" | "pointermove" | "pointerup",
+  type:
+    | "pointerdown"
+    | "pointermove"
+    | "pointerup"
+    | "pointercancel"
+    | "lostpointercapture",
   clientX: number,
   pointerId: number
 ): Promise<void> => {
@@ -551,13 +565,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of [
-      "Chats",
-      "Folders",
-      "Agents & AI",
-      "Connections",
-      "Friends",
-    ]) {
+    for (const destination of ["Chats", "Folders", "Customize"]) {
       const button = within(navigation).getByRole("link", {
         name: destination,
       })
@@ -568,7 +576,10 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).queryByRole("link", { name: "Temporary" })
     ).toBeNull()
-    expect(within(navigation).getAllByRole("link")).toHaveLength(5)
+    expect(within(navigation).getAllByRole("link")).toHaveLength(3)
+    expect(
+      within(navigation).getByRole("button", { name: "More" })
+    ).toBeInTheDocument()
   }
 
   beforeEach(() => {
@@ -1651,9 +1662,10 @@ describe("V2Shell desktop sidebar", () => {
     const sidebar = screen.getByRole("complementary", {
       name: "Ditto navigation",
     })
-    expect(
-      within(sidebar).getByRole("link", { name: "Friends" })
-    ).toHaveAttribute("aria-current", "page")
+    // Friends lives under More, which lights up while Friends is open.
+    expect(within(sidebar).getByRole("button", { name: "More" })).toHaveClass(
+      "is-selected"
+    )
     expect(
       within(sidebar).queryByRole("region", { name: "Friends navigation" })
     ).toBeNull()
@@ -1828,7 +1840,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(header).toContainElement(memory)
       expect(
         within(menu).getByRole("button", {
-          name: /Open Alan.* account settings/,
+          name: /Account menu for Alan/,
         })
       ).toHaveTextContent("Alan")
       expect(
@@ -1882,7 +1894,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
       within(footer).getByRole("button", {
-        name: /Open Alan.* account settings/,
+        name: /Account menu for Alan/,
       })
     ).toBeVisible()
     expect(
@@ -1890,9 +1902,10 @@ describe("V2Shell desktop sidebar", () => {
         name: mocks.mainSurface === "settings" ? "Exit settings" : "Settings",
       })
     ).toBeVisible()
+    // Appearance moved into the account menu; the footer is account + gear.
     expect(
-      within(footer).getByRole("button", { name: "Switch to light theme" })
-    ).toBeVisible()
+      within(footer).queryByRole("button", { name: "Switch to light theme" })
+    ).toBeNull()
   })
 
   it("uses the primary navigation names and icons inside the drawer", async () => {
@@ -1907,7 +1920,7 @@ describe("V2Shell desktop sidebar", () => {
 
     const expectedDestinations = [
       ["Folders", "files", "files-folder-stack"],
-      ["Friends", "friends", "friends-sparkle"],
+      ["Customize", "ai", "agents-settings-sparkles"],
     ] as const
 
     for (const [label, destination, providedIcon] of expectedDestinations) {
@@ -1920,13 +1933,15 @@ describe("V2Shell desktop sidebar", () => {
     }
     expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     expect(screen.queryByRole("link", { name: "Temporary" })).toBeNull()
-    await fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Chat navigation options" }),
-      { pointerType: "mouse", button: 0 }
-    )
+    expect(screen.queryByRole("link", { name: "Friends" })).toBeNull()
+    await fireEvent.pointerDown(screen.getByRole("button", { name: "More" }), {
+      pointerType: "mouse",
+      button: 0,
+    })
     expect(
       await screen.findByRole("menuitem", { name: "Temporary chat" })
     ).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Friends" })).toBeVisible()
   })
 
   it("reaches primary navigation from Files without a bottom dock", async () => {
@@ -1958,9 +1973,17 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).getByRole("link", { name: "Folders" })
     ).toHaveAttribute("aria-current", "page")
-    await fireEvent.click(
-      within(navigation).getByRole("link", { name: "Friends" })
+    await fireEvent.pointerDown(
+      within(navigation).getByRole("button", { name: "More" }),
+      { pointerType: "mouse", button: 0 }
     )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Friends" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
@@ -2551,11 +2574,18 @@ describe("V2Shell desktop sidebar", () => {
     }
 
     const drawer = await openDrawer()
-    await fireEvent.click(
-      within(drawer).getByRole("button", {
-        name: /Open Alan.* account settings/,
-      })
+    // The account row opens its menu; Account is the full settings surface.
+    await fireEvent.pointerDown(
+      within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
+      { pointerType: "mouse", button: 0 }
     )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Account" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
 
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
@@ -2686,6 +2716,49 @@ describe("V2Shell desktop sidebar", () => {
         name: "App menu",
       })
     ).toBeInTheDocument()
+  })
+
+  it.each(["pointercancel", "lostpointercapture"] as const)(
+    "settles an interrupted Settings sidebar close gesture after %s",
+    async (interruption) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "settings"
+      render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+      const shell = screen.getByRole("main").closest(".v2-product-shell")!
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await fireTouch(shell, "touchstart", 12, attempt + 10, 220)
+        await fireTouch(shell, "touchmove", 34, attempt + 10, 222)
+        await fireTouch(shell, "touchend", 72, attempt + 10, 224)
+        const dismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+        await firePointer(dismiss, "pointerdown", 380, attempt + 20)
+        await firePointer(dismiss, "pointermove", 260, attempt + 20)
+        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -120px")
+        await firePointer(dismiss, interruption, 260, attempt + 20)
+        expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
+        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      }
+    }
+  )
+
+  it("snaps a short interrupted drawer drag fully open and still allows dismissal", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "settings"
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+    const main = screen.getByRole("main")
+    const shell = main.closest(".v2-product-shell")!
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const dismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+    await firePointer(dismiss, "pointerdown", 380, 42)
+    await firePointer(dismiss, "pointermove", 360, 42)
+    await firePointer(dismiss, "lostpointercapture", 360, 42)
+    expect(shell).toHaveClass("is-mobile-sidebar-open")
+    expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
+    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+    await fireEvent.click(dismiss)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByRole("main")).toBe(main)
+    expect(main.parentElement).not.toHaveAttribute("inert")
   })
 
   it("uses the same unified sidebar outside Chats", async () => {
@@ -2829,10 +2902,9 @@ describe("V2Shell desktop sidebar", () => {
       const navigation = screen.getByRole("navigation", {
         name: "Primary navigation",
       })
+      // Both halves of Customize light up the one Customize entry.
       expect(
-        within(navigation).getByRole("link", {
-          name: surface === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(navigation).getByRole("link", { name: "Customize" })
       ).toHaveAttribute("aria-current", "page")
       expect(
         within(navigation).getByRole("link", { name: "Chats" })
@@ -2844,8 +2916,8 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it.each(["ai", "connections"])(
-    "opens %s directly from the mobile menu and closes it",
+  it.each(["ai"])(
+    "opens %s (Customize) directly from the mobile menu and closes it",
     async (destination) => {
       setIsDesktop(false)
       render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -2856,9 +2928,7 @@ describe("V2Shell desktop sidebar", () => {
         name: "App menu",
       })
       await fireEvent.click(
-        within(drawer).getByRole("link", {
-          name: destination === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(drawer).getByRole("link", { name: "Customize" })
       )
       expect(mocks.openPrimary).toHaveBeenCalledWith(destination)
       expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
@@ -2880,9 +2950,7 @@ describe("V2Shell desktop sidebar", () => {
         within(drawer).getByRole("button", { name: "Close app menu" })
       ).toBeVisible()
       expect(
-        within(drawer).getByRole("link", {
-          name: surface === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(drawer).getByRole("link", { name: "Customize" })
       ).toHaveAttribute("aria-current", "page")
       expect(within(drawer).getByRole("link", { name: "Chats" })).toBeVisible()
       expect(

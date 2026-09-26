@@ -428,8 +428,8 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         ? formatV2FileUsedAt(directory.recentAccessedAt(artifact), t)
         : formatV2FileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
 
-  const fileRows = (items: AgentArtifact[], depth = 0) => (
-    <For each={items}>
+  const fileRows = (items: () => AgentArtifact[], depth = 0) => (
+    <For each={items()}>
       {(artifact) => (
         <V2FileDirectoryRow
           class={isSidebar() ? "is-sidebar" : undefined}
@@ -637,12 +637,12 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
               />
             )}
           </For>
-          {fileRows(artifacts())}
+          {fileRows(artifacts)}
         </Match>
         <Match
           when={directory.category() !== "projects" && artifacts().length > 0}
         >
-          {fileRows(artifacts())}
+          {fileRows(artifacts)}
         </Match>
       </Switch>
       {/*

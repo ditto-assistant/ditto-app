@@ -2084,7 +2084,7 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("puts the answer before one closed Details disclosure containing activity and usage", async () => {
+  it("puts closed execution Details before the answer and pricing beneath it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "The useful answer." }, usage]}
@@ -2094,23 +2094,30 @@ describe("compact assistant transcript", () => {
     ))
     const answer = screen.getByText("The useful answer.")
     const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    const pricing = screen.getByRole("button", {
+      name: /No Ditto charge/i,
+    })
     expect(
-      answer.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      answer.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(details).toHaveAttribute("aria-expanded", "false")
     expect(details).toHaveTextContent(/^Details$/)
     expect(screen.queryByText("1 recalled memory")).not.toBeInTheDocument()
-    expect(container.querySelector(".chat-token-usage")).toBeNull()
+    expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
+    expect(pricing.closest(".chat-response-details")).toBeNull()
     expect(screen.queryByText("Worked")).not.toBeInTheDocument()
     await fireEvent.click(details)
     expect(screen.getByText("Recalled Memories (1)")).toBeInTheDocument()
-    expect(container.querySelector(".chat-token-usage")).not.toBeNull()
+    expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
     expect(
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
 
-  it("keeps message actions beside Details and outside the expanded content", async () => {
+  it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
     const { container } = render(() => (
       <MessagePartsRenderer
@@ -2122,11 +2129,15 @@ describe("compact assistant transcript", () => {
     ))
     const copy = screen.getByRole("button", { name: "Copy answer" })
     const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    const answer = screen.getByText("Answer")
     const rail = container.querySelector(".chat-response-utility-row")!
-    expect(rail).toContainElement(copy)
     expect(rail).toContainElement(details)
+    expect(rail).not.toContainElement(copy)
     expect(
-      copy.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      answer.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     await fireEvent.click(details)
     expect(screen.getByRole("button", { name: "Copy answer" })).toBe(copy)

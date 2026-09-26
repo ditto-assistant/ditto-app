@@ -33,7 +33,6 @@ import {
 } from "@/api/chatSocket"
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
-import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   FLAG_CHAT_CONNECTORS,
   FLAG_GEN_UI,
@@ -214,6 +213,10 @@ import {
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
 import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import {
+  createChatFeedFailedPrompts,
+  createChatFeedModeration,
+} from "./ChatFeed/queryProjections"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -440,32 +443,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const failedPrompts = createMemo<ChatSocketEvent[]>(() => {
-    if (
-      chatQueueQuery.isLoading ||
-      chatQueueQuery.isPending ||
-      chatQueueQuery.status !== "success"
-    ) {
-      return []
-    }
-    const state = chatQueueQuery.data
-    if (!state || (state.agentID && state.agentID !== activeAgentID()))
-      return []
-    const uid = authUser()?.uid ?? ""
-    return state.items
-      .filter(
-        (row) =>
-          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
-      )
-      .slice()
-      .sort((a, b) => {
-        const bySequence = a.sequence - b.sequence
-        if (bySequence !== 0) return bySequence
-        return (a.createdAt || a.updatedAt).localeCompare(
-          b.createdAt || b.updatedAt
-        )
-      })
-  })
+  const failedPrompts = createChatFeedFailedPrompts(
+    chatQueueQuery,
+    activeAgentID,
+    () => authUser()?.uid ?? ""
+  )
   // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
   // command. The command's query filters `status IN ('queued','running')`, so a
   // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
@@ -662,31 +644,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
-  // Moderation is an explicit company capability, not a synonym for canWrite.
-  // The accessible graph identifies its owning company; the company list gives
-  // the caller's role in that company. Cached query keys make these shared with
-  // the existing sender-attribution reads rather than additional requests.
-  const canModerateActiveGraph = createMemo(() => {
-    if (
-      accessibleGraphs.isLoading ||
-      accessibleGraphs.isPending ||
-      accessibleGraphs.status !== "success" ||
-      companies.isLoading ||
-      companies.isPending ||
-      companies.status !== "success"
-    ) {
-      return false
-    }
-    const graph = (
-      (accessibleGraphs.data?.knowledgeGraphs ??
-        []) as AccessibleKnowledgeGraph[]
-    ).find((candidate) => candidate.kgID === activeKgID())
-    if (!graph?.companyID) return false
-    const company = (companies.data?.companies ?? []).find(
-      (candidate) => candidate.id === graph.companyID
-    )
-    return company?.role === "owner" || company?.role === "admin"
-  })
+  const canModerateActiveGraph = createChatFeedModeration(
+    accessibleGraphs,
+    companies,
+    activeKgID
+  )
   const liveMode = useLiveMode()
   // Cache projection avoids registering ChatFeed under app-root Suspense during
   // a profile-query reset, while preserving the auth-photo fallback.
@@ -705,6 +667,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
   let pendingMessageScrollRun = 0
+  let newChatPendingMessageId: string | null = null
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
 
@@ -712,6 +675,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // placeholderData keeps old data visible during refetch, so we manually gate
   // on the thread ID changing and clear once isFetchingNextPage settles.
   const [switchingThread, setSwitchingThread] = createSignal(false)
+  const [preserveNewChatSendPosition, setPreserveNewChatSendPosition] =
+    createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
   let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
   const isNewChatSurface = createMemo(
@@ -867,7 +832,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   function scrollPendingMessageIntoView(
     pendingId: string,
-    behavior?: ScrollBehavior
+    behavior?: ScrollBehavior,
+    alignFromEitherDirection = false
   ) {
     const runId = ++pendingMessageScrollRun
     let attempts = 0
@@ -880,9 +846,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         ".messages-scroll-view"
       ) as HTMLElement | null
 
-      const userMessage = scrollContainer?.querySelector(
+      let userMessage = scrollContainer?.querySelector(
         `[data-message-id="${pendingId}"] .items-end`
       ) as HTMLElement | null
+
+      if (!userMessage && scrollContainer && alignFromEitherDirection) {
+        const userRows = scrollContainer.querySelectorAll<HTMLElement>(
+          ".chat-message-row.is-user"
+        )
+        userMessage = userRows[userRows.length - 1] ?? null
+      }
 
       if (!scrollContainer || !userMessage) {
         attempts += 1
@@ -902,7 +875,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       const desiredTopFromTop = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
       const scrollNeeded = currentTopFromTop - desiredTopFromTop
 
-      if (scrollNeeded > 0) {
+      if (scrollNeeded > 0 || alignFromEitherDirection) {
         settlePendingMessageSlideUp(
           scrollContainer,
           pendingId,
@@ -1025,8 +998,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
+        if (!pendingId && prevPendingId) {
+          setPreserveNewChatSendPosition(false)
+        }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
+          if (showHome()) {
+            newChatPendingMessageId = pendingId
+            setPreserveNewChatSendPosition(true)
+          }
           setMainSurface("chat")
           const isRemote = pendingId.startsWith("remote-")
           // A LOCAL send is explicit intent to see the new turn, so always
@@ -1040,7 +1020,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           if (!isRemote || !isComposerFocused()) {
             scrollPendingMessageIntoView(
               pendingId,
-              isRemote ? "auto" : undefined
+              isRemote ? "auto" : undefined,
+              !isRemote
             )
           }
         }
@@ -1390,6 +1371,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => mainSurface(),
       (surface, previousSurface) => {
+        if (surface !== "chat") setPreserveNewChatSendPosition(false)
         if (
           surface === "chat" &&
           previousSurface !== undefined &&
@@ -1406,8 +1388,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
+        const pendingId = newChatPendingMessageId
+        newChatPendingMessageId = null
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => scrollChatFeedToBottom())
+          requestAnimationFrame(() => {
+            if (pendingId) {
+              return
+            }
+            scrollChatFeedToBottom()
+          })
         })
       }
     })
@@ -1421,7 +1410,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (_id, prevId) => {
         if (_id !== prevId) {
           const pendingId = streamingAssistant()?.pendingMessageId
-          if (pendingId) {
+          if (pendingId && !preserveNewChatSendPosition()) {
             scrollPendingMessageIntoView(pendingId)
           }
         }
@@ -1469,11 +1458,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const root = feedRoot
     let nativeHeight = 0
     let privateHeight = 0
-    let nativeInputHeight = 0
-    let privateInputHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
       const bottom = root.getBoundingClientRect().bottom
+      const destination = root.querySelector<HTMLElement>(
+        ".connector-destination-shelf"
+      )
+      if (destination) {
+        if (!measured.has(destination)) {
+          measured.add(destination)
+          observer.observe(destination)
+        }
+        root.style.setProperty(
+          "--connector-destination-space",
+          `${Math.ceil(destination.getBoundingClientRect().height) + 16}px`
+        )
+      }
       let nativeContent = 0
       let privateContent = 0
       const regions = root.querySelectorAll<HTMLElement>(
@@ -1513,26 +1513,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         privateHeight
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
-      const input = root.querySelector<HTMLTextAreaElement>(
-        connectorDittoSession()
-          ? ".v2-primary-compose-shell textarea"
-          : ".v2-connector-composer textarea"
-      )
-      if (input && input.getBoundingClientRect().height) {
-        observer.observe(input)
-        const clearance = Math.ceil(
-          bottom - input.getBoundingClientRect().top + 8
-        )
-        if (connectorDittoSession()) privateInputHeight = clearance
-        else nativeInputHeight = clearance
-      }
-      // The effect restarts when the destination changes. Keep the mobile
-      // clearance at the thread input's 73px even when private measures 72px,
-      // so the shared dock and destination toggle stay on the same pixel.
-      root.style.setProperty(
-        "--connector-toggle-space",
-        `${Math.max(isDesktop() ? 86 : 73, nativeInputHeight, privateInputHeight)}px`
-      )
     }
     const observer = new ResizeObserver(measure)
     const mutations = new MutationObserver(measure)
@@ -1542,7 +1522,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       observer.disconnect()
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
-      root.style.removeProperty("--connector-toggle-space")
+      root.style.removeProperty("--connector-destination-space")
     })
   })
 
@@ -1760,6 +1740,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   )}
                   scrollViewClassName="messages-scroll-view"
                   scrollOnReady={feedReadyLatch() && !showHome()}
+                  skipReadyScroll={preserveNewChatSendPosition()}
                   resetKey={feedKey()}
                   resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
                   isStreaming={!!streamingAssistant()}

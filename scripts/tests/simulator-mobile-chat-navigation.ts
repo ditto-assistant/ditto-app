@@ -291,21 +291,21 @@ async function runStudioMobileChatNavigation(page: Page) {
       name: "Primary navigation",
       exact: true,
     })
-    for (const name of [
-      "Chats",
-      "Folders",
-      "Agents & AI",
-      "Connections",
-      "Friends",
-    ]) {
+    for (const name of ["Chats", "Folders", "Customize"]) {
       await navigation.getByRole("link", { name, exact: true }).waitFor()
     }
+    await navigation
+      .getByRole("button", { name: "More", exact: true })
+      .waitFor()
     assert(
-      (await navigation.getByRole("link").count()) === 5,
+      (await navigation.getByRole("link").count()) === 3,
       "Studio mobile navigation duplicated a destination"
     )
+    // Rows inside a folded app group stay mounted but hidden; any visible
+    // chat row (Pinned, Recents, or an open group) proves the list rendered.
     await menu
-      .locator(".v2-studio-chat-group [data-chat-thread-id]")
+      .locator(".v2-studio-sidebar-scroll [data-chat-thread-id]")
+      .filter({ visible: true })
       .first()
       .waitFor()
     await closeMobileAppMenu(page)
@@ -318,7 +318,7 @@ async function runStudioMobileChatNavigation(page: Page) {
         )) === null,
       "Opening Studio navigation replaced or changed the Main draft"
     )
-    return { destinations: 5, mainDraftPreserved: true }
+    return { destinations: 3, mainDraftPreserved: true }
   } finally {
     await main.dispose()
     await originalComposer.dispose()

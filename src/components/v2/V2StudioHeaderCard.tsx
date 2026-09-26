@@ -118,12 +118,10 @@ export default function V2StudioHeaderCard() {
       for (const panel of panels) cancel(panel)
       active = next
       targetHeight = height
-      // Pagination is part of the reading viewport. Reserve its measured extent
-      // in the header's grid row so it never paints over the first message.
-      // Other drawers retain their existing overlay behavior.
-      historyClearance = next?.classList.contains("v2-header-history-deck")
-        ? height
-        : 0
+      // Expanded header panels are part of the page's reading viewport. Reserve
+      // their measured extent so they move the surface below instead of covering
+      // its first row or controls.
+      historyClearance = next ? height : 0
       if (
         !interfaceSpatialMotionAllowed() ||
         typeof backing.animate !== "function"

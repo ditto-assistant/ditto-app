@@ -1,12 +1,8 @@
 /* Native connector chat view (V2ConnectorChatSurface).
 
-   The bubbles themselves reuse ConnectorTranscript.css — the stream container
-   carries `connector-transcript` + data-platform, so the Telegram pill/tail,
-   Slack bordered-card, and per-speaker AAA accent system apply unchanged.
-   This file adds only what the 1:1 surface owns: day separators,
-   run-boundary timestamps, the load-older affordance, the
-   shared Ditto composer styling, and the Discord message variant. Everything
-   derives from the app theme tokens, so light/dark follow automatically. */
+   DM bubbles reuse ConnectorTranscript.css; declared groups and channels use
+   compact author-led rows. Both keep the same sender grouping, message actions
+   and theme tokens, independent of the connector provider. */
 
 /* Keep the brand outlines at 16px, but give the native insertion caret a
    text-sized box instead of the display font's unusually tall ascent/descent. */
@@ -49,11 +45,113 @@
   list-style: none;
   margin: 0 auto;
   padding: 0;
-  max-width: 48rem;
+  max-width: var(--v2-command-rail-max, 720px);
 }
 
 .v2-connector-chat-stream > li {
   display: contents;
+}
+
+.v2-connector-chat-stream .connector-bubble {
+  font-family: var(--font-user, var(--font-ui));
+  font-style: var(--font-user-style, normal);
+  font-size: 1rem;
+  line-height: var(--line-height-base, 1.5);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.v2-connector-author-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-message {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed) {
+  padding-left: 36px;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-bubble-column {
+  flex: 1;
+  max-width: calc(100% - 36px);
+  align-items: flex-start;
+  gap: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed)
+  .connector-bubble-column {
+  max-width: 100%;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-speaker {
+  padding-left: 0;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .v2-connector-time {
+  padding: 0;
+  line-height: 20px;
+}
+
+/* Override provider and V2 bubble skins only for declared channels/groups. */
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message
+  .connector-bubble {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v2-ink);
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .v2-connector-reactions {
+  justify-content: flex-start;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  :is(
+    .v2-image-collage,
+    .v2-connector-attachment,
+    .v2-connector-attachment-image,
+    .v2-connector-attachment-chip
+  ) {
+  margin-left: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .v2-connector-hover-time {
+  left: auto;
+  right: calc(100% + 8px);
 }
 
 .v2-connector-day {
@@ -189,10 +287,17 @@
 /* The backend does not provide source dimensions. Reserve a thumbnail before
    authenticated bytes arrive and keep the same geometry through image decode. */
 .v2-connector-attachment.is-image {
+  position: relative;
   width: 260px;
   max-width: 100%;
   aspect-ratio: 4 / 3;
   margin-top: 2px;
+  overflow: hidden;
+}
+
+.v2-connector-attachment.is-image > * {
+  position: absolute;
+  inset: 0;
 }
 
 .v2-connector-attachment.is-image .v2-connector-attachment-image-link {
@@ -474,49 +579,9 @@ button.v2-connector-attachment-state {
   color: var(--muted-foreground);
 }
 
-/* ------------------------------------------------------------ in-bubble meta
-   Wide screens: the meta is just the "edited" marker, as before; the time
-   lives under the run (and on hover for mid-run bubbles). */
-.v2-connector-bubble-time {
-  display: none;
-}
-
-/* Phones use the Telegram arrangement: "edited 3:39 PM" sits inside the bubble
-   at the end of the last line, and nothing hangs underneath. The meta is
-   absolutely positioned in the bottom-right corner of the bubble and the last
-   paragraph ends with an invisible spacer of the same width, so short text
-   shares its line with the time and long text wraps before colliding. */
+/* A single timestamp follows each sender run on every screen size. Keep
+   Markdown edges compact without reserving space inside text or reactions. */
 @media (max-width: 1023px) {
-  .v2-connector-bubble-meta {
-    position: absolute;
-    right: 10px;
-    bottom: 6px;
-    display: inline-flex;
-    align-items: baseline;
-    gap: 4px;
-    font-size: 11px;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    color: inherit;
-    opacity: 0.62;
-    pointer-events: none;
-    user-select: none;
-  }
-
-  .v2-connector-bubble-meta .v2-connector-edited {
-    margin-left: 0;
-    color: inherit;
-  }
-
-  .v2-connector-bubble-time {
-    display: inline;
-  }
-
-  /* The transcript resets block margins with a zero-specificity `:where()`,
-     which the markdown stylesheet (`.markdown-content p`) out-ranks, so every
-     bubble carried 14px of dead space. Trim the outer edges here; without it
-     the time cannot sit on the last line, only under it. */
   .connector-bubble .markdown-content > :first-child {
     margin-top: 0;
   }
@@ -525,49 +590,6 @@ button.v2-connector-attachment-state {
     margin-bottom: 0;
   }
 
-  .connector-bubble .markdown-content > p:last-child::after {
-    content: "";
-    display: inline-block;
-    /* Sized in the meta font so `em` tracks the label it stands in for. */
-    font-size: 11px;
-    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 10px);
-    height: 1px;
-  }
-
-  /* A bubble ending in a list, code block or image has no last line to share:
-     give the meta its own strip instead of letting it overlap content. */
-  .connector-bubble:has(.markdown-content > :last-child:not(p)) {
-    padding-bottom: 22px;
-  }
-
-  /* With reactions the last row of the bubble is the pills, so the time
-     shares that row instead: the text gives up its spacer and the pill row
-     ends with one, wrapping onto a line of its own when the pills fill it. */
-  .connector-bubble:has(> .v2-connector-reactions)
-    .markdown-content
-    > p:last-child::after {
-    content: none;
-  }
-
-  /* Out-ranks the list/code strip above: the pill row is the last row now. */
-  .connector-message
-    .connector-bubble-column
-    > .connector-bubble:has(> .v2-connector-reactions) {
-    padding-bottom: 7px;
-  }
-
-  .connector-bubble > .v2-connector-reactions::after {
-    content: "";
-    flex: 0 0 auto;
-    align-self: flex-end;
-    font-size: 11px;
-    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 6px);
-    height: 14px;
-  }
-
-  /* The in-bubble time replaces both out-of-bubble ones. An attachment-only
-     message has no bubble, so it keeps the run time underneath. */
-  .connector-bubble-column:has(> .connector-bubble) > .v2-connector-time,
   .v2-connector-hover-time {
     display: none;
   }
@@ -668,8 +690,44 @@ button.v2-connector-attachment-state {
 }
 
 .connector-message:hover .v2-connector-message-actions,
-.v2-connector-message-actions:focus-within {
+.connector-message:focus-within .v2-connector-message-actions,
+.v2-connector-message-actions:has([aria-expanded="true"]) {
   opacity: 1;
+}
+
+/* Float the existing controls so even a short reply keeps its text width.
+   Touch continues to use the existing menu and swipe/tap gestures below. */
+@media (hover: hover) and (pointer: fine) {
+  .v2-connector-chat-stream .connector-message {
+    position: relative;
+  }
+
+  .v2-connector-chat-stream .v2-connector-message-actions {
+    position: absolute;
+    top: -10px;
+    right: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover, var(--card));
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+    pointer-events: none;
+  }
+
+  .v2-connector-chat-stream
+    .connector-message:is(:hover, :focus-within)
+    .v2-connector-message-actions,
+  .v2-connector-chat-stream
+    .v2-connector-message-actions:has([aria-expanded="true"]) {
+    pointer-events: auto;
+  }
+
+  .v2-connector-chat-stream .v2-connector-reaction-picker {
+    left: auto;
+    right: 0;
+  }
 }
 
 .v2-connector-message-action {
@@ -731,8 +789,8 @@ button.v2-connector-attachment-state {
   }
 
   .v2-connector-message-action:focus-visible {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     clip-path: none;
     background: var(--card);
     color: var(--foreground);
@@ -1081,6 +1139,7 @@ button.v2-connector-attachment-state {
   display: inline-flex;
   flex: none;
   align-self: flex-end;
+  max-width: 100%;
   margin: 0 2px;
   padding: 0;
   gap: 0;
@@ -1094,10 +1153,10 @@ button.v2-connector-attachment-state {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: var(--v2-composer-control);
-  width: var(--v2-composer-control);
-  min-width: var(--v2-composer-control);
-  padding: 0;
+  flex: 1 1 auto;
+  min-height: max(44px, var(--v2-composer-control));
+  min-width: 44px;
+  padding: 6px 10px;
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -1105,6 +1164,17 @@ button.v2-connector-attachment-state {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.v2-connector-mode-option > :not(.v2-connector-mode-label) {
+  flex-shrink: 0;
+}
+
+.v2-connector-mode-label {
+  min-width: 0;
+  text-align: left;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 .v2-connector-mode-option[aria-pressed="true"] {

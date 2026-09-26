@@ -1780,3 +1780,46 @@ html
     }
   }
 }
+
+/* Customize = Agents & AI + Connections. A two-segment switch above the
+   section tabs says which half is open. */
+.v2-studio-shell .v2-customize-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  margin: 16px 30px 0;
+  padding: 3px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-customize-switch > button {
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.v2-studio-shell .v2-customize-switch > button:hover {
+  color: var(--v2-ink);
+}
+.v2-studio-shell .v2-customize-switch > button[aria-pressed="true"] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+@media (max-width: 1023px) {
+  .v2-studio-shell .v2-customize-switch {
+    display: flex;
+    align-self: stretch;
+    margin: 12px 16px 4px;
+  }
+  .v2-studio-shell .v2-customize-switch > button {
+    flex: 1;
+    min-height: 40px;
+  }
+}

@@ -106,6 +106,19 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       ["production"],
       name
     )
+    const stabilitySteps = config.jobs["simulator-stability"].steps
+    assert.ok(
+      stabilitySteps.some((step) =>
+        step.run?.includes("playwright install --with-deps webkit")
+      ),
+      `${name}: WebKit is available for native iOS regressions`
+    )
+    assert.ok(
+      stabilitySteps.some(
+        (step) => step.run === "bun run test:simulator-ios-keyboard:ci"
+      ),
+      `${name}: required stability job runs iOS keyboard coverage`
+    )
   }
   const config = parseWorkflow(workflow)
   assert.ok(
@@ -134,4 +147,15 @@ test("CI scroll runner runs every viewport concurrently and retains full evidenc
   assert.match(stabilityRunner, /export STABILITY_HARNESS_SCENARIOS/)
   assert.match(stabilityRunner, /simulator-stability-report\.txt/)
   assert.match(stabilityRunner, /simulator-stability-timing\.txt/)
+})
+
+// Both probes execute real composer/feed code in WebKit. Keep the motion probe
+// in the required job so removing the ResizeObserver wiring is observable.
+test("native iOS keyboard runner includes launch and populated-feed motion", () => {
+  const runner = readFileSync(
+    new URL("../tests/run-simulator-ios-keyboard-ci.sh", import.meta.url),
+    "utf8"
+  )
+  assert.match(runner, /bun run test:simulator-ios-launch-keyboard/)
+  assert.match(runner, /bun run test:simulator-ios-keyboard-motion/)
 })

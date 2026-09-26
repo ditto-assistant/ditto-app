@@ -6159,6 +6159,31 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const focusNativeComposerOnPointerDown = (
+    event: PointerEvent & { currentTarget: HTMLTextAreaElement }
+  ) => {
+    const textarea = event.currentTarget
+    if (
+      !isNativeApp ||
+      !isIOS ||
+      isDesktopViewport() ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      !textarea.closest(".v2-mobile-command-region") ||
+      (document.activeElement === textarea &&
+        document.body.classList.contains("ios-keyboard-open")) ||
+      !canFocusTextareaNode(textarea)
+    )
+      return
+    // WKWebView's default tap focus pans the whole viewport to reveal the
+    // input. Focus first with preventScroll while retaining the native tap's
+    // default caret placement and text-selection behavior. Interactive keyboard
+    // dismissal retains DOM focus, so an explicit tap must also pass these
+    // options when reopening the keyboard on that still-active textarea.
+    textarea.focus({ preventScroll: true })
+  }
+
   const clearPendingFocusTimeouts = () => {
     for (const timeoutId of pendingFocusTimeouts) {
       window.clearTimeout(timeoutId)
@@ -6262,6 +6287,13 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
+    const nativeIOSLaunch = isNativeApp && isIOS
+    // Opening the software keyboard before the cold shell has placed its
+    // composer starts an animation that a DOM move immediately interrupts.
+    // Wait for a short run of stable geometry, then consume the request once.
+    let stableSince = Date.now()
+    let stableTextarea: HTMLTextAreaElement | undefined
+    let stableRect: DOMRect | undefined
     // Keep the request across a startup remount, but never grant a fresh one
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
@@ -6281,6 +6313,19 @@ export default function SendMessage(props: SendMessageProps) {
     // A cold shell can move the same DOM node or replace the composer after
     // its first paint. Recover only that startup loss, not a deliberate blur.
     initialFocusObserver = new MutationObserver((records) => {
+      const settling = stableTextarea
+      if (nativeIOSLaunch && settling) {
+        for (const record of records) {
+          for (const removed of record.removedNodes) {
+            if (removed === settling || removed.contains(settling)) {
+              stableTextarea = undefined
+              stableRect = undefined
+              stableSince = Date.now()
+              break
+            }
+          }
+        }
+      }
       const focused = request.focusedTextarea
       if (!focused) return
       for (const record of records) {
@@ -6307,16 +6352,21 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       if (!isAuthLoading()) {
-        request.expiresAt ??= Date.now() + 1500
-        if (Date.now() >= request.expiresAt) {
-          finish()
-          return
+        // Native launch must survive slow model/workspace loading and shell
+        // placement. The recovery deadline is for desktop/browser focus only;
+        // native is bounded by readiness, navigation and user cancellation.
+        if (!nativeIOSLaunch) {
+          request.expiresAt ??= Date.now() + 1500
+          if (Date.now() >= request.expiresAt) {
+            finish()
+            return
+          }
         }
         const textarea = textAreaRef
         const launchDraft =
           mainSurface() === "new-chat" && !!pendingAgentThread()
         if (
-          (shouldAutoFocusTextarea() || launchDraft) &&
+          (shouldAutoFocusTextarea() || launchDraft || nativeIOSLaunch) &&
           !isUploading() &&
           !showSalesPitch() &&
           canFocusTextareaNode(textarea)
@@ -6330,17 +6380,40 @@ export default function SendMessage(props: SendMessageProps) {
             finish()
             return
           }
+          if (nativeIOSLaunch && active !== textarea) {
+            const rect = textarea.getBoundingClientRect()
+            if (
+              textarea !== stableTextarea ||
+              !stableRect ||
+              Math.abs(rect.x - stableRect.x) > 0.5 ||
+              Math.abs(rect.y - stableRect.y) > 0.5 ||
+              Math.abs(rect.width - stableRect.width) > 0.5 ||
+              Math.abs(rect.height - stableRect.height) > 0.5
+            ) {
+              stableSince = Date.now()
+              stableTextarea = textarea
+              stableRect = rect
+            }
+            if (Date.now() - stableSince < 250) {
+              initialFocusFrame = requestAnimationFrame(attempt)
+              return
+            }
+          }
           if (active !== textarea) {
             // DOM selection does not guarantee an iOS software keyboard.
             textarea.focus({ preventScroll: true })
             if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
           }
-          if (!launchDraft) {
+          if (nativeIOSLaunch || !launchDraft) {
             finish()
             return
           }
           request.focusedTextarea = textarea
           request.detached = false
+        } else if (nativeIOSLaunch) {
+          // Time spent hidden, detached or behind a modal is not stable time.
+          stableTextarea = undefined
+          stableRect = undefined
         }
       }
       initialFocusFrame = requestAnimationFrame(attempt)
@@ -6556,13 +6629,15 @@ export default function SendMessage(props: SendMessageProps) {
         onOpenChange={setProviderKeyRecoveryDialogOpen}
         onReconnect={handleReconnectProviderKey}
       />
-      {/* Inner wrapper with safe-area padding. */}
+      {/* The mobile native region owns its inset; wide iPads use this wrapper. */}
       <div
         style={{
           "padding-bottom":
-            isPWA || isIOS
-              ? `${safeAreaBottom}px`
-              : "env(safe-area-inset-bottom)",
+            isNativeApp && isIOS && !isDesktopViewport()
+              ? "0px"
+              : isPWA || isIOS
+                ? `${safeAreaBottom}px`
+                : "env(safe-area-inset-bottom)",
         }}
       >
         {/* Audio controls - attached above SendMessage form */}
@@ -7196,6 +7271,10 @@ export default function SendMessage(props: SendMessageProps) {
                     isMac
                   )}
                   onKeyDown={handleKeyDown}
+                  on:pointerdown={{
+                    handleEvent: focusNativeComposerOnPointerDown,
+                    capture: true,
+                  }}
                   value={composerText()}
                   data-has-composer-mentions={
                     activeComposerContextMentions(
@@ -7307,6 +7386,11 @@ export default function SendMessage(props: SendMessageProps) {
                   <div
                     class="v2-composer-context-deck"
                     data-layout={v2ComposerLayout()}
+                    style={{
+                      "--v2-model-drawer-rows": Math.ceil(
+                        (availableReasoningLevels().length + 1) / 3
+                      ),
+                    }}
                     aria-hidden={v2ComposerLayout() === "idle"}
                   >
                     <div
@@ -7438,6 +7522,19 @@ export default function SendMessage(props: SendMessageProps) {
                           cancelV2ComposerContextTap(event)
                         }}
                       >
+                        <Show
+                          when={
+                            !fusionActive() &&
+                            currentModelButtonState() === "ready" &&
+                            availableReasoningLevels().length > 0
+                          }
+                        >
+                          <span class="v2-composer-model-reasoning">
+                            {t(msg("Reasoning: {{level}}"), {
+                              level: currentReasoningLabel(),
+                            })}
+                          </span>
+                        </Show>
                         <span class="v2-composer-model-logo" aria-hidden="true">
                           {getModelIcon(
                             currentModelDisplayName(),
@@ -7469,22 +7566,6 @@ export default function SendMessage(props: SendMessageProps) {
                       aria-label="Model context options"
                       aria-hidden={v2ComposerLayout() !== "model"}
                     >
-                      <div class="v2-composer-model-drawer-section">
-                        <div class="v2-composer-context-menu-label">Model</div>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="v2-composer-context-menu-item v2-composer-model-choice"
-                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
-                          onClick={openV2ModelSwitch}
-                        >
-                          <V2Icon name="bolt" />
-                          <span>Choose model</span>
-                          <span class="v2-composer-menu-value">
-                            {currentModelLabel()}
-                          </span>
-                        </button>
-                      </div>
                       <div class="v2-composer-model-drawer-section">
                         <div class="v2-composer-context-menu-label">
                           Reasoning effort
@@ -7539,6 +7620,42 @@ export default function SendMessage(props: SendMessageProps) {
                             )}
                           </For>
                         </div>
+                      </div>
+                      <div class="v2-composer-model-drawer-section v2-composer-model-identity-section">
+                        <div class="v2-composer-context-menu-label">Model</div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="v2-composer-context-menu-item v2-composer-model-choice"
+                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                          aria-label={t(msg("Choose model: {{model}}"), {
+                            model: currentModelLabel(),
+                          })}
+                          onClick={openV2ModelSwitch}
+                        >
+                          <span
+                            class="v2-composer-model-choice-logo"
+                            aria-hidden="true"
+                          >
+                            {getModelIcon(
+                              currentModelDisplayName(),
+                              currentModelDetails()?.provider as
+                                | Vendor
+                                | undefined,
+                              "size-5"
+                            ) ?? <Bot class="size-5" />}
+                          </span>
+                          <span class="v2-composer-model-choice-name">
+                            {currentModelDisplayName()}
+                          </span>
+                          <ChevronDown
+                            class="v2-composer-model-choice-chevron"
+                            aria-hidden="true"
+                          />
+                          <span class="v2-composer-menu-value">
+                            <T>Choose model</T>
+                          </span>
+                        </button>
                       </div>
                     </div>
 

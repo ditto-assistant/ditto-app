@@ -5,6 +5,12 @@ import CustomScrollToBottom, {
   type ScrollToBottomControl,
 } from "./CustomScrollToBottom"
 
+const nativeIOS = vi.hoisted(() => ({ enabled: false }))
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
+  isNativeIOSPlatform: () => nativeIOS.enabled,
+}))
+
 const rafQueue = new Map<number, FrameRequestCallback>()
 let nextFrameId = 0
 const resizeObservers: Array<{
@@ -51,6 +57,7 @@ function flushNextRaf() {
 
 describe("CustomScrollToBottom", () => {
   beforeEach(() => {
+    nativeIOS.enabled = false
     rafQueue.clear()
     nextFrameId = 0
     resizeObservers.length = 0
@@ -91,6 +98,86 @@ describe("CustomScrollToBottom", () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it.each([true, false])(
+    "preserves bottom synchronously on viewport resize only for native iOS (%s)",
+    (native) => {
+      nativeIOS.enabled = native
+      const view = render(() => (
+        <CustomScrollToBottom scrollViewClassName="messages-scroll-view">
+          <div>Chat</div>
+        </CustomScrollToBottom>
+      ))
+      const scrollView = view.container.querySelector<HTMLElement>(
+        ".messages-scroll-view"
+      )!
+      const state = { scrollTop: 1800, scrollHeight: 2400, clientHeight: 600 }
+      setScrollGeometry(scrollView, state)
+      const observer = resizeObservers.find((item) =>
+        item.targets.includes(scrollView.firstElementChild!)
+      )!
+      try {
+        // Adopt measured initial layout without using scrollOnReady's pinning.
+        observer.notify()
+        flushRaf()
+        for (const height of [500, 350, 600]) {
+          state.clientHeight = height
+          observer.notify()
+          // Assert before RAF: the actual component RO must own this write.
+          expect(state.scrollTop).toBe(native ? 2400 - height : 1800)
+          flushRaf()
+        }
+      } finally {
+        view.unmount()
+      }
+    }
+  )
+
+  it("preserves a native reader's message offset inside the real resize observer", () => {
+    nativeIOS.enabled = true
+    const view = render(() => (
+      <CustomScrollToBottom scrollViewClassName="messages-scroll-view">
+        <div class="message-pair" data-message-id="reading-row">
+          Reading
+        </div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = view.container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    const row = scrollView.querySelector<HTMLElement>(".message-pair")!
+    const state = {
+      scrollTop: 900,
+      scrollHeight: 2400,
+      clientHeight: 600,
+      rowTop: 920,
+    }
+    setScrollGeometry(scrollView, state)
+    scrollView.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 100 + state.clientHeight }) as DOMRect
+    row.getBoundingClientRect = () =>
+      ({
+        top: 100 + state.rowTop - state.scrollTop,
+        bottom: 300 + state.rowTop - state.scrollTop,
+      }) as DOMRect
+    const observer = resizeObservers.find((item) =>
+      item.targets.includes(scrollView.firstElementChild!)
+    )!
+    try {
+      observer.notify()
+      flushRaf()
+      const before = row.getBoundingClientRect().top
+      state.clientHeight = 350
+      state.rowTop += 18
+      observer.notify()
+      expect(state.scrollTop).toBe(918)
+      expect(row.getBoundingClientRect().top).toBe(before)
+      flushRaf()
+      expect(row.getBoundingClientRect().top).toBe(before)
+    } finally {
+      view.unmount()
+    }
   })
 
   it("coalesces overflow resize checks without inline geometry reads or UI updates", () => {

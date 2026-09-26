@@ -1,13 +1,12 @@
 /**
- * Native 1:1 connector chat view.
+ * Native connector conversation view.
  *
  * Renders a connector-backed external thread (Telegram / Slack / Discord) as
  * one continuous chronological stream of per-message rows — not the legacy
- * per-batch cards — with a platform-styled composer at the bottom. The bubble
- * rendering reuses the ConnectorTranscript primitives (the stream container
- * carries `connector-transcript` + data-platform, so the pill/tail, bordered
- * cards, and AAA accent palette all apply unchanged); V2ConnectorChat.css adds
- * the surface chrome, day separators, timestamps, Discord variant, composer.
+ * per-batch cards — with a provider composer at the bottom. Declared channels
+ * and groups use author-led rows; DMs and unknown conversation kinds retain
+ * the soft ConnectorTranscript bubbles. Sender grouping, actions and scroll
+ * preservation are shared between the two presentations.
  *
  * Scroll is deliberately self-contained (this is NOT ChatFeed): pinned to
  * bottom while the reader is at the bottom, position preserved when older
@@ -121,7 +120,12 @@ import {
   connectorVisibleReactions,
   filterConnectorParticipants,
 } from "@/lib/connectorChat"
-import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import {
+  type ConnectorPlatform,
+  normalizePlatformMarkup,
+  speakerAccent,
+  speakerInitials,
+} from "@/lib/connectorTranscript"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -993,15 +997,36 @@ const MessageActions: Component<{
      * open, so one measurement serves every re-anchor.
      */
     let menuSize: { width: number; height: number } | undefined
+    let transcriptBounds: { top: number; bottom: number } | undefined
     /** Places the menu at a point, clamped to the usable viewport. */
     const place = (point: { x: number; y: number }): void => {
       const element = menu
       if (!element?.isConnected) return
+      const viewport = connectorMenuViewport()
       if (!menuSize) {
+        const history = moreButton
+          ?.closest(".v2-connector-chat")
+          ?.querySelector(".v2-connector-chat-scroll")
+          ?.getBoundingClientRect()
+        if (history && history.height > 0) transcriptBounds = history
+      }
+      // Keep the input and destination controls available for outside-tap
+      // dismissal. Long menus scroll within the transcript's visible area.
+      if (transcriptBounds) {
+        viewport.top = Math.max(
+          viewport.top,
+          transcriptBounds.top + MENU_EDGE_GAP_PX
+        )
+        viewport.bottom = Math.min(
+          viewport.bottom,
+          transcriptBounds.bottom - MENU_EDGE_GAP_PX
+        )
+      }
+      if (!menuSize) {
+        element.style.maxHeight = `${Math.max(1, viewport.bottom - viewport.top)}px`
         const rect = element.getBoundingClientRect()
         menuSize = { width: rect.width, height: rect.height }
       }
-      const viewport = connectorMenuViewport()
       element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
       element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
     }
@@ -1437,6 +1462,8 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  platform: ConnectorPlatform
+  compact: boolean
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
@@ -1444,6 +1471,13 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const authorName = () =>
+    item().message.isFromSelf ? t(msg("You")) : senderName()
+  const showAuthor = () =>
+    !item().continuation &&
+    (props.compact
+      ? !!authorName()
+      : !!senderName() && !item().message.isFromSelf)
   const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
   const [lowResolutionAvatarUrl, setLowResolutionAvatarUrl] = createSignal<
     string | null
@@ -1852,18 +1886,6 @@ const PlatformMessageRow: Component<{
     at: event.timeStamp || performance.now(),
   })
 
-  /**
-   * How many characters the in-bubble meta occupies, so the stylesheet can
-   * reserve that much room at the end of the last line (the label is
-   * localized, so its width is not a constant the CSS could know).
-   */
-  const bubbleMetaChars = (): number => {
-    const time = connectorTimeLabel(item().sentAt).length
-    return connectorMessageWasEdited(item().message)
-      ? time + 1 + t(msg("edited")).length
-      : time
-  }
-
   onCleanup(() => {
     taps.abort()
     swipe.abort()
@@ -1876,12 +1898,50 @@ const PlatformMessageRow: Component<{
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  const renderAttachments = () => (
+    <Key
+      each={groupConnectorAttachments(
+        connectorMessageAttachments(item().message)
+      )}
+      by={(group) =>
+        `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
+      }
+    >
+      {(group) => {
+        const current = group()
+        if (current.kind === "other") {
+          const attachment = () => {
+            const value = group()
+            return value.kind === "other"
+              ? value.attachment
+              : current.attachment
+          }
+          return <ConnectorAttachmentView attachment={attachment()} />
+        }
+        const images = () => {
+          const value = group()
+          return value.kind === "images"
+            ? value.attachments
+            : current.attachments
+        }
+        return current.attachments.length === 1 ? (
+          <ConnectorAttachmentView attachment={images()[0]} />
+        ) : (
+          <ConnectorImageCollage
+            images={images()}
+            messageId={`${item().message.id}-${current.start}`}
+          />
+        )
+      }}
+    </Key>
+  )
   return (
     <div
       class="connector-message"
       classList={{
         "is-own": item().message.isFromSelf,
         "is-continuation": item().continuation,
+        "is-run-end": item().endOfRun,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
         "is-quick-reacted": quickReacted(),
       }}
@@ -1983,19 +2043,15 @@ const PlatformMessageRow: Component<{
       }}
       data-message-id={item().message.messageId}
     >
-      <Show
-        when={
-          senderName() && !item().continuation && !item().message.isFromSelf
-        }
-      >
+      <Show when={showAuthor()}>
         <div
           class="connector-avatar"
-          data-accent={speakerAccent(senderName())}
+          data-accent={speakerAccent(authorName())}
           aria-hidden="true"
         >
           <Show
             when={avatarUrl() && avatarUrl() !== lowResolutionAvatarUrl()}
-            fallback={speakerInitials(senderName())}
+            fallback={speakerInitials(authorName())}
           >
             <img
               class="connector-avatar-photo"
@@ -2021,17 +2077,20 @@ const PlatformMessageRow: Component<{
         </div>
       </Show>
       <div class="connector-bubble-column">
-        <Show
-          when={
-            senderName() && !item().continuation && !item().message.isFromSelf
-          }
-        >
-          <span
-            class="connector-speaker"
-            data-accent={speakerAccent(senderName())}
-          >
-            {senderName()}
-          </span>
+        <Show when={showAuthor()}>
+          <div class="v2-connector-author-line">
+            <span
+              class="connector-speaker"
+              data-accent={speakerAccent(authorName())}
+            >
+              {authorName()}
+            </span>
+            <Show when={props.compact}>
+              <time class="v2-connector-time" datetime={item().message.sentAt}>
+                {connectorTimeLabel(item().sentAt)}
+              </time>
+            </Show>
+          </div>
         </Show>
         <Show when={item().message.replyToMessageId}>
           <ReplyQuote
@@ -2042,32 +2101,19 @@ const PlatformMessageRow: Component<{
         {/* Attachment-only messages (text "") skip the bubble entirely —
             their attachments stand alone. */}
         <Show when={connectorMessageHasText(item().message)}>
-          <div
-            class="connector-bubble"
-            style={{ "--v2-connector-meta-ch": String(bubbleMetaChars()) }}
-          >
+          <div class="connector-bubble">
             <span class="sr-only">
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
-            <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
-            {/* Telegram keeps the time (and "edited") inside the bubble, at
-                the end of the last line. Phones lay it out that way; wider
-                screens keep the run-boundary time below and show only the
-                edited marker here. See "in-bubble meta" in the stylesheet. */}
-            <span class="v2-connector-bubble-meta" data-testid="bubble-meta">
-              <Show when={connectorMessageWasEdited(item().message)}>
-                <span class="v2-connector-edited" data-testid="edited-marker">
-                  {t(msg("edited"))}
-                </span>
-              </Show>
-              <time
-                class="v2-connector-bubble-time"
-                datetime={item().message.sentAt}
-              >
-                {connectorTimeLabel(item().sentAt)}
-              </time>
-            </span>
+            <MarkdownRenderer>
+              {normalizePlatformMarkup(item().message.text, props.platform)}
+            </MarkdownRenderer>
+            <Show when={connectorMessageWasEdited(item().message)}>
+              <span class="v2-connector-edited" data-testid="edited-marker">
+                {t(msg("edited"))}
+              </span>
+            </Show>
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>
@@ -2078,41 +2124,7 @@ const PlatformMessageRow: Component<{
             />
           </div>
         </Show>
-        <Key
-          each={groupConnectorAttachments(
-            connectorMessageAttachments(item().message)
-          )}
-          by={(group) =>
-            `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
-          }
-        >
-          {(group) => {
-            const current = group()
-            if (current.kind === "other") {
-              const attachment = () => {
-                const value = group()
-                return value.kind === "other"
-                  ? value.attachment
-                  : current.attachment
-              }
-              return <ConnectorAttachmentView attachment={attachment()} />
-            }
-            const images = () => {
-              const value = group()
-              return value.kind === "images"
-                ? value.attachments
-                : current.attachments
-            }
-            return current.attachments.length === 1 ? (
-              <ConnectorAttachmentView attachment={images()[0]} />
-            ) : (
-              <ConnectorImageCollage
-                images={images()}
-                messageId={`${item().message.id}-${current.start}`}
-              />
-            )
-          }}
-        </Key>
+        {renderAttachments()}
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
         <Show when={!connectorMessageHasText(item().message)}>
@@ -2121,7 +2133,7 @@ const PlatformMessageRow: Component<{
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
         </Show>
-        <Show when={item().endOfRun}>
+        <Show when={item().endOfRun && (!props.compact || !authorName())}>
           <time
             class="v2-connector-time"
             classList={{ "is-own": item().message.isFromSelf }}
@@ -2159,6 +2171,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
+  const compactConversation = () => {
+    const metadata = props.session.metadata
+    const kind = (
+      metadata?.connectorThreadKind?.trim() ||
+      metadata?.threadKind?.trim() ||
+      ""
+    ).toLowerCase()
+    // Only declared multi-person kinds use channel rows. Provider identity
+    // cannot distinguish a channel from a DM; unknown kinds keep bubbles.
+    return ["group", "supergroup", "channel", "group-dm"].includes(kind)
+  }
   const chatLabel = () =>
     withConnectorTitleQualifier(
       props.session.metadata?.chat || props.session.title,
@@ -3450,6 +3473,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       class="v2-connector-chat"
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="v2-connector-chat"
+      data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
       <div
         ref={setScrollRef}
@@ -3569,6 +3593,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                       </Show>
                       <PlatformMessageRow
                         item={item()}
+                        platform={platform()}
+                        compact={compactConversation()}
                         parent={connectorReplyParent(
                           thread.messages(),
                           item().message.replyToMessageId

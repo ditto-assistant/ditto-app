@@ -2,8 +2,10 @@ import {
   type Component,
   createEffect,
   createSignal,
+  For,
   on,
   onCleanup,
+  Show,
 } from "solid-js"
 import DOMPurify from "dompurify"
 import { msg, useT } from "@/i18n"
@@ -19,6 +21,16 @@ import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { cn } from "@/lib/utils"
+
+import MarkdownEditorToolbar, {
+  MarkdownEditorPopover,
+} from "./MarkdownEditorToolbar"
+import { createMarkdownEditorTools } from "./createMarkdownEditorTools"
+import {
+  moveEditorTableCell,
+  needsRichFormatting,
+  normalizeNativeFontElements,
+} from "./markdownEditorFormatting"
 
 const escapeEditableHtml = (value: string) =>
   value
@@ -120,7 +132,37 @@ const inlineMarkdownToEditableHtml = (value: string) => {
   // the anchor/button via data-markdown-link so editableElementToMarkdown
   // round-trips it exactly. contenteditable="false" makes the link atomic
   // inside the editor so the user can't accidentally split it mid-text.
-  const preprocessed = protectEscapedMarkdown(protectInlineCode(value)).replace(
+  const protectedMarkdown = protectEscapedMarkdown(protectInlineCode(value))
+  // Lists/headings can contain styled spans while retaining their Markdown
+  // structure. Balance equal tags so nested font spans remain one safe atom.
+  const inlineTags = /<(span|mark|u|strong|b|em|i|s|del|strike)\b[^>]*>/gi
+  let styledMarkdown = ""
+  let styledCursor = 0
+  for (const opening of protectedMarkdown.matchAll(inlineTags)) {
+    if (opening.index < styledCursor) continue
+    const tag = opening[1]
+    const tags = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi")
+    tags.lastIndex = opening.index
+    let depth = 0
+    for (
+      let match = tags.exec(protectedMarkdown);
+      match;
+      match = tags.exec(protectedMarkdown)
+    ) {
+      depth += match[1] ? -1 : 1
+      if (depth !== 0) continue
+      styledMarkdown += protectedMarkdown.slice(styledCursor, opening.index)
+      styledMarkdown += protect(
+        renderSafeStyledHtml(
+          protectedMarkdown.slice(opening.index, tags.lastIndex)
+        )
+      )
+      styledCursor = tags.lastIndex
+      break
+    }
+  }
+  styledMarkdown += protectedMarkdown.slice(styledCursor)
+  const preprocessed = styledMarkdown.replace(
     /\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"([^"\n]*)"|'([^'\n]*)'|\(([^()\n]*)\)))?\)/g,
     (
       match,
@@ -244,6 +286,7 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     )
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
     .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>")
 
@@ -413,7 +456,8 @@ const splitMarkdownTableRow = (line: string) => {
 const isMarkdownTableSeparator = (line: string) => {
   const cells = splitMarkdownTableRow(line)
   return (
-    cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
+    (cells.length > 1 || (cells.length === 1 && line.includes("|"))) &&
+    cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
   )
 }
 
@@ -508,9 +552,9 @@ const editableCodeBlockHtml = (
 }
 
 const safeStyledHtmlTagPattern =
-  /<(\/)?(span|div|mark|b|strong|i|em|u|br)\b[^>]*>/gi
+  /<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
 const safeStyledHtmlCandidatePattern =
-  /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|br)\b/i
+  /(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
 
 const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   const openTagLines = new Map<string, number[]>()
@@ -550,6 +594,7 @@ const safeStyledHtmlSourceAt = (
 ) => {
   if (
     !safeStyledHtmlCandidatePattern.test(lines[startIndex]) ||
+    /^(?:#{1,6}\s|[-+*]\s|\d+\.\s|>\s|\|)/.test(lines[startIndex]) ||
     hasInlineCodeSpan(lines[startIndex])
   ) {
     return null
@@ -743,6 +788,13 @@ const markdownTextFromNode = (node: Node): string => {
   }
   if (tagName === "strong" || tagName === "b") return `**${childText}**`
   if (tagName === "em" || tagName === "i") return `*${childText}*`
+  if (["s", "del", "strike"].includes(tagName)) return `~~${childText}~~`
+  if (
+    node instanceof HTMLElement &&
+    (tagName === "font" ||
+      (["span", "mark"].includes(tagName) && needsRichFormatting(node)))
+  )
+    return markdownStyledHtmlElementSource(node)
   if (tagName === "u")
     return `${underlineOpenTag}${childText}${underlineCloseTag}`
   if (tagName === "code") {
@@ -771,6 +823,8 @@ const markdownTextFromElement = (element: Element) =>
   markdownTextFromNode(element).trimEnd()
 
 const markdownImageFromElement = (element: Element) => {
+  if (!element.matches("img[data-markdown-src],figure[data-markdown-image]"))
+    return null
   const image =
     element instanceof HTMLImageElement && element.dataset.markdownSrc
       ? element
@@ -813,7 +867,29 @@ const markdownCodeBlockFromElement = (element: Element) => {
 }
 
 const markdownStyledHtmlElementSource = (element: Element) => {
-  const clone = element.cloneNode(true) as HTMLElement
+  const container = document.createElement("div")
+  container.append(element.cloneNode(true))
+  normalizeNativeFontElements(container)
+  const clone = container.firstElementChild as HTMLElement
+  const preserveDittoLinks = (root: ParentNode) => {
+    for (const button of Array.from(
+      root.querySelectorAll<HTMLElement>("[data-ditto-kind][data-ditto-id]")
+    )) {
+      const kind = button.dataset.dittoKind ?? ""
+      const id = button.dataset.dittoId ?? ""
+      const agent =
+        kind === "artifact" && button.dataset.agentid
+          ? `${encodeURIComponent(button.dataset.agentid)}/`
+          : ""
+      const href = `ditto://${kind}/${agent}${encodeURIComponent(id)}`
+      if (!parseDittoLink(href)) continue
+      const link = document.createElement("a")
+      link.href = href
+      link.textContent = button.textContent
+      button.replaceWith(link)
+    }
+  }
+  preserveDittoLinks(container)
   const scrubEditorAttributes = (node: Element) => {
     node.removeAttribute("contenteditable")
     if (node instanceof HTMLElement) {
@@ -832,6 +908,7 @@ const markdownStyledHtmlElementSource = (element: Element) => {
 
   const sanitized = document.createElement("template")
   sanitized.innerHTML = renderSafeStyledHtml(clone.outerHTML)
+  preserveDittoLinks(sanitized.content)
   for (const child of Array.from(sanitized.content.children)) {
     scrubEditorAttributes(child)
   }
@@ -841,8 +918,16 @@ const markdownStyledHtmlElementSource = (element: Element) => {
 const markdownStyledHtmlFromElement = (element: Element) => {
   if (!(element instanceof HTMLElement)) return null
   if (
+    element.matches("pre") ||
+    element.querySelector(
+      "input[data-markdown-task],figure[data-markdown-image],pre"
+    )
+  )
+    return null
+  if (
     !element.classList.contains("markdown-html-block") &&
-    !element.classList.contains("markdown-html-inline")
+    !element.classList.contains("markdown-html-inline") &&
+    !needsRichFormatting(element)
   ) {
     return null
   }
@@ -1179,6 +1264,10 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       blocks.push(imageMarkdown)
       continue
     }
+    if (child.querySelector("figure[data-markdown-image]")) {
+      blocks.push(editableElementToMarkdown(child as HTMLElement))
+      continue
+    }
     const styledHtmlLineMarkdown = markdownStyledLineFromElement(child)
     if (styledHtmlLineMarkdown !== null) {
       blocks.push(styledHtmlLineMarkdown)
@@ -1243,7 +1332,9 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
           if (taskInput) {
             const marker = taskInput.checked ? "[x]" : "[ ]"
             const prefix = `- ${marker} `
-            return `${prefix}${markdownTextFromElement(item).replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`.trimEnd()
+            return `${prefix}${markdownTextFromElement(item)
+              .trimStart()
+              .replace(/\n/g, `\n${" ".repeat(prefix.length)}`)}`.trimEnd()
           }
 
           return `- ${markdownTextFromElement(item).replace(/\n/g, "\n  ")}`
@@ -1373,6 +1464,10 @@ export const MarkdownWysiwygEditor: Component<{
   imageHydrationToken: number
   focusToken?: number
   canEdit: boolean
+  /** Opt-in manual tools; legacy surfaces retain their existing chrome. */
+  ariaLabel?: string
+  showToolbar?: boolean
+  documentLayout?: boolean
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
 }> = (props) => {
@@ -1410,6 +1505,14 @@ export const MarkdownWysiwygEditor: Component<{
       !!(selection?.anchorNode && editorRef.contains(selection.anchorNode))
     )
   }
+
+  const tools = createMarkdownEditorTools({
+    root: () => editorRef,
+    enabled: () => !!props.showToolbar,
+    canEdit: () => props.canEdit,
+    sync: () => syncFromEditor(),
+  })
+  const documentLayout = () => !!(props.documentLayout || props.showToolbar)
 
   const replaceBlock = (block: HTMLElement, replacement: HTMLElement) => {
     block.replaceWith(replacement)
@@ -1719,6 +1822,7 @@ export const MarkdownWysiwygEditor: Component<{
           setRenderedMarkdown(editableElementToMarkdown(editorRef))
           return
         }
+        tools.reset()
         editorRef.innerHTML = markdownToEditableHtml(
           content,
           props.resolveArtifactImageURL,
@@ -1726,8 +1830,9 @@ export const MarkdownWysiwygEditor: Component<{
         )
         hydrateArtifactImages()
         setRenderedMarkdown(content)
+        tools.refreshContent()
         appliedRestoreToken = restoreToken
-        if (shouldRestore || shouldFocus) {
+        if (props.canEdit && (shouldRestore || shouldFocus)) {
           appliedFocusToken = focusToken
           setCaretAtEnd(editorRef)
         }
@@ -1750,6 +1855,7 @@ export const MarkdownWysiwygEditor: Component<{
     const nextContent = editableElementToMarkdown(editorRef)
     setRenderedMarkdown(nextContent)
     props.setContent(nextContent)
+    tools.refreshContent()
   }
 
   const handleMarkdownPaste = (event: ClipboardEvent) => {
@@ -1776,82 +1882,139 @@ export const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
+      class={cn(
+        "flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6",
+        documentLayout() && "v2-document-editor"
+      )}
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
       }}
     >
-      <div
-        ref={editorRef}
-        contentEditable={props.canEdit}
-        role="textbox"
-        aria-label={t(msg("Markdown artifact content"))}
-        aria-multiline="true"
-        spellcheck={true}
-        onPaste={handleMarkdownPaste}
-        onInput={() => {
-          if (applyMarkdownInputShortcut()) return
-          if (applyInlineMarkdownShortcut()) return
-          syncFromEditor()
-        }}
-        onClick={(event) => {
-          const target = event.target
-          if (target instanceof Element) {
-            const dittoButton = editorDittoLinkButtonFromTarget(target)
-            if (dittoButton) {
-              event.preventDefault()
-              event.stopPropagation()
-              const kind = dittoButton.dataset.dittoKind
-              const id = dittoButton.dataset.dittoId
-              if (id) {
-                if (kind === "artifact") {
-                  const ownerAgentId = dittoButton.dataset.agentid
-                  if (ownerAgentId) viewArtifact(id, ownerAgentId)
-                  else viewArtifact(id)
-                } else if (kind === "subject") void viewSubjectById(id)
-                else if (kind === "memory") void viewMemory(id)
-              }
-              return
-            }
-            // Regular markdown links: contenteditable treats anchor clicks
-            // as selection rather than navigation, so open them explicitly.
-            // data-markdown-link marks anchors that came from a [text](href)
-            // source span — not arbitrary <a> the user might paste in.
-            const editorLink = target.closest<HTMLAnchorElement>(
-              "a[data-markdown-link]"
-            )
-            if (editorLink?.href) {
-              event.preventDefault()
-              event.stopPropagation()
-              window.open(editorLink.href, "_blank", "noopener,noreferrer")
-              return
-            }
-          }
-          if (
-            target instanceof HTMLInputElement &&
-            target.matches("input[data-markdown-task]")
-          ) {
+      <Show when={props.showToolbar}>
+        <MarkdownEditorToolbar tools={tools} canEdit={props.canEdit} />
+        <MarkdownEditorPopover tools={tools} canEdit={props.canEdit} />
+      </Show>
+      <div class={documentLayout() ? "v2-document-content-scroll" : "contents"}>
+        <div
+          ref={editorRef}
+          contentEditable={props.canEdit}
+          style={{ zoom: documentLayout() ? `${tools.zoom()}%` : undefined }}
+          role="textbox"
+          aria-label={props.ariaLabel ?? t(msg("Markdown artifact content"))}
+          aria-multiline="true"
+          spellcheck={true}
+          onPaste={handleMarkdownPaste}
+          onInput={() => {
+            if (applyMarkdownInputShortcut()) return
+            if (applyInlineMarkdownShortcut()) return
             syncFromEditor()
-          }
-        }}
-        onBlur={syncFromEditor}
-        onKeyDown={(event) => {
-          if (applyMarkdownShortcut(event)) return
-          if (exitStructuredBlock(event)) return
-          handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
-        }}
-        class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
-          markdownEditorFocusClasses,
-          "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
-          "[&>h1]:mb-2 [&>h1]:mt-4 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-1.5 [&>h2]:mt-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-1 [&>h3]:mt-3 [&>h3]:text-base [&>h3]:font-semibold",
-          "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-1.5 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-6",
-          "[&>h1+p]:mt-1 [&>h2+p]:mt-1 [&>h3+p]:mt-1 [&>h1+ul]:mt-1 [&>h2+ul]:mt-1 [&>h3+ul]:mt-1 [&>h1+ol]:mt-1 [&>h2+ol]:mt-1 [&>h3+ol]:mt-1",
-          "[&_li]:my-0.5 [&_li>p]:my-0",
-          "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
-        )}
-      />
+          }}
+          onClick={(event) => {
+            const target = event.target
+            if (target instanceof Element) {
+              const dittoButton = editorDittoLinkButtonFromTarget(target)
+              if (dittoButton) {
+                event.preventDefault()
+                event.stopPropagation()
+                const kind = dittoButton.dataset.dittoKind
+                const id = dittoButton.dataset.dittoId
+                if (id) {
+                  if (kind === "artifact") {
+                    const ownerAgentId = dittoButton.dataset.agentid
+                    if (ownerAgentId) viewArtifact(id, ownerAgentId)
+                    else viewArtifact(id)
+                  } else if (kind === "subject") void viewSubjectById(id)
+                  else if (kind === "memory") void viewMemory(id)
+                }
+                return
+              }
+              // Regular markdown links: contenteditable treats anchor clicks
+              // as selection rather than navigation, so open them explicitly.
+              // data-markdown-link marks anchors that came from a [text](href)
+              // source span — not arbitrary <a> the user might paste in.
+              const editorLink = target.closest<HTMLAnchorElement>(
+                "a[data-markdown-link]"
+              )
+              if (editorLink?.href) {
+                event.preventDefault()
+                event.stopPropagation()
+                if (props.showToolbar && props.canEdit)
+                  tools.openLink(editorLink)
+                else
+                  window.open(editorLink.href, "_blank", "noopener,noreferrer")
+                return
+              }
+            }
+            if (
+              target instanceof HTMLInputElement &&
+              target.matches("input[data-markdown-task]")
+            ) {
+              syncFromEditor()
+            }
+          }}
+          onBlur={syncFromEditor}
+          onKeyDown={(event) => {
+            if (
+              props.showToolbar &&
+              props.canEdit &&
+              event.key === "Tab" &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              moveEditorTableCell(event.currentTarget, event.shiftKey)
+            ) {
+              event.preventDefault()
+              tools.refresh()
+              return
+            }
+            if (
+              props.showToolbar &&
+              props.canEdit &&
+              (event.metaKey || event.ctrlKey) &&
+              event.key.toLowerCase() === "k"
+            ) {
+              event.preventDefault()
+              tools.openLink()
+              return
+            }
+            if (applyMarkdownShortcut(event)) return
+            if (exitStructuredBlock(event)) return
+            handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
+          }}
+          class={cn(
+            "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
+            markdownEditorFocusClasses,
+            "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
+            "[&>h1]:mb-2 [&>h1]:mt-4 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-1.5 [&>h2]:mt-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-1 [&>h3]:mt-3 [&>h3]:text-base [&>h3]:font-semibold",
+            "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-1.5 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-6",
+            "[&>h1+p]:mt-1 [&>h2+p]:mt-1 [&>h3+p]:mt-1 [&>h1+ul]:mt-1 [&>h2+ul]:mt-1 [&>h3+ul]:mt-1 [&>h1+ol]:mt-1 [&>h2+ol]:mt-1 [&>h3+ol]:mt-1",
+            "[&_li]:my-0.5 [&_li>p]:my-0",
+            "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
+          )}
+        />
+      </div>
+      <Show when={documentLayout()}>
+        <footer class="v2-document-status">
+          <span>
+            {tools.wordCount() === 1
+              ? t(msg("1 word"))
+              : t(msg("{{count}} words"), { count: tools.wordCount() })}
+          </span>
+          <select
+            class="v2-document-status-zoom"
+            aria-label={t(msg("Zoom"))}
+            value={tools.zoom()}
+            onChange={(event) =>
+              tools.setZoom(Number(event.currentTarget.value))
+            }
+          >
+            <For each={[75, 100, 125, 150]}>
+              {(zoom) => <option value={zoom}>{zoom}%</option>}
+            </For>
+          </select>
+        </footer>
+      </Show>
     </div>
   )
 }

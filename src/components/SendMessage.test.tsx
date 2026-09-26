@@ -1265,6 +1265,10 @@ vi.mock("@/components/ui/textarea", () => ({
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
     onBlur?: (e: FocusEvent) => void
+    "on:pointerdown"?: JSX.EventHandlerWithOptionsUnion<
+      HTMLTextAreaElement,
+      PointerEvent
+    >
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
@@ -1288,6 +1292,7 @@ vi.mock("@/components/ui/textarea", () => ({
         onInput={props.onInput}
         onFocus={props.onFocus}
         onBlur={props.onBlur}
+        on:pointerdown={props["on:pointerdown"]}
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
@@ -2647,6 +2652,99 @@ describe("SendMessage", () => {
       })
     })
 
+    describe("native iOS composer taps", () => {
+      const pointerDown = () =>
+        Object.assign(
+          new MouseEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+          { isPrimary: true, pointerType: "touch" }
+        )
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+      })
+
+      afterEach(() => {
+        document.body.classList.remove("ios-keyboard-open")
+        vi.useRealTimers()
+      })
+
+      it("focuses during capture without canceling default selection, then leaves visible-keyboard taps alone", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const focus = vi.spyOn(textarea, "focus")
+        const bubbled = vi.fn(() => document.activeElement)
+        container.addEventListener("pointerdown", bubbled)
+        const event = pointerDown()
+        textarea.dispatchEvent(event)
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+        expect(event.defaultPrevented).toBe(false)
+        expect(bubbled).toHaveBeenCalledOnce()
+        expect(bubbled).toHaveLastReturnedWith(textarea)
+        document.body.classList.add("ios-keyboard-open")
+        textarea.dispatchEvent(pointerDown())
+        expect(focus).toHaveBeenCalledOnce()
+        focus.mockRestore()
+      })
+
+      it("refocuses an active composer explicitly tapped after interactive keyboard dismissal", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        textarea.focus()
+        document.body.classList.remove("ios-keyboard-open")
+        const focus = vi.spyOn(textarea, "focus")
+        try {
+          const event = pointerDown()
+          textarea.dispatchEvent(event)
+          expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+          expect(document.activeElement).toBe(textarea)
+          expect(event.defaultPrevented).toBe(false)
+        } finally {
+          focus.mockRestore()
+        }
+      })
+
+      it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
+        "leaves %s focus behavior unchanged",
+        (blockedBy) => {
+          if (blockedBy === "browser") mockIsNativePlatform = false
+          const { container } = renderSendMessage()
+          if (blockedBy !== "outside-footer")
+            container.classList.add("v2-mobile-command-region")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          if (blockedBy === "disabled") textarea.disabled = true
+          const modal = document.createElement("div")
+          if (blockedBy === "modal") {
+            modal.setAttribute("data-modal-root", "true")
+            document.body.append(modal)
+          }
+          const focus = vi.spyOn(textarea, "focus")
+          try {
+            const event = pointerDown()
+            textarea.dispatchEvent(event)
+            expect(focus).not.toHaveBeenCalled()
+            expect(event.defaultPrevented).toBe(false)
+          } finally {
+            focus.mockRestore()
+            modal.remove()
+          }
+        }
+      )
+    })
+
     it("does not autofocus installed iOS PWA composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
@@ -2858,6 +2956,232 @@ describe("SendMessage", () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it("opens native iOS launch focus once after the cold composer settles", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        expect(focusSpy).not.toHaveBeenCalled()
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(replacement)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        replacement.blur()
+        window.dispatchEvent(new Event("pageshow"))
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits through a native iOS composer move before opening the keyboard", async () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        await vi.advanceTimersByTimeAsync(200)
+        const parent = textarea.parentElement!
+        textarea.remove()
+        parent.appendChild(textarea)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for native iOS composer geometry to settle after auth", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        mockIsAuthLoading[1](true)
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        let top = 700
+        vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
+          () => new DOMRect(70, top, 240, 48)
+        )
+        vi.advanceTimersByTime(2000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        mockIsAuthLoading[1](false)
+        vi.advanceTimersByTime(200)
+        top = 680
+        vi.advanceTimersByTime(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(["hidden", "detached", "moving"])(
+      "keeps native iOS launch focus pending through a slow %s composer",
+      (state) => {
+        vi.useFakeTimers()
+        const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+        try {
+          Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+          mockIsNativePlatform = true
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const parent = textarea.parentElement!
+          let top = 700
+          vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(70, top, 240, 48)
+          )
+          if (state === "hidden") parent.setAttribute("aria-hidden", "true")
+          if (state === "detached") textarea.remove()
+          for (let i = 0; i < 20; i++) {
+            if (state === "moving") top -= 2
+            vi.advanceTimersByTime(100)
+          }
+          expect(focusSpy).not.toHaveBeenCalled()
+          parent.removeAttribute("aria-hidden")
+          if (state === "detached") parent.appendChild(textarea)
+          vi.advanceTimersByTime(350)
+          expect(document.activeElement).toBe(textarea)
+          expect(focusSpy).toHaveBeenCalledOnce()
+        } finally {
+          focusSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it.each(["pointerdown", "keydown", "blur"])(
+      "cancels native iOS launch focus after %s during settling",
+      (event) => {
+        vi.useFakeTimers()
+        const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+        try {
+          Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+          mockIsNativePlatform = true
+          renderSendMessage()
+          vi.advanceTimersByTime(100)
+          const target = event === "blur" ? window : document
+          target.dispatchEvent(new Event(event))
+          vi.advanceTimersByTime(2000)
+          expect(focusSpy).not.toHaveBeenCalled()
+        } finally {
+          focusSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it("restarts native launch settling after a previously visible composer is hidden", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        vi.advanceTimersByTime(200)
+        parent.setAttribute("aria-hidden", "true")
+        vi.advanceTimersByTime(500)
+        parent.removeAttribute("aria-hidden")
+        vi.advanceTimersByTime(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("consumes native launch focus before a later composer remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(350)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        first.unmount()
+        renderSendMessage()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        expect(document.activeElement).not.toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+      } finally {
+        focusSpy.mockRestore()
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([1024, 1366])(
+      "keeps native iPad safe-area padding at %ipx",
+      (width) => {
+        Object.assign(mockPlatformInfo, {
+          isIOS: true,
+          isTablet: true,
+          safeAreaBottom: 34,
+        })
+        mockIsNativePlatform = true
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn((query: string) => ({
+          ...originalMatchMedia(query),
+          matches: query === "(min-width: 1024px)" && width >= 1024,
+        }))
+        try {
+          const { container } = renderSendMessage()
+          const form = container.querySelector(".composer-form-body")!
+          expect((form.parentElement as HTMLElement).style.paddingBottom).toBe(
+            "34px"
+          )
+        } finally {
+          window.matchMedia = originalMatchMedia
+        }
+      }
+    )
+
+    it("does not duplicate the native iOS footer safe area inside the composer", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isIOS: true,
+        safeAreaBottom: 34,
+      })
+      mockIsNativePlatform = true
+      const { container } = renderSendMessage()
+      const form = container.querySelector(".composer-form-body")!
+      expect((form.parentElement as HTMLElement).style.paddingBottom).toBe(
+        "0px"
+      )
     })
 
     it("recovers a focused launch draft replaced during cold startup", () => {
@@ -3390,6 +3714,7 @@ describe("SendMessage", () => {
 
         it("opens inline options and returns focus after changing reasoning", async () => {
           const { textarea, deck, trigger } = renderModelDrawer()
+          expect(within(trigger).getByText("Reasoning: Med")).toBeVisible()
           fireEvent.pointerDown(trigger, {
             button: 0,
             pointerId: 7,
@@ -3417,9 +3742,14 @@ describe("SendMessage", () => {
             name: "Model context options",
           })
           expect(drawer).toHaveAttribute("data-active", "true")
-          expect(
-            within(drawer).getByRole("menuitem", { name: /Choose model/ })
-          ).toBeVisible()
+          const chooseModel = within(drawer).getByRole("menuitem", {
+            name: /Choose model/,
+          })
+          expect(chooseModel).toBeVisible()
+          expect(Array.from(drawer.querySelectorAll("button"))).toEqual([
+            ...within(drawer).getAllByRole("menuitemradio"),
+            chooseModel,
+          ])
           expect(
             within(drawer).getByRole("menuitemradio", { name: "Automatic" })
           ).toHaveAttribute("aria-checked", "false")

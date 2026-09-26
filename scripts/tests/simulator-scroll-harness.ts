@@ -463,6 +463,9 @@ async function prepareSimulatorContext(page: Page) {
       JSON.stringify([dismissedVersion])
     )
     localStorage.removeItem("show-whats-new-version")
+    // The studio rail remembers its organization; every scenario starts from
+    // the default rather than whatever the previous scenario selected.
+    localStorage.removeItem("ditto.v2.studioRail")
   }, APP_VERSION)
 }
 
@@ -732,16 +735,71 @@ async function navigateChatSurfaceRoundTrip(
 }
 
 /** Studio app groups start collapsed; select Recents when testing the flat list. */
+/** Organize the studio rail as one Recents list (Organize sidebar ▸ One list). */
 async function selectStudioRecents(page: Page, sidebar: Locator) {
   await sidebar
     .getByRole("button", { name: "Chat navigation options", exact: true })
     .click()
+  await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
   const recents = page.getByRole("menuitemradio", {
-    name: "Recents",
+    name: "One list",
     exact: true,
   })
   await recents.click()
   await recents.waitFor({ state: "hidden" })
+}
+
+/**
+ * The studio rail shows Chats, Folders and Customize directly; Agents & AI
+ * and Connections are the two halves of Customize, and Friends lives under
+ * More. Settings is the footer gear.
+ */
+async function clickStudioDestination(
+  page: Page,
+  navigation: Locator,
+  label: string
+) {
+  if (label === "Settings") {
+    await navigation
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+    return
+  }
+  if (label === "Friends" || label === "Temporary") {
+    await navigation.getByRole("button", { name: "More", exact: true }).click()
+    await page
+      .getByRole("menuitem", {
+        name: label === "Friends" ? "Friends" : "Temporary chat",
+        exact: true,
+      })
+      .click()
+    return
+  }
+  if (label === "Agents & AI" || label === "Connections") {
+    await navigation
+      .getByRole("link", { name: "Customize", exact: true })
+      .click()
+    if (label === "Connections") {
+      const customize = page.getByRole("group", {
+        name: "Customize",
+        exact: true,
+      })
+      // Desktop has the Agents & AI | Connections switch; the mobile picker
+      // lists both halves instead.
+      if (await customize.isVisible().catch(() => false))
+        await customize
+          .getByRole("button", { name: "Connections", exact: true })
+          .click()
+      else
+        await selectMobileSettingsSection(
+          page,
+          "Apps & services",
+          "Agents & AI section"
+        )
+    }
+    return
+  }
+  await navigation.getByRole("link", { name: label, exact: true }).click()
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -1256,12 +1314,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         label === "Settings"
           ? page.locator(".v2-studio-sidebar-footer")
           : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
-      await navigation
-        .getByRole(label === "Settings" ? "button" : "link", {
-          name: label,
-          exact: true,
-        })
-        .click()
+      await clickStudioDestination(page, navigation, label)
     } else {
       const drawer = await openMobileMenu()
       const navigation =
@@ -1273,12 +1326,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
               name: "Primary navigation",
               exact: true,
             })
-      await navigation
-        .getByRole(label === "Settings" ? "button" : "link", {
-          name: label,
-          exact: true,
-        })
-        .click()
+      await clickStudioDestination(page, navigation, label)
       await drawer.waitFor({ state: "detached" })
     }
   }
@@ -3323,7 +3371,7 @@ async function main() {
         },
       },
       {
-        // Studio keeps Apps / Recents in the chat menu; All chats opens Chats home.
+        // Studio keeps By app / One list in the chats section menu; All chats opens Chats home.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
@@ -3336,31 +3384,38 @@ async function main() {
             exact: true,
           })
           await options.waitFor({ state: "visible", timeout: 15_000 })
-          await options.click()
-          const apps = page.getByRole("menuitemradio", {
-            name: "Apps",
-            exact: true,
-          })
+          const organize = async (name: "By app" | "One list") => {
+            await options.click()
+            await page
+              .getByRole("menuitem", { name: /Organize sidebar/ })
+              .click()
+            const choice = page.getByRole("menuitemradio", {
+              name,
+              exact: true,
+            })
+            await choice.waitFor({ state: "visible" })
+            return choice
+          }
+          const apps = await organize("By app")
           if ((await apps.getAttribute("aria-checked")) !== "true")
-            throw new Error("Apps is not the default chat menu selection")
+            throw new Error("By app is not the default rail organization")
           await page
-            .getByRole("menuitemradio", { name: "Recents", exact: true })
+            .getByRole("menuitemradio", { name: "One list", exact: true })
             .click()
           await sidebar
-            .getByRole("region", { name: "Recent chats", exact: true })
+            .getByRole("region", { name: "Recents", exact: true })
             .waitFor({ state: "visible" })
-          await options.click()
-          await apps.click()
+          await (await organize("By app")).click()
           await sidebar
             .locator(".v2-studio-app-group-toggle")
             .first()
             .waitFor({ state: "visible" })
           if (
             await sidebar
-              .getByRole("region", { name: "Recent chats", exact: true })
+              .getByRole("region", { name: "Recents", exact: true })
               .count()
           )
-            throw new Error("Apps did not replace the flat Recents view")
+            throw new Error("By app did not replace the flat Recents view")
           await options.click()
           await page
             .getByRole("menuitem", { name: "All chats", exact: true })
@@ -3368,7 +3423,7 @@ async function main() {
           await page
             .getByRole("region", { name: "Chats home", exact: true })
             .waitFor({ state: "visible" })
-          return { allChatsMenu: true, filterChoices: ["Recents", "Apps"] }
+          return { allChatsMenu: true, filterChoices: ["By app", "One list"] }
         },
       },
       {
@@ -4320,13 +4375,10 @@ async function main() {
         // Search used to live in the composer beside Send; #2472 repurposed it
         // into Temporary Chats, so the composer no longer owns a search
         // control and there is no "search" surface to land on. What still
-        // matters is shared card styling with the global header, while the
-        // composer width and center follow the readable conversation column.
-        id: "v2-desktop-composer-aligns-with-conversation",
+        // matters on desktop is shared card styling with the global header.
+        // On every viewport, the composer follows the visible message edges.
+        id: "v2-composer-aligns-with-conversation",
         run: async () => {
-          if (viewport.id !== "desktop") {
-            return { skipped: "desktop composer ownership" }
-          }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only composer ownership" }
           }
@@ -4343,14 +4395,16 @@ async function main() {
               ".v2-studio-sidebar:not(.is-mobile)"
             )
             if (!form || !header || !sendSlot) {
-              throw new Error("desktop composer card is incomplete")
+              throw new Error("composer card is incomplete")
             }
 
             const formBox = form.getBoundingClientRect()
             const headerBox = header.getBoundingClientRect()
-            const listBox = document
-              .querySelector(".messages-list")
+            // The list includes gutters; compare the visible message rail.
+            const messageBox = document
+              .querySelector(".chat-message-row")
               ?.getBoundingClientRect()
+            if (!messageBox) throw new Error("conversation has no message row")
             const sendBox = sendSlot.getBoundingClientRect()
             const formStyle = getComputedStyle(form)
             const headerStyle = getComputedStyle(header)
@@ -4358,10 +4412,8 @@ async function main() {
               studio: Boolean(header.closest(".v2-studio-shell")),
               formWidth: formBox.width,
               formCenter: formBox.left + formBox.width / 2,
-              conversationWidth: listBox?.width ?? null,
-              conversationCenter: listBox
-                ? listBox.left + listBox.width / 2
-                : null,
+              conversationWidth: messageBox.width,
+              conversationCenter: messageBox.left + messageBox.width / 2,
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
@@ -4395,9 +4447,13 @@ async function main() {
               Math.abs(metrics.formCenter - metrics.conversationCenter) > 1)
           ) {
             throw new Error(
-              `desktop composer does not align with the conversation: ${JSON.stringify(metrics)}`
+              `composer does not align with the conversation: ${JSON.stringify(metrics)}`
             )
           }
+          if (metrics.sendHeight < 44) {
+            throw new Error(`Send target is too small: ${metrics.sendHeight}`)
+          }
+          if (viewport.id !== "desktop") return metrics
           if (
             (metrics.studio
               ? metrics.headerBackground !== metrics.formBackground ||
@@ -5450,6 +5506,7 @@ async function main() {
           if (
             (await page.locator(".v2-storage-folders").count()) > 0 ||
             (await page
+              .locator("#main-content")
               .getByRole("heading", { name: "Browse your library" })
               .count()) > 0 ||
             (await page.getByRole("button", { name: "Add files" }).count()) > 0
@@ -5457,6 +5514,12 @@ async function main() {
             throw new Error(
               "Library browsing controls remain in the graph workspace"
             )
+          }
+          if (viewport.id === "desktop") {
+            await page
+              .locator(".v2-desktop-sidebar")
+              .getByRole("navigation", { name: "File folders" })
+              .waitFor({ state: "visible" })
           }
           for (const name of ["Zoom in", "Zoom out", "Reset view"]) {
             if (
@@ -5624,7 +5687,7 @@ async function main() {
             .getByRole("heading", { name: "Browse your library" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole(viewport.id === "desktop" ? "group" : "region", {
+            .getByRole(viewport.id === "desktop" ? "navigation" : "region", {
               name:
                 viewport.id === "desktop" ? "File folders" : "Folders carousel",
             })
@@ -6309,7 +6372,33 @@ async function main() {
             .locator('[data-main-surface="files"]')
             .waitFor({ state: "visible" })
           const main = await page.locator("#main-content").elementHandle()
-          const folders = page.locator(".v2-storage-folders")
+          const folders = page.locator(
+            viewport.id === "desktop"
+              ? ".v2-desktop-sidebar .v2-files-sidebar-directory"
+              : ".v2-storage-folders"
+          )
+          if (viewport.id === "desktop") {
+            if (
+              (await page
+                .getByRole("navigation", { name: "File folders" })
+                .count()) !== 1 ||
+              (await page
+                .locator("#main-content .v2-storage-folders")
+                .count()) !== 0
+            ) {
+              throw new Error(
+                "Desktop Files must have one folder directory in the sidebar"
+              )
+            }
+            await page
+              .locator("#main-content")
+              .getByRole("button", { name: "New file" })
+              .waitFor({ state: "visible" })
+            await page
+              .locator("#main-content")
+              .getByRole("button", { name: "Upload" })
+              .waitFor({ state: "visible" })
+          }
           const openFolder = async (name: string) => {
             const folder = folders.getByRole("button", {
               name: `Open ${name} folder`,
@@ -6932,7 +7021,19 @@ async function main() {
             )
           })
           await pane
-            .getByRole("button", { name: "Show file source", exact: true })
+            .getByRole("textbox", {
+              name: "Document content",
+              exact: true,
+            })
+            .waitFor({ state: "visible" })
+          await pane
+            .getByRole("button", {
+              name: "More file actions for Launch Partner Checklist",
+              exact: true,
+            })
+            .click()
+          await page
+            .getByRole("menuitem", { name: "Show file source", exact: true })
             .click()
           const editor = pane.getByRole("textbox", {
             name: "Edit Launch Partner Checklist",
@@ -7153,6 +7254,45 @@ async function main() {
         },
       },
       {
+        // The New Chat -> first turn transition used to schedule a delayed
+        // scroll-to-bottom that overrode the send-time prompt lift.
+        id: "new-chat-send-lifts-prompt-to-top",
+        run: async () => {
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .getByRole("region", { name: "Chats home" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await sendMessage(page, `new-chat lift ${viewport.id}`)
+          await page.waitForTimeout(1400)
+          const promptTop = await readPromptTop(page)
+          assertPromptLifted("after first send", promptTop)
+          await page
+            .locator('[data-streaming="true"]')
+            .waitFor({ state: "hidden", timeout: 15_000 })
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+          await page.waitForTimeout(800)
+          const afterThreadSwitch = await readScroll(page)
+          if (
+            !afterThreadSwitch.wasAtBottom &&
+            afterThreadSwitch.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after switching away from the completed New Chat turn, got fraction ${afterThreadSwitch.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            promptTop,
+            switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
+            switchedThreadFraction: afterThreadSwitch.fractionFromTop,
+          }
+        },
+      },
+      {
         // The ChatGPT-style send: the just-sent prompt is lifted to the top of
         // the feed so the whole viewport below it is free for the reply. This
         // regressed silently on the V2 shell when its list padding overwrote
@@ -7301,43 +7441,8 @@ async function main() {
           const usageFooter = latestPair.locator(
             'button[title="Token usage and billing for this message"]'
           )
-          const details = latestPair.locator(
-            ".chat-response-details .chat-activity-group-trigger"
-          )
-          try {
-            await details
-              .filter({ hasText: /^Details/ })
-              .waitFor({ state: "visible", timeout: 45_000 })
-          } catch (error) {
-            const state = await page.evaluate(() => ({
-              url: location.href,
-              composer: document.querySelector<HTMLTextAreaElement>(
-                '[data-testid="chat-composer-textarea"]'
-              )?.value,
-              pairs: Array.from(document.querySelectorAll(".message-pair"))
-                .slice(-3)
-                .map((pair) => ({
-                  id: pair.getAttribute("data-message-id"),
-                  text: pair.textContent?.slice(-1200),
-                  details: pair.querySelector(".chat-response-details")
-                    ?.outerHTML,
-                })),
-            }))
-            throw new Error(
-              `${String(error)}; response state: ${JSON.stringify(state)}`
-            )
-          }
+          await usageFooter.waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(500)
-          if (await usageFooter.isVisible()) {
-            throw new Error("completed usage should stay inside closed Details")
-          }
-          await details.scrollIntoViewIfNeeded()
-          const beforeDetails = await readScroll(page)
-          await details.click()
-          await usageFooter.waitFor({ state: "visible", timeout: 5_000 })
-          await page.waitForTimeout(200)
-          const afterDetails = await readScroll(page)
-          assertAnchorPreserved(beforeDetails, afterDetails, 3)
 
           const rendered = await latestPair.evaluate((pair, expected) => {
             const messageParts = pair.querySelector<HTMLElement>(
@@ -7350,11 +7455,21 @@ async function main() {
               ).length,
               footerIsLast:
                 children.length > 0 &&
-                !!children
-                  .at(-1)
-                  ?.querySelector(
-                    '.chat-response-details button[title="Token usage and billing for this message"]'
-                  ),
+                !!children.at(-1)?.matches(".chat-token-usage"),
+              answerBeforePricing: (() => {
+                const answer = pair.querySelector(".markdown-content")
+                const pricing = pair.querySelector(".chat-token-usage")
+                return (
+                  !!answer &&
+                  !!pricing &&
+                  !!(
+                    answer.compareDocumentPosition(pricing) &
+                    Node.DOCUMENT_POSITION_FOLLOWING
+                  )
+                )
+              })(),
+              detailsCount: pair.querySelectorAll(".chat-response-details")
+                .length,
               continuousTextBlock: children.some(
                 (child) => child.textContent?.trim() === expected
               ),
@@ -7369,7 +7484,12 @@ async function main() {
           }
           if (!rendered.footerIsLast) {
             throw new Error(
-              `usage did not appear once in final Details: ${JSON.stringify(rendered.parts)}`
+              `pricing did not appear once beneath the answer: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+          if (!rendered.answerBeforePricing || rendered.detailsCount !== 0) {
+            throw new Error(
+              "a plain reply should lead to pricing without empty Details"
             )
           }
           if (!rendered.continuousTextBlock) {
@@ -7593,6 +7713,294 @@ async function main() {
             seam: metrics.seamOverlap,
             scrollDelta: Math.abs(during.scrollTop - before.scrollTop),
           }
+        },
+      },
+      {
+        id: "v2-connected-provider-layout",
+        run: async () => {
+          const providers = [
+            {
+              id: "external:telegram-sim-1",
+              provider: "telegram",
+              name: "Telegram",
+            },
+            {
+              id: "external:slack-sim-frontend",
+              provider: "slack",
+              name: "Slack",
+            },
+            {
+              id: "external:discord-sim-general",
+              provider: "discord",
+              name: "Discord",
+            },
+          ]
+          const results: Record<string, unknown> = {}
+          for (const fixture of providers) {
+            await page.evaluate(
+              (id) => window.__dittoSimulator!.openThread(id),
+              fixture.id
+            )
+            const surface = page.getByTestId("v2-connector-chat")
+            const stream = surface.locator(
+              `.v2-connector-chat-stream[data-platform="${fixture.provider}"]`
+            )
+            await stream.locator(".connector-message").first().waitFor({
+              state: "visible",
+              timeout: 45_000,
+            })
+            if (fixture.provider === "telegram")
+              await stream
+                .locator(".is-own .v2-connector-attachment-image")
+                .waitFor({
+                  state: "visible",
+                  timeout: 15_000,
+                })
+            await page.waitForTimeout(250)
+            const layout = await surface.evaluate((element, providerName) => {
+              const rail = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-stream"
+              )!
+              const scroll = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              const railBox = rail.getBoundingClientRect()
+              const scrollBox = scroll.getBoundingClientRect()
+              const rows = [
+                ...rail.querySelectorAll<HTMLElement>(".connector-message"),
+              ]
+              const columns = rows.map((row) => ({
+                own: row.classList.contains("is-own"),
+                left: row
+                  .querySelector(".connector-bubble-column")!
+                  .getBoundingClientRect().left,
+              }))
+              const bodies = [
+                ...rail.querySelectorAll(".connector-bubble .markdown-content"),
+              ]
+              const bodySizes = bodies.map((body) =>
+                parseFloat(getComputedStyle(body).fontSize)
+              )
+              const blockEdges = bodies.flatMap((body) => {
+                const first = body.firstElementChild
+                const last = body.lastElementChild
+                if (!first || !last) return []
+                return [
+                  {
+                    firstMargin: parseFloat(
+                      getComputedStyle(first).marginBlockStart
+                    ),
+                    lastMargin: parseFloat(
+                      getComputedStyle(last).marginBlockEnd
+                    ),
+                  },
+                ]
+              })
+              if (
+                !blockEdges.length ||
+                blockEdges.some(
+                  ({ firstMargin, lastMargin }) =>
+                    firstMargin !== 0 || lastMargin !== 0
+                )
+              )
+                throw new Error(
+                  `Markdown adds leading/trailing space to channel rows: ${JSON.stringify(blockEdges)}`
+                )
+              const attachments = [
+                ...rail.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment, .v2-connector-attachment-image, .v2-connector-attachment-video, .v2-connector-attachment-audio, .v2-connector-attachment-chip"
+                ),
+              ].map((attachment) => {
+                const column = attachment.closest(".connector-bubble-column")!
+                const row = attachment.closest(".connector-message")!
+                // Collage tiles occupy different positions within one message
+                // attachment. Align the collage as a whole with the channel.
+                const alignedElement =
+                  attachment.closest<HTMLElement>(".v2-image-collage") ??
+                  attachment
+                const box = alignedElement.getBoundingClientRect()
+                const leftDelta = box.left - column.getBoundingClientRect().left
+                if (box.width <= 0 || Math.abs(leftDelta) > 1)
+                  throw new Error(
+                    `${row.getAttribute("data-message-id")}: ${attachment.className} is not aligned with its channel column (${leftDelta}px)`
+                  )
+                return {
+                  own: row.classList.contains("is-own"),
+                  image: attachment.matches(".v2-connector-attachment-image"),
+                  leftDelta,
+                }
+              })
+              if (
+                !attachments.length ||
+                (providerName === "Telegram" &&
+                  !attachments.some(
+                    (attachment) => attachment.own && attachment.image
+                  ))
+              )
+                throw new Error(
+                  `${providerName}: attachment alignment fixture is missing`
+                )
+              const labels = [
+                ["composer-mode-thread", `Reply in ${providerName}`],
+                ["composer-mode-ditto", "Ask Ditto privately"],
+              ].map(([testId, expected]) => {
+                const buttons = [
+                  ...document.querySelectorAll<HTMLButtonElement>(
+                    `[data-testid="${testId}"]`
+                  ),
+                ].filter((button) => button.getBoundingClientRect().width > 0)
+                if (buttons.length !== 1)
+                  throw new Error(
+                    `${testId}: expected one visible destination, got ${buttons.length}`
+                  )
+                const button = buttons[0]
+                const label = button.querySelector<HTMLElement>(
+                  ".v2-connector-mode-label"
+                )!
+                const box = button.getBoundingClientRect()
+                const labelBox = label.getBoundingClientRect()
+                const style = getComputedStyle(label)
+                if (
+                  label.textContent?.trim() !== expected ||
+                  button.getAttribute("aria-label") !== expected ||
+                  labelBox.width <= 0 ||
+                  labelBox.height <= 0 ||
+                  style.visibility !== "visible" ||
+                  Number(style.opacity) === 0 ||
+                  label.scrollWidth > label.clientWidth + 1 ||
+                  box.width < 43.5 ||
+                  box.height < 43.5 ||
+                  box.left < -1 ||
+                  box.right > innerWidth + 1 ||
+                  box.top < -1 ||
+                  box.bottom > innerHeight + 1 ||
+                  labelBox.left < box.left - 1 ||
+                  labelBox.right > box.right + 1
+                )
+                  throw new Error(
+                    `${testId}: destination is clipped, hidden, or too small (${box.width}x${box.height}, ${label.textContent})`
+                  )
+                return {
+                  label: expected,
+                  width: box.width,
+                  height: box.height,
+                  disabled: button.disabled,
+                }
+              })
+              const lefts = columns.map((column) => column.left)
+              const own = columns.filter((column) => column.own).length
+              const incoming = columns.length - own
+              if (
+                element.getAttribute("data-conversation-layout") !== "channel"
+              )
+                throw new Error(
+                  "Declared group/channel did not use author-led layout"
+                )
+              if (
+                !own ||
+                !incoming ||
+                Math.max(...lefts) - Math.min(...lefts) > 1
+              )
+                throw new Error(
+                  `Own/incoming message columns do not align: ${JSON.stringify(columns)}`
+                )
+              if (
+                !bodySizes.length ||
+                bodySizes.some((size) => !Number.isFinite(size) || size < 16)
+              )
+                throw new Error(
+                  `Default message type is below 16px: ${JSON.stringify(bodySizes)}`
+                )
+              if (
+                railBox.width <= 0 ||
+                railBox.left < scrollBox.left - 1 ||
+                railBox.right > scrollBox.right + 1 ||
+                railBox.left < -1 ||
+                railBox.right > innerWidth + 1 ||
+                document.documentElement.scrollWidth > innerWidth + 1
+              )
+                throw new Error(
+                  `Transcript rail or page overflows the viewport: ${railBox.left}..${railBox.right}/${innerWidth}`
+                )
+              return {
+                rows: rows.length,
+                own,
+                incoming,
+                bodyMin: Math.min(...bodySizes),
+                blockEdges,
+                attachments,
+                railWidth: railBox.width,
+                labels,
+              }
+            }, fixture.name)
+
+            const row = stream
+              .locator(
+                '.connector-message.is-own:has([data-testid="action-more"])'
+              )
+              .last()
+            let keyboardMenu = false
+            if (await row.count()) {
+              await page.mouse.move(0, 0)
+              await row.focus()
+              const more = row.getByTestId("action-more")
+              for (let step = 0; step < 16; step++) {
+                if (
+                  await more.evaluate(
+                    (button) => button === document.activeElement
+                  )
+                )
+                  break
+                await page.keyboard.press("Tab")
+              }
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: keyboard cannot reach More actions`
+                )
+              await page.waitForTimeout(150)
+              const visible = await more.evaluate((button) => {
+                const box = button.getBoundingClientRect()
+                const bar = button.closest(".v2-connector-message-actions")!
+                return (
+                  Number(getComputedStyle(bar).opacity) === 1 &&
+                  box.width > 1 &&
+                  box.height > 1 &&
+                  box.left >= 0 &&
+                  box.right <= innerWidth &&
+                  box.top >= 0 &&
+                  box.bottom <= innerHeight
+                )
+              })
+              if (!visible)
+                throw new Error(
+                  `${fixture.name}: focused toolbar is not visible`
+                )
+              await page.keyboard.press("Enter")
+              const menu = page.getByTestId("message-menu")
+              await menu.waitFor({ state: "visible" })
+              await page.keyboard.press("Escape")
+              await menu.waitFor({ state: "hidden" })
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: closing More did not restore focus`
+                )
+              keyboardMenu = true
+            } else if (fixture.provider !== "slack") {
+              throw new Error(
+                `${fixture.name}: own-message toolbar fixture is missing`
+              )
+            }
+            results[fixture.provider] = { ...layout, keyboardMenu }
+          }
+          return results
         },
       },
       {
@@ -9044,7 +9452,7 @@ async function main() {
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
           await selectStudioRecents(page, sidebar)
           const recent = sidebar.getByRole("region", {
-            name: "Recent chats",
+            name: "Recents",
             exact: true,
           })
           await recent.waitFor({ state: "visible", timeout: 15_000 })
@@ -9061,7 +9469,7 @@ async function main() {
               "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
             )
             const chats = sidebar?.querySelector<HTMLElement>(
-              '[aria-label="Recent chats"]'
+              '[aria-label="Recents"]'
             )
             const rows =
               chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
@@ -9699,7 +10107,7 @@ async function main() {
             await selectStudioRecents(page, menu)
             const recent = page
               .locator("#v2-mobile-sidebar")
-              .getByRole("region", { name: "Recent chats", exact: true })
+              .getByRole("region", { name: "Recents", exact: true })
             const launchChat = recent.locator(
               'button[data-chat-thread-id="sim-history-long"]'
             )
@@ -10765,7 +11173,13 @@ async function main() {
                 .first()
               if (toggle && (await hint.count())) {
                 const hintBox = await hint.boundingBox()
-                if (hintBox && hintBox.x < toggle.x + toggle.width + 8)
+                if (
+                  hintBox &&
+                  hintBox.x < toggle.x + toggle.width + 8 &&
+                  hintBox.x + hintBox.width > toggle.x &&
+                  hintBox.y < toggle.y + toggle.height &&
+                  hintBox.y + hintBox.height > toggle.y
+                )
                   throw new Error(
                     `${provider} read-only status overlaps destination toggle: ${JSON.stringify(hintBox)} / ${JSON.stringify(toggle)}`
                   )
@@ -10927,13 +11341,13 @@ async function main() {
                 `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
               )
               .boundingBox()
-            if (!input || after.y + after.height > input.y)
+            if (!input || after.y < input.y + input.height)
               throw new Error(
-                "Destination toggle is not above the message input"
+                "Destination toggle is not below the message input"
               )
             if (
               compact &&
-              input.y - (after.y + after.height) >
+              after.y - (input.y + input.height) >
                 (viewport.id === "desktop" ? 40 : 20)
             )
               throw new Error(
@@ -11102,9 +11516,7 @@ async function main() {
               path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-inline-${viewport.id}.png`,
             })
           }
-          await page
-            .getByRole("button", { name: "Thread", exact: true })
-            .click()
+          await page.getByTestId("composer-mode-thread").click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           if (
             (await native.getAttribute("data-inline-identity")) !== "original"
@@ -11158,8 +11570,8 @@ async function main() {
                   return box.top + box.height / 2 - center
                 })
               return {
-                toggleAboveInput:
-                  toggle.getBoundingClientRect().bottom <= wrapperBox.top,
+                toggleBelowInput:
+                  toggle.getBoundingClientRect().top >= wrapperBox.bottom,
                 controlOffsets,
                 caretFontHeight:
                   fontMetrics.fontBoundingBoxAscent +
@@ -11211,7 +11623,7 @@ async function main() {
               geometry.caretFontHeight > 17 ||
               Math.abs(geometry.textCenterOffset) > 0.5 ||
               !geometry.bottomBorderVisible ||
-              !geometry.toggleAboveInput ||
+              !geometry.toggleBelowInput ||
               geometry.transform !== "none" ||
               geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
             ) {
@@ -11223,7 +11635,7 @@ async function main() {
           if (
             Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
             !restingGeometry.bottomBorderVisible ||
-            !restingGeometry.toggleAboveInput ||
+            !restingGeometry.toggleBelowInput ||
             restingGeometry.controlOffsets.some(
               (offset) => Math.abs(offset) > 0.5
             ) ||
@@ -11572,11 +11984,15 @@ async function main() {
           // page), cache reset while away: the remount fetches a transcript
           // with different ids, so the restore cannot land — cold-open
           // behaviour, not a scroller left at 0 waiting for the next message
-          // to drag it down. Every reseed mints new row ids.
+          // to drag it down. Park on a provider row: reseeding replaces those
+          // ids, while private Ditto pairs in the same rail remain intact.
           await page.waitForTimeout(400)
-          await parkConnectorReader(page, 0.4)
+          await parkConnectorReader(page, 0.2)
           const orphan = await readConnector(page)
-          if (!orphan?.first) throw new Error("could not park the reader")
+          if (!orphan?.first?.startsWith("plat-"))
+            throw new Error(
+              `could not park on a replaceable provider row: ${orphan?.first}`
+            )
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(600)
           await page.evaluate(async (id) => {

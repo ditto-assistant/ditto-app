@@ -1,3 +1,68 @@
+const chatSectionsState = vi.hoisted(() => ({
+  available: true,
+  sections: [] as {
+    id: string
+    name: string
+    position: number
+    threadIds: string[]
+  }[],
+  created: 0,
+}))
+vi.mock("@/hooks/useChatSections", async () => {
+  const { createSignal } = await import("solid-js")
+  const [version, setVersion] = createSignal(0)
+  const bump = () => setVersion((value) => value + 1)
+  return {
+    useChatSections: () => ({
+      sections: () => (version(), [...chatSectionsState.sections]),
+      available: () => chatSectionsState.available,
+      sectionOf: (threadId: string) => (
+        version(),
+        chatSectionsState.sections.find((section) =>
+          section.threadIds.includes(threadId)
+        )
+      ),
+      create: async (name: string) => {
+        const section = {
+          id: `section-${++chatSectionsState.created}`,
+          name,
+          position: chatSectionsState.sections.length,
+          threadIds: [],
+        }
+        chatSectionsState.sections.push(section)
+        bump()
+        return section
+      },
+      // Replace, never mutate: the real hook writes new objects through the
+      // query cache, and the rail keys sections by identity.
+      rename: async (id: string, name: string) => {
+        chatSectionsState.sections = chatSectionsState.sections.map((section) =>
+          section.id === id ? { ...section, name } : section
+        )
+        bump()
+      },
+      remove: async (id: string) => {
+        chatSectionsState.sections = chatSectionsState.sections.filter(
+          (section) => section.id !== id
+        )
+        bump()
+      },
+      file: async (id: string, threadId: string) => {
+        for (const section of chatSectionsState.sections)
+          section.threadIds = section.threadIds.filter((t) => t !== threadId)
+        chatSectionsState.sections
+          .find((section) => section.id === id)
+          ?.threadIds.push(threadId)
+        bump()
+      },
+      unfile: async (threadId: string) => {
+        for (const section of chatSectionsState.sections)
+          section.threadIds = section.threadIds.filter((t) => t !== threadId)
+        bump()
+      },
+    }),
+  }
+})
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -35,13 +100,6 @@ vi.mock("@/components/appearance-provider", () => ({
     setAppearance: vi.fn(),
   }),
 }))
-vi.mock("./usePinnedFolders", () => ({
-  usePinnedFolders: () => ({
-    items: () => [],
-    isPinned: () => false,
-    toggle: vi.fn(),
-  }),
-}))
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({ selectCategory: vi.fn() }),
 }))
@@ -57,6 +115,9 @@ vi.mock("./V2AgentRowMenu", () => ({
   default: (props: { agentName: string }) => (
     <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
   ),
+}))
+vi.mock("./V2FilesSurface", () => ({
+  V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
@@ -217,6 +278,10 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  localStorage.removeItem("ditto.v2.studioRail")
+  chatSectionsState.available = true
+  chatSectionsState.sections = []
+  chatSectionsState.created = 0
   vi.clearAllMocks()
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
@@ -333,28 +398,137 @@ describe("Studio sidebar live navigation", () => {
       within(telegram).queryByRole("button", { name: /telegram on telegram/ })
     ).toBeNull()
 
-    await fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Chat navigation options" }),
-      { pointerType: "mouse", button: 0 }
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await press(
+      await screen.findByRole("menuitem", { name: /Organize sidebar/ })
     )
-    const recentsView = await screen.findByRole("menuitemradio", {
-      name: "Recents",
-    })
-    await fireEvent.pointerDown(recentsView, {
-      pointerType: "mouse",
-      button: 0,
-    })
-    await fireEvent.pointerUp(recentsView, {
-      pointerType: "mouse",
-      button: 0,
-    })
-    await fireEvent.click(recentsView)
-    expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
-    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
+    await press(await screen.findByRole("menuitemradio", { name: "One list" }))
+    // One list is ONE list: Ditto chats and connected conversations share
+    // the Recents section, and the app groups are gone.
+    const recents = screen.getByRole("region", { name: "Recents" })
+    expect(recents).toBeVisible()
     expect(
-      screen.getByRole("region", { name: "Connected conversations" })
+      within(recents).getByRole("button", { name: "recent" })
     ).toBeVisible()
+    expect(
+      within(recents).getByRole("button", { name: "slack-one on slack" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+    expect(localStorage.getItem("ditto.v2.studioRail")).toContain(
+      '"view":"recent"'
+    )
+  })
+  it("keeps the organize menu on the chats section whether or not chats are pinned", async () => {
+    render(() => <V2StudioSidebar />)
+    const chats = screen.getByRole("region", { name: "Chats" })
+    expect(
+      within(chats).getByRole("button", { name: "Chat navigation options" })
+    ).toBeInTheDocument()
+    const pinned = screen.getByRole("region", { name: "Pinned" })
+    expect(
+      within(pinned).queryByRole("button", { name: "Chat navigation options" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Slack" })).queryByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeNull()
+    cleanup()
+
+    mocks.rows = () => [session("recent")]
+    render(() => <V2StudioSidebar />)
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Chats" })).getByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("region", { name: "Ditto" })).queryByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeNull()
+  })
+  it("folds a section and remembers it across a remount", async () => {
+    render(() => <V2StudioSidebar />)
+    const toggle = screen.getByRole("button", { name: "Collapse Pinned" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await fireEvent.click(toggle)
+    expect(
+      screen.getByRole("button", { name: "Expand Pinned" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "pinned" })).toBeNull()
+    cleanup()
+
+    render(() => <V2StudioSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Expand Pinned" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.getByRole("button", { name: "Collapse Chats" })
+    ).toHaveAttribute("aria-expanded", "true")
+  })
+  it("creates a section from the organize menu and names it in place", async () => {
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    render(() => <V2StudioSidebar />)
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await press(await screen.findByRole("menuitem", { name: "New section" }))
+    const field = await screen.findByRole("textbox", { name: "Section name" })
+    expect(field).toHaveValue("New section")
+    await fireEvent.input(field, { target: { value: "Launch week" } })
+    await fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Launch week" })).toBeVisible()
+    )
+    expect(chatSectionsState.sections[0]?.name).toBe("Launch week")
+    // Sections sit between Pinned and the chats list.
+    const order = Array.from(
+      document.querySelectorAll("[data-section-id]")
+    ).map((node) => node.getAttribute("data-section-id"))
+    expect(order).toEqual(["pinned", "custom:section-1", "chats"])
+  })
+  it("shows a filed chat only in its section", async () => {
+    chatSectionsState.sections = [
+      { id: "work", name: "Work", position: 0, threadIds: ["recent"] },
+    ]
+    localStorage.setItem(
+      "ditto.v2.studioRail",
+      JSON.stringify({ view: "recent", sort: "updated", collapsedSections: [] })
+    )
+    render(() => <V2StudioSidebar />)
+    const work = screen.getByRole("region", { name: "Work" })
+    expect(within(work).getByRole("button", { name: "recent" })).toBeVisible()
+    expect(
+      within(screen.getByRole("region", { name: "Recents" })).queryByRole(
+        "button",
+        { name: "recent" }
+      )
+    ).toBeNull()
+  })
+  it("offers no sections on a backend without them", async () => {
+    chatSectionsState.available = false
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    render(() => <V2StudioSidebar />)
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await screen.findByRole("menuitem", { name: /Organize sidebar/ })
+    expect(screen.queryByRole("menuitem", { name: "New section" })).toBeNull()
   })
   it("keeps Slack rows in message order when opening a chat refreshes its shell", async () => {
     const channel = session("slack-channel", {
@@ -758,22 +932,25 @@ describe("Studio sidebar live navigation", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-    ).toEqual([
-      "/",
-      "/files/recents",
-      "/ai/agents",
-      "/connections/apps",
-      "/friends",
-    ])
+    ).toEqual(["/", "/files/recents", "/ai/agents"])
+    expect(within(nav).getByRole("button", { name: "More" })).toBeVisible()
     await fireEvent.click(within(nav).getByRole("link", { name: /Folders/ }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
     await fireEvent.click(screen.getByRole("button", { name: "New chat" }))
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     await fireEvent.click(screen.getByRole("button", { name: "Search" }))
     expect(mocks.search).toHaveBeenCalledOnce()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" }),
+      { pointerType: "mouse", button: 0 }
     )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Account" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
   it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
@@ -810,6 +987,51 @@ describe("Studio sidebar live navigation", () => {
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
+  it("shows the folder directory only for desktop Files surfaces and preserves it while collapsed", () => {
+    const [surface, setSurface] = createSignal("files")
+    const [collapsed, setCollapsed] = createSignal(false)
+    const [mobile, setMobile] = createSignal(false)
+    mocks.readSurface = surface
+    render(() => <V2StudioSidebar collapsed={collapsed()} mobile={mobile()} />)
+    const folders = screen.getByRole("navigation", { name: "File folders" })
+    for (const destination of ["files", "memories", "agent-tasks"]) {
+      setSurface(destination)
+      expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
+        folders
+      )
+      expect(
+        screen.getByRole("navigation", { name: "Primary navigation" })
+      ).toBeVisible()
+      expect(screen.getByRole("button", { name: "Settings" })).toBeVisible()
+    }
+    setCollapsed(true)
+    expect(folders).toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    setCollapsed(false)
+    expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
+      folders
+    )
+    setMobile(true)
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
+    setMobile(false)
+    for (const destination of [
+      "chat",
+      "new-chat",
+      "ai",
+      "settings",
+      "connections",
+      "friends",
+    ]) {
+      setSurface(destination)
+      expect(
+        screen.queryByRole("navigation", { name: "File folders" })
+      ).toBeNull()
+    }
+  })
   it("replaces desktop primary navigation with the gated Settings sections and routes tabs", async () => {
     mocks.surface = "settings"
     const navigate = vi.fn()
@@ -848,7 +1070,7 @@ describe("Studio sidebar live navigation", () => {
     expect(navigate).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBeVisible()
   })
   it("updates gated tabs from the feature cache without replacing focused Settings rows", () => {
@@ -887,7 +1109,7 @@ describe("Studio sidebar live navigation", () => {
     })
     const recent = screen.getByRole("button", { name: "recent" })
     const profile = screen.getByRole("button", {
-      name: "Open Rowan Ellis account settings",
+      name: "Account menu for Rowan Ellis",
     })
     const context = recent.closest(".v2-studio-sidebar-scroll") as HTMLElement
     context.scrollTop = 120
@@ -895,7 +1117,7 @@ describe("Studio sidebar live navigation", () => {
     expect(primary).not.toBeVisible()
     expect(recent).not.toBeVisible()
     expect(
-      screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBe(profile)
     setSurface("chat")
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
@@ -1021,17 +1243,16 @@ describe("Studio sidebar live navigation", () => {
   it("keeps all primary destinations named when the sidebar collapses", () => {
     render(() => <V2StudioSidebar collapsed />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })
-    for (const label of [
-      "Chats",
-      "Folders",
-      "Agents & AI",
-      "Connections",
-      "Friends",
-    ]) {
+    for (const label of ["Chats", "Folders", "Customize"]) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
         "aria-label",
         label
       )
     }
+    // More is an icon in the rail, so it carries its name as a tooltip too.
+    expect(within(nav).getByRole("button", { name: "More" })).toHaveAttribute(
+      "title",
+      "More"
+    )
   })
 })

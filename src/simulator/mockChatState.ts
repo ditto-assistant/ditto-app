@@ -406,6 +406,7 @@ export const simulatorSessions: Session[] = [
         new URLSearchParams(window.location.search).has("telegramAvatarQA")
           ? { threadId: "chat:5152192324", threadKind: "group" }
           : {}),
+        ...(index === 0 ? { connectorThreadKind: "group" } : {}),
       },
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
@@ -427,6 +428,7 @@ export const simulatorSessions: Session[] = [
       logoKey: "slack",
       connector: "Slack",
       chat: "#launch-week",
+      connectorThreadKind: "channel",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:45:00.000Z",
@@ -443,6 +445,7 @@ export const simulatorSessions: Session[] = [
       logoKey: "discord",
       connector: "Discord",
       chat: "#community",
+      connectorThreadKind: "channel",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:40:00.000Z",
@@ -1728,7 +1731,16 @@ export const simulatorConnectorThreadMessages = new Map<
         "Jordan Avery",
         "launch page is live — shipping the announcement now",
         daysAgoAt(0, 11, 2),
-        true
+        true,
+        // An own image catches channel layouts accidentally retaining the
+        // direct-message attachment alignment, without changing row IDs.
+        [
+          {
+            type: "image",
+            name: "launch-preview.png",
+            url: simulatorAttachmentImageURL,
+          },
+        ]
       ),
       // Attachment-only (text "") image with a url: the inline-image branch,
       // and the no-empty-bubble rule.

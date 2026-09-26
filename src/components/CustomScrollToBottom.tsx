@@ -13,6 +13,8 @@ import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { createIOSFeedResizePreserver } from "@/lib/iosFeedResize"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import {
   type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
@@ -46,6 +48,8 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom once (initial load). */
   scrollOnReady?: boolean
+  /** Consume the next ready transition without moving the reader. */
+  skipReadyScroll?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
   /** A changing value requests a fresh, guarded scroll to the latest content. */
@@ -86,7 +90,8 @@ export interface ScrollToBottomControl {
  * CustomScrollToBottom - Geometry-only scroll wrapper
  *
  * Scroll preservation for layout mutations (finalize, buffer collapse, pagination)
- * lives in chat-scroll.ts and call sites — not here.
+ * lives in chat-scroll.ts and call sites. Native viewport-height changes also
+ * preserve the previous reading intent as the keyboard/composer animates.
  *
  * Responsibilities:
  * 1. Initial scroll to bottom after content loads (scrollOnReady false→true)
@@ -336,6 +341,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         }
 
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          if (props.skipReadyScroll) {
+            hasScrolledOnReady = true
+            scrollResetGuard?.remember()
+            checkOverflow()
+            return
+          }
           // Pin synchronously first: effects run after the DOM swap and before
           // the browser paints, so a cached thread's first painted frame is
           // already at the bottom instead of one frame at the top followed by a
@@ -380,8 +391,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
+    const nativeResize = isNativeIOSPlatform()
+      ? createIOSFeedResizePreserver(el, () => props.resetKey)
+      : undefined
     let resizeFrame: number | undefined
     const observer = new ResizeObserver(() => {
+      // Scroll-only writes settle native height changes before this frame is
+      // painted. Reactive overflow controls still update outside RO delivery.
+      nativeResize?.resize()
       // Measure/update outside ResizeObserver delivery: hidden-to-visible
       // startup layout can otherwise feed back into WebKit's resize loop.
       if (resizeFrame !== undefined) return
@@ -411,6 +428,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      nativeResize?.dispose()
       mutationObserver.disconnect()
     })
   })

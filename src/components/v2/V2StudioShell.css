@@ -97,34 +97,49 @@
   height: 32px;
   min-height: 32px;
 }
+/* New chat is the first row of the navigation (Codex, Claude): same height,
+   inset and type as the rows under it, set apart only by ink colour. */
 .v2-studio-create {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 36px;
+  min-height: 34px;
   width: 100%;
-  border: 1px solid var(--v2-line);
-  border-radius: 9px;
-  padding: 6px 10px;
-  background: var(--v2-surface);
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: transparent;
   color: var(--v2-ink);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: left;
 }
 .v2-studio-create .v2-icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 .v2-studio-create:hover {
-  border-color: var(--v2-muted);
+  background: var(--v2-studio-hover, var(--v2-raised));
 }
+/* Shortcuts are reference, not decoration: shown when the row is pointed at. */
+.v2-studio-sidebar .v2-studio-shortcut {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-sidebar
+  :is(.v2-studio-create, .v2-studio-nav-search):is(:hover, :focus-visible)
+  .v2-studio-shortcut {
+  opacity: 1;
+}
+/* New chat is the first row of this list, so the nav continues its rhythm. */
 .v2-studio-primary-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 8px;
+  margin-top: 2px;
   flex: none;
 }
 .v2-studio-sidebar
@@ -145,9 +160,9 @@
   padding: 5px 8px;
   background: transparent;
   color: var(--v2-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
   text-decoration: none;
 }
@@ -175,8 +190,8 @@
   min-width: 0;
 }
 .v2-studio-sidebar .v2-sidebar-nav-button strong {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 .v2-studio-sidebar .v2-sidebar-nav-button small {
   display: none;
@@ -234,6 +249,117 @@
 .v2-studio-chat-group {
   margin-bottom: 21px;
 }
+/* Codex-style sections: a quiet label that folds its body. The chevron and
+   the actions appear on hover but always keep their space, so revealing them
+   never moves the label or the rows. */
+.v2-studio-section {
+  margin-bottom: 14px;
+}
+.v2-studio-section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-inline: 8px 0;
+}
+.v2-studio-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+.v2-studio-section-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-section-toggle > .v2-icon {
+  flex: none;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    transform 140ms ease;
+}
+.v2-studio-section-toggle[aria-expanded="false"] > .v2-icon {
+  opacity: 1;
+  transform: rotate(-90deg);
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-toggle {
+  color: var(--v2-ink);
+}
+.v2-studio-section-head:is(:hover, :focus-within)
+  .v2-studio-section-toggle
+  > .v2-icon {
+  opacity: 1;
+}
+.v2-studio-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-actions,
+.v2-studio-section-actions:has([data-expanded]) {
+  opacity: 1;
+}
+.v2-studio-section-actions .v2-studio-section-action {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.v2-studio-section-actions .v2-studio-section-action > .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-section-body[hidden] {
+  display: none;
+}
+/* Renaming happens in place: the input takes the label's exact slot. */
+.v2-studio-section-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 2px 0 2px -4px;
+  padding: 0 4px;
+  border: 1px solid var(--v2-studio-accent, var(--v2-ink));
+  border-radius: 5px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  outline: none;
+}
+.v2-studio-section-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+@media (pointer: coarse) {
+  .v2-studio-section-actions,
+  .v2-studio-section-toggle > .v2-icon {
+    opacity: 1;
+  }
+  .v2-studio-section-actions .v2-studio-section-action {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
 .v2-studio-group-label {
   display: flex;
   align-items: center;
@@ -255,27 +381,48 @@
   flex: 0 0 auto;
 }
 .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  gap: 0;
-  margin-inline: 0;
+  display: block;
+  margin: 0;
 }
+/* App groups are rows, not headings: same height, inset and type as the
+   navigation above them, so the rail reads as one column of controls. */
 .v2-studio-app-group-toggle {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 20px;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
+  min-height: 34px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 5px 8px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--v2-ink);
   font: inherit;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: start;
   cursor: pointer;
+}
+.v2-studio-app-group-toggle:is(:hover, :focus-visible) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-app-group-toggle > :is(svg, img, .v2-app-mark) {
+  width: 16px !important;
+  height: 16px !important;
+}
+.v2-studio-app-group-toggle > .v2-icon[data-v2-icon="down"] {
+  color: var(--v2-muted);
+}
+.v2-studio-section .v2-studio-chat-group {
+  margin-bottom: 0;
+}
+/* A group's chats hang under its label (icon + gap = 24px), so the hierarchy
+   reads without a guide line. Ditto's agent tree keeps its own nesting. */
+.v2-studio-section .v2-studio-chat-group > [id] > .v2-studio-recent-row {
+  margin-left: 24px;
 }
 .v2-studio-app-group-toggle .v2-studio-group-title {
   min-width: 0;
@@ -384,13 +531,14 @@
   gap: 9px;
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 34px;
   border: 0;
-  padding: 8px 8px 8px 10px;
+  padding: 7px 8px;
+  gap: 8px;
   background: transparent;
   text-align: left;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.4;
   color: var(--v2-muted);
   border-radius: inherit;
 }
@@ -401,13 +549,13 @@
 }
 .v2-studio-recent-row.is-selected .v2-studio-recent {
   color: var(--v2-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 .v2-studio-recent > svg,
 .v2-studio-recent > .v2-icon {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .v2-studio-recent-row .v2-thread-row-menu {
@@ -461,14 +609,53 @@
   border-top: 1px solid var(--v2-line);
   padding-top: 6px;
 }
-.v2-studio-sidebar:not(.is-collapsed) .v2-studio-sidebar-footer {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 4px;
+/* The footer is the account plus one Settings gear, Codex-style. */
+.v2-studio-sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .v2-studio-sidebar-footer
   :is(.v2-studio-account, .v2-studio-account-placeholder) {
-  grid-column: 1 / -1;
+  flex: 1;
+  min-width: 0;
+}
+.v2-studio-footer-settings-icon.is-selected {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer {
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer .v2-studio-account {
+  flex: none;
+  width: 44px;
+}
+.v2-studio-account-menu {
+  min-width: 220px;
+}
+.v2-studio-account-menu-identity {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px 4px;
+}
+.v2-studio-account-menu-identity strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-account-menu-identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-studio-account-menu [role="menuitem"] > :is(svg, .v2-icon),
+.v2-studio-more-menu [role="menuitem"] > :is(svg, .v2-icon) {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-studio-sidebar .v2-studio-more > span {
+  display: block;
+  min-width: 0;
 }
 .v2-studio-sidebar .v2-studio-theme-toggle {
   width: 100%;
@@ -1022,26 +1209,35 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  /* Keep the logo in the corner and its toggle directly below it in both
-     desktop states, including while the sidebar width animates. */
+  /* The sidebar toggle is a toggle: it sits at the same pixel in both
+     desktop states (and throughout the width animation) so a second click
+     lands on it again. It shares the header's 48px row, the wordmark follows
+     it, and collapsing simply hides the wordmark. */
   .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand-row {
     position: relative;
-    height: 76px;
-    margin-inline: -6px;
-    align-items: flex-start;
+    flex-direction: row;
+    height: var(--v2-desktop-header-height);
+    margin: -12px -6px 8px;
+    align-items: center;
     justify-content: flex-start;
   }
   .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand {
     height: 28px;
-    margin-left: 8px;
+    margin-left: 50px;
     flex: none;
+  }
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-collapsed
+    .v2-studio-brand {
+    display: none;
   }
   .v2-studio-shell
     .v2-desktop-sidebar
     .v2-studio-brand-row
     .v2-studio-sidebar-toggle {
     position: absolute;
-    top: 32px;
+    top: calc((var(--v2-desktop-header-height) - 44px) / 2);
     left: 0;
     width: 44px;
     height: 44px;
@@ -1055,6 +1251,7 @@
     .v2-desktop-sidebar
     .v2-studio-sidebar.is-collapsed
     .v2-studio-brand-row {
+    height: var(--v2-desktop-header-height);
     margin-inline: 0;
   }
   .v2-studio-shell
@@ -1165,22 +1362,29 @@
     padding-top: calc(8px + env(safe-area-inset-top));
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
+  /* The drawer's toggle sits exactly where the header's "Open app menu"
+     button was (13px in, same row), so a second tap closes it. */
   .v2-studio-sidebar.is-mobile .v2-studio-brand-row {
     height: 44px;
-    margin-bottom: 4px;
+    margin: 0 8px 4px 1px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-brand-row .v2-studio-sidebar-toggle {
+    order: -1;
+    margin-left: 0;
   }
   .v2-studio-sidebar.is-mobile .v2-studio-brand {
     min-height: 44px;
   }
+  /* One column, like desktop and like Claude/ChatGPT on phones: four
+     destinations do not fill a two-column grid evenly. */
   .v2-studio-sidebar.is-mobile .v2-studio-primary-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
   .v2-studio-sidebar.is-mobile
     .v2-studio-primary-nav
     :is(.v2-sidebar-nav-button, .v2-studio-nav-search) {
-    gap: 6px;
     min-width: 0;
     padding-inline: 8px;
   }
@@ -1393,7 +1597,7 @@
 
 @media (max-width: 1023px) {
   .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-    grid-template-columns: minmax(0, 1fr) 44px;
+    display: block;
   }
   .v2-studio-app-group-toggle {
     min-height: 44px;

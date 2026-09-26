@@ -541,7 +541,7 @@ interface MessagePartsRendererProps {
    * (interrupted/failed turn) — without this, historical calls pulse forever.
    */
   isMessageStreaming?: boolean
-  /** Assistant transcript: one quiet Details disclosure after useful output. */
+  /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
 }
 
@@ -752,11 +752,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     flushActivity()
     if (!props.compactAssistant) return retainDisplayIdentity(items)
 
-    // Collect execution details once, after the answer. Primary cards and
-    // questions never go inside this disclosure. Textless tool results remain
-    // directly reachable: they may be the only deliverable in a saved turn.
+    // Keep execution details above the answer and billing beneath it. Primary
+    // cards and questions never go inside the disclosure. Textless tool
+    // results remain directly reachable: they may be the only deliverable.
     const primary: DisplayItem[] = []
     const detailParts: ActivityPartItem[] = []
+    const usageParts: DisplayItem[] = []
     const hasAnswer = props.parts.some(
       (part) =>
         ((part.type === "text" || part.type === "image") &&
@@ -766,7 +767,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     for (const item of items) {
       if (item.type === "part") {
         if (item.part.type === "token_usage") {
-          detailParts.push({ part: item.part, index: item.index })
+          usageParts.push(item)
         } else {
           primary.push(item)
         }
@@ -813,14 +814,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
     }
     if (detailParts.length > 0) {
-      primary.push({
+      primary.unshift({
         type: "activity",
         key: `${props.keyPrefix}-details`,
         items: detailParts,
       })
     }
-    return retainDisplayIdentity(primary)
+    return retainDisplayIdentity([...primary, ...usageParts])
   })
+
+  const compactDetails = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().find((item) => item.type === "activity")
+      : undefined
+  )
+  const answerItems = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().filter(
+          (item) =>
+            item.type !== "activity" &&
+            !(item.type === "part" && item.part.type === "token_usage")
+        )
+      : displayItems()
+  )
+  const compactUsageItems = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().filter(
+          (item) => item.type === "part" && item.part.type === "token_usage"
+        )
+      : []
+  )
 
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
   const toolCallNames = createMemo(() => {
@@ -2844,7 +2867,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           data-chat-card="activity"
         >
           <div class="chat-response-utility-row not-prose">
-            {props.compactAssistant ? footer() : null}
             <CollapsibleTrigger
               asChild
               class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -3005,6 +3027,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          <Show when={compactDetails()}>
+            {(group) => (
+              <ActivityGroup groupKey={group().key} items={group().items} />
+            )}
+          </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
             <Show
@@ -3020,7 +3047,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <Key each={displayItems()} by="key">
+          <Key each={answerItems()} by="key">
             {(item) => {
               const activity = () => {
                 const value = item()
@@ -3044,9 +3071,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )
             }}
           </Key>
-          <Show when={!displayItems().some((item) => item.type === "activity")}>
+          <Show
+            when={
+              props.compactAssistant ||
+              !displayItems().some((item) => item.type === "activity")
+            }
+          >
             {footer()}
           </Show>
+          <Key each={compactUsageItems()} by="key">
+            {(item) => {
+              const usage = item()
+              return usage.type === "part" ? (
+                <RenderedPart part={usage.part} index={usage.index} />
+              ) : null
+            }}
+          </Key>
         </div>
       </Show>
     </>

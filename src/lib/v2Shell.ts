@@ -39,13 +39,45 @@ export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
   path: "/temporary",
 }
 
+/**
+ * Every destination a navigation control can render. Lookups go through this
+ * registry, never through the visible list, so moving an entry into "More"
+ * cannot leave a button pointing at a definition that no longer exists.
+ */
+export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
+  V2_DOCK_DESTINATIONS[0],
+  V2_DOCK_DESTINATIONS[1],
+  { id: "ai", label: msg("Customize"), path: "/ai/agents" },
+  { id: "connections", label: msg("Connections"), path: "/connections/apps" },
+  V2_DOCK_DESTINATIONS[2],
+  V2_TEMPORARY_DESTINATION,
+]
+
+/**
+ * The top of the sidebar: content first, configuration folded into one
+ * Customize entry (Agents & AI + Connections share it, with a switch at the
+ * top of the page). Friends, Temporary chat and Archive live under More.
+ */
 export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[0],
   V2_DOCK_DESTINATIONS[1],
-  { id: "ai", label: msg("Agents & AI"), path: "/ai/agents" },
-  { id: "connections", label: msg("Connections"), path: "/connections/apps" },
-  V2_DOCK_DESTINATIONS[2],
+  V2_ALL_DESTINATIONS[2],
 ]
+
+/** Destinations reached from the sidebar's More menu. */
+export const V2_MORE_DESTINATIONS: readonly V2PrimaryDestination[] = [
+  "friends",
+  "temporary",
+]
+
+/** Customize is one entry for two surfaces. */
+export function v2NavigationEntryIsCurrent(
+  entry: V2PrimaryDestination,
+  current: V2PrimaryDestination | null
+): boolean {
+  if (entry === "ai") return current === "ai" || current === "connections"
+  return entry === current
+}
 
 export function v2DestinationForSurface(
   surface: MainSurface

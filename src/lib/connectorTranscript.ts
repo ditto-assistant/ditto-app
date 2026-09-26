@@ -1,3 +1,5 @@
+import { Lexer, Marked, type Token } from "marked"
+
 /**
  * Chat-connector transcripts.
  *
@@ -77,29 +79,181 @@ function looksLikeSpeaker(name: string): boolean {
   return true
 }
 
+// Slack only escapes these three characters in retrieved message text.
+const decodeSlackText = (text: string): string =>
+  text.replace(/&(amp|lt|gt);/g, (entity) =>
+    entity === "&amp;" ? "&" : entity === "&lt;" ? "<" : ">"
+  )
+
+// Entity labels are literal text, not a second source of Markdown or HTML.
+const escapeMarkdownLabel = (text: string): string =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/[\\`*_{}[\]()<>#!|]/g, "\\$&")
+    .replace(/\r?\n/g, " ")
+
+function platformEntity(entity: string, platform: string): string {
+  if (platform === "slack") {
+    const mention = entity.match(/^<([@#])([A-Z][A-Z0-9]*)(?:\|([^>]*))?>$/)
+    if (mention) {
+      return `${mention[1]}${escapeMarkdownLabel(decodeSlackText(mention[3] || mention[2]))}`
+    }
+    const broadcast = entity.match(/^<!(here|channel|everyone)>$/)
+    if (broadcast) return `@${broadcast[1]}`
+    const group = entity.match(/^<!subteam\^([A-Z0-9]+)(?:\|([^>]*))?>$/)
+    if (group) {
+      const label = decodeSlackText(group[2] || group[1]).replace(/^@/, "")
+      return `@${escapeMarkdownLabel(label)}`
+    }
+    const link = entity.match(
+      /^<((?:https?:\/\/|mailto:)[^|>]+)(?:\|([^>]*))?>$/i
+    )
+    if (link) {
+      const destination = decodeSlackText(link[1])
+      // Never promote malformed URLs, controls or unsupported schemes into links.
+      try {
+        const url = new URL(destination)
+        if (
+          !/^(https?:|mailto:)$/.test(url.protocol) ||
+          [...destination].some((char) => {
+            const code = char.charCodeAt(0)
+            return code <= 32 || code === 127
+          })
+        ) {
+          return entity
+        }
+      } catch {
+        return entity
+      }
+      const href = destination.replace(
+        /[<>\\"]/g,
+        (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+      )
+      const label = decodeSlackText(link[2] || link[1])
+      return `[${escapeMarkdownLabel(label)}](<${href.replace(/&/g, "&amp;")}>)`
+    }
+  }
+  if (platform === "discord") {
+    const user = entity.match(/^<@!?(\d+)>$/)
+    if (user) return `@${user[1]}`
+    const role = entity.match(/^<@&(\d+)>$/)
+    if (role) return `@role:${role[1]}`
+    const channel = entity.match(/^<#(\d+)>$/)
+    if (channel) return `#${channel[1]}`
+    const emoji = entity.match(/^<a?:([A-Za-z0-9_]+):\d+>$/)
+    if (emoji) return escapeMarkdownLabel(`:${emoji[1]}:`)
+  }
+  return entity
+}
+
+// An isolated lexer recognizes complete platform entities before punctuation
+// inside their labels can be interpreted as Markdown. It never renders HTML.
+const connectorMarkdown = new Marked({
+  extensions: [
+    {
+      name: "connectorEntity",
+      level: "inline",
+      start: (source) => source.indexOf("<"),
+      tokenizer(source) {
+        const match = source.match(
+          /^<(?:[@#!]|a?:|https?:\/\/|mailto:)[^<>\n]*>/i
+        )
+        if (match) return { type: "connectorEntity", raw: match[0] }
+      },
+    },
+  ],
+})
+
+function normalizeInlineMarkup(text: string, platform: string): string {
+  const normalizeToken = (token: Token): string => {
+    if (token.type === "connectorEntity")
+      return platformEntity(token.raw, platform)
+    // Preserve the original delimiters while visiting formatted text. Links,
+    // images, HTML, escapes and code spans remain opaque to this formatter.
+    if (
+      token.type === "strong" ||
+      token.type === "em" ||
+      token.type === "del"
+    ) {
+      const width =
+        token.type === "strong" ||
+        (token.type === "del" && token.raw.startsWith("~~"))
+          ? 2
+          : 1
+      const content = normalizeInlineMarkup(
+        token.raw.slice(width, -width),
+        platform
+      )
+      // Slack mrkdwn uses one asterisk for bold and one tilde for strike.
+      if (platform === "slack" && token.type === "em" && token.raw[0] === "*") {
+        return `**${content}**`
+      }
+      return token.raw.slice(0, width) + content + token.raw.slice(-width)
+    }
+    return token.raw
+  }
+  return Lexer.lexInline(text, connectorMarkdown.defaults)
+    .map(normalizeToken)
+    .join("")
+}
+
+type CodeFence = { marker: string; length: number }
+
+function nextCodeFence(
+  line: string,
+  fence: CodeFence | undefined
+): CodeFence | undefined {
+  // Also recognize fences nested in a quoted message or list item.
+  const marker = line.match(
+    /^(?: {0,3}> ?)* {0,3}(?:[-+*] |\d+[.)] )?(`{3,}|~{3,})([^\n]*)/
+  )
+  if (fence) {
+    return marker &&
+      marker[1][0] === fence.marker &&
+      marker[1].length >= fence.length &&
+      !marker[2].trim()
+      ? undefined
+      : fence
+  }
+  if (marker && !(marker[1][0] === "`" && marker[2].includes("`"))) {
+    return { marker: marker[1][0], length: marker[1].length }
+  }
+}
+
 /**
- * Slack wraps entities in angle brackets. Normalize the ones that would
- * otherwise render as noise:
- *   `<https://x|label>` → `label`
- *   `<https://x>`       → `https://x`
- *   `<@U123>`           → `@U123`
- *   `<#C123|general>`   → `#general`
- * Telegram and Discord send plain text, so this is a no-op for them.
+ * Convert known provider entities to Markdown before the sanitized renderer.
+ * Slack links retain both their label and destination; unresolved references
+ * retain IDs. Discord custom emoji keep their supplied name, not invented art.
+ * Telegram entities are separate API metadata absent from our text payload;
+ * Telegram and unknown-provider text therefore retain their original Markdown.
  */
 export function normalizePlatformMarkup(
   text: string,
-  platform: ConnectorPlatform
+  platform: string
 ): string {
-  if (platform !== "slack") return text
-  return text
-    .replace(/<@([UW][A-Z0-9]+)(?:\|([^>]+))?>/g, (_m, id, label) =>
-      label ? `@${label}` : `@${id}`
-    )
-    .replace(/<#([A-Z0-9]+)(?:\|([^>]+))?>/g, (_m, id, label) =>
-      label ? `#${label}` : `#${id}`
-    )
-    .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, (_m, _url, label) => label)
-    .replace(/<(https?:\/\/[^|>]+)>/g, (_m, url) => url)
+  if (platform !== "slack" && platform !== "discord") return text
+  let result = ""
+  let prose = ""
+  let fence: CodeFence | undefined
+  const flush = () => {
+    result += normalizeInlineMarkup(prose, platform)
+    prose = ""
+  }
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    const nextFence = nextCodeFence(line, fence)
+    if (fence || nextFence) {
+      flush()
+      result += line
+    } else if (/^(?: {4}|\t)|^ {0,3}\[[^\]\n]+\]:/.test(line)) {
+      flush()
+      result += line
+    } else {
+      prose += line
+    }
+    fence = nextFence
+  }
+  flush()
+  return result
 }
 
 /**
@@ -119,6 +273,7 @@ export function parseTranscript(
 
   const out: TranscriptMessage[] = []
   let current: { speaker: string; lines: string[] } | null = null
+  let fence: CodeFence | undefined
 
   const flush = () => {
     if (!current) return
@@ -135,12 +290,14 @@ export function parseTranscript(
   }
 
   for (const line of body.split("\n")) {
-    const match = line.match(SPEAKER_LINE)
+    const match = fence ? null : line.match(SPEAKER_LINE)
     if (match && looksLikeSpeaker(match[1])) {
       flush()
       current = { speaker: match[1].trim(), lines: [match[2]] }
+      fence = nextCodeFence(match[2], fence)
       continue
     }
+    fence = nextCodeFence(line, fence)
     if (current) {
       current.lines.push(line)
       continue
