@@ -15,11 +15,7 @@ import { TableKit } from "@tiptap/extension-table"
 import { TaskItem, TaskList } from "@tiptap/extension-list"
 import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
-import {
-  isSafeImageSrc,
-  isSafeLinkHref,
-  renderSafeStyledHtml,
-} from "@/components/MarkdownRenderer"
+import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
 import {
   type ArtifactImageURLLoader,
@@ -319,9 +315,18 @@ const tokenHTML = (token: Token): string => {
     throw new DocumentEditorCompatibilityError(
       "Merged table cells require the source editor."
     )
-  if (token.type === "html") return renderSafeStyledHtml(token.raw)
-  if (token.type !== "list")
+  if (token.type === "html") return sanitizeDocumentHtml(token.raw)
+  if (token.type !== "list") {
+    // The legacy Markdown renderer drops inline line height, so reject it
+    // before the unsupported formatting can disappear from a draft.
+    for (const element of container(token.raw).querySelectorAll<HTMLElement>(
+      "[style]"
+    )) {
+      if (element.style.lineHeight && !/^(P|H[1-6])$/.test(element.tagName))
+        throw new DocumentEditorCompatibilityError()
+    }
     return markdownToEditableHtml(token.raw.replace(/\n+$/, ""))
+  }
   const list = token as Tokens.List
   const groups: string[] = []
   let current: string[] = []
@@ -365,6 +370,85 @@ const supportedStyles = new Set([
   "background-color",
 ])
 
+const documentHtmlTags = [
+  "a",
+  "b",
+  "blockquote",
+  "br",
+  "code",
+  "del",
+  "div",
+  "em",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+  "i",
+  "li",
+  "ol",
+  "p",
+  "pre",
+  "s",
+  "span",
+  "strong",
+  "table",
+  "tbody",
+  "td",
+  "th",
+  "thead",
+  "tr",
+  "u",
+  "ul",
+]
+
+/** Preserve editor structure while admitting only model-supported HTML. */
+const sanitizeDocumentHtml = (html: string): string => {
+  const root = document.createElement("template")
+  root.innerHTML = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: documentHtmlTags,
+    ALLOWED_ATTR: [
+      "href",
+      "title",
+      "style",
+      "start",
+      "colspan",
+      "rowspan",
+      "data-type",
+      "data-checked",
+    ],
+    // Ditto references have their own scheme. All resulting links are checked below.
+    ALLOWED_URI_REGEXP: /./,
+  })
+  for (const element of root.content.querySelectorAll<HTMLElement>("*")) {
+    if (element.hasAttribute("style")) {
+      for (const property of Array.from(element.style)) {
+        const value = element.style.getPropertyValue(property).trim()
+        if (
+          property === "min-width" &&
+          /^(TD|TH|TABLE)$/.test(element.tagName)
+        ) {
+          element.style.removeProperty(property)
+          continue
+        }
+        if (
+          !supportedStyles.has(property) ||
+          /url\s*\(|expression\s*\(|[{}]/i.test(value)
+        )
+          throw new DocumentEditorCompatibilityError()
+      }
+    }
+    if (element instanceof HTMLAnchorElement) {
+      const href = element.getAttribute("href") ?? ""
+      if (!parseDittoLink(href) && !isSafeLinkHref(href))
+        element.removeAttribute("href")
+    }
+  }
+  return root.innerHTML
+}
+
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
   const root = container(lexer(markdown).map(tokenHTML).join("") || "<p></p>")
@@ -375,6 +459,11 @@ export function documentEditorHTML(markdown: string): string {
   for (const anchor of root.querySelectorAll("a")) {
     anchor.removeAttribute("contenteditable")
     anchor.removeAttribute("data-markdown-link")
+    const href = anchor.getAttribute("href") ?? ""
+    if (parseDittoLink(href)) {
+      anchor.setAttribute("data-document-ditto", href)
+      anchor.setAttribute("data-document-label", anchor.textContent ?? "")
+    }
   }
   for (const link of root.querySelectorAll<HTMLElement>(
     "[data-ditto-kind][data-ditto-id]"
@@ -727,12 +816,22 @@ const serializeOne = (element: Element): string => {
       }
     }
   }
+  if (
+    copy.classList.contains("markdown-html-block") ||
+    needsRichFormatting(copy)
+  )
+    return sanitizeDocumentHtml(copy.outerHTML)
   return editableElementToMarkdown(root)
 }
 
 function serializeBlock(element: Element): string {
   const tag = element.tagName.toLowerCase()
   if (tag === "ul" || tag === "ol") {
+    if (
+      (element as HTMLElement).hasAttribute("style") ||
+      element.querySelector("[style]")
+    )
+      return sanitizeDocumentHtml(element.outerHTML)
     const start = Number(element.getAttribute("start") ?? 1)
     return Array.from(element.children)
       .map((item, index) => {
