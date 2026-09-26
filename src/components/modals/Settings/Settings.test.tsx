@@ -725,37 +725,71 @@ describe("Studio settings navigation", () => {
     }
   })
 
-  it("keeps every AI section reachable after the primary sidebar is simplified", async () => {
+  it("keeps every Customize section reachable from the sidebar panel, not an in-page tab strip", async () => {
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("agents")
-    render(() => (
-      <SettingsSurfaceContent
-        studioNavigation
-        showDesktopSidebar={false}
-        space="ai"
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-      />
+    const customizeItems = [
+      ...visibleNavigationSpaceItems("ai", () => true),
+      ...visibleNavigationSpaceItems("connections", () => true),
+    ]
+    const { container } = render(() => (
+      <>
+        {/* The desktop context panel's Customize navigation (V2StudioSidebar). */}
+        <V2StudioSettingsNav
+          space="ai"
+          grouped
+          label="Customize sections"
+          activeTab={activeTab()}
+          items={customizeItems}
+          onSelect={setActiveTab}
+        />
+        <main>
+          <SettingsSurfaceContent
+            studioNavigation
+            showDesktopSidebar={false}
+            space="ai"
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+          />
+        </main>
+      </>
     ))
+    const main = container.querySelector("main")!
+    // The page itself carries no section tab strip on desktop.
+    expect(within(main).queryByRole("tablist")).toBeNull()
+    expect(
+      screen.queryByRole("tablist", { name: "Agents & AI sections" })
+    ).toBeNull()
+    expect(within(main).queryByRole("group", { name: "Customize" })).toBeNull()
     const navigation = screen.getByRole("tablist", {
-      name: "Agents & AI sections",
+      name: "Customize sections",
     })
-    expect(navigation).toHaveAttribute("aria-orientation", "horizontal")
+    expect(screen.getAllByRole("tablist")).toEqual([navigation])
+    expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
       "Agent integrations",
       "Memory settings",
       "Workflows",
       "Models",
       "Model routing",
+      "Apps & services",
     ]) {
       expect(
         within(navigation).getByRole("tab", { name: label })
       ).toBeInTheDocument()
     }
+    expect(
+      within(navigation).queryByRole("tab", { name: "Profile" })
+    ).toBeNull()
     await press(within(navigation).getByRole("tab", { name: "Models" }))
     expect(activeTab()).toBe("models")
     expect(
       within(navigation).getByRole("tab", { name: "Models" })
     ).toHaveAttribute("aria-selected", "true")
+    // The page's content is labelled by the panel's tab.
+    expect(within(main).getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      "studio-settings-tab-models"
+    )
     await fireEvent.keyDown(navigation, { key: "Home" })
     expect(activeTab()).toBe("agents")
     await waitFor(() =>
@@ -834,14 +868,28 @@ describe("Studio settings navigation", () => {
     )
   })
 
-  it("preserves local navigation and the main element while a cold section suspends", async () => {
+  it("preserves the panel navigation and the main element while a cold section suspends", async () => {
     let resolve!: (value: string) => void
     mocks.appsPending = new Promise((done) => {
       resolve = done
     })
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
+    const customizeItems = [
+      ...visibleNavigationSpaceItems("ai", () => true),
+      ...visibleNavigationSpaceItems("connections", () => true),
+    ]
     const { container } = render(() => (
       <Suspense fallback={<div>Outer loading</div>}>
+        {/* Desktop section navigation lives in the sidebar's context panel,
+            outside #main-content. */}
+        <V2StudioSettingsNav
+          space="connections"
+          grouped
+          label="Customize sections"
+          activeTab={activeTab()}
+          items={customizeItems}
+          onSelect={setActiveTab}
+        />
         <main id="main-content">
           <SettingsSurfaceContent
             studioNavigation
@@ -854,8 +902,9 @@ describe("Studio settings navigation", () => {
       </Suspense>
     ))
     const main = container.querySelector("#main-content")!
+    expect(within(main as HTMLElement).queryByRole("tablist")).toBeNull()
     const navigation = screen.getByRole("tablist", {
-      name: "Connections sections",
+      name: "Customize sections",
     })
     const trigger = within(navigation).getByRole("tab", {
       name: "Apps & services",
@@ -874,7 +923,7 @@ describe("Studio settings navigation", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("tablist", { name: "Connections sections" })).toBe(
+    expect(screen.getByRole("tablist", { name: "Customize sections" })).toBe(
       navigation
     )
     expect(trigger).toHaveFocus()

@@ -156,7 +156,7 @@ async function verifyHeaderSearchPreservesReading(
   const searchTrigger = viaAppMenu
     ? header.getByRole("button", { name: "Open app menu", exact: true })
     : isStudio
-      ? page.locator(".v2-studio-nav-search")
+      ? page.locator(".v2-studio-panel-search")
       : header.getByRole("button", { name: "Search everything", exact: true })
   await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
   const openSearch = async () => {
@@ -194,7 +194,7 @@ async function verifyHeaderSearchPreservesReading(
   const returnFocusSelector = viaAppMenu
     ? '.v2-shell-header button[aria-label="Open app menu"]'
     : isStudio
-      ? ".v2-studio-nav-search"
+      ? ".v2-studio-panel-search"
       : '.v2-shell-header button[aria-label="Search everything"]'
   if (
     !isStudio &&
@@ -707,7 +707,7 @@ async function navigateChatSurfaceRoundTrip(
   page: Page,
   direction: "away" | "return"
 ) {
-  const label = direction === "away" ? "Folders" : "Chats"
+  const label = direction === "away" ? "Library" : "Chats"
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
@@ -780,15 +780,12 @@ async function clickStudioDestination(
       .getByRole("link", { name: "Customize", exact: true })
       .click()
     if (label === "Connections") {
-      const customize = page.getByRole("group", {
-        name: "Customize",
-        exact: true,
-      })
-      // Desktop has the Agents & AI | Connections switch; the mobile picker
-      // lists both halves instead.
-      if (await customize.isVisible().catch(() => false))
-        await customize
-          .getByRole("button", { name: "Connections", exact: true })
+      // Desktop lists both halves of Customize in the sidebar panel; the
+      // mobile section picker lists them too.
+      const panelNav = page.locator(".v2-studio-customize-nav")
+      if (await panelNav.isVisible().catch(() => false))
+        await panelNav
+          .getByRole("tab", { name: "Apps & services", exact: true })
           .click()
       else
         await selectMobileSettingsSection(
@@ -1312,15 +1309,15 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         await exitSettings.click()
       const navigation =
         label === "Settings"
-          ? page.locator(".v2-studio-sidebar-footer")
-          : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
+          ? page.locator(".v2-studio-rail")
+          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
       await clickStudioDestination(page, navigation, label)
     } else {
       const drawer = await openMobileMenu()
       const navigation =
         label === "Settings"
           ? studioShell
-            ? page.locator(".v2-studio-sidebar-footer")
+            ? page.locator(".v2-studio-rail")
             : drawer.locator(".v2-mobile-app-menu__footer")
           : drawer.getByRole("navigation", {
               name: "Primary navigation",
@@ -1455,10 +1452,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(
-    ".v2-studio-primary-nav, .v2-desktop-global-rail"
-  )
-  await openPrimary("Folders")
+  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
+  await openPrimary("Library")
   await page
     .locator('[data-main-surface="files"]')
     .waitFor({ state: "visible" })
@@ -1521,7 +1516,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   const selected = await taskNavigation
     .locator('a[aria-current="page"]')
     .getAttribute("aria-label")
-  if (selected !== "Folders")
+  if (selected !== "Library")
     throw new Error(`Tasks left Folders navigation: ${selected}`)
   visits.push("folders/tasks")
   await openPrimary("Friends")
@@ -2509,7 +2504,7 @@ async function main() {
           })
           const visits: Array<Record<string, unknown>> = []
           try {
-            for (const destination of ["Settings", "Folders"] as const) {
+            for (const destination of ["Settings", "Library"] as const) {
               if (destination === "Settings") {
                 await sidebar
                   .getByRole("button", { name: "Settings", exact: true })
@@ -4909,7 +4904,7 @@ async function main() {
           const main = await page.locator("#main-content").elementHandle()
           if (!main) throw new Error("Main surface is missing")
           const destinations = [
-            { label: "Folders", expectsComposer: false },
+            { label: "Library", expectsComposer: false },
             { label: "Friends", expectsComposer: false },
             { label: "Temporary", expectsComposer: true },
           ] as const
@@ -6476,7 +6471,7 @@ async function main() {
               name: "Primary navigation",
               exact: true,
             })
-            .getByRole("link", { name: "Folders", exact: true })
+            .getByRole("link", { name: "Library", exact: true })
             .click()
           await page
             .locator('[data-main-surface="files"]')
@@ -10079,7 +10074,7 @@ async function main() {
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
-            await navigateMobilePrimary(page, "Folders")
+            await navigateMobilePrimary(page, "Library")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
             await page.getByRole("button", { name: "Memories" }).click()

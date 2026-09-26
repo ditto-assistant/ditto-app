@@ -3657,7 +3657,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
   // Navigate real primary destinations from the drawer — the surface-navigation
   // path that used to remount .main-layout under ?shell=v2.
-  await navigateMobilePrimary(page, "Folders")
+  await navigateMobilePrimary(page, "Library")
   await page.locator("[data-main-surface='files']").waitFor({
     state: "visible",
     timeout: 30_000,

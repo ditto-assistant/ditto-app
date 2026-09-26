@@ -57,7 +57,7 @@ async function assertSingleDirectory(page: Page) {
   )
   for (const name of [
     "Chats",
-    "Folders",
+    "Library",
     "Agents & AI",
     "Connections",
     "Friends",
@@ -291,7 +291,7 @@ async function runStudioMobileChatNavigation(page: Page) {
       name: "Primary navigation",
       exact: true,
     })
-    for (const name of ["Chats", "Folders", "Customize"]) {
+    for (const name of ["Chats", "Library", "Customize"]) {
       await navigation.getByRole("link", { name, exact: true }).waitFor()
     }
     await navigation

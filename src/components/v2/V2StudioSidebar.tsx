@@ -75,6 +75,7 @@ import { useChatSections } from "@/hooks/useChatSections"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import { getSettingsTabSpace } from "@/lib/navigationSpaces"
 import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
@@ -85,6 +86,15 @@ export default function V2StudioSidebar(props: {
   onToggle?: () => void
   onNavigate?: () => void
 }) {
+  // Desktop is a permanent icon rail plus a context panel (Codex/ChatGPT
+  // desktop). The phone drawer keeps the single-column layout below.
+  if (!props.mobile)
+    return (
+      <V2StudioRailedSidebar
+        collapsed={props.collapsed}
+        onNavigate={props.onNavigate}
+      />
+    )
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useV2ShellNavigation()
@@ -280,6 +290,223 @@ export default function V2StudioSidebar(props: {
         </button>
       </footer>
     </div>
+  )
+}
+
+/**
+ * Desktop sidebar: a permanent icon rail and, beside it, the panel for the
+ * destination that is open. The shell's sidebar toggle (in the top bar, see
+ * V2Shell) only folds the panel; the rail never moves, so neither do its
+ * icons.
+ */
+function V2StudioRailedSidebar(props: {
+  collapsed?: boolean
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const navigation = useV2ShellNavigation()
+  const settingsActive = () => mainSurface() === "settings"
+  const destination = () => v2DestinationForSurface(mainSurface())
+  const customizeActive = () =>
+    destination() === "ai" || destination() === "connections"
+  const filesActive = () => destination() === "files"
+  const panelTitle = () =>
+    settingsActive()
+      ? t(msg("Settings"))
+      : customizeActive()
+        ? t(msg("Customize"))
+        : filesActive()
+          ? t(msg("Library"))
+          : destination() === "friends"
+            ? t(msg("Friends"))
+            : t(msg("Chats"))
+  const navigate = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
+  return (
+    <div
+      class="v2-studio-sidebar is-railed"
+      classList={{
+        "is-collapsed": !!props.collapsed,
+        "is-settings": settingsActive(),
+      }}
+    >
+      <nav class="v2-studio-rail" aria-label={t(msg("Primary navigation"))}>
+        <For each={V2_PRIMARY_DESTINATIONS}>
+          {(item) => (
+            <V2DestinationButton
+              destination={item.id}
+              suppressSelection={settingsActive()}
+              onNavigate={props.onNavigate}
+              tooltip
+            />
+          )}
+        </For>
+        <V2StudioMoreMenu
+          collapsed
+          suppressSelection={settingsActive()}
+          onNavigate={props.onNavigate}
+        />
+        <div class="v2-studio-rail-spacer" aria-hidden="true" />
+        <button
+          type="button"
+          class="v2-studio-rail-button"
+          classList={{ "is-selected": settingsActive() }}
+          aria-label={
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
+          }
+          title={
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
+          }
+          onClick={() =>
+            navigate(() =>
+              settingsActive()
+                ? surfaces.returnFromSettings()
+                : surfaces.openSettings()
+            )
+          }
+        >
+          <V2Icon name="sliders" />
+        </button>
+        <Suspense
+          fallback={
+            <div class="v2-studio-account-placeholder" aria-hidden="true" />
+          }
+        >
+          <V2StudioAccount collapsed onNavigate={props.onNavigate} />
+        </Suspense>
+      </nav>
+      <section
+        id="v2-desktop-context-pane"
+        class="v2-studio-panel"
+        aria-label={panelTitle()}
+        hidden={props.collapsed}
+        inert={props.collapsed}
+      >
+        <header class="v2-studio-panel-head">
+          <h2>{panelTitle()}</h2>
+          <button
+            type="button"
+            class="v2-studio-icon-button v2-studio-panel-search"
+            aria-label={t(msg("Search"))}
+            title={`${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`}
+            onClick={navigation.openQuickSearch}
+          >
+            <V2Icon name="search" />
+          </button>
+        </header>
+        {/* Settings and Customize have their own panels. The chat list below
+            stays mounted (hidden) while they are open, so its expanded groups
+            and scroll position are still there on the way back. */}
+        <Show when={settingsActive()}>
+          <button
+            type="button"
+            class="v2-studio-nav-search v2-studio-settings-back"
+            onClick={() => navigate(surfaces.returnFromSettings)}
+          >
+            <V2Icon name="back" />
+            <span>
+              <T>Back to app</T>
+            </span>
+          </button>
+          <V2StudioSidebarSettings onNavigate={props.onNavigate} />
+        </Show>
+        <Show when={customizeActive()}>
+          <V2StudioSidebarCustomize onNavigate={props.onNavigate} />
+        </Show>
+        <div
+          class="v2-studio-panel-home"
+          hidden={settingsActive() || customizeActive()}
+        >
+          <button
+            type="button"
+            class="v2-studio-create"
+            title={t(msg("New chat"))}
+            onClick={() => navigate(() => surfaces.openNewChat())}
+          >
+            <V2Icon name="chat-plus" />
+            <span>
+              <T>New chat</T>
+            </span>
+            <kbd class="v2-studio-shortcut" aria-hidden="true">
+              {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
+            </kbd>
+          </button>
+          <div class="v2-studio-sidebar-scroll">
+            <Show when={filesActive()}>
+              <Suspense
+                fallback={
+                  <p class="v2-studio-sidebar-status" role="status">
+                    <T>Loading folders…</T>
+                  </p>
+                }
+              >
+                <V2FilesSidebarDirectory />
+              </Suspense>
+            </Show>
+            {/* Home's panel is the chat list on every surface except the
+                  Library, which shows its folders instead. */}
+            <div hidden={filesActive()}>
+              <Suspense
+                fallback={
+                  <p class="v2-studio-sidebar-status" role="status">
+                    <T>Loading chats…</T>
+                  </p>
+                }
+              >
+                <Show
+                  when={mainSurface() === "temporary"}
+                  fallback={
+                    <V2StudioRecentChats onNavigate={props.onNavigate} />
+                  }
+                >
+                  <button
+                    type="button"
+                    class="v2-studio-return-chats"
+                    onClick={() => navigate(surfaces.openChatDirectory)}
+                  >
+                    <V2Icon name="back" size={16} />
+                    <T>Back to chats</T>
+                  </button>
+                  <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
+                </Show>
+              </Suspense>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+/** Customize's panel lists both halves (Agents & AI, Connections) as one menu. */
+function V2StudioSidebarCustomize(props: { onNavigate?: () => void }) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const ai = useStudioSettingsItems(() => "ai")
+  const connections = useStudioSettingsItems(() => "connections")
+  const items = createMemo(() => [...ai(), ...connections()])
+  return (
+    <V2StudioSettingsNav
+      class="v2-studio-sidebar-settings-nav v2-studio-customize-nav"
+      space={
+        getSettingsTabSpace(settingsSurfaceTab()) === "connections"
+          ? "connections"
+          : "ai"
+      }
+      grouped
+      label={t(msg("Customize sections"))}
+      activeTab={settingsSurfaceTab()}
+      items={items()}
+      onSelect={(tab) => {
+        if (getSettingsTabSpace(tab) === "connections")
+          surfaces.openConnections(tab)
+        else surfaces.openAI(tab)
+        props.onNavigate?.()
+      }}
+    />
   )
 }
 

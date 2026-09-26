@@ -39,7 +39,7 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Customize"])
+    ).toEqual(["Chats", "Library", "Customize"])
     expect(V2_MORE_DESTINATIONS).toEqual(["friends", "temporary"])
     // Every visible or More destination resolves through the full registry.
     for (const id of [

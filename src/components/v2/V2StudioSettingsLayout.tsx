@@ -28,8 +28,8 @@ import {
   settingsNavTitleForTab,
   visibleNavigationSpaceItems,
 } from "@/components/modals/Settings/settingsNav"
-import V2StudioSettingsNav from "./V2StudioSettingsNav"
 import { createV2ListMotion } from "./v2ListMotion"
+import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import "./V2StudioSettings.css"
 
 /** Project flags from the cache, so a navigation refresh cannot suspend the shell. */
@@ -74,7 +74,11 @@ export default function V2StudioSettingsLayout(
   )
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const usesDesktopNavigation = () => isDesktop()
+  const shellNavigation = useV2ShellNavigation()
+  // The panel is the navigation on desktop; with it folded the page needs its
+  // own picker or its sections would be unreachable.
+  const usesDesktopNavigation = () =>
+    isDesktop() && (shellNavigation.desktopPanelOpen?.() ?? true)
   const title = () => t(navigationSpaceTitle(props.space))
   const activeId = () => `studio-settings-tab-${props.activeTab}`
   // The mobile picker can offer the other half of Customize; choosing one of
@@ -111,39 +115,20 @@ export default function V2StudioSettingsLayout(
             : "v2-studio-settings-pass-through"
         }
       >
-        <Show
-          when={
-            props.enabled &&
-            props.space !== "settings" &&
-            usesDesktopNavigation()
-          }
-        >
-          <V2CustomizeSwitch space={props.space} />
-        </Show>
-        <Show when={props.enabled}>
-          <Show
-            when={usesDesktopNavigation()}
-            fallback={
-              <div class="v2-studio-settings-picker">
-                <SettingsSectionSelector
-                  items={props.pickerItems ?? props.items}
-                  activeTab={props.activeTab}
-                  onSelect={selectFromPicker}
-                  label={t(msg("{{space}} section"), { space: title() })}
-                  asPageTitle
-                />
-              </div>
-            }
-          >
-            <Show when={props.space !== "settings"}>
-              <V2StudioSettingsNav
-                space={props.space}
-                activeTab={props.activeTab}
-                items={props.items}
-                onSelect={props.onSelect}
-              />
-            </Show>
-          </Show>
+        {/* Desktop navigation for every configuration space (Settings,
+            Agents & AI, Connections) lives in the sidebar's context panel,
+            so the page carries no tab strip of its own. Phones get one
+            compact section picker instead. */}
+        <Show when={props.enabled && !usesDesktopNavigation()}>
+          <div class="v2-studio-settings-picker">
+            <SettingsSectionSelector
+              items={props.pickerItems ?? props.items}
+              activeTab={props.activeTab}
+              onSelect={selectFromPicker}
+              label={t(msg("{{space}} section"), { space: title() })}
+              asPageTitle
+            />
+          </div>
         </Show>
         <div
           data-layout-key="settings-content"
@@ -181,39 +166,6 @@ export default function V2StudioSettingsLayout(
           {props.children}
         </div>
       </div>
-    </div>
-  )
-}
-
-/**
- * Agents & AI and Connections share the sidebar's single Customize entry, so
- * the page itself says which half is open and switches between them.
- */
-function V2CustomizeSwitch(props: { space: NavigationSpace }) {
-  const t = useT()
-  // Already inside a configuration surface, so no card surface to leave: the
-  // plain surface requests are enough (and need no thread context).
-  return (
-    <div
-      class="v2-customize-switch"
-      role="group"
-      aria-label={t(msg("Customize"))}
-      data-layout-key="customize-switch"
-    >
-      <button
-        type="button"
-        aria-pressed={props.space === "ai"}
-        onClick={() => props.space !== "ai" && requestAI()}
-      >
-        {t(msg("Agents & AI"))}
-      </button>
-      <button
-        type="button"
-        aria-pressed={props.space === "connections"}
-        onClick={() => props.space !== "connections" && requestConnections()}
-      >
-        {t(msg("Connections"))}
-      </button>
     </div>
   )
 }
