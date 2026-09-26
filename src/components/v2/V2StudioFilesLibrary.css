@@ -29,7 +29,14 @@
 }
 .v2-studio-shell .v2-files-surface.is-reading-wide {
   display: grid;
-  grid-template-columns: minmax(330px, 0.85fr) minmax(420px, 1.15fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+/* Keep the library mounted so returning retains its search and scroll position. */
+.v2-studio-shell .v2-files-surface.is-reading-wide > .v2-files-workspace {
+  display: none;
+}
+.v2-studio-shell .v2-files-surface.is-reading-wide > .v2-files-document-pane {
+  border-left: 0;
 }
 .v2-studio-shell
   .v2-files-surface:not(.is-reading-wide)

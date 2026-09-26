@@ -8,11 +8,21 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Editor } from "@tiptap/core"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readV2FileDraft, writeV2FileDraft } from "@/lib/v2FileDrafts"
-import V2FilePreview from "./V2FilePreview"
+import V2FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./V2FilePreview"
 
 const artifact = {
   id: "artifact-1",
@@ -104,7 +114,8 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
-vi.mock("@/components/MarkdownRenderer", () => ({
+vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
 
@@ -150,12 +161,51 @@ function renderPreview(onBack = vi.fn()) {
     <V2FilePreview
       target={{ artifactId: artifact.id, agentId: artifact.agentId, artifact }}
       onBack={onBack}
+      focusDocument
     />
   ))
   return onBack
 }
 
+const editorInstance = (element: HTMLElement): Editor =>
+  (element as HTMLElement & { editor: Editor }).editor
+
+/** Browser edits reach ProseMirror through its asynchronous DOM observer. */
+async function replaceEditorHTML(editor: HTMLElement, html: string) {
+  editor.focus()
+  editor.innerHTML = html
+  const text = editor.textContent ?? ""
+  await fireEvent.input(editor)
+  await waitFor(() =>
+    expect(editorInstance(editor).state.doc.textContent).toBe(text)
+  )
+}
+
 describe("V2FilePreview", () => {
+  // jsdom has no Range geometry. ProseMirror uses it when preserving selection;
+  // document scroll positions are asserted separately with explicit rectangles.
+  const rangeGeometry = ["getClientRects", "getBoundingClientRect"] as const
+  const originalGeometry = rangeGeometry.map((name) =>
+    Object.getOwnPropertyDescriptor(Range.prototype, name)
+  )
+  beforeAll(() => {
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => [],
+    })
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => new DOMRect(),
+    })
+  })
+  afterAll(() => {
+    rangeGeometry.forEach((name, index) => {
+      const original = originalGeometry[index]
+      if (original) Object.defineProperty(Range.prototype, name, original)
+      else Reflect.deleteProperty(Range.prototype, name)
+    })
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
@@ -176,10 +226,16 @@ describe("V2FilePreview", () => {
       data: mocks.read.data,
       isSuccess: true,
     }))
+    mocks.update.mockReset()
     mocks.update.mockResolvedValue({ ...artifact, revision: 4 })
     mocks.readArtifact.mockReset()
     mocks.activeKgIDAccessor.mockReset()
     mocks.activeKgIDAccessor.mockReturnValue("")
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -191,7 +247,7 @@ describe("V2FilePreview", () => {
     expect(document.querySelector(".v2-editor-footer")).toBeNull()
   })
 
-  it("exposes common file actions in a desktop ribbon", () => {
+  it("keeps the document ribbon focused on sharing with utilities in overflow", () => {
     renderPreview()
 
     const ribbon = screen.getByRole("group", { name: "File actions" })
@@ -199,14 +255,14 @@ describe("V2FilePreview", () => {
       within(ribbon).getByRole("button", { name: "Share" })
     ).toBeInTheDocument()
     expect(
-      within(ribbon).getByRole("button", { name: "Details" })
-    ).toBeInTheDocument()
+      within(ribbon).queryByRole("button", { name: "Details" })
+    ).not.toBeInTheDocument()
     expect(
-      within(ribbon).getByRole("button", { name: "Copy contents" })
-    ).toBeInTheDocument()
+      within(ribbon).queryByRole("button", { name: "Copy contents" })
+    ).not.toBeInTheDocument()
     expect(
-      within(ribbon).getByRole("button", { name: "Download" })
-    ).toBeInTheDocument()
+      within(ribbon).queryByRole("button", { name: "Download" })
+    ).not.toBeInTheDocument()
 
     expect(
       screen.getByRole("button", {
@@ -254,6 +310,9 @@ describe("V2FilePreview", () => {
       await fireEvent.click(trigger)
 
       for (const action of [
+        "Details",
+        "Copy contents",
+        "Download",
         "Rename",
         "Copy path",
         "Copy share link",
@@ -265,38 +324,70 @@ describe("V2FilePreview", () => {
     }
   )
 
-  it("offers a labelled fullscreen toggle that reports its state", async () => {
+  it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
-    const toggle = screen.getByRole("button", { name: "View full screen" })
+    const toggle = screen.getByRole("button", { name: "Exit full screen" })
 
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
-
-    await fireEvent.click(toggle)
-
-    const exit = screen.getByRole("button", { name: "Exit full screen" })
-    expect(exit).toHaveAttribute("aria-pressed", "true")
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(
       document.querySelector(".v2-file-preview.is-fullscreen")
     ).not.toBeNull()
+
+    await fireEvent.click(toggle)
+
+    const exit = screen.getByRole("button", { name: "View full screen" })
+    expect(exit).toHaveAttribute("aria-pressed", "false")
+    expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
   })
 
-  it("leaves fullscreen on Escape", async () => {
-    renderPreview()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "View full screen" })
-    )
+  it("returns to files with one Escape from a clean focused document", async () => {
+    const onBack = renderPreview()
 
     await fireEvent.keyDown(window, { key: "Escape" })
 
+    expect(onBack).toHaveBeenCalledOnce()
+  })
+
+  it("keeps embedded document previews inline until explicitly expanded", async () => {
+    const onBack = vi.fn()
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        backLabel="Close file preview"
+      />
+    ))
     expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
+    await fireEvent.keyDown(window, { key: "Escape" })
+    expect(onBack).not.toHaveBeenCalled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "View full screen" })
+    )
+    expect(
+      document.querySelector(".v2-file-preview.is-fullscreen")
+    ).not.toBeNull()
+    await fireEvent.keyDown(window, { key: "Escape" })
+    expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
+    expect(onBack).not.toHaveBeenCalled()
+  })
+
+  it("does not close the document when an editor tool already handled Escape", () => {
+    const onBack = renderPreview()
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+    })
+    escape.preventDefault()
+    window.dispatchEvent(escape)
+    expect(onBack).not.toHaveBeenCalled()
   })
 
   it("moves focus into the fullscreen surface and back to the toggle", async () => {
     renderPreview()
-    const toggle = screen.getByRole("button", { name: "View full screen" })
-
-    await fireEvent.click(toggle)
     expect(document.activeElement).toBe(
       document.querySelector(".v2-file-preview")
     )
@@ -306,6 +397,200 @@ describe("V2FilePreview", () => {
     )
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "View full screen" })
+    )
+  })
+
+  it("keeps the draft when switching between editing and reading", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<p>Unsaved draft</p>")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Switch to reading mode" })
+    )
+    expect(editor).toHaveAttribute("contenteditable", "false")
+    expect(editor.textContent).toContain("Unsaved draft")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Switch to editing mode" })
+    )
+    expect(editor).toHaveAttribute("contenteditable", "true")
+    expect(editor.textContent).toContain("Unsaved draft")
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("builds the outline from actual Markdown headings and updates edited titles", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
+    mocks.read.data = {
+      artifact,
+      content:
+        "# Brief\n\n## **Scope**\n\nMilestones\n---\n\n```md\n# Code sample\n```",
+      revision: 3,
+    }
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    expect(
+      screen.queryByRole("navigation", { name: "Document outline" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show document outline" })
+    )
+    const outline = screen.getByRole("navigation", { name: "Document outline" })
+    for (const heading of ["Brief", "Scope", "Milestones"])
+      expect(
+        within(outline).getByRole("button", { name: heading })
+      ).toBeVisible()
+    expect(within(outline).queryByText("Code sample")).not.toBeInTheDocument()
+
+    await replaceEditorHTML(editor, "<h1>Updated brief</h1><p>Unsaved work</p>")
+    await waitFor(() =>
+      expect(
+        within(outline).getByRole("button", { name: "Updated brief" })
+      ).toBeVisible()
+    )
+    expect(
+      within(outline).queryByRole("button", { name: "Brief" })
+    ).not.toBeInTheDocument()
+    editor.parentElement!.scrollTop = 180
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Hide document outline" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show document outline" })
+    )
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor.parentElement!.scrollTop).toBe(180)
+    expect(editor).toHaveTextContent("Unsaved work")
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
+    mocks.read.data = {
+      artifact,
+      content: "# Brief\n\n## Scope\n\nFirst\n\n## Scope\n\nSecond",
+      revision: 3,
+    }
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show document outline" })
+    )
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    const heading = editor.querySelectorAll<HTMLElement>("h2")[1]
+    const owner = editor.parentElement!
+    const shell = document.querySelector<HTMLElement>(".v2-file-preview")!
+    const toolbar = screen.getByRole("toolbar", { name: "Document formatting" })
+    vi.spyOn(heading, "getBoundingClientRect").mockReturnValue({
+      top: 500,
+    } as DOMRect)
+    vi.spyOn(owner, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+    } as DOMRect)
+    Object.defineProperty(toolbar, "offsetHeight", { value: 52 })
+    owner.scrollTop = 160
+    shell.scrollTop = 90
+    const targets = within(
+      screen.getByRole("navigation", { name: "Document outline" })
+    ).getAllByRole("button", { name: "Scope" })
+    await fireEvent.click(targets[1])
+    expect(owner.scrollTop).toBe(528)
+    expect(shell.scrollTop).toBe(90)
+    expect(document.activeElement).toBe(editor)
+    expect(window.getSelection()?.anchorNode).toBe(heading)
+    expect(targets[1]).toHaveAttribute("aria-current", "location")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Switch to reading mode" })
+    )
+    await fireEvent.click(targets[1])
+    expect(document.activeElement).toBe(heading)
+    expect(editor).toHaveAttribute("contenteditable", "false")
+    expect(shell.scrollTop).toBe(90)
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("shows an honest empty outline and keeps view-only documents on the paper canvas", async () => {
+    mocks.read.data = {
+      artifact: { ...artifact, editable: false },
+      content: "Plain document",
+      revision: 3,
+    }
+    renderPreview()
+    expect(screen.getByText("Read-only")).toBeVisible()
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toHaveTextContent("Plain document")
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toHaveAttribute("contenteditable", "false")
+    expect(
+      screen.queryByRole("toolbar", { name: "Document formatting" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show document outline" })
+    )
+    expect(screen.getByText("Headings will appear here.")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("never saves a partial document as the whole file", async () => {
+    mocks.read.data = {
+      artifact,
+      content: "# Loaded prefix",
+      revision: 3,
+      truncated: true,
+    }
+    renderPreview()
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toHaveAttribute("contenteditable", "false")
+    expect(screen.getByText(/This is a partial preview/)).toBeVisible()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    const source = screen.getByRole("textbox", { name: "Read Project brief" })
+    expect(source).toHaveAttribute("readonly")
+    await fireEvent.keyDown(source, { key: "s", metaKey: true })
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("carries file identity into the image viewer", async () => {
+    const image = {
+      ...artifact,
+      fileType: "png",
+      contentType: "image/png",
+      path: "images/photo.png",
+      content: "",
+    }
+    mocks.read.data = {
+      artifact: image,
+      content: "",
+      revision: 3,
+      attachment: {
+        url: "https://example.test/photo.png",
+        mimeType: "image/png",
+      },
+    }
+    renderPreview()
+    const open = screen.queryByRole("button", { name: "Open image viewer" })
+    expect(open).not.toBeNull()
+    await fireEvent.click(open!)
+    expect(mocks.openImage).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        filename: "photo.png",
+        contentType: "image/png",
+        artifact: expect.objectContaining({ id: artifact.id, kg: "" }),
+      })
     )
   })
 
@@ -324,7 +609,7 @@ describe("V2FilePreview", () => {
     renderPreview()
 
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
     expect(editor).toHaveAttribute("contenteditable", "true")
     expect(within(editor).getByRole("heading", { name: "Brief" })).toBeVisible()
@@ -347,11 +632,9 @@ describe("V2FilePreview", () => {
   it("saves the visual Markdown draft on Cmd+S", async () => {
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>Revised brief</p>"
-
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, "<p>Revised brief</p>")
     await fireEvent.keyDown(editor, { key: "s", metaKey: true })
 
     expect(mocks.update).toHaveBeenCalledWith({
@@ -369,11 +652,9 @@ describe("V2FilePreview", () => {
     mocks.readAccessor.mockImplementation(read)
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>My local draft</p>"
-    editor.focus()
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, "<p>My local draft</p>")
 
     setRead({
       ...mocks.read,
@@ -405,7 +686,7 @@ describe("V2FilePreview", () => {
     mocks.readAccessor.mockImplementation(read)
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
     editor.focus()
 
@@ -416,8 +697,90 @@ describe("V2FilePreview", () => {
 
     await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
     expect(screen.queryByRole("alert")).toBeNull()
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
   })
+
+  it("does not create a local draft merely by focusing the document", async () => {
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+
+    editor.focus()
+    await waitFor(() => expect(editorInstance(editor).isFocused).toBe(true))
+
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Saved")).toBeVisible()
+    expect(readV2FileDraft(scope)).toBeNull()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it.each(["initial", "replacement"])(
+    "recovers the visual editor after an incompatible %s document",
+    async (entry) => {
+      const incompatibleContent = "<p><mark>Preserve this highlight</mark></p>"
+      const [read, setRead] = createSignal({
+        ...mocks.read,
+        data: {
+          artifact,
+          content: entry === "initial" ? incompatibleContent : "# Brief",
+          revision: 3,
+        },
+      })
+      mocks.readAccessor.mockImplementation(read)
+      renderPreview()
+      if (entry === "replacement") {
+        const previous = editorInstance(
+          screen.getByRole("textbox", { name: "Document content" })
+        )
+        setRead({
+          ...read(),
+          data: { artifact, content: incompatibleContent, revision: 4 },
+        })
+        await waitFor(() => expect(previous.isDestroyed).toBe(true))
+      }
+      expect(
+        await screen.findByText(
+          /This document includes formatting that needs source editing\./
+        )
+      ).toBeVisible()
+      expect(
+        screen.getByRole("textbox", { name: "Document content" })
+      ).toHaveAttribute("contenteditable", "false")
+      expect(readV2FileDraft(scope)).toBeNull()
+
+      setRead({
+        ...read(),
+        data: { artifact, content: "# Compatible document", revision: 5 },
+      })
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("textbox", { name: "Document content" })
+        ).toHaveAttribute("contenteditable", "true")
+      )
+      const recovered = screen.getByRole("textbox", {
+        name: "Document content",
+      })
+      expect(editorInstance(recovered).isDestroyed).toBe(false)
+      expect(
+        within(recovered).getByRole("heading", { name: "Compatible document" })
+      ).toBeVisible()
+      expect(screen.queryByText(/includes formatting that needs/)).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Save" })
+      ).not.toBeInTheDocument()
+      await replaceEditorHTML(recovered, "<p>Recovered edit</p>")
+      await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ content: "Recovered edit", baseRevision: 5 })
+      )
+    }
+  )
 
   it("replaces a focused editor when navigating to another file", async () => {
     const [read, setRead] = createSignal(mocks.read)
@@ -429,7 +792,7 @@ describe("V2FilePreview", () => {
     mocks.readAccessor.mockImplementation(read)
     render(() => <V2FilePreview target={target()} onBack={vi.fn()} />)
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
     editor.focus()
 
@@ -458,6 +821,47 @@ describe("V2FilePreview", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  it("does not retain the previous file's undo history when the new file has identical content", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    const [target, setTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    mocks.readAccessor.mockImplementation(read)
+    render(() => <V2FilePreview target={target()} onBack={vi.fn()} />)
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<p>Shared content</p>")
+    expect(editorInstance(editor).can().undo()).toBe(true)
+    const nextArtifact = {
+      ...artifact,
+      id: "artifact-2",
+      title: "Second file",
+      path: "docs/Second file.md",
+      content: "Shared content",
+    }
+
+    setTarget({
+      artifactId: nextArtifact.id,
+      agentId: nextArtifact.agentId,
+      artifact: nextArtifact,
+    })
+    setRead({
+      ...mocks.read,
+      data: { artifact: nextArtifact, content: "Shared content", revision: 1 },
+    })
+
+    await waitFor(() => expect(editorInstance(editor).can().undo()).toBe(false))
+    await fireEvent.keyDown(editor, { key: "z", metaKey: true })
+    expect(editor).toHaveTextContent("Shared content")
+    expect(
+      readV2FileDraft({ ...scope, artifactId: nextArtifact.id })
+    ).toBeNull()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
   it("refetches before loading the latest version after a save conflict", async () => {
     mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
     mocks.refetch.mockResolvedValueOnce({
@@ -466,10 +870,9 @@ describe("V2FilePreview", () => {
     })
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>My local draft</p>"
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, "<p>My local draft</p>")
     await fireEvent.keyDown(editor, { key: "s", metaKey: true })
 
     await screen.findByRole("alert")
@@ -490,10 +893,9 @@ describe("V2FilePreview", () => {
     })
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>My local draft</p>"
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, "<p>My local draft</p>")
     await fireEvent.keyDown(editor, { key: "s", metaKey: true })
 
     await screen.findByRole("alert")
@@ -512,10 +914,9 @@ describe("V2FilePreview", () => {
     })
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>My local draft</p>"
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, "<p>My local draft</p>")
     await fireEvent.keyDown(editor, { key: "s", metaKey: true })
 
     await screen.findByRole("alert")
@@ -555,12 +956,12 @@ describe("V2FilePreview", () => {
     })
     renderPreview()
 
-    const image = screen.getByRole("img", { name: "Generated chart" })
+    const image = await screen.findByRole("img", { name: "Generated chart" })
     await waitFor(() =>
       expect(image).toHaveAttribute("src", "https://cdn.example.com/chart.png")
     )
     expect(mocks.readArtifact).toHaveBeenCalledWith("image-agent", imageId, "")
-    expect(screen.getByText("Loading image artifact")).toHaveClass("hidden")
+    expect(screen.queryByText("Loading image artifact")).not.toBeVisible()
   })
 
   it("keeps same-ID image embeds isolated by resolved agent", async () => {
@@ -688,18 +1089,15 @@ describe("V2FilePreview", () => {
         screen.getByText("Image artifact preview is unavailable")
       ).toBeVisible()
     )
-    expect(screen.getByRole("img", { name: "Missing chart" })).toHaveClass(
-      "hidden"
-    )
+    expect(screen.getByAltText("Missing chart")).not.toBeVisible()
   })
 
   it("applies Markdown block shortcuts inside the visual editor", async () => {
     renderPreview()
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = "<p>#</p>"
-    editor.focus()
+    await replaceEditorHTML(editor, "<p>#</p>")
     const shortcutText = editor.querySelector("p")?.firstChild
     if (!shortcutText) throw new Error("Expected shortcut text")
 
@@ -711,8 +1109,11 @@ describe("V2FilePreview", () => {
     selection?.addRange(range)
 
     await fireEvent.keyDown(editor, { key: " " })
+    // jsdom does not apply the browser's text insertion default action.
+    shortcutText.textContent = "# "
+    await fireEvent.input(editor, { inputType: "insertText", data: " " })
 
-    expect(editor.querySelector("h1")).not.toBeNull()
+    await waitFor(() => expect(editor.querySelector("h1")).not.toBeNull())
     expect(editor.querySelector("p")).toBeNull()
   })
 
@@ -846,10 +1247,9 @@ describe("V2FilePreview", () => {
   }
   const editDraft = async (content = "Local draft") => {
     const editor = screen.getByRole("textbox", {
-      name: "Markdown artifact content",
+      name: "Document content",
     })
-    editor.innerHTML = `<p>${content}</p>`
-    await fireEvent.input(editor)
+    await replaceEditorHTML(editor, `<p>${content}</p>`)
     return editor
   }
   const back = () =>
@@ -863,7 +1263,7 @@ describe("V2FilePreview", () => {
     expect(onBack).not.toHaveBeenCalled()
     await fireEvent.click(screen.getByRole("button", { name: "Stay" }))
     expect(
-      screen.getByRole("textbox", { name: "Markdown artifact content" })
+      screen.getByRole("textbox", { name: "Document content" })
     ).toHaveTextContent("Local draft")
     await back()
     await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
@@ -917,7 +1317,7 @@ describe("V2FilePreview", () => {
     cleanup()
     renderPreview()
     expect(
-      screen.getByRole("textbox", { name: "Markdown artifact content" })
+      screen.getByRole("textbox", { name: "Document content" })
     ).toHaveTextContent("Local draft")
     expect(
       screen.getByText(
@@ -944,7 +1344,7 @@ describe("V2FilePreview", () => {
     })
     renderPreview()
     expect(
-      screen.getByRole("textbox", { name: "Markdown artifact content" })
+      screen.getByRole("textbox", { name: "Document content" })
     ).toHaveTextContent("My edits")
     expect(screen.getByText("Save conflict")).toBeVisible()
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
@@ -1047,7 +1447,7 @@ describe("V2FilePreview", () => {
     await editDraft("Original account edit")
     setCurrent({ uid: "user-2", kg: "app_other_owner", pending: true })
     expect(
-      screen.queryByRole("textbox", { name: "Markdown artifact content" })
+      screen.queryByRole("textbox", { name: "Document content" })
     ).not.toBeInTheDocument()
     expect(
       readV2FileDraft({ ...scope, uid: "user-2", kgID: "app_other_owner" })
@@ -1156,9 +1556,233 @@ describe("V2FilePreview", () => {
         ).toHaveValue("Newer local draft")
       else
         expect(
-          screen.getByRole("textbox", { name: "Markdown artifact content" })
+          screen.getByRole("textbox", { name: "Document content" })
         ).toHaveTextContent("Newer local draft")
       expect(screen.getByText("Save conflict")).toBeVisible()
     }
   )
+
+  const openSource = async () => {
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    return screen.getByRole("textbox", { name: "Edit Project brief" })
+  }
+  const advanceAutosave = () =>
+    vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+
+  it("debounces document edits and only reports Saved after acknowledgement", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    renderPreview()
+    const editor = await openSource()
+    await advanceAutosave()
+    expect(mocks.update).not.toHaveBeenCalled()
+    await fireEvent.input(editor, { target: { value: "First edit" } })
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS - 1)
+    await fireEvent.input(editor, { target: { value: "Latest edit" } })
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS - 1)
+    expect(mocks.update).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        content: "Latest edit",
+        baseRevision: 3,
+        artifactId: artifact.id,
+        kg: "",
+      })
+    )
+    expect(screen.getByText("Saving…")).toBeVisible()
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+    expect(readV2FileDraft(scope)?.content).toBe("Latest edit")
+    resolve({ ...artifact, revision: 4 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByText("Saved")).toBeVisible()
+    expect(readV2FileDraft(scope)).toBeNull()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+  })
+
+  it("serializes newer edits using the acknowledged revision even when the cache updates first", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    mocks.update.mockResolvedValueOnce({ ...artifact, revision: 5 })
+    renderPreview()
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "First edit" } })
+    await advanceAutosave()
+    await fireEvent.input(editor, { target: { value: "Newer edit" } })
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    setRead({
+      ...read(),
+      data: { artifact, content: "First edit", revision: 4 },
+    })
+    expect(screen.queryByText("Save conflict")).not.toBeInTheDocument()
+    resolve({ ...artifact, revision: 4 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(editor).toHaveValue("Newer edit")
+    expect(readV2FileDraft(scope)).toMatchObject({
+      content: "Newer edit",
+      sourceContent: "First edit",
+      baseRevision: 4,
+    })
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        content: "Newer edit",
+        baseRevision: 4,
+      })
+    )
+    expect(mocks.update).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Saved")).toBeVisible()
+  })
+
+  it("pauses autosave after failure until Retry save without losing later edits", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    mocks.update.mockRejectedValueOnce(new Error("offline"))
+    renderPreview()
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "Offline edit" } })
+    await advanceAutosave()
+    expect(screen.getByText("Save failed")).toBeVisible()
+    await fireEvent.input(editor, { target: { value: "Later offline edit" } })
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(readV2FileDraft(scope)?.content).toBe("Later offline edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Retry save" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        content: "Later offline edit",
+        baseRevision: 3,
+      })
+    )
+    expect(screen.getByText("Saved")).toBeVisible()
+    await fireEvent.input(editor, { target: { value: "Online edit" } })
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenCalledTimes(3)
+  })
+
+  it("never retries a conflicted autosave or overwrites its local draft", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    renderPreview()
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "Conflicting edit" } })
+    await advanceAutosave()
+    await fireEvent.input(editor, { target: { value: "More local work" } })
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(screen.getByText("Save conflict")).toBeVisible()
+    expect(readV2FileDraft(scope)).toMatchObject({
+      content: "More local work",
+      sourceContent: "# Brief",
+      baseRevision: 3,
+    })
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+  })
+
+  it("cancels a scheduled write when the document target changes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const [read, setRead] = createSignal(mocks.read)
+    const [target, setTarget] = createSignal({
+      artifactId: artifact.id,
+      agentId: artifact.agentId,
+      artifact,
+    })
+    mocks.readAccessor.mockImplementation(read)
+    render(() => <V2FilePreview target={target()} onBack={vi.fn()} />)
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "First document draft" } })
+    const next = { ...artifact, id: "artifact-2", title: "Second document" }
+    setTarget({ artifactId: next.id, agentId: next.agentId, artifact: next })
+    setRead({
+      ...read(),
+      data: { artifact: next, content: "Second content", revision: 8 },
+    })
+    await advanceAutosave()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(readV2FileDraft(scope)?.content).toBe("First document draft")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Edit Second document" }),
+      {
+        target: { value: "Second document draft" },
+      }
+    )
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        artifactId: next.id,
+        content: "Second document draft",
+        baseRevision: 8,
+      })
+    )
+  })
+
+  it("preserves recovered work until explicit save or a new edit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    writeV2FileDraft(scope, {
+      content: "Recovered work",
+      sourceContent: "# Brief",
+      baseRevision: 3,
+    })
+    renderPreview()
+    await advanceAutosave()
+    expect(mocks.update).not.toHaveBeenCalled()
+    const editor = await openSource()
+    await fireEvent.input(editor, {
+      target: { value: "Continued recovered work" },
+    })
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        content: "Continued recovered work",
+        baseRevision: 3,
+      })
+    )
+  })
+
+  it("pauses a scheduled autosave while the leave decision is open", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const onBack = renderPreview()
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "Pending work" } })
+    await fireEvent.keyDown(window, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeVisible()
+    await advanceAutosave()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(onBack).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole("button", { name: "Stay" }))
+    await advanceAutosave()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(onBack).not.toHaveBeenCalled()
+  })
+
+  it("cancels a scheduled write on unmount while retaining the local draft", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    renderPreview()
+    const editor = await openSource()
+    await fireEvent.input(editor, { target: { value: "Recoverable work" } })
+    cleanup()
+    await advanceAutosave()
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(readV2FileDraft(scope)?.content).toBe("Recoverable work")
+  })
 })
