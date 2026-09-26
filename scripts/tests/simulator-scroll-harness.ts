@@ -156,7 +156,7 @@ async function verifyHeaderSearchPreservesReading(
   const searchTrigger = viaAppMenu
     ? header.getByRole("button", { name: "Open app menu", exact: true })
     : isStudio
-      ? page.locator(".v2-studio-nav-search")
+      ? page.locator(".v2-studio-panel-search")
       : header.getByRole("button", { name: "Search everything", exact: true })
   await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
   const openSearch = async () => {
@@ -194,7 +194,7 @@ async function verifyHeaderSearchPreservesReading(
   const returnFocusSelector = viaAppMenu
     ? '.v2-shell-header button[aria-label="Open app menu"]'
     : isStudio
-      ? ".v2-studio-nav-search"
+      ? ".v2-studio-panel-search"
       : '.v2-shell-header button[aria-label="Search everything"]'
   if (
     !isStudio &&
@@ -1309,15 +1309,15 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         await exitSettings.click()
       const navigation =
         label === "Settings"
-          ? page.locator(".v2-studio-sidebar-footer")
-          : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
+          ? page.locator(".v2-studio-rail")
+          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
       await clickStudioDestination(page, navigation, label)
     } else {
       const drawer = await openMobileMenu()
       const navigation =
         label === "Settings"
           ? studioShell
-            ? page.locator(".v2-studio-sidebar-footer")
+            ? page.locator(".v2-studio-rail")
             : drawer.locator(".v2-mobile-app-menu__footer")
           : drawer.getByRole("navigation", {
               name: "Primary navigation",
@@ -1452,9 +1452,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(
-    ".v2-studio-primary-nav, .v2-desktop-global-rail"
-  )
+  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
   await openPrimary("Library")
   await page
     .locator('[data-main-surface="files"]')

@@ -656,15 +656,33 @@ describe("V2Shell desktop sidebar", () => {
     expect(window.localStorage.getItem(storageKey)).toBe("432")
   })
 
+  // Friends and the browser show the chat list in the panel, so they keep the
+  // user's resizable chat width.
+  it.each(["friends", "browser"])(
+    "keeps the saved, resizable chat width on %s because its panel shows chats",
+    (surface) => {
+      const storageKey = "ditto.v2.desktopSidebarWidth"
+      window.localStorage.setItem(storageKey, "373")
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      setMainSurface(surface)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "373px"
+      )
+      expect(
+        screen.getByRole("separator", { name: "Resize sidebar" })
+      ).toBeVisible()
+      expect(window.localStorage.getItem(storageKey)).toBe("373")
+    }
+  )
+
   it.each([
     "settings",
     "files",
     "ai",
     "connections",
-    "friends",
     "agent-tasks",
     "memories",
-    "browser",
   ])(
     "uses compact navigation on %s without replacing the saved chat width",
     (surface) => {
