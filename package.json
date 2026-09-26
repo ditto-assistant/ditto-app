@@ -38,6 +38,7 @@
     "test:preview-ws-smoke": "bun scripts/tests/preview-ws-smoke.ts",
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",
@@ -133,6 +134,7 @@
     "@types/d3-delaunay": "^6.0.4",
     "@types/node": "^25.9.3",
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
+    "ai": "^4.3.19",
     "esbuild": "^0.28.0",
     "faircopy": "1.11.0",
     "fake-indexeddb": "^6.2.5",
@@ -156,10 +158,18 @@
   "overrides": {
     "@babel/helper-module-imports": "7.27.1",
     "@exodus/bytes": "1.12.0",
+    "@grpc/grpc-js": "1.9.16",
+    "@xmldom/xmldom": "0.8.15",
+    "fast-uri": "3.1.8",
     "fsevents": "2.3.3",
     "minipass": "7.1.3",
     "path-scurry": "2.0.2",
-    "sax": "1.5.0"
+    "protobufjs": "7.6.6",
+    "sax": "1.5.0",
+    "seroval": "1.5.6",
+    "seroval-plugins": "1.5.6",
+    "tar": "7.5.22",
+    "websocket-driver": "0.7.5"
   },
   "browserslist": {
     "production": [

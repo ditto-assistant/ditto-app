@@ -22,7 +22,12 @@ const threadState = {
     updatedAt: string
     pinned?: boolean
     agentId?: string
-    threadKind?: "main" | "normal" | "subagent"
+    threadKind?:
+      | "main"
+      | "normal"
+      | "subagent"
+      | "mcp_session"
+      | "router_session"
     metadata?: {
       provider?: string
       connector?: string
@@ -391,21 +396,17 @@ describe("ThreadSidebarContent", () => {
     expect(screen.queryByText("Couldn't load agents")).not.toBeInTheDocument()
   })
 
-  it("renders authoritative counts and unread rows outside the loaded list", () => {
+  it("does not render a counts summary or a separate Unread section", () => {
+    // The hook still supplies counts and unread rows (the data layer is shared);
+    // the sidebar deliberately renders neither, so unread threads are not
+    // listed twice and there is no stats panel above the agent list.
     threadState.sidebarCounts = {
       total: 791,
       pinnedTotal: 12,
       unreadTotal: 3,
       unreadMessages: 9,
       agentsTotal: 52,
-      providers: [
-        { provider: "telegram", total: 439, pinned: 2, unread: 3 },
-        { provider: "ditto", total: 141, pinned: 4 },
-        { provider: "whatsapp", total: 22, pinned: 1 },
-        { provider: "slack", total: 18, pinned: 0 },
-        { provider: "discord", total: 9, pinned: 0 },
-        { provider: "googlemessages", total: 7, pinned: 0 },
-      ],
+      providers: [{ provider: "telegram", total: 439, pinned: 2, unread: 3 }],
     }
     threadState.unreadSessions = [
       {
@@ -418,22 +419,27 @@ describe("ThreadSidebarContent", () => {
       },
     ]
     threadState.hasUnreadNextPage = true
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
 
     renderSidebar(() => <ThreadSidebarContent />)
 
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("791")
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("52")
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("439")
-    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent(
-      "Googlemessages"
-    )
-    expect(screen.getByLabelText("Unread threads")).toBeInTheDocument()
+    expect(screen.getByText("Work")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Sidebar counts")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Unread threads")).not.toBeInTheDocument()
+    expect(screen.queryByText("791")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Old unread contact" })
-    ).toBeInTheDocument()
+      screen.queryByRole("button", { name: "Old unread contact" })
+    ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Load older unread chats" })
-    ).toBeInTheDocument()
+      screen.queryByRole("button", { name: "Load older unread chats" })
+    ).not.toBeInTheDocument()
   })
 
   it("uses the compact header action instead of cramped empty-state copy", () => {
@@ -724,7 +730,62 @@ describe("ThreadSidebarContent", () => {
     expect(screen.getByRole("button", { name: "cursor" })).toBeInTheDocument()
   })
 
-  it("keeps connector folders separate from endpoint folders", () => {
+  it("renders typed Router, MCP, and Ditto child threads distinctly", () => {
+    threadState.sessions = [
+      {
+        id: "ditto",
+        title: "Work Ditto",
+        type: "chat",
+        agentId: "ditto",
+        threadKind: "main",
+        updatedAt: "2026-09-25T12:00:00.000Z",
+      },
+      {
+        id: "router-child",
+        title: "Router work",
+        type: "external",
+        agentId: "ditto",
+        threadKind: "router_session",
+        updatedAt: "2026-09-25T11:00:00.000Z",
+      },
+      {
+        id: "mcp-child",
+        title: "MCP work",
+        type: "chat",
+        agentId: "ditto",
+        threadKind: "mcp_session",
+        updatedAt: "2026-09-25T10:00:00.000Z",
+      },
+      {
+        id: "ditto-child",
+        title: "Ditto work",
+        type: "chat",
+        agentId: "ditto",
+        threadKind: "normal",
+        updatedAt: "2026-09-25T09:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(
+      screen
+        .getByRole("button", { name: "Router work" })
+        .querySelector('svg[aria-label="Router session"]')
+    ).not.toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "MCP work" })
+        .querySelector('svg[aria-label="MCP session"]')
+    ).not.toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Ditto work" })
+        .querySelector("svg[aria-label]")
+    ).toBeNull()
+  })
+
+  it("shows connector and router owners in the Ditto hierarchy", () => {
     threadState.sessions = [
       {
         id: "tg-1",
@@ -746,10 +807,8 @@ describe("ThreadSidebarContent", () => {
 
     renderSidebar(() => <ThreadSidebarContent />)
 
-    expect(
-      screen.getByRole("button", { name: /Telegram logo/ })
-    ).toHaveTextContent("1")
     expect(screen.getByRole("button", { name: "Alice" })).toBeInTheDocument()
+    expect(screen.queryByText("External")).not.toBeInTheDocument()
     // An endpoint with only its main thread is a plain row, no chevron.
     expect(
       screen.getByRole("button", { name: "inference:work" })

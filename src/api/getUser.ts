@@ -55,11 +55,16 @@ const ChatFontSchema = z.object({
   style: z.enum(["normal", "italic"]).optional(),
 })
 
-// Comprehensive appearance/styling preferences. `theme` is the merged scheme
-// axis (light/dark/system + named presets); `accent` is a separate hue axis.
-// All fields optional so partial backend payloads validate cleanly.
-const AppearanceSchema = z.object({
-  theme: z
+// V2 can save palette names that this client cannot render. Preserve their
+// light/dark base without rejecting the entire profile (including the model).
+const AppearanceThemeSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value
+    if (value.endsWith("-dark")) return "dark"
+    if (value.endsWith("-light")) return "light"
+    return value
+  },
+  z
     .enum([
       "system",
       "light",
@@ -69,7 +74,14 @@ const AppearanceSchema = z.object({
       "midnight",
       "custom",
     ])
-    .optional(),
+    .catch("system")
+)
+
+// Comprehensive appearance/styling preferences. `theme` is the merged scheme
+// axis (light/dark/system + named presets); `accent` is a separate hue axis.
+// All fields optional so partial backend payloads validate cleanly.
+const AppearanceSchema = z.object({
+  theme: AppearanceThemeSchema.optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),
   fontFamily: z.enum(["system", "serif", "mono"]).optional(),
   fontSize: z.enum(["small", "medium", "large"]).optional(),

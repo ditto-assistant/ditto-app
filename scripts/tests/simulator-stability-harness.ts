@@ -477,14 +477,29 @@ async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
     waitUntil: "commit",
     timeout: 20_000,
   })
-  await page.waitForFunction(
-    () =>
-      !!window.__dittoSimulator &&
-      !!document.querySelector("#memory-map-legend"),
-    undefined,
-    { timeout: 30_000 }
-  )
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: 30_000,
+  })
   await dismissBlockingOverlays(page)
+
+  // The overview intentionally has no subject-graph legend. Enter a topic
+  // first, then exercise the legend in the bounded subject view.
+  const topics = page.getByRole("list", { name: "Memory topics" })
+  await topics.waitFor({ state: "visible", timeout: 30_000 })
+  const topicCount = await topics.getByRole("button").count()
+  if (
+    topicCount < 1 ||
+    (await page.locator("#memory-map-legend").count()) !== 0
+  ) {
+    throw new Error(
+      `Expected topic overview before legend test: ${JSON.stringify({ topicCount, legendCount: await page.locator("#memory-map-legend").count() })}`
+    )
+  }
+  await topics.getByRole("button").first().click()
+  await page.getByRole("button", { name: "All topics" }).waitFor()
+  await page
+    .locator("#memory-map-legend")
+    .waitFor({ state: "attached", timeout: 30_000 })
 
   const toggle = page.getByRole("button", { name: "Legend" })
   const panel = page.locator("#memory-map-legend")
@@ -535,6 +550,7 @@ async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
 
   return {
     initiallyOpen,
+    topicCount,
     keyboardToggle: true,
     pointerToggle: true,
   }

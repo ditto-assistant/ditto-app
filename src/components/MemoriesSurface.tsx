@@ -14,6 +14,7 @@ import {
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import ErrorState from "@/components/ui/ErrorState"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -21,7 +22,9 @@ import { cn } from "@/lib/utils"
 
 // The Sigma/graphology graph bundle is large; only load it when the Map tab is
 // actually viewed.
-const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
+const MemoryMapView = lazy(
+  () => import("@/components/memories/MemoryGraphOverview")
+)
 
 const TABS: ReadonlyArray<{
   id: MemoriesTab
@@ -36,11 +39,15 @@ const TABS: ReadonlyArray<{
 const MemoriesSurface: Component = () => {
   const t = useT()
   const atlas = useAtlasStatus()
+  const memoryCount = useMemoryCount()
   // Graph-scoped emptiness: a brand-new user (or an empty graph) has no subjects
   // yet. Short-circuit on isLoading so we never read atlas.status() while the
   // query is still pending (which would suspend the surface).
   const isEmpty = () =>
-    !atlas.isLoading() && (atlas.status()?.totalSubjects ?? 0) === 0
+    !atlas.isLoading() &&
+    !memoryCount.loading &&
+    (atlas.status()?.totalSubjects ?? 0) === 0 &&
+    !(memoriesTab() === "map" && memoryCount.count > 0)
   // Nothing-to-show gate: only surface the error state when the fetch failed
   // AND there is no retained data — a failed background poll with data still
   // cached keeps the rendered surface instead of blowing it away.
@@ -117,7 +124,13 @@ const MemoriesSurface: Component = () => {
 
       {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.
           Hidden once a graph is empty — the empty state does the explaining. */}
-      <Show when={memoriesTab() === "map" && !isEmpty() && !isErrored()}>
+      <Show
+        when={
+          memoriesTab() === "map" &&
+          (atlas.status()?.totalSubjects ?? 0) > 0 &&
+          !isErrored()
+        }
+      >
         <p class="shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
           <T>
             Your memories are grouped by topic. Each bubble is something Ditto
@@ -147,15 +160,27 @@ const MemoriesSurface: Component = () => {
                 <Network class="h-6 w-6" />
               </div>
               <p class="max-w-xs text-sm text-muted-foreground">
-                <T>Chat with Ditto and your memory map will grow here.</T>
+                <Show
+                  when={memoryCount.count > 0}
+                  fallback={
+                    <T>Chat with Ditto and your memory map will grow here.</T>
+                  }
+                >
+                  <T>
+                    Your memories are saved. Their topics will appear here when
+                    they are ready.
+                  </T>
+                </Show>
               </p>
-              <button
-                type="button"
-                onClick={requestMainAgent}
-                class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/40"
-              >
-                <T>Start a chat</T>
-              </button>
+              <Show when={memoryCount.count === 0}>
+                <button
+                  type="button"
+                  onClick={requestMainAgent}
+                  class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <T>Start a chat</T>
+                </button>
+              </Show>
             </div>
           </Match>
           <Match when={memoriesTab() === "map"}>

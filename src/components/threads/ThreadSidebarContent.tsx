@@ -24,20 +24,15 @@ import {
   chatSocketRoutesAvailable,
   listChatQueueSummariesREST,
 } from "@/api/chatSocket"
-import type { ChatSidebarCounts } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import {
   type AgentFolder,
   buildAgentSidebarModel,
-  type ConnectorFolder,
   folderSessions,
   MAIN_AGENT_ID,
-  promoteStableId,
   promoteStablePinnedId,
-  reconcileStableOrder,
   reconcileStablePinnedOrder,
 } from "./agentFolders"
 import { Button } from "@/components/ui/button"
@@ -150,17 +145,6 @@ function promoteFolderContainingSession(
   )
 }
 
-function promoteConnectorContainingSession(
-  order: string[],
-  folders: readonly ConnectorFolder[],
-  sessionId: string
-) {
-  const folder = folders.find((candidate) =>
-    candidate.sessions.some((session) => session.id === sessionId)
-  )
-  return folder ? promoteStableId(order, folder.key) : order
-}
-
 function stableSessionOrder(previous: string[], sessions: readonly Session[]) {
   const byId = new Map(sessions.map((session) => [session.id, session]))
   return reconcileStablePinnedOrder(
@@ -211,11 +195,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetchingPinnedNextPage,
     fetchNextPinnedPage,
     sidebarAgents,
-    sidebarCounts,
-    unreadSessions,
-    hasUnreadNextPage,
-    isFetchingUnreadNextPage,
-    fetchNextUnreadPage,
     updateThread,
   } = useThreads()
   const queryClient = useQueryClient()
@@ -301,13 +280,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const [chatFolderOrder, setChatFolderOrder] = createSignal(
     canonicalModel().chatFolders.map((folder) => folder.key)
   )
-  const [externalFolderOrder, setExternalFolderOrder] = createSignal(
-    canonicalModel().externalFolders.map((folder) => folder.key)
-  )
-  const [connectorFolderOrder, setConnectorFolderOrder] = createSignal(
-    canonicalModel().connectorFolders.map((folder) => folder.key)
-  )
-
   const orderScope = () => `${authUser()?.uid ?? ""}:${currentKgID()}`
   let orderedGraphScope = orderScope()
   createEffect(() => {
@@ -343,38 +315,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           ? current.chatFolders.map((folder) => folder.key)
           : stableFolderOrder(previous, current.chatFolders)
     )
-    setExternalFolderOrder((previous) =>
-      activeId
-        ? promoteFolderContainingSession(
-            resetOrder
-              ? current.externalFolders.map((folder) => folder.key)
-              : stableFolderOrder(previous, current.externalFolders),
-            current.externalFolders,
-            activeId
-          )
-        : resetOrder
-          ? current.externalFolders.map((folder) => folder.key)
-          : stableFolderOrder(previous, current.externalFolders)
-    )
-    setConnectorFolderOrder((previous) =>
-      activeId
-        ? promoteConnectorContainingSession(
-            resetOrder
-              ? current.connectorFolders.map((folder) => folder.key)
-              : reconcileStableOrder(
-                  previous,
-                  current.connectorFolders.map((folder) => folder.key)
-                ),
-            current.connectorFolders,
-            activeId
-          )
-        : resetOrder
-          ? current.connectorFolders.map((folder) => folder.key)
-          : reconcileStableOrder(
-              previous,
-              current.connectorFolders.map((folder) => folder.key)
-            )
-    )
   })
 
   const mainThreadsById = createMemo(
@@ -383,13 +323,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const chatFoldersByKey = createMemo(
     () => new Map(model().chatFolders.map((folder) => [folder.key, folder]))
   )
-  const externalFoldersByKey = createMemo(
-    () => new Map(model().externalFolders.map((folder) => [folder.key, folder]))
-  )
-  const connectorFoldersByKey = createMemo(
-    () =>
-      new Map(model().connectorFolders.map((folder) => [folder.key, folder]))
-  )
   const orderedMainThreads = () =>
     mainThreadOrder().flatMap((id) => {
       const session = mainThreadsById().get(id)
@@ -397,10 +330,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     })
 
   const hasAnyRow = () =>
-    model().mainThreads.length > 0 ||
-    model().chatFolders.length > 0 ||
-    model().externalFolders.length > 0 ||
-    model().connectorFolders.length > 0
+    model().mainThreads.length > 0 || model().chatFolders.length > 0
 
   // Collapsed (not expanded) keys are persisted, so a newly connected service
   // shows its conversations without the user hunting for a chevron.
@@ -455,23 +385,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     const chatFolder = current.chatFolders.find((folder) =>
       folderSessions(folder).some((session) => session.id === sessionId)
     )
-    const externalFolder = current.externalFolders.find((folder) =>
-      folderSessions(folder).some((session) => session.id === sessionId)
-    )
-    const connectorFolder = current.connectorFolders.find((folder) =>
-      folder.sessions.some((session) => session.id === sessionId)
-    )
     if (chatFolder)
       setChatFolderOrder((ids) =>
         promoteFolderContainingSession(ids, current.chatFolders, sessionId)
-      )
-    if (externalFolder)
-      setExternalFolderOrder((ids) =>
-        promoteFolderContainingSession(ids, current.externalFolders, sessionId)
-      )
-    if (connectorFolder)
-      setConnectorFolderOrder((ids) =>
-        promoteStableId(ids, connectorFolder.key)
       )
     if (current.mainThreads.some((session) => session.id === sessionId))
       setMainThreadOrder((ids) => {
@@ -573,7 +489,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   // did not return, so the menu works before (or without) the agents query.
   const menuAgents = createMemo<ChatAgent[]>(() => {
     const known = new Map(agentsById())
-    for (const folder of [...model().chatFolders, ...model().externalFolders]) {
+    for (const folder of model().chatFolders) {
       if (!known.has(folder.agentId)) {
         known.set(folder.agentId, agentFromFolder(folder, currentKgID()))
       }
@@ -667,23 +583,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 : undefined
             }
             newThreadLabel={newThreadLabel(t(msg("Main Agent")))}
-          />
-        </Show>
-
-        <Show when={!searching() && !props.compact && sidebarCounts()}>
-          {(counts) => <SidebarCountsSummary counts={counts()} />}
-        </Show>
-
-        <Show
-          when={!searching() && !props.compact && unreadSessions().length > 0}
-        >
-          <UnreadThreadsSection
-            sessions={unreadSessions()}
-            hasNextPage={hasUnreadNextPage()}
-            isFetching={isFetchingUnreadNextPage()}
-            onLoadMore={() => void fetchNextUnreadPage()}
-            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
-            {...folderProps()}
           />
         </Show>
 
@@ -792,53 +691,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             threads of its own, then main thread first and threads nested. */}
         {renderAgentFolders(chatFolderOrder, chatFoldersByKey)}
 
-        {/* External agents — inference endpoints, MCP/CLI keys, agent accounts
-            and connected services. They get their own section so users can
-            distinguish them from Ditto chats. */}
-        <Show
-          when={
-            model().externalFolders.length > 0 ||
-            model().connectorFolders.length > 0
-          }
-        >
-          <div
-            class={cn(
-              props.compact
-                ? "mx-auto my-2 w-7 border-t border-border/50"
-                : "mx-3 mt-4 mb-1.5"
-            )}
-          >
-            <Show when={!props.compact}>
-              <div class="flex items-center gap-2.5">
-                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  <T>External</T>
-                </span>
-                <div class="h-px flex-1 bg-border/45" />
-              </div>
-            </Show>
-          </div>
-          {renderAgentFolders(externalFolderOrder, externalFoldersByKey)}
-          <For
-            each={connectorFolderOrder().filter((key) =>
-              connectorFoldersByKey().has(key)
-            )}
-          >
-            {(key) => {
-              const group = () => connectorFoldersByKey().get(key)!
-              return (
-                <ConnectorFolderSection
-                  group={group()}
-                  open={isFolderOpen(group().key, group().sessions.length)}
-                  onToggle={() =>
-                    toggleFolder(group().key, group().sessions.length)
-                  }
-                  queueRevision={() => queueSummaryQuery.dataUpdatedAt}
-                  {...folderProps()}
-                />
-              )
-            }}
-          </For>
-        </Show>
         <Show when={searching()}>
           <InfiniteListSentinel
             hasMore={() => search.hasNextPage()}
@@ -882,135 +734,6 @@ interface FolderCommonProps {
   onArchive: (session: Session) => void
 }
 
-function providerLabel(provider: string) {
-  if (!provider) return "Other"
-  // "Router" is the product name for the inference gateway. The wire value
-  // stays "inference" (rows, cursors and counts all carry it); only the label
-  // a person reads changes.
-  if (provider === "inference") return "Router"
-  return provider
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ")
-}
-
-function SidebarCountsSummary(props: { counts: ChatSidebarCounts }) {
-  const providerCounts = () =>
-    props.counts.providers.filter(
-      (provider) =>
-        provider.total > 0 ||
-        (provider.unread ?? 0) > 0 ||
-        (provider.unreadMessages ?? 0) > 0
-    )
-  const showAgentsTotal = () => props.counts.agentsTotal !== undefined
-  return (
-    <section
-      class="mx-3 my-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2"
-      aria-label="Sidebar counts"
-    >
-      <div
-        class={cn(
-          "grid gap-2 text-center",
-          showAgentsTotal() ? "grid-cols-4" : "grid-cols-3"
-        )}
-      >
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Total</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.total}
-          </div>
-        </div>
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Pinned</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.pinnedTotal}
-          </div>
-        </div>
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Unread</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.unreadTotal}
-          </div>
-        </div>
-        <Show when={showAgentsTotal()}>
-          <div>
-            <div class="text-[10px] font-medium uppercase text-muted-foreground">
-              <T>Agents</T>
-            </div>
-            <div class="text-sm font-semibold tabular-nums">
-              {props.counts.agentsTotal}
-            </div>
-          </div>
-        </Show>
-      </div>
-      <Show when={providerCounts().length > 0}>
-        <div class="mt-2 flex max-h-16 flex-wrap gap-1 overflow-y-auto">
-          <For each={providerCounts()}>
-            {(provider) => (
-              <span class="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                <span>{providerLabel(provider.provider)}</span>
-                <span class="font-semibold tabular-nums text-foreground">
-                  {provider.total}
-                </span>
-                <Show
-                  when={provider.unread !== undefined && provider.unread > 0}
-                >
-                  <span class="text-primary">({provider.unread})</span>
-                </Show>
-              </span>
-            )}
-          </For>
-        </div>
-      </Show>
-    </section>
-  )
-}
-
-function UnreadThreadsSection(
-  props: FolderCommonProps & {
-    sessions: Session[]
-    hasNextPage: boolean
-    isFetching: boolean
-    onLoadMore: () => void
-    queueRevision: Accessor<number>
-  }
-) {
-  const t = useT()
-  return (
-    <section class="mb-2" aria-label="Unread threads">
-      <div class="mx-3 mb-1.5 mt-2 flex items-center gap-2">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <T>Unread</T>
-        </span>
-        <div class="h-px flex-1 bg-border/45" />
-      </div>
-      <ThreadList
-        sessions={props.sessions}
-        activeThreadId={props.activeThreadId}
-        chatSurfaceIsSelected={props.chatSurfaceIsSelected}
-        readOnly={props.readOnly}
-        queueRevision={props.queueRevision}
-        onSwitch={props.onSwitch}
-        onTogglePinned={props.onTogglePinned}
-        onArchive={props.onArchive}
-      />
-      <InfiniteListSentinel
-        hasMore={() => props.hasNextPage}
-        isFetching={() => props.isFetching}
-        fetchNext={props.onLoadMore}
-        label={t(msg("unread chats"))}
-      />
-    </section>
-  )
-}
-
 /** A ChatAgent stand-in built from a sidebar folder (see menuAgent). */
 function agentFromFolder(folder: AgentFolder, kgID: string): ChatAgent {
   return {
@@ -1052,8 +775,6 @@ function AgentFolderSection(
   const t = useT()
   const listId = () => `connector-folder-${props.folder.key}`
   const nested = () => props.folder.threads.length > 0
-  const variant = () =>
-    props.folder.mainThread.type === "external" ? "external" : "chat"
   const holdsActiveThread = () =>
     props.chatSurfaceIsSelected &&
     folderSessions(props.folder).some((s) => s.id === props.activeThreadId)
@@ -1117,7 +838,7 @@ function AgentFolderSection(
               props.chatSurfaceIsSelected &&
               props.activeThreadId === props.folder.mainThread.id
             }
-            variant={variant()}
+            variant="chat"
             compact={props.compact}
             readOnly={props.readOnly}
             extras={extras()}
@@ -1139,93 +860,6 @@ function AgentFolderSection(
         >
           <ThreadList
             sessions={props.folder.threads}
-            variant={variant()}
-            compact={props.compact}
-            activeThreadId={props.activeThreadId}
-            chatSurfaceIsSelected={props.chatSurfaceIsSelected}
-            readOnly={props.readOnly}
-            queueRevision={props.queueRevision}
-            onSwitch={props.onSwitch}
-            onTogglePinned={props.onTogglePinned}
-            onArchive={props.onArchive}
-          />
-        </div>
-      </Show>
-    </div>
-  )
-}
-
-/**
- * A collapsible folder holding one connected service's conversations.
- *
- * A single connector can contribute dozens of threads (a Telegram account with
- * 38 chats), so they collapse under one header rather than flooding the sidebar.
- * The header is a real <button> so it is keyboard- and screen-reader-navigable,
- * and it carries aria-expanded/aria-controls describing the list it owns.
- */
-function ConnectorFolderSection(
-  props: FolderCommonProps & {
-    group: ConnectorFolder
-    open: boolean
-    onToggle: () => void
-    queueRevision: Accessor<number>
-  }
-) {
-  const listId = () => `connector-folder-${props.group.key}`
-  const count = () => props.group.sessions.length
-  // A collapsed folder still surfaces the active conversation, so switching
-  // threads from elsewhere never leaves the sidebar pointing at nothing.
-  const holdsActiveThread = () =>
-    props.chatSurfaceIsSelected &&
-    props.group.sessions.some((s) => s.id === props.activeThreadId)
-
-  return (
-    <div class="mb-0.5">
-      <button
-        type="button"
-        onClick={props.onToggle}
-        aria-expanded={props.open}
-        aria-controls={listId()}
-        title={props.compact ? `${props.group.label} (${count()})` : undefined}
-        class={cn(
-          "flex w-full items-center gap-2 rounded-md text-left transition-colors",
-          "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          props.compact ? "justify-center px-1 py-1.5" : "px-2 py-1.5",
-          holdsActiveThread() && !props.open && "bg-accent/30"
-        )}
-      >
-        <Show when={!props.compact}>
-          <ChevronRight
-            class={cn(
-              "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
-              props.open && "rotate-90"
-            )}
-          />
-        </Show>
-        <ConnectorLogo
-          logoKey={props.group.logoKey}
-          size={props.compact ? 18 : 14}
-          aria-label={`${props.group.label} logo`}
-        />
-        <Show when={!props.compact}>
-          <span class="flex-1 truncate text-xs font-medium text-foreground/90">
-            {props.group.label}
-          </span>
-          <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-            {count()}
-          </span>
-        </Show>
-      </button>
-      <Show when={props.open}>
-        <div
-          id={listId()}
-          class={cn(
-            !props.compact && "ml-[13px] border-l border-border/40 pl-1"
-          )}
-        >
-          <ThreadList
-            sessions={props.group.sessions}
-            variant="external"
             compact={props.compact}
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
