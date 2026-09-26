@@ -7,7 +7,7 @@
  * automatically: any function that forwards one of its own parameters into a
  * fetch-layer URL (useDittoQuery, a `get(path)` helper, …) becomes a sink in
  * its own right, and its call sites are evaluated instead. URL expressions are
- * evaluated symbolically — template literals, string concatenation, local and
+ * evaluated symbolically: template literals, string concatenation, local and
  * imported constants, getters and small URL-builder functions are resolved;
  * anything dynamic becomes a `:param` segment.
  *
@@ -343,7 +343,7 @@ function normalize(parts: Part[]): Normalized | null {
     const endsSegment =
       next === undefined || (typeof next === "string" && /^[/?#]/.test(next))
     if (!atSegmentStart && endsSegment && QUERYISH.test(part.hole)) {
-      // `${base}${qs}` — a query-string suffix, not a path segment.
+      // `${base}${qs}`: a query-string suffix, not a path segment.
       inQuery = true
       continue
     }
@@ -757,7 +757,7 @@ export function extractAppRequests(options: ExtractOptions): ExtractResult {
           if (fn) return [{ k: "fn", node: fn, env }]
           const values = evaluate(decl.initializer, env, depth + 1)
           if (isConst) return values
-          // `let url = base; url += "?x"` — the initializer names the route.
+          // `let url = base; url += "?x"`: the initializer names the route.
           return values
         }
         if (ts.isObjectBindingPattern(decl.name))
@@ -784,7 +784,7 @@ export function extractAppRequests(options: ExtractOptions): ExtractResult {
     }
     if (ts.isPropertyAccessExpression(expr)) {
       const name = expr.name.text
-      // import.meta.env.VITE_* — a build-time base URL.
+      // import.meta.env.VITE_*: a build-time base URL.
       if (
         ts.isPropertyAccessExpression(expr.expression) &&
         expr.expression.name.text === "env"
