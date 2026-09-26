@@ -124,6 +124,7 @@ import {
   ComposioActionApprovalCard,
   parseComposioActionProposal,
 } from "./ComposioActionApprovalCard"
+import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -609,6 +610,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "recipe_run_proposal",
   "recipe_update_proposal",
   "settings_proposal",
+  "tool_approval_proposal",
   "workflow_approval_proposal",
 ])
 
@@ -1603,6 +1605,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseComposioActionProposal(interactiveOutput)
           if (proposal) {
             return <ComposioActionApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tool_approval_proposal") {
+          const proposal = parseToolApprovalProposal(interactiveOutput)
+          if (proposal) {
+            return <ToolApprovalCard proposal={proposal} />
           }
         }
 
