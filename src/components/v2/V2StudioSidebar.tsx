@@ -186,6 +186,7 @@ export default function V2StudioSidebar(props: {
               destination={destination.id}
               suppressSelection={settingsActive()}
               onNavigate={props.onNavigate}
+              tooltip={props.collapsed}
             />
           )}
         </For>
