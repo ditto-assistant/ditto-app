@@ -44,6 +44,18 @@ export function waitForAuthReady(): Promise<User | null> {
   return authReadyPromise.promise
 }
 
+/**
+ * PUT bytes to a storage-provider presigned URL. A plain fetch on purpose: the
+ * signature lives in the URL and Ditto auth headers must not be sent to the
+ * bucket. It sits in the fetch layer so simulator builds can answer it too.
+ */
+export function fetchPresignedUpload(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  return fetch(url, init)
+}
+
 export async function fetchWithDittoHeaders(
   urlOrBuilder: string | ((userID: string) => string),
   options: RequestInit = {}

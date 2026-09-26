@@ -26,6 +26,8 @@ import {
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
+import { handleSimulatorRoutes } from "./routes"
+import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -144,6 +146,25 @@ const updateSimulatorSlackInstall = (
 const deleteSimulatorDiscordInstall = (id: string) => {
   simulatorDiscordInstalls = simulatorDiscordInstalls.filter(
     (install) => install.id !== id
+  )
+}
+
+/**
+ * Simulator presigned upload: the simulator's presign handlers hand out
+ * `SIMULATOR_UPLOAD_ORIGIN` URLs, so the bytes stay in the page (kept as an
+ * object URL for later previews) instead of reaching a real bucket.
+ */
+export async function fetchPresignedUpload(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  if (url.startsWith(SIMULATOR_UPLOAD_ORIGIN)) {
+    recordSimulatorUpload(url, init.body)
+    return new Response(null, { status: 200 })
+  }
+  return simulatorRawResponse(
+    { error: "Uploads to external storage are disabled in the simulator" },
+    { status: 400 }
   )
 }
 
@@ -460,6 +481,19 @@ export async function fetchWithDittoHeadersForUser(
     )
   ) {
     return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+
+  // Routes no legacy handler answers (src/simulator/routes/). Consulted last
+  // so the specialised handlers above keep precedence; fetchDittoAPI falls
+  // back to this helper, so both fetch layers reach the same table.
+  const routed = handleSimulatorRoutes(path, method, options.body)
+  if (routed) {
+    return simulatorRawResponse(
+      routed.status === 204 ? undefined : routed.body,
+      {
+        status: routed.status,
+      }
+    )
   }
 
   return fetch(url, { ...options, headers })
