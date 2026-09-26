@@ -340,6 +340,26 @@ describe("V2FilePreview", () => {
     expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
   })
 
+  it("keeps focused desktop documents inside the app shell", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    renderPreview()
+
+    expect(document.querySelector(".v2-file-preview.is-fullscreen")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "View full screen" })
+    ).not.toBeInTheDocument()
+  })
+
   it("returns to files with one Escape from a clean focused document", async () => {
     const onBack = renderPreview()
 
