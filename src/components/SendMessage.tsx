@@ -211,6 +211,7 @@ import {
   writeChatAppRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -287,7 +288,6 @@ import {
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
-  hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isProviderKeyUndecryptableError,
@@ -5300,7 +5300,9 @@ export default function SendMessage(props: SendMessageProps) {
           } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
-            // Check if it's a file upload error (thrown from uploadFiles)
+            // Upload failures are thrown by our own uploadFiles with copy
+            // written for the user; everything else goes through the shared
+            // classifier so backend and provider text never reach the toast.
             if (error instanceof UploadFailureError) {
               errorMessage = error.message
             } else if (error.message.includes("already been uploaded")) {
@@ -5313,34 +5315,21 @@ export default function SendMessage(props: SendMessageProps) {
                 error.message.toLowerCase().includes("file size exceeds"))
             ) {
               errorMessage = t(msg("Files are too large to upload."))
-            } else if (status === 402) {
-              errorMessage = t(
-                msg("Buy credits or add an API key to continue.")
-              )
-            } else if (status === 429) {
-              errorMessage = t(
-                msg("Too many requests. Please try again later.")
-              )
             } else if (status === 208) {
               errorMessage = t(msg("Ditto is already processing a request."))
-            } else if (status !== undefined || hasErrorStatus(error, 451)) {
-              // For generic HTTP errors, try to give some context
-              errorMessage = t(msg("Network error: {{message}}"), {
-                message: error.message,
-              })
-            } else if (error.message.includes("Failed to fetch")) {
-              errorMessage = t(
-                msg("Network connection lost. Please check your internet.")
-              )
             } else {
-              // Fallback for other errors, but include the message
-              errorMessage = t(msg("Error: {{message}}"), {
-                message: error.message,
-              })
+              errorMessage = ""
             }
           }
 
-          toast.error(errorMessage)
+          if (errorMessage) {
+            toast.error(errorMessage)
+          } else {
+            errorMessage = notifyError(error, t, {
+              operation: t(msg("Your message wasn't sent")),
+              where: "Chat composer",
+            }).message
+          }
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
@@ -5506,6 +5495,33 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     )
+    onCleanup(stopListening)
+  })
+
+  // "Send feedback" on an error toast/card sends the agent one message asking
+  // it to draft a report (file_feedback_for_team). Same out-of-band submit as
+  // card responses above: the person's draft and attachments are set aside
+  // and restored, never sent or consumed.
+  onMount(() => {
+    const stopListening = onErrorFeedbackRequest(async ({ prompt }) => {
+      const draft = message()
+      const pendingImages = images()
+      const pendingDocuments = documents()
+      const pendingAudios = audios()
+      try {
+        setImages([])
+        setDocuments([])
+        setAudios([])
+        setMessage(prompt)
+        await Promise.resolve()
+        return await handleSubmit()
+      } finally {
+        setMessage(draft)
+        setImages(pendingImages)
+        setDocuments(pendingDocuments)
+        setAudios(pendingAudios)
+      }
+    })
     onCleanup(stopListening)
   })
 
