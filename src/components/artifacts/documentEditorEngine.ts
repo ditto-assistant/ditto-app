@@ -406,6 +406,10 @@ const documentHtmlTags = [
 
 /** Preserve editor structure while admitting only model-supported HTML. */
 const sanitizeDocumentHtml = (html: string): string => {
+  for (const element of container(html).querySelectorAll("*")) {
+    if (!documentHtmlTags.includes(element.tagName.toLowerCase()))
+      throw new DocumentEditorCompatibilityError()
+  }
   const root = document.createElement("template")
   root.innerHTML = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: documentHtmlTags,

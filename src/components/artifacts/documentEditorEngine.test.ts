@@ -444,6 +444,9 @@ describe("document editor engine", () => {
         '<span style="background: linear-gradient(red, blue); background-clip: text">Gradient</span>'
       )
     ).toThrow(DocumentEditorCompatibilityError)
+    expect(() =>
+      documentEditorHTML("<p><mark>Preserve this highlight</mark></p>")
+    ).toThrow(DocumentEditorCompatibilityError)
   })
 
   it("rejects merged-cell paste before it can change or dirty the document", () => {
