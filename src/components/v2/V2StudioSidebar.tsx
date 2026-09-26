@@ -129,7 +129,9 @@ export default function V2StudioSidebar(props: {
           aria-expanded={props.mobile ? undefined : !props.collapsed}
           onClick={props.onToggle}
         >
-          <V2Icon name={props.mobile ? "close" : "sidebar"} />
+          {/* The same glyph as the header button that opened the drawer, in
+              the same spot: it is one toggle, not an open and a close. */}
+          <V2Icon name="sidebar" />
         </button>
       </header>
       <Show when={desktopSettingsActive()}>
