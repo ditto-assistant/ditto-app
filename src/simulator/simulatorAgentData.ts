@@ -321,6 +321,167 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
   ],
 }
 
+// --- Code mode fixtures (opt-in) ---------------------------------------
+//
+// `?simCodeTasks=1` adds code tasks across three repositories plus one with no
+// repository, in every state Code mode renders (running, starting, awaiting
+// approval, failed, completed). They are opt-in because a running job pulls the
+// older Tasks folder into its detail view, which the existing harness
+// scenarios do not expect. Times are relative to boot so ages read naturally.
+
+function codeFixturesEnabled(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    const flag = new URLSearchParams(window.location.search).get("simCodeTasks")
+    if (flag === "1") sessionStorage.setItem("ditto-sim-code-tasks", "1")
+    if (flag === "0") sessionStorage.removeItem("ditto-sim-code-tasks")
+    return sessionStorage.getItem("ditto-sim-code-tasks") === "1"
+  } catch {
+    return false
+  }
+}
+
+const BOOT = Date.now()
+const ago = (minutes: number) => new Date(BOOT - minutes * 60_000).toISOString()
+
+function codeTask(
+  id: string,
+  minutesAgo: number,
+  partial: Partial<AgentJob>
+): AgentJob {
+  return {
+    ...baseJob,
+    id,
+    status: "completed",
+    harness: "",
+    prompt: "",
+    createdAt: ago(minutesAgo + 6),
+    startedAt: ago(minutesAgo + 6),
+    updatedAt: ago(minutesAgo),
+    completedAt: ago(minutesAgo),
+    ...partial,
+  }
+}
+
+const SIMULATOR_CODE_TASKS: AgentJob[] = [
+  codeTask("sim-code-app-1", 2, {
+    status: "running",
+    title: "Add Code mode to the V2 shell",
+    prompt:
+      "Add a Code page to the V2 shell: tasks grouped by repository, a repo picker and a start-a-task composer.",
+    repoUrl: "https://github.com/omniaura/ditto-app",
+    harness: "claude-code",
+    firstEventAt: ago(8),
+    completedAt: null,
+  }),
+  codeTask("sim-code-app-2", 95, {
+    title: "Fix the flaky sidebar drag test",
+    prompt: "The mobile sidebar drag test fails one run in five. Find out why.",
+    repoUrl: "https://github.com/omniaura/ditto-app.git",
+    output:
+      "The drag settled on a stale animation frame. Awaited the transition end in the helper; 50 consecutive runs pass.",
+  }),
+  codeTask("sim-code-app-3", 60 * 26, {
+    status: "cancelled",
+    title: "Try Tailwind v4 container queries",
+    prompt: "Prototype container queries for the files grid.",
+    repoUrl: "https://github.com/omniaura/ditto-app",
+  }),
+  codeTask("sim-code-backend-1", 12, {
+    status: "awaiting_approval",
+    title: "Record the Ditto Code installation",
+    prompt:
+      "Add GET /github/installation that resolves the Ditto Code app installation and stores it.",
+    repoUrl: "https://github.com/omniaura/backend",
+    harness: "codex",
+    startedAt: null,
+    completedAt: null,
+  }),
+  codeTask("sim-code-backend-2", 60 * 5, {
+    title: "Paginate agent jobs past 50",
+    prompt: "The jobs list stops at 50 rows. Add cursor pagination.",
+    repoUrl: "https://github.com/omniaura/backend",
+    output:
+      "Added a created_at/id cursor and a next token; tests cover the boundary rows.",
+  }),
+  codeTask("sim-code-infra-1", 40, {
+    status: "failed",
+    title: "Rotate Caddy certificates on prod-2",
+    prompt: "Rotate the Caddy certificates on prod-2 and validate the config.",
+    repoUrl: "https://github.com/omniaura/infra",
+    errorMessage: "caddy validate failed: unknown directive 'tls_internal'",
+  }),
+  codeTask("sim-code-scratch-1", 60 * 30, {
+    title: "Prototype a terminal spinner",
+    prompt: "Write a tiny dependency-free terminal spinner in TypeScript.",
+    repoUrl: null,
+  }),
+]
+
+const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
+  "sim-code-app-1": [
+    {
+      id: 1,
+      jobId: "sim-code-app-1",
+      eventType: "status_change",
+      payload: { status: "running", message: "Sandbox ready, cloning repo." },
+      createdAt: ago(8),
+    },
+    {
+      id: 2,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Read",
+        content: "src/lib/v2Shell.ts: primary destinations and surface map.",
+      },
+      createdAt: ago(6),
+    },
+    {
+      id: 3,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Edit",
+        content: "src/components/code/codeTasks.ts: group tasks by repository.",
+      },
+      createdAt: ago(4),
+    },
+    {
+      id: 4,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Run",
+        content: "bunx vitest run src/components/code: 29 passed.",
+      },
+      createdAt: ago(2),
+    },
+  ],
+}
+
+/** Demo-started jobs (routes/agentsJobs.ts) carry this id prefix. */
+export const SIMULATOR_CREATED_JOB_PREFIX = "sim-created-job-"
+
+/** Created jobs first, then the opt-in code tasks, then the seeded jobs. */
+function allJobs(): AgentJob[] {
+  const created = SIMULATOR_AGENT_JOBS.filter((j) =>
+    j.id.startsWith(SIMULATOR_CREATED_JOB_PREFIX)
+  )
+  const seeded = SIMULATOR_AGENT_JOBS.filter(
+    (j) => !j.id.startsWith(SIMULATOR_CREATED_JOB_PREFIX)
+  )
+  return [
+    ...created,
+    ...(codeFixturesEnabled() ? SIMULATOR_CODE_TASKS : []),
+    ...seeded,
+  ]
+}
+
+/** The stored job a write should change, including visible code tasks. */
+const storedJob = (id: string): AgentJob | undefined =>
+  allJobs().find((j) => j.id === id)
+
 // --- Demo writes -------------------------------------------------------------
 // Jobs the demo starts (New Agent, an approval card, a workflow worker) run on
 // a short schedule: they read as `running` until their finish time and settle
@@ -379,16 +540,19 @@ export function updateSimulatorAgentJob(
   id: string,
   patch: Partial<AgentJob>
 ): AgentJob | undefined {
-  const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+  const job = storedJob(id)
   if (!job) return undefined
   Object.assign(job, patch, { updatedAt: nowISO() })
   return { ...job }
 }
 
 export function removeSimulatorAgentJob(id: string): boolean {
-  const index = SIMULATOR_AGENT_JOBS.findIndex((j) => j.id === id)
+  const store = SIMULATOR_AGENT_JOBS.some((j) => j.id === id)
+    ? SIMULATOR_AGENT_JOBS
+    : SIMULATOR_CODE_TASKS
+  const index = store.findIndex((j) => j.id === id)
   if (index < 0) return false
-  SIMULATOR_AGENT_JOBS.splice(index, 1)
+  store.splice(index, 1)
   plannedJobs.delete(id)
   delete SIMULATOR_AGENT_JOB_EVENTS[id]
   return true
@@ -461,7 +625,7 @@ export function resumeSimulatorAgentJob(id: string): boolean {
 }
 
 export function cancelSimulatorAgentJob(id: string): AgentJob | undefined {
-  const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+  const job = storedJob(id)
   if (!job) return undefined
   plannedJobs.delete(id)
   if (job.status === "cancelled") return { ...job }
@@ -482,7 +646,7 @@ export function settleSimulatorAgentJobs(now = Date.now()) {
   for (const [id, plan] of plannedJobs) {
     if (plan.pausedRemainingMs !== null || now < plan.finishAt) continue
     plannedJobs.delete(id)
-    const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+    const job = storedJob(id)
     if (!job || job.status !== "running") continue
     const finishedAt = new Date(plan.finishAt).toISOString()
     for (const step of plan.steps)
@@ -516,7 +680,7 @@ export function settleSimulatorAgentJobs(now = Date.now()) {
   for (const workflow of SIMULATOR_AGENT_WORKFLOWS) {
     if (workflow.status !== "running" || workflow.jobIds.length === 0) continue
     const jobs = workflow.jobIds.map((id) =>
-      SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+      storedJob(id)
     )
     if (!jobs.every((job) => job && job.status === "completed")) continue
     const finishedAt = jobs
@@ -546,21 +710,23 @@ export function settleSimulatorAgentJobs(now = Date.now()) {
 
 export const simulatorAgentJobList = (): AgentJobListResponse => {
   settleSimulatorAgentJobs()
-  return {
-    jobs: SIMULATOR_AGENT_JOBS.map((j) => ({ ...j })),
-    total: SIMULATOR_AGENT_JOBS.length,
-  }
+  const jobs = allJobs()
+  return { jobs: jobs.map((j) => ({ ...j })), total: jobs.length }
 }
 
 export const simulatorAgentJobById = (id: string): AgentJob | undefined => {
   settleSimulatorAgentJobs()
-  const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+  const job = storedJob(id)
   return job ? { ...job } : undefined
 }
 
 export const simulatorAgentJobEvents = (jobId: string): AgentJobEvent[] => {
   settleSimulatorAgentJobs()
-  return (SIMULATOR_AGENT_JOB_EVENTS[jobId] ?? []).map((e) => ({ ...e }))
+  return (
+    SIMULATOR_AGENT_JOB_EVENTS[jobId] ??
+    SIMULATOR_CODE_TASK_EVENTS[jobId] ??
+    []
+  ).map((e) => ({ ...e }))
 }
 
 // Workflows are empty in the baseline scenario: the standalone jobs above are

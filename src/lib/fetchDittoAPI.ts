@@ -156,9 +156,11 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         path: resolvedUrl,
         issues: summarizeZodIssues(parseResult.error.issues),
       })
+      // The zod issue list stays on `cause` (and in the console line above);
+      // the message is what a surface would show if it rendered it raw.
       return {
         err: new ResponseValidationError(
-          `Invalid response: ${parseResult.error.message}`,
+          "Ditto returned a response this version of the app doesn't understand.",
           { cause: parseResult.error }
         ),
       }
@@ -215,18 +217,28 @@ export function parseDittoErrorResponse(
 ): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
+  // Every backend response carries its request id; the error body repeats it
+  // as `ref`. Either finds the log line and the error_events row.
+  const referenceId = response.headers.get("request-id") ?? undefined
 
   if (contentType.includes("application/problem+json")) {
     const parsed = tryParseJSON(trimmedText)
     if (isProblemDetail(parsed)) {
-      return new ProblemDetailError(parsed)
+      return new ProblemDetailError(parsed, referenceId)
     }
   }
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref ?? referenceId,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {
@@ -242,7 +254,7 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { message: string }).message}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
@@ -255,14 +267,14 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { error: string }).error}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
   return new DittoHTTPError(
     response.status,
     `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
-    { bodyText: trimmedText || "Unknown error" }
+    { bodyText: trimmedText || "Unknown error", referenceId }
   )
 }
 

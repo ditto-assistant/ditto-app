@@ -1,0 +1,989 @@
+/* The Library (V2 Files surface). Chrome stays monochrome like the rest of V2;
+   only file-type glyphs and provider marks carry color, the way a file
+   browser's document icons do. */
+
+.v2-studio-shell .v2-library,
+.v2-library {
+  --v2-library-doc: oklch(62% 0.17 256);
+  --v2-library-sheet: oklch(63% 0.15 150);
+  --v2-library-slides: oklch(74% 0.15 75);
+  --v2-library-pdf: oklch(62% 0.2 27);
+  --v2-library-image: oklch(66% 0.14 300);
+  --v2-library-media: oklch(66% 0.12 200);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 1180px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
+  color: var(--v2-ink);
+}
+
+/* ── Header ─────────────────────────────────────────────────────────── */
+.v2-library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.v2-library-header h1 {
+  margin: 0;
+  font-size: var(--v2-font-title, 28px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.v2-library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.v2-library .v2-library-icon-button,
+.v2-library .v2-file-filter-trigger.v2-library-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library .v2-library-icon-button:hover,
+.v2-library .v2-library-icon-button[aria-expanded="true"],
+.v2-library .v2-library-icon-button[aria-pressed="true"] {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+.v2-library .v2-library-icon-button .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+.v2-library .v2-file-layout-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--v2-raised) 55%, transparent);
+}
+.v2-library .v2-file-layout-toggle > button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library .v2-file-layout-toggle > button[aria-pressed="true"] {
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+  box-shadow: 0 0 0 1px var(--v2-line);
+}
+.v2-library .v2-file-layout-toggle svg,
+.v2-library .v2-file-layout-toggle .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-library-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  color: var(--v2-muted);
+  background: var(--v2-surface);
+}
+.v2-library-search:focus-within {
+  border-color: color-mix(in oklch, var(--v2-ink) 40%, var(--v2-line));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--v2-ink) 10%, transparent);
+}
+.v2-library-search .v2-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+.v2-library-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  color: var(--v2-ink);
+  font-size: 14px;
+  background: transparent;
+}
+.v2-library-search input::placeholder {
+  color: var(--v2-muted);
+}
+.v2-library-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.v2-library-search > button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.v2-library-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  flex: 0 0 auto;
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--v2-action-ink);
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--v2-action);
+  cursor: pointer;
+}
+.v2-library-new:hover {
+  background: color-mix(in oklch, var(--v2-action) 88%, var(--v2-ink));
+}
+.v2-library-new:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.v2-library-new .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-library-new .v2-icon:last-child {
+  width: 14px;
+  height: 14px;
+  opacity: 0.8;
+}
+
+/* ── Tabs ───────────────────────────────────────────────────────────── */
+.v2-library-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--v2-line);
+  overscroll-behavior-x: contain;
+}
+.v2-library-tabs::-webkit-scrollbar {
+  display: none;
+}
+.v2-library-tabs > button {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library-tabs > button:hover {
+  color: var(--v2-ink);
+}
+.v2-library-tabs > button.is-selected {
+  color: var(--v2-ink);
+}
+.v2-library-tabs > button.is-selected::after {
+  position: absolute;
+  right: 10px;
+  bottom: -1px;
+  left: 10px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--v2-ink);
+  content: "";
+}
+.v2-library-tabs > button:focus-visible {
+  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline-offset: -2px;
+}
+
+/* ── Active filter chips ────────────────────────────────────────────── */
+.v2-library-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.v2-library-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  color: var(--v2-ink);
+  font-size: 12px;
+  background: var(--v2-surface);
+  cursor: pointer;
+}
+.v2-library-chip .v2-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--v2-muted);
+}
+.v2-library-chip-clear {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library-chip-clear:hover {
+  color: var(--v2-ink);
+}
+
+.v2-library-body {
+  min-width: 0;
+}
+
+/* ── File-type glyph + source badge ─────────────────────────────────── */
+.v2-library-glyph {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: color-mix(in oklch, var(--v2-raised) 70%, transparent);
+}
+.v2-library-glyph > .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+.v2-library-glyph[data-file-type="document"] {
+  color: var(--v2-library-doc);
+  background: color-mix(in oklch, var(--v2-library-doc) 14%, transparent);
+}
+.v2-library-glyph[data-file-type="spreadsheet"] {
+  color: var(--v2-library-sheet);
+  background: color-mix(in oklch, var(--v2-library-sheet) 14%, transparent);
+}
+.v2-library-glyph[data-file-type="presentation"] {
+  color: var(--v2-library-slides);
+  background: color-mix(in oklch, var(--v2-library-slides) 16%, transparent);
+}
+.v2-library-glyph[data-file-type="pdf"] {
+  color: var(--v2-library-pdf);
+  background: color-mix(in oklch, var(--v2-library-pdf) 14%, transparent);
+}
+.v2-library-glyph[data-file-type="image"] {
+  color: var(--v2-library-image);
+  background: color-mix(in oklch, var(--v2-library-image) 14%, transparent);
+}
+.v2-library-glyph[data-file-type="video"],
+.v2-library-glyph[data-file-type="audio"] {
+  color: var(--v2-library-media);
+  background: color-mix(in oklch, var(--v2-library-media) 14%, transparent);
+}
+.v2-library-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--v2-canvas);
+  box-shadow: 0 0 0 1px var(--v2-line);
+}
+.v2-library-glyph.is-large {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+.v2-library-glyph.is-large > .v2-icon {
+  width: 34px;
+  height: 34px;
+}
+.v2-library-glyph.is-large .v2-library-badge {
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+}
+
+/* ── List view ──────────────────────────────────────────────────────── */
+.v2-library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  column-gap: 8px;
+}
+/* Headings line up with the row: the name starts after the 32px glyph and
+   its 12px gap (plus the row's 10px inset); "Last activity" sits over the
+   row's 150px activity column, and the last track covers the row's inset,
+   gap and 72px of actions. */
+.v2-library-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 78px;
+  column-gap: 12px;
+  padding: 0 0 8px 54px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-library-rows,
+.v2-library-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v2-library-row {
+  position: relative;
+  min-height: 52px;
+  border-radius: 10px;
+}
+.v2-library-row:hover,
+.v2-library-row:focus-within {
+  background: var(--v2-control-hover);
+}
+.v2-library-row + .v2-library-row::before {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  left: 52px;
+  height: 1px;
+  background: var(--v2-line);
+  content: "";
+  opacity: 0.6;
+}
+.v2-library-row:hover::before,
+.v2-library-row:hover + .v2-library-row::before,
+.v2-library-row:focus-within::before,
+.v2-library-row:focus-within + .v2-library-row::before {
+  opacity: 0;
+}
+.v2-library-row-main {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library-row-main:focus-visible {
+  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline-offset: -2px;
+}
+.v2-library-row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.v2-library-row-name strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.v2-library-row-name small {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  background: var(--v2-raised);
+}
+.v2-library-row-activity {
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.v2-library-row.is-hidden-item .v2-library-row-main {
+  opacity: 0.62;
+}
+.v2-library-thumb {
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--v2-raised);
+}
+.v2-library-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.v2-library-row-actions,
+.v2-library-card-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.v2-library-favorite,
+.v2-library .v2-file-row-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library-favorite:hover,
+.v2-library .v2-file-row-menu:hover,
+.v2-library .v2-file-row-menu[aria-expanded="true"] {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+.v2-library-favorite svg,
+.v2-library .v2-file-row-menu .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+/* Quiet until the row is in play; a favorite always shows its star. */
+@media (hover: hover) {
+  .v2-library-row .v2-library-favorite:not([aria-pressed="true"]),
+  .v2-library-row .v2-file-row-menu,
+  .v2-library-card .v2-library-favorite:not([aria-pressed="true"]),
+  .v2-library-card .v2-file-row-menu {
+    opacity: 0;
+  }
+  .v2-library-row:hover .v2-library-favorite,
+  .v2-library-row:focus-within .v2-library-favorite,
+  .v2-library-row:hover .v2-file-row-menu,
+  .v2-library-row:focus-within .v2-file-row-menu,
+  .v2-library-row .v2-file-row-menu[aria-expanded="true"],
+  .v2-library-card:hover .v2-library-favorite,
+  .v2-library-card:focus-within .v2-library-favorite,
+  .v2-library-card:hover .v2-file-row-menu,
+  .v2-library-card:focus-within .v2-file-row-menu,
+  .v2-library-card .v2-file-row-menu[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+.v2-library-favorite[aria-pressed="true"] {
+  color: oklch(80% 0.14 85);
+}
+
+/* ── Grid view ──────────────────────────────────────────────────────── */
+.v2-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+.v2-library-card {
+  position: relative;
+  min-width: 0;
+}
+.v2-library-card-main {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 212px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  color: inherit;
+  text-align: left;
+  background: var(--v2-surface);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+.v2-library-card-main:hover {
+  border-color: color-mix(in oklch, var(--v2-ink) 22%, var(--v2-line));
+  background: color-mix(in oklch, var(--v2-raised) 40%, var(--v2-surface));
+}
+.v2-library-card-main:focus-visible {
+  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline-offset: 2px;
+}
+.v2-library-card-title {
+  display: -webkit-box;
+  min-height: 2.6em;
+  /* Leaves room for the star/menu pinned at the card's top right. */
+  padding-right: 58px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.v2-library-card-art {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 112px;
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.v2-library-card[data-file-type="image"] .v2-library-card-art {
+  background: var(--v2-raised);
+}
+.v2-library-card-art > img {
+  width: 100%;
+  height: 100%;
+  max-height: 150px;
+  object-fit: cover;
+}
+.v2-library-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-library-card-footer > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.v2-library-card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* ── Folders tab ────────────────────────────────────────────────────── */
+.v2-library-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+.v2-library-folder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-height: 148px;
+  padding: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  color: inherit;
+  text-align: left;
+  background: var(--v2-surface);
+  cursor: pointer;
+}
+.v2-library-folder:hover {
+  border-color: color-mix(in oklch, var(--v2-ink) 22%, var(--v2-line));
+  background: color-mix(in oklch, var(--v2-raised) 40%, var(--v2-surface));
+}
+.v2-library-folder:focus-visible {
+  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline-offset: 2px;
+}
+.v2-library-folder-art {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  color: var(--v2-ink);
+  background: var(--v2-raised);
+}
+.v2-library-folder-art .v2-icon {
+  width: 28px;
+  height: 28px;
+}
+.v2-library-folder-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.v2-library-folder-copy strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.v2-library-folder-copy small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-library-folder-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+/* The folder's own tools (folder path filter, sort) sit in one row. The
+   shared toolbar dissolves (display: contents) into whatever holds it. */
+.v2-library-folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.v2-studio-shell .v2-library-folder-tools .v2-file-toolbar-button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 260px;
+  height: 36px;
+  min-height: 36px;
+}
+/* Favorites is a Library tab; the folder toolbar's own star toggle would
+   be a second way to say the same thing. */
+.v2-studio-shell .v2-library-folder-tools .v2-file-toolbar-starred {
+  display: none;
+}
+.v2-library-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+.v2-library-breadcrumb > button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.v2-library-breadcrumb > button:hover {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+.v2-library-breadcrumb .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+.v2-library-breadcrumb > span[aria-current] {
+  padding: 4px 6px;
+  color: var(--v2-ink);
+  font-weight: 500;
+}
+
+/* ── States ─────────────────────────────────────────────────────────── */
+.v2-library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: 48px auto;
+  text-align: center;
+}
+.v2-library-empty > span {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  color: var(--v2-muted);
+  background: var(--v2-raised);
+}
+.v2-library-empty h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.v2-library-empty p {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.v2-library-empty button {
+  margin-top: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+  cursor: pointer;
+}
+.v2-library-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v2-library-skeleton-row {
+  display: block;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--v2-surface),
+    var(--v2-raised),
+    var(--v2-surface)
+  );
+  background-size: 200% 100%;
+  animation: v2-library-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes v2-library-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-library-skeleton-row {
+    animation: none;
+  }
+}
+
+/* ── Menus and settings (portaled; scoped by .v2-portal-scope) ─────── */
+.v2-library-menu {
+  min-width: 232px;
+  padding: 6px;
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+}
+.v2-library-menu .v2-library-menu-label {
+  padding: 8px 10px 4px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-library-menu-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--v2-muted);
+}
+.v2-library-menu-glyph.is-document {
+  color: var(--v2-library-doc, oklch(62% 0.17 256));
+}
+.v2-library-menu-glyph .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.v2-library-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 12px;
+  color: var(--v2-ink);
+}
+.v2-library-settings h3 {
+  margin: 0 0 6px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-library-setting {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.v2-library-setting-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--v2-muted);
+  background: var(--v2-raised);
+}
+.v2-library-setting-logo .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-library-setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.v2-library-setting-copy strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.v2-library-setting-copy small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-library-settings-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.v2-library-settings-note .v2-icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+}
+
+/* ── Narrow: toolbar folds under the title, grid goes two-up ───────── */
+@media (max-width: 760px) {
+  .v2-studio-shell .v2-library,
+  .v2-library {
+    gap: 12px;
+    padding: 16px 16px 40px;
+  }
+  /* Title, New and settings share the first row; search takes the second
+     row's width with the filter and view controls beside it. The toolbar's
+     own box dissolves so its controls can join the header grid. */
+  .v2-library-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+      "title title new settings"
+      "search filter view view";
+    align-items: center;
+    gap: 10px 6px;
+  }
+  .v2-library-header h1 {
+    grid-area: title;
+    font-size: 24px;
+  }
+  .v2-library-toolbar {
+    display: contents;
+  }
+  .v2-library-search {
+    grid-area: search;
+    width: auto;
+    height: 40px;
+  }
+  .v2-library .v2-file-filter-trigger.v2-library-icon-button {
+    grid-area: filter;
+  }
+  .v2-library .v2-file-layout-toggle {
+    grid-area: view;
+  }
+  .v2-library-new {
+    grid-area: new;
+  }
+  .v2-library .v2-library-settings-trigger {
+    grid-area: settings;
+  }
+  .v2-library-new,
+  .v2-library .v2-library-settings-trigger,
+  .v2-library .v2-file-filter-trigger.v2-library-icon-button,
+  .v2-library .v2-file-layout-toggle {
+    justify-self: end;
+  }
+  .v2-library-tabs {
+    margin: 0 -16px;
+    padding: 0 12px;
+  }
+  .v2-library-tabs > button {
+    min-height: 44px;
+  }
+  .v2-library-columns {
+    display: none;
+  }
+  .v2-library-row-main {
+    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    row-gap: 2px;
+    column-gap: 12px;
+  }
+  .v2-library-row-main > :first-child {
+    grid-row: 1 / span 2;
+  }
+  .v2-library-row-activity {
+    grid-column: 2;
+    font-size: 12px;
+  }
+  .v2-library-grid,
+  .v2-library-folders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .v2-library-card-main {
+    min-height: 184px;
+    padding: 12px 12px 10px;
+  }
+  /* Only the menu (and a set star) sits in a phone card's corner. */
+  .v2-library-card .v2-library-favorite:not([aria-pressed="true"]) {
+    display: none;
+  }
+  .v2-library-card-title {
+    padding-right: 30px;
+  }
+  .v2-library-card:has(.v2-library-favorite[aria-pressed="true"])
+    .v2-library-card-title {
+    padding-right: 64px;
+  }
+  .v2-library-card-art {
+    min-height: 88px;
+  }
+  .v2-library-folder {
+    min-height: 128px;
+    padding: 14px;
+  }
+  .v2-library-favorite,
+  .v2-library .v2-file-row-menu {
+    width: 36px;
+    height: 36px;
+  }
+  /* On a phone the row's menu carries Favorites; a star stays only where it
+     says something (the file is a favorite). */
+  .v2-library-row .v2-library-favorite:not([aria-pressed="true"]) {
+    display: none;
+  }
+}

@@ -5286,7 +5286,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Too many requests. Please try again later."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Wait a few seconds, then try again.",
+          })
         )
       })
     })
@@ -5316,7 +5319,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Check your connection and try again.",
+          })
         )
       })
     })
@@ -5332,7 +5338,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Check your connection and try again.",
+          })
         )
       })
 
@@ -5384,7 +5393,11 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network error: HTTP 500 Internal Server Error"
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description:
+              "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })
@@ -5399,7 +5412,11 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Error: Something bizarre happened"
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description:
+              "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })
@@ -5760,7 +5777,10 @@ describe("SendMessage", () => {
       )
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
       expect(mockIsWaitingForResponse[0]()).toBe(false)
-      expect(mockMessage[0]()).toBe("Original prompt")
+      // Stop keeps the sent prompt in the transcript; it is not put back into
+      // the composer (editing a sent prompt is the Edit action's job).
+      expect(mockMessage[0]()).toBe("")
+      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
     })
 
     it("does not let an old stop acknowledgement change a different chat's waiting state", async () => {
@@ -7142,7 +7162,7 @@ describe("SendMessage", () => {
     })
 
     it.each([false, true])(
-      "preserves command stop rollback while protecting a follow-up draft (%s)",
+      "stops a queued command turn in place without touching the composer (%s)",
       async (hasFollowUp) => {
         mockCommandProtocolEnabled[1](true)
         const image = "data:image/png;base64,abc"
@@ -7214,22 +7234,19 @@ describe("SendMessage", () => {
           )
         )
         expect(mockClearRemoteStream).not.toHaveBeenCalled()
+        // Stop keeps the sent prompt in the transcript. The composer holds
+        // whatever the user has typed since (or stays empty); the sent prompt
+        // and its attachments are never put back into it.
         expect(mockMessage[0]()).toBe(
-          hasFollowUp
-            ? "Keep this command follow-up"
-            : "restore this command prompt"
+          hasFollowUp ? "Keep this command follow-up" : ""
         )
-        expect(mockImages[0]()).toEqual(hasFollowUp ? [] : [image])
+        expect(mockImages[0]()).toEqual([])
         expect(mockDocuments[0]()).toEqual(
-          hasFollowUp ? [followUpDocument] : [document]
+          hasFollowUp ? [followUpDocument] : []
         )
-        expect(mockAudios[0]()).toEqual(hasFollowUp ? [] : [audio])
+        expect(mockAudios[0]()).toEqual([])
         expect(mockSetIsWaitingForResponse).toHaveBeenLastCalledWith(false)
-        expect(toast.info).toHaveBeenCalledWith(
-          hasFollowUp
-            ? "Response generation stopped"
-            : "Response stopped. Your message has been restored."
-        )
+        expect(toast.info).not.toHaveBeenCalled()
       }
     )
 
@@ -7287,6 +7304,17 @@ describe("SendMessage", () => {
             )
           )
           expect(mockIsWaitingForResponse[0]()).toBe(false)
+        } else if (outcome === "accepted") {
+          // A running turn acks as still running: the stop is accepted and
+          // the stream's own terminal frame ends it. No toast in between.
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(screen.getByLabelText("Stopping response")).toBeDisabled()
+          expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+          expect(toast.info).not.toHaveBeenCalled()
         } else {
           await waitFor(() =>
             expect(screen.getByLabelText("Stop generation")).not.toBeDisabled()
@@ -7301,7 +7329,7 @@ describe("SendMessage", () => {
       }
     )
 
-    it("does not restore content for a command stream without a local snapshot", async () => {
+    it("leaves the composer untouched when stopping a command stream", async () => {
       mockCommandProtocolEnabled[1](true)
       mockStreamingSessionId[1]("main")
       mockIsWaitingForResponse[1](true)
@@ -7341,13 +7369,20 @@ describe("SendMessage", () => {
           })
         )
       })
-      expect(mockSetMessage).not.toHaveBeenCalled()
       await waitFor(() =>
-        expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
+        expect(mockFinishRemoteStream).toHaveBeenCalledWith(
+          "main",
+          "",
+          "",
+          { turnID: "remote-turn" },
+          STOPPED_REPLY_MESSAGE
+        )
       )
+      expect(mockSetMessage).not.toHaveBeenCalled()
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
-    it("discards command rollback data when the stream finishes", async () => {
+    it("does not touch the composer when stopping a replayed turn", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("already completed prompt")
       mockSocketExecuteCommand.mockImplementation(
@@ -7387,8 +7422,8 @@ describe("SendMessage", () => {
       mockSetMessage.mockClear()
       vi.mocked(toast.info).mockClear()
 
-      // A replayed start for the same backend turn must not resurrect the
-      // completed turn's local composer snapshot.
+      // A replayed start for the same backend turn, then Stop: the composer
+      // is never written by a stop.
       emitSocketEvent({
         type: "stream.start",
         threadID: "main",
@@ -7400,9 +7435,7 @@ describe("SendMessage", () => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
       })
       expect(mockSetMessage).not.toHaveBeenCalled()
-      await waitFor(() =>
-        expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
-      )
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
     it("includes uploaded images in the websocket optimistic user message", async () => {

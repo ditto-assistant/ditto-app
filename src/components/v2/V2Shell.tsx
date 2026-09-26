@@ -35,7 +35,11 @@ import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  agentTasksView,
+  mainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -67,7 +71,7 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { shouldShowV2ChatHistory, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { V2_DESKTOP_MEDIA_QUERY, v2PanelShowsChats } from "@/lib/v2Shell"
 import {
   clampDesktopSidebarWidth,
   desktopSidebarMaxWidth,
@@ -212,9 +216,13 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
+      // Desktop: the panel's search button, or the top-bar sidebar toggle
+      // while the panel is folded (its search button is then hidden).
       const trigger = shellRef?.querySelector<HTMLButtonElement>(
         isDesktop()
-          ? ".v2-studio-nav-search"
+          ? desktopContextPaneVisible()
+            ? ".v2-studio-panel-search"
+            : ".v2-shell-sidebar-toggle"
           : ".v2-studio-header-leading .v2-studio-icon-button"
       )
       trigger?.focus({ preventScroll: true })
@@ -293,7 +301,7 @@ export default function V2Shell(props: V2ShellProps) {
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed()
   const desktopSidebarHasChatHistory = (): boolean =>
-    shouldShowV2ChatHistory(mainSurface())
+    v2PanelShowsChats(mainSurface())
   const desktopSidebarCanResize = (): boolean =>
     desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
@@ -308,12 +316,10 @@ export default function V2Shell(props: V2ShellProps) {
       if (collapsed !== desktopSidebarCollapsed()) return
       if (container?.isConnected && snapshot)
         restoreChatScrollState(snapshot, { container })
-      const toggle = shellRef?.querySelector<HTMLButtonElement>(
-        collapsed
-          ? '.v2-studio-sidebar [aria-label="Expand sidebar"]'
-          : '.v2-studio-sidebar [aria-label="Collapse sidebar"]'
-      )
-      toggle?.focus({ preventScroll: true })
+      // The toggle does not move, so focus simply stays on it.
+      shellRef
+        ?.querySelector<HTMLButtonElement>(".v2-shell-sidebar-toggle")
+        ?.focus({ preventScroll: true })
     })
   }
 
@@ -691,6 +697,7 @@ export default function V2Shell(props: V2ShellProps) {
         openSidebar,
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
+        desktopPanelOpen: desktopContextPaneVisible,
         contactContext,
         setContactContext,
       }}
@@ -763,6 +770,45 @@ export default function V2Shell(props: V2ShellProps) {
               />
             </Show>
           </aside>
+        </Show>
+
+        <Show when={isDesktop()}>
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar,
+              just past the icon rail, and never moves. It folds only the
+              context panel; the rail stays. While folded, New chat sits
+              beside it so the most common action is still one click. */}
+          <div class="v2-shell-sidebar-controls">
+            <button
+              type="button"
+              class="v2-studio-icon-button v2-shell-sidebar-toggle"
+              aria-label={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              title={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              aria-expanded={!desktopSidebarCollapsed()}
+              aria-controls="v2-desktop-context-pane"
+              onClick={toggleDesktopSidebar}
+            >
+              <V2Icon name="sidebar" />
+            </button>
+            <Show when={desktopSidebarCollapsed()}>
+              <button
+                type="button"
+                class="v2-studio-icon-button v2-shell-sidebar-new-chat"
+                aria-label={t(msg("New chat"))}
+                title={t(msg("New chat"))}
+                onClick={() => shellSurfaces.openNewChat()}
+              >
+                <V2Icon name="chat-plus" />
+              </button>
+            </Show>
+          </div>
         </Show>
 
         <Show when={sidebarMounted()}>
@@ -1053,11 +1099,12 @@ function V2ShellHeader(props: {
   })
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
+    if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
         browser: "Browser",
-        files: "Folders",
+        files: "Library",
         friends: "Friends",
         memories: "Memories",
         "new-chat": "Chats",

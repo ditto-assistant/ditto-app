@@ -156,7 +156,7 @@ async function verifyHeaderSearchPreservesReading(
   const searchTrigger = viaAppMenu
     ? header.getByRole("button", { name: "Open app menu", exact: true })
     : isStudio
-      ? page.locator(".v2-studio-nav-search")
+      ? page.locator(".v2-studio-panel-search")
       : header.getByRole("button", { name: "Search everything", exact: true })
   await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
   const openSearch = async () => {
@@ -194,7 +194,7 @@ async function verifyHeaderSearchPreservesReading(
   const returnFocusSelector = viaAppMenu
     ? '.v2-shell-header button[aria-label="Open app menu"]'
     : isStudio
-      ? ".v2-studio-nav-search"
+      ? ".v2-studio-panel-search"
       : '.v2-shell-header button[aria-label="Search everything"]'
   if (
     !isStudio &&
@@ -707,7 +707,7 @@ async function navigateChatSurfaceRoundTrip(
   page: Page,
   direction: "away" | "return"
 ) {
-  const label = direction === "away" ? "Folders" : "Chats"
+  const label = direction === "away" ? "Library" : "Chats"
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
@@ -780,15 +780,12 @@ async function clickStudioDestination(
       .getByRole("link", { name: "Customize", exact: true })
       .click()
     if (label === "Connections") {
-      const customize = page.getByRole("group", {
-        name: "Customize",
-        exact: true,
-      })
-      // Desktop has the Agents & AI | Connections switch; the mobile picker
-      // lists both halves instead.
-      if (await customize.isVisible().catch(() => false))
-        await customize
-          .getByRole("button", { name: "Connections", exact: true })
+      // Desktop lists both halves of Customize in the sidebar panel; the
+      // mobile section picker lists them too.
+      const panelNav = page.locator(".v2-studio-customize-nav")
+      if (await panelNav.isVisible().catch(() => false))
+        await panelNav
+          .getByRole("tab", { name: "Apps & services", exact: true })
           .click()
       else
         await selectMobileSettingsSection(
@@ -1312,15 +1309,15 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         await exitSettings.click()
       const navigation =
         label === "Settings"
-          ? page.locator(".v2-studio-sidebar-footer")
-          : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
+          ? page.locator(".v2-studio-rail")
+          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
       await clickStudioDestination(page, navigation, label)
     } else {
       const drawer = await openMobileMenu()
       const navigation =
         label === "Settings"
           ? studioShell
-            ? page.locator(".v2-studio-sidebar-footer")
+            ? page.locator(".v2-studio-rail")
             : drawer.locator(".v2-mobile-app-menu__footer")
           : drawer.getByRole("navigation", {
               name: "Primary navigation",
@@ -1455,10 +1452,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(
-    ".v2-studio-primary-nav, .v2-desktop-global-rail"
-  )
-  await openPrimary("Folders")
+  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
+  await openPrimary("Library")
   await page
     .locator('[data-main-surface="files"]')
     .waitFor({ state: "visible" })
@@ -1466,47 +1461,11 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .getByRole("button", { name: "Open Tasks folder", exact: true })
     .first()
   if (!desktop) {
-    const carousel = page.getByRole("region", { name: "Folders carousel" })
-    const railBox = await carousel.boundingBox()
-    if (!railBox) throw new Error("Carousel has no bounds")
-    const originalURL = page.url()
-    const originalPosition = await carousel.getAttribute(
-      "data-v2-carousel-position"
-    )
-    await page.mouse.move(
-      railBox.x + railBox.width * 0.7,
-      railBox.y + railBox.height * 0.5
-    )
-    await page.mouse.down()
-    await page.mouse.move(
-      railBox.x + railBox.width * 0.35,
-      railBox.y + railBox.height * 0.5,
-      { steps: 8 }
-    )
-    await page.mouse.up()
-    if (
-      (await carousel.getAttribute("data-v2-carousel-position")) ===
-      originalPosition
-    )
-      throw new Error("Folder drag did not rotate carousel")
-    if (page.url() !== originalURL)
-      throw new Error("Rotating folders navigated without selecting")
-    await carousel.focus()
-    const reached = new Set<string>()
-    for (let index = 0; index < 7; index++) {
-      const center = carousel.locator('[data-v2-folder-slot="0"]')
-      reached.add((await center.getAttribute("data-v2-folder-id")) ?? "")
-      const bounds = await center.boundingBox()
-      if (!bounds || bounds.width < 44 || bounds.height < 44)
-        throw new Error("Centered folder target is too small")
-      await carousel.press("ArrowRight")
-    }
-    if (reached.size !== 7)
-      throw new Error("Carousel does not expose all seven folders")
-    for (let index = 0; index < 7; index++) {
-      if ((await taskFolder.getAttribute("data-v2-folder-slot")) === "0") break
-      await carousel.press("ArrowRight")
-    }
+    // A phone reaches Tasks from the Library's Folders tab.
+    await page
+      .locator("#main-content")
+      .getByRole("tab", { name: "Folders" })
+      .click()
   }
   await taskFolder.click()
   await page
@@ -1521,7 +1480,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   const selected = await taskNavigation
     .locator('a[aria-current="page"]')
     .getAttribute("aria-label")
-  if (selected !== "Folders")
+  if (selected !== "Library")
     throw new Error(`Tasks left Folders navigation: ${selected}`)
   visits.push("folders/tasks")
   await openPrimary("Friends")
@@ -2509,7 +2468,7 @@ async function main() {
           })
           const visits: Array<Record<string, unknown>> = []
           try {
-            for (const destination of ["Settings", "Folders"] as const) {
+            for (const destination of ["Settings", "Library"] as const) {
               if (destination === "Settings") {
                 await sidebar
                   .getByRole("button", { name: "Settings", exact: true })
@@ -4909,7 +4868,7 @@ async function main() {
           const main = await page.locator("#main-content").elementHandle()
           if (!main) throw new Error("Main surface is missing")
           const destinations = [
-            { label: "Folders", expectsComposer: false },
+            { label: "Library", expectsComposer: false },
             { label: "Friends", expectsComposer: false },
             { label: "Temporary", expectsComposer: true },
           ] as const
@@ -5464,33 +5423,15 @@ async function main() {
           const memoriesFolder = page.getByRole("button", {
             name: "Open Memories folder",
           })
-          const carousel = page.getByRole("region", {
-            name: "Folders carousel",
-          })
-          if ((await carousel.count()) > 0) {
-            // A carousel card behind the centered folder is intentionally not
-            // clickable. Rotate it into the center through the visible arrows.
-            for (let step = 0; step < 7; step += 1) {
-              if (
-                (await memoriesFolder.getAttribute("data-v2-folder-slot")) ===
-                "0"
-              ) {
-                break
-              }
-              await page
-                .getByRole("button", { name: "Previous folder" })
-                .click()
-              await carousel
-                .and(page.locator('[data-v2-carousel-moving="false"]'))
-                .waitFor({ state: "visible" })
-            }
-            if (
-              (await memoriesFolder.getAttribute("data-v2-folder-slot")) !== "0"
-            ) {
-              throw new Error("Memories folder did not rotate into the center")
-            }
+          // Desktop lists Memories in the Library's sidebar panel; a phone
+          // reaches it from the Library's Folders tab.
+          if (!(await memoriesFolder.first().isVisible())) {
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
           }
-          await memoriesFolder.click()
+          await memoriesFolder.first().click()
           await page.getByRole("button", { name: "Open Main Memory" }).click()
           await page
             .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
@@ -5505,10 +5446,7 @@ async function main() {
 
           if (
             (await page.locator(".v2-storage-folders").count()) > 0 ||
-            (await page
-              .locator("#main-content")
-              .getByRole("heading", { name: "Browse your library" })
-              .count()) > 0 ||
+            (await page.locator("#main-content .v2-library").count()) > 0 ||
             (await page.getByRole("button", { name: "Add files" }).count()) > 0
           ) {
             throw new Error(
@@ -5684,14 +5622,14 @@ async function main() {
             .getByRole("button", { name: "Open Main Memory" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("heading", { name: "Browse your library" })
+            .getByRole("button", { name: "Back to Library" })
             .waitFor({ state: "visible" })
-          await page
-            .getByRole(viewport.id === "desktop" ? "navigation" : "region", {
-              name:
-                viewport.id === "desktop" ? "File folders" : "Folders carousel",
-            })
-            .waitFor({ state: "visible" })
+          if (viewport.id === "desktop") {
+            await page
+              .locator(".v2-desktop-sidebar")
+              .getByRole("navigation", { name: "File folders" })
+              .waitFor({ state: "visible" })
+          }
           if ((await page.locator(".v2-memory-files-graph").count()) > 0) {
             throw new Error(
               "Back to memories list left the knowledge graph open"
@@ -6372,11 +6310,19 @@ async function main() {
             .locator('[data-main-surface="files"]')
             .waitFor({ state: "visible" })
           const main = await page.locator("#main-content").elementHandle()
+          // Desktop: the Library's sidebar panel. Phone: the Library's Folders
+          // tab, and on Tasks the folder carousel above the task list.
           const folders = page.locator(
             viewport.id === "desktop"
               ? ".v2-desktop-sidebar .v2-files-sidebar-directory"
-              : ".v2-storage-folders"
+              : "#main-content :is(.v2-library-folders, .v2-storage-folders)"
           )
+          if (viewport.id !== "desktop") {
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
+          }
           if (viewport.id === "desktop") {
             if (
               (await page
@@ -6392,11 +6338,7 @@ async function main() {
             }
             await page
               .locator("#main-content")
-              .getByRole("button", { name: "New file" })
-              .waitFor({ state: "visible" })
-            await page
-              .locator("#main-content")
-              .getByRole("button", { name: "Upload" })
+              .getByRole("button", { name: "New", exact: true })
               .waitFor({ state: "visible" })
           }
           const openFolder = async (name: string) => {
@@ -6424,7 +6366,12 @@ async function main() {
             }
             await folder.click()
           }
-          const destinations = ["Docs", "Images", "Memories", "Projects"]
+          // A phone makes one round trip: its Library folder cards carry no
+          // selection state, and the Tasks carousel is covered by unit tests.
+          const destinations =
+            viewport.id === "desktop"
+              ? ["Docs", "Memories", "Projects"]
+              : ["Docs"]
           for (const destination of destinations) {
             await openFolder("Tasks")
             await page
@@ -6457,6 +6404,7 @@ async function main() {
               )
             }
             if (
+              viewport.id === "desktop" &&
               (await folders
                 .getByRole("button", { name: `Open ${destination} folder` })
                 .getAttribute("aria-current")) !== "page"
@@ -6465,6 +6413,13 @@ async function main() {
                 `${destination} was not selected after leaving Tasks`
               )
             }
+          }
+          if (viewport.id !== "desktop") {
+            // Back out of the Docs folder to the Library's folder cards.
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
           }
           await openFolder("Tasks")
           await page
@@ -6476,7 +6431,7 @@ async function main() {
               name: "Primary navigation",
               exact: true,
             })
-            .getByRole("link", { name: "Folders", exact: true })
+            .getByRole("link", { name: "Library", exact: true })
             .click()
           await page
             .locator('[data-main-surface="files"]')
@@ -7258,7 +7213,15 @@ async function main() {
         // scroll-to-bottom that overrode the send-time prompt lift.
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
-          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          if (viewport.id === "desktop") {
+            await page.getByRole("button", { name: "New chat" }).click()
+          } else {
+            await openMobileAppMenu(page)
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .getByRole("button", { name: "New chat", exact: true })
+              .click()
+          }
           await page
             .getByRole("region", { name: "Chats home" })
             .waitFor({ state: "visible", timeout: 15_000 })
@@ -10079,7 +10042,7 @@ async function main() {
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
-            await navigateMobilePrimary(page, "Folders")
+            await navigateMobilePrimary(page, "Library")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
             await page.getByRole("button", { name: "Memories" }).click()

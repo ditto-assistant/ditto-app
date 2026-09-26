@@ -119,6 +119,10 @@ vi.mock("./V2AgentRowMenu", () => ({
 vi.mock("./V2FilesSurface", () => ({
   V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
+const codeView = vi.hoisted(() => ({ value: "tasks" as "tasks" | "code" }))
+vi.mock("@/components/code/V2CodeSidebarPanel", () => ({
+  V2CodeSidebarPanel: () => <nav aria-label="Code tasks">code tasks</nav>,
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -162,6 +166,7 @@ vi.mock("@/api/connectors", () => ({
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => codeView.value,
   mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
   settingsSurfaceTab: () => mocks.readTab(),
   returnFromSettings: mocks.returnFromSettings,
@@ -278,6 +283,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
   chatSectionsState.available = true
   chatSectionsState.sections = []
@@ -425,8 +431,14 @@ describe("Studio sidebar live navigation", () => {
     )
   })
   it("keeps the organize menu on the chats section whether or not chats are pinned", async () => {
+    // The desktop context panel is itself named "Chats", so find the chats
+    // section inside its scroll area.
+    const chatsSection = () =>
+      within(
+        document.querySelector<HTMLElement>(".v2-studio-sidebar-scroll")!
+      ).getByRole("region", { name: "Chats" })
     render(() => <V2StudioSidebar />)
-    const chats = screen.getByRole("region", { name: "Chats" })
+    const chats = chatsSection()
     expect(
       within(chats).getByRole("button", { name: "Chat navigation options" })
     ).toBeInTheDocument()
@@ -446,10 +458,9 @@ describe("Studio sidebar live navigation", () => {
     render(() => <V2StudioSidebar />)
     expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull()
     expect(
-      within(screen.getByRole("region", { name: "Chats" })).getByRole(
-        "button",
-        { name: "Chat navigation options" }
-      )
+      within(chatsSection()).getByRole("button", {
+        name: "Chat navigation options",
+      })
     ).toBeInTheDocument()
     expect(
       within(screen.getByRole("region", { name: "Ditto" })).queryByRole(
@@ -932,14 +943,27 @@ describe("Studio sidebar live navigation", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-    ).toEqual(["/", "/files/recents", "/ai/agents"])
+    ).toEqual(["/", "/code", "/files/recents", "/ai/agents"])
     expect(within(nav).getByRole("button", { name: "More" })).toBeVisible()
-    await fireEvent.click(within(nav).getByRole("link", { name: /Folders/ }))
+    await fireEvent.click(within(nav).getByRole("link", { name: /Library/ }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
-    await fireEvent.click(screen.getByRole("button", { name: "New chat" }))
+    // New chat and Search belong to the context panel; the rail keeps only
+    // destinations, Settings and the account.
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(nav).not.toContainElement(
+      screen.getByRole("button", { name: "New chat" })
+    )
+    await fireEvent.click(
+      within(pane).getByRole("button", { name: "New chat" })
+    )
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    await fireEvent.click(screen.getByRole("button", { name: "Search" }))
+    const search = within(pane).getByRole("button", { name: "Search" })
+    expect(search.closest(".v2-studio-panel-head")).not.toBeNull()
+    await fireEvent.click(search)
     expect(mocks.search).toHaveBeenCalledOnce()
+    expect(nav).toContainElement(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
     await fireEvent.pointerDown(
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" }),
       { pointerType: "mouse", button: 0 }
@@ -970,7 +994,7 @@ describe("Studio sidebar live navigation", () => {
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
   })
-  it.each(["files", "ai", "connections", "friends"])(
+  it.each(["files", "ai", "connections"])(
     "keeps primary navigation available without unrelated chat history on %s",
     (surface) => {
       mocks.surface = surface
@@ -984,15 +1008,61 @@ describe("Studio sidebar live navigation", () => {
       ).toBeNull()
       expect(screen.queryByRole("region", { name: "Ditto" })).toBeNull()
       expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Chat navigation options" })
+      ).toBeNull()
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
+  it.each([
+    ["friends", "Friends"],
+    ["memories", "Library"],
+    ["chat", "Chats"],
+  ])(
+    "titles the desktop context panel for %s and shows chats everywhere but the Library",
+    (surface, title) => {
+      mocks.surface = surface
+      render(() => <V2StudioSidebar />)
+      const pane = document.getElementById("v2-desktop-context-pane")!
+      expect(pane).toHaveAccessibleName(title)
+      expect(within(pane).getByRole("heading", { name: title })).toBeVisible()
+      const history = within(pane).queryByRole("button", {
+        name: "Chat navigation options",
+      })
+      if (title === "Library") expect(history).toBeNull()
+      else expect(history).toBeVisible()
+    }
+  )
+  it("shows the Code panel for Code mode and the Library for the Tasks folder", () => {
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    const { unmount } = render(() => <V2StudioSidebar />)
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Code")
+    expect(
+      within(pane).getByRole("navigation", { name: "Code tasks" })
+    ).toBeVisible()
+    expect(
+      within(pane).queryByRole("button", { name: "Chat navigation options" })
+    ).toBeNull()
+    const nav = screen.getByRole("navigation", { name: "Primary navigation" })
+    expect(within(nav).getByRole("link", { name: "Code" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    unmount()
+
+    codeView.value = "tasks"
+    render(() => <V2StudioSidebar />)
+    expect(
+      document.getElementById("v2-desktop-context-pane")
+    ).toHaveAccessibleName("Library")
+  })
   it("shows the folder directory only for desktop Files surfaces and preserves it while collapsed", () => {
     const [surface, setSurface] = createSignal("files")
     const [collapsed, setCollapsed] = createSignal(false)
-    const [mobile, setMobile] = createSignal(false)
     mocks.readSurface = surface
-    render(() => <V2StudioSidebar collapsed={collapsed()} mobile={mobile()} />)
+    render(() => <V2StudioSidebar collapsed={collapsed()} />)
     const folders = screen.getByRole("navigation", { name: "File folders" })
     for (const destination of ["files", "memories", "agent-tasks"]) {
       setSurface(destination)
@@ -1013,11 +1083,6 @@ describe("Studio sidebar live navigation", () => {
     expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
       folders
     )
-    setMobile(true)
-    expect(
-      screen.queryByRole("navigation", { name: "File folders" })
-    ).toBeNull()
-    setMobile(false)
     for (const destination of [
       "chat",
       "new-chat",
@@ -1031,8 +1096,19 @@ describe("Studio sidebar live navigation", () => {
         screen.queryByRole("navigation", { name: "File folders" })
       ).toBeNull()
     }
+    // The phone drawer is its own layout (desktop and mobile are separate
+    // sidebar instances) and never shows the folder directory.
+    cleanup()
+    setSurface("files")
+    render(() => <V2StudioSidebar mobile />)
+    expect(
+      screen.getByRole("navigation", { name: "Primary navigation" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("navigation", { name: "File folders" })
+    ).toBeNull()
   })
-  it("replaces desktop primary navigation with the gated Settings sections and routes tabs", async () => {
+  it("shows the gated Settings sections in the desktop context panel beside the rail and routes tabs", async () => {
     mocks.surface = "settings"
     const navigate = vi.fn()
     render(() => <V2StudioSidebar onNavigate={navigate} />)
@@ -1044,9 +1120,14 @@ describe("Studio sidebar live navigation", () => {
     expect(account).toHaveAttribute("aria-selected", "true")
     expect(account).toHaveAttribute("aria-controls", "studio-settings-content")
     expect(account).toHaveAttribute("tabindex", "0")
-    expect(
-      screen.queryByRole("navigation", { name: "Primary navigation" })
-    ).toBeNull()
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Settings")
+    expect(pane).toContainElement(navigation)
+    const rail = screen.getByRole("navigation", { name: "Primary navigation" })
+    expect(rail).toBeVisible()
+    expect(rail).not.toContainElement(navigation)
+    for (const link of within(rail).getAllByRole("link"))
+      expect(link).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
     for (const name of [
@@ -1094,7 +1175,7 @@ describe("Studio sidebar live navigation", () => {
     expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
     expect(appearance).toHaveFocus()
   })
-  it("retains the mounted primary navigation, history and footer when entering and leaving Settings", async () => {
+  it("retains the mounted primary navigation, history and account when entering and leaving Settings", async () => {
     const [surface, setSurface] = createSignal("chat")
     mocks.readSurface = surface
     render(() => <V2StudioSidebar />)
@@ -1114,7 +1195,11 @@ describe("Studio sidebar live navigation", () => {
     const context = recent.closest(".v2-studio-sidebar-scroll") as HTMLElement
     context.scrollTop = 120
     setSurface("settings")
-    expect(primary).not.toBeVisible()
+    // The rail stays put; only the context panel switches to Settings.
+    expect(primary).toBeVisible()
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
+      primary
+    )
     expect(recent).not.toBeVisible()
     expect(
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
@@ -1133,27 +1218,58 @@ describe("Studio sidebar live navigation", () => {
       screen.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
   })
-  it("keeps Settings tabs named and keyboard navigable when collapsed", async () => {
+  it("keeps Settings tabs keyboard navigable in the desktop panel", async () => {
     mocks.surface = "settings"
     const [tab, setTab] = createSignal<SettingsSurfaceTab>("general")
     mocks.readTab = tab
     mocks.openSettings.mockImplementation(setTab)
-    render(() => <V2StudioSidebar collapsed />)
+    render(() => <V2StudioSidebar />)
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
+    expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     const tabs = within(navigation).getAllByRole("tab")
-    for (const tab of tabs) {
-      expect(tab).toHaveAttribute("aria-label", tab.textContent)
-      expect(tab).toHaveAttribute("title", tab.textContent)
-    }
+    for (const tab of tabs) expect(tab).toHaveAccessibleName(tab.textContent!)
     await fireEvent.keyDown(tabs[0], { key: "End" })
     await waitFor(() => expect(tabs.at(-1)).toHaveFocus())
     expect(tabs.at(-1)).toHaveAttribute("aria-selected", "true")
     await fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowDown" })
     await waitFor(() => expect(tabs[0]).toHaveFocus())
     expect(tabs[0]).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeVisible()
+  })
+  it("folds only the context panel when collapsed, leaving the rail and its names", () => {
+    mocks.surface = "settings"
+    const [collapsed, setCollapsed] = createSignal(true)
+    render(() => <V2StudioSidebar collapsed={collapsed()} />)
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(pane).not.toBeVisible()
+    const isInert = (element: HTMLElement) =>
+      element.hasAttribute("inert") || element.inert === true
+    expect(isInert(pane)).toBe(true)
+    expect(
+      screen.queryByRole("tablist", { name: "Settings sections" })
+    ).toBeNull()
+    const rail = screen.getByRole("navigation", { name: "Primary navigation" })
+    expect(rail).toBeVisible()
+    expect(
+      within(rail).getByRole("button", { name: "Exit settings" })
+    ).toBeVisible()
+    expect(
+      within(rail).getByRole("button", { name: "Account menu for Rowan Ellis" })
+    ).toBeVisible()
+    // The desktop toggle belongs to the shell's top bar, never the sidebar.
+    expect(
+      screen.queryByRole("button", { name: /(Expand|Collapse) sidebar/ })
+    ).toBeNull()
+    setCollapsed(false)
+    expect(pane).toBeVisible()
+    expect(isInert(pane)).toBe(false)
+    expect(
+      screen.getByRole("tablist", { name: "Settings sections" })
+    ).toBeVisible()
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
+      rail
+    )
   })
   it("leaves the mobile app menu unchanged while Settings is open", () => {
     mocks.surface = "settings"
@@ -1243,7 +1359,7 @@ describe("Studio sidebar live navigation", () => {
   it("keeps all primary destinations named when the sidebar collapses", () => {
     render(() => <V2StudioSidebar collapsed />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })
-    for (const label of ["Chats", "Folders", "Customize"]) {
+    for (const label of ["Chats", "Code", "Library", "Customize"]) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
         "aria-label",
         label

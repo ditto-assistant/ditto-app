@@ -171,7 +171,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
     JSON.stringify(before.controls.map((control) => control.label)) ===
       JSON.stringify([
         "Chats",
-        "Folders",
+        "Library",
         "Agents & AI",
         "Connections",
         "Friends",
@@ -449,7 +449,7 @@ export async function runNarrowChatLayout(
         layout.left >= -1 &&
           layout.right <= testCase.viewport.width &&
           layout.width > 0 &&
-          layout.links === 3 &&
+          layout.links === 4 &&
           layout.smallTargets === 0,
         `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
       )
@@ -575,7 +575,7 @@ export async function runNarrowChatLayout(
     })
     for (const label of [
       "Chats",
-      "Folders",
+      "Library",
       "Agents & AI",
       "Connections",
       "Friends",
@@ -1078,7 +1078,7 @@ export async function runNarrowChatLayout(
       "The directory-only peek mask also hid an active conversation"
     )
     await closeMobileAppMenu(page)
-    for (const destination of ["Folders", "Friends", "Temporary"] as const) {
+    for (const destination of ["Library", "Friends", "Temporary"] as const) {
       await navigateMobilePrimary(page, destination)
       await page
         .getByRole("button", { name: "Open app menu", exact: true })

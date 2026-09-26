@@ -1872,3 +1872,201 @@ html[data-interface-input="keyboard"]
     box-shadow: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Desktop: permanent icon rail + context panel (Codex / ChatGPT desktop).
+   The rail is the first column of the sidebar track and never changes; the
+   panel beside it is what the top-bar sidebar button folds. */
+@media (min-width: 1024px) {
+  .v2-studio-shell.v2-product-shell {
+    grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
+  }
+  .v2-studio-sidebar.is-railed {
+    display: grid;
+    grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
+    padding: 0;
+  }
+  .v2-studio-sidebar.is-railed.is-collapsed {
+    grid-template-columns: var(--v2-desktop-rail-width);
+  }
+  .v2-studio-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-height: 0;
+    /* First icon shares the 48px top bar's centre line. */
+    padding: 4px 0 10px;
+    border-right: 1px solid var(--v2-line);
+  }
+  .v2-studio-sidebar.is-railed.is-collapsed .v2-studio-rail {
+    border-right: 0;
+  }
+  .v2-studio-rail-spacer {
+    flex: 1;
+  }
+  .v2-studio-rail
+    :is(
+      .v2-sidebar-nav-button,
+      .v2-studio-more,
+      .v2-studio-rail-button,
+      .v2-studio-account
+    ) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--v2-muted);
+  }
+  .v2-studio-rail
+    :is(
+      .v2-sidebar-nav-button,
+      .v2-studio-more,
+      .v2-studio-rail-button,
+      .v2-studio-account
+    ):is(:hover, .is-selected, [data-expanded]) {
+    background: var(--v2-studio-hover, var(--v2-raised));
+    color: var(--v2-ink);
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
+    > span,
+  .v2-studio-rail .v2-studio-account > :not(.v2-studio-avatar) {
+    display: none;
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more).is-selected::before {
+    display: none;
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
+    > .v2-icon {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .v2-studio-rail .v2-studio-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .v2-studio-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 12px 8px;
+  }
+  .v2-studio-panel[hidden] {
+    display: none;
+  }
+  /* The top-bar toggle floats over this row's leading slot (see
+     .v2-shell-sidebar-controls); the title starts just after it. */
+  .v2-studio-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    height: var(--v2-desktop-header-height);
+    padding-left: 38px;
+    margin-inline-end: -4px;
+  }
+  .v2-studio-panel-head > h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--v2-ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .v2-studio-panel-search {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  .v2-studio-panel-search > .v2-icon {
+    width: 17px;
+    height: 17px;
+  }
+  .v2-studio-panel-home {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .v2-studio-panel-home[hidden] {
+    display: none;
+  }
+  .v2-studio-panel .v2-studio-sidebar-scroll {
+    margin-top: 8px;
+  }
+  .v2-studio-panel .v2-studio-sidebar-settings-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 4px 0 0;
+    padding: 0;
+  }
+
+  /* The sidebar button: in the top bar, just past the rail, at the same pixel
+     whether the panel is open or folded. */
+  .v2-shell-sidebar-controls {
+    position: absolute;
+    z-index: 45;
+    top: calc((var(--v2-desktop-header-height) - 36px) / 2);
+    left: calc(var(--v2-desktop-rail-width) + 6px);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .v2-shell-sidebar-controls .v2-studio-icon-button {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .v2-shell-sidebar-controls .v2-studio-icon-button > .v2-icon {
+    width: 18px;
+    height: 18px;
+  }
+  /* Folded: the stage's header keeps that slot (toggle + New chat) free. */
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    .v2-shell-header[data-device] {
+    padding-left: 92px;
+  }
+}
+@media (min-width: 1024px) {
+  /* Settings / Customize lists in the panel use the same quiet section
+     labels and row type as the chats list. */
+  .v2-studio-shell
+    .v2-studio-panel
+    .v2-studio-sidebar-settings-nav
+    .v2-studio-settings-nav-label {
+    margin: 12px 8px 4px;
+    color: var(--v2-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  .v2-studio-shell
+    .v2-studio-panel
+    .v2-studio-sidebar-settings-nav
+    .v2-studio-settings-link {
+    min-height: 34px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+}

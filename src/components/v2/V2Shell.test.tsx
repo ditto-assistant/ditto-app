@@ -86,6 +86,8 @@ const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
   returnFromSettings: vi.fn(),
+  openAI: vi.fn(),
+  openConnections: vi.fn(),
   openFriendSearch: vi.fn(),
   openTemporaryChats: vi.fn(),
   openShortcutsModal: vi.fn(),
@@ -453,6 +455,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -495,6 +498,8 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
     returnFromSettings: mocks.returnFromSettings,
+    openAI: mocks.openAI,
+    openConnections: mocks.openConnections,
     openFriendSearch: mocks.openFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
     openArchive: vi.fn(),
@@ -565,7 +570,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Folders", "Customize"]) {
+    for (const destination of ["Chats", "Code", "Library", "Customize"]) {
       const button = within(navigation).getByRole("link", {
         name: destination,
       })
@@ -576,7 +581,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).queryByRole("link", { name: "Temporary" })
     ).toBeNull()
-    expect(within(navigation).getAllByRole("link")).toHaveLength(3)
+    expect(within(navigation).getAllByRole("link")).toHaveLength(4)
     expect(
       within(navigation).getByRole("button", { name: "More" })
     ).toBeInTheDocument()
@@ -652,15 +657,33 @@ describe("V2Shell desktop sidebar", () => {
     expect(window.localStorage.getItem(storageKey)).toBe("432")
   })
 
+  // Friends and the browser show the chat list in the panel, so they keep the
+  // user's resizable chat width.
+  it.each(["friends", "browser"])(
+    "keeps the saved, resizable chat width on %s because its panel shows chats",
+    (surface) => {
+      const storageKey = "ditto.v2.desktopSidebarWidth"
+      window.localStorage.setItem(storageKey, "373")
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      setMainSurface(surface)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "373px"
+      )
+      expect(
+        screen.getByRole("separator", { name: "Resize sidebar" })
+      ).toBeVisible()
+      expect(window.localStorage.getItem(storageKey)).toBe("373")
+    }
+  )
+
   it.each([
     "settings",
     "files",
     "ai",
     "connections",
-    "friends",
     "agent-tasks",
     "memories",
-    "browser",
   ])(
     "uses compact navigation on %s without replacing the saved chat width",
     (surface) => {
@@ -678,7 +701,7 @@ describe("V2Shell desktop sidebar", () => {
 
       setMainSurface(surface)
       expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
-        "224px"
+        "288px"
       )
       expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
       expect(
@@ -724,7 +747,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
     setMainSurface("settings")
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
-      "224px"
+      "288px"
     )
     setMainSurface("new-chat")
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
@@ -760,13 +783,21 @@ describe("V2Shell desktop sidebar", () => {
       expect(
         window.localStorage.getItem("ditto.v2.desktopSidebarCollapsed")
       ).toBe("true")
+      // Collapsed is rail only: the destinations stay reachable.
+      expect(
+        within(sidebar).getByRole("navigation", { name: "Primary navigation" })
+      ).toBeVisible()
     }
+    // The toggle lives in the shell's top bar, not inside the sidebar.
+    expect(
+      within(sidebar).queryByRole("button", { name: "Expand sidebar" })
+    ).toBeNull()
     await fireEvent.click(
-      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+      screen.getByRole("button", { name: "Expand sidebar" })
     )
     expect(shell).not.toHaveClass("is-desktop-rail-only")
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
-      "224px"
+      "288px"
     )
     expect(
       screen.queryByRole("separator", { name: "Resize sidebar" })
@@ -803,7 +834,7 @@ describe("V2Shell desktop sidebar", () => {
       screen.queryByRole("separator", { name: "Resize sidebar" })
     ).toBeNull()
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
-      "224px"
+      "288px"
     )
     expect(window.localStorage.getItem(storageKey)).toBe("400")
 
@@ -846,7 +877,7 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  it("keeps the collapsed desktop sidebar expand control inside the sidebar", async () => {
+  it("keeps the desktop sidebar toggle in the top bar, outside the sidebar, and the rail visible when collapsed", async () => {
     window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -854,27 +885,71 @@ describe("V2Shell desktop sidebar", () => {
     const sidebar = screen.getByRole("complementary", {
       name: "Ditto navigation",
     })
+    const studioSidebar =
+      sidebar.querySelector<HTMLElement>(".v2-studio-sidebar")!
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    const rail = within(sidebar).getByRole("navigation", {
+      name: "Primary navigation",
+    })
+    expect(studioSidebar).toContainElement(pane)
+    expect(studioSidebar).toContainElement(rail)
     expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
-    const header = document.querySelector<HTMLElement>(".v2-shell-header")!
 
+    // One toggle, owned by the shell rather than the sidebar, so collapsing
+    // the panel can never take the control with it.
+    const toggle = screen.getByRole("button", { name: "Expand sidebar" })
+    expect(toggle).toHaveClass("v2-shell-sidebar-toggle")
+    expect(toggle.closest(".v2-shell-sidebar-controls")).not.toBeNull()
+    expect(studioSidebar).not.toContainElement(toggle)
+    expect(sidebar).not.toContainElement(toggle)
     expect(
-      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+      screen.getAllByRole("button", { name: "Expand sidebar" })
+    ).toHaveLength(1)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).toHaveAttribute("aria-controls", "v2-desktop-context-pane")
+
+    // Collapsed hides the context panel only; the rail keeps every destination.
+    expect(pane).not.toBeVisible()
+    expect(rail).toBeVisible()
+    for (const destination of ["Chats", "Code", "Library", "Customize"])
+      expect(
+        within(rail).getByRole("link", { name: destination })
+      ).toBeVisible()
+    expect(within(rail).getByRole("button", { name: "More" })).toBeVisible()
+    expect(
+      within(sidebar).getByRole("button", { name: "Settings" })
     ).toBeVisible()
-    expect(
-      within(header).queryByRole("button", { name: "Expand sidebar" })
-    ).toBeNull()
 
+    // While folded, New chat sits beside the toggle in the top bar.
+    const controls = toggle.closest<HTMLElement>(".v2-shell-sidebar-controls")!
     await fireEvent.click(
-      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+      within(controls).getByRole("button", { name: "New chat" })
     )
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+
+    await fireEvent.click(toggle)
 
     expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBe(
+      toggle
+    )
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(pane).toBeVisible()
     expect(
-      within(sidebar).getByRole("button", { name: "Collapse sidebar" })
-    ).toBeVisible()
-    expect(
-      within(header).queryByRole("button", { name: "Expand sidebar" })
+      within(controls).queryByRole("button", { name: "New chat" })
     ).toBeNull()
+    await waitFor(() => expect(toggle).toHaveFocus())
+
+    await fireEvent.click(toggle)
+
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(toggle)
+    expect(pane).not.toBeVisible()
+    for (const destination of ["Chats", "Code", "Library", "Customize"])
+      expect(
+        within(rail).getByRole("link", { name: destination })
+      ).toBeVisible()
+    await waitFor(() => expect(toggle).toHaveFocus())
   })
 
   it("focuses the mobile search field during the tap before any animation frame", () => {
@@ -1724,9 +1799,25 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Exit settings" })
     ).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    // The rail keeps the destinations; the Settings sections replace the
+    // context panel's contents beside it.
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Settings")
     expect(
-      screen.queryByRole("navigation", { name: "Primary navigation" })
-    ).toBeNull()
+      within(pane).getByRole("heading", { name: "Settings" })
+    ).toBeVisible()
+    expect(pane).toContainElement(
+      screen.getByRole("tablist", { name: "Settings sections" })
+    )
+    expect(
+      within(pane).getByRole("button", { name: "Back to app" })
+    ).toBeVisible()
+    const rail = screen.getByRole("navigation", { name: "Primary navigation" })
+    expect(rail).toBeVisible()
+    expect(pane).not.toContainElement(rail)
+    expect(rail).toContainElement(
+      screen.getByRole("button", { name: "Exit settings" })
+    )
     expect(
       screen.getByRole("complementary", { name: "Ditto navigation" })
     ).toContainElement(
@@ -1744,7 +1835,7 @@ describe("V2Shell desktop sidebar", () => {
       })
       expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
       expect(
-        within(sidebar).getByRole("link", { name: "Folders" })
+        within(sidebar).getByRole("link", { name: "Library" })
       ).toHaveAttribute("aria-current", "page")
       expect(
         within(sidebar).queryByRole("region", { name: "Folders navigation" })
@@ -1760,7 +1851,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
     expect(
-      within(sidebar).getByRole("link", { name: "Folders" })
+      within(sidebar).getByRole("link", { name: "Library" })
     ).toHaveAttribute("aria-current", "page")
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     expect(document.querySelector(".v2-shell-header")).toContainElement(
@@ -1919,7 +2010,7 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const expectedDestinations = [
-      ["Folders", "files", "files-folder-stack"],
+      ["Library", "files", "files-folder-stack"],
       ["Customize", "ai", "agents-settings-sparkles"],
     ] as const
 
@@ -1971,7 +2062,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
     expect(
-      within(navigation).getByRole("link", { name: "Folders" })
+      within(navigation).getByRole("link", { name: "Library" })
     ).toHaveAttribute("aria-current", "page")
     await fireEvent.pointerDown(
       within(navigation).getByRole("button", { name: "More" }),
@@ -2885,8 +2976,15 @@ describe("V2Shell desktop sidebar", () => {
     expect(settingsGraphic).not.toBe("")
     fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
-    expect(within(sidebar).queryByRole("link", { name: "Chats" })).toBeNull()
+    // The rail stays on Settings, with no destination selected.
+    const chats = within(sidebar).getByRole("link", { name: "Chats" })
+    expect(chats).toBeVisible()
+    expect(chats).not.toHaveAttribute("aria-current")
+    expect(back).toHaveClass("is-selected")
     setMainSurface("chat")
+    expect(within(sidebar).getByRole("link", { name: "Chats" })).toBe(chats)
+    expect(within(sidebar).getByRole("button", { name: "Settings" })).toBe(back)
+    expect(back).not.toHaveClass("is-selected")
     expect(
       within(sidebar).queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -2910,9 +3008,60 @@ describe("V2Shell desktop sidebar", () => {
         within(navigation).getByRole("link", { name: "Chats" })
       ).not.toHaveAttribute("aria-current")
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
-      expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
       expect(screen.getByText("Compact memory selector")).toBeVisible()
+    }
+  )
+
+  it.each([
+    ["ai", "agents"],
+    ["connections", "mcp"],
+  ] as const)(
+    "lists both halves of Customize in the desktop %s context panel and routes each to its space",
+    async (surface, tab) => {
+      mocks.settingsTab = tab
+      setMainSurface(surface)
+      render(() => <V2Shell chatFeed={<div>Configuration canvas</div>} />)
+      const pane = document.getElementById("v2-desktop-context-pane")!
+      expect(pane).toHaveAccessibleName("Customize")
+      expect(
+        within(pane).getByRole("heading", { name: "Customize" })
+      ).toBeVisible()
+      const navigation = within(pane).getByRole("tablist", {
+        name: "Customize sections",
+      })
+      expect(navigation).toHaveAttribute("aria-orientation", "vertical")
+      // The panel replaces the page's own tab strip, so only one list exists.
+      expect(screen.getAllByRole("tablist")).toEqual([navigation])
+      // Customize is configuration, so the panel carries no chat tools.
+      expect(
+        within(pane).queryByRole("button", { name: "New chat" })
+      ).toBeNull()
+      expect(
+        within(pane).queryByRole("button", { name: "Chat navigation options" })
+      ).toBeNull()
+      const ids = within(navigation)
+        .getAllByRole("tab")
+        .map((element) => element.id.replace("studio-settings-tab-", ""))
+      // Ungated sections of both halves, one list (flags are all off here).
+      for (const id of ["agents", "groups", "workflows", "models"])
+        expect(ids).toContain(id)
+      for (const id of ["mcp", "ditto-code", "teleport", "storage", "secrets"])
+        expect(ids).toContain(id)
+      expect(ids).not.toContain("general")
+      expect(
+        document.getElementById(`studio-settings-tab-${tab}`)
+      ).toHaveAttribute("aria-selected", "true")
+
+      await fireEvent.click(
+        document.getElementById("studio-settings-tab-models")!
+      )
+      expect(mocks.openAI).toHaveBeenCalledWith("models")
+      expect(mocks.openConnections).not.toHaveBeenCalled()
+      await fireEvent.click(document.getElementById("studio-settings-tab-mcp")!)
+      expect(mocks.openConnections).toHaveBeenCalledWith("mcp")
+      expect(mocks.openAI).toHaveBeenCalledOnce()
+      expect(mocks.openSettings).not.toHaveBeenCalled()
     }
   )
 
@@ -3007,7 +3156,7 @@ describe("V2Shell desktop sidebar", () => {
       ["new-chat", "Chats"],
       ["chat", "Chats"],
       ["friends", "Friends"],
-      ["files", "Folders"],
+      ["files", "Library"],
       ["temporary", "Temporary chat"],
       ["settings", "Settings"],
       ["agent-tasks", "Tasks"],

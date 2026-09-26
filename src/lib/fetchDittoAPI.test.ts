@@ -643,7 +643,9 @@ describe("fetchDittoAPI", () => {
 
       expect(result.err).toBeDefined()
       expect(result.err).toBeInstanceOf(ResponseValidationError)
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
       expect(consoleSpy).toHaveBeenCalledWith(
         "[fetchDittoAPI] Response validation failed",
         expect.objectContaining({
@@ -668,7 +670,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error when response has missing required fields", async () => {
@@ -681,7 +685,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error for invalid email format in schema", async () => {
@@ -693,7 +699,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should pass valid data through Zod schema unchanged", async () => {
@@ -721,7 +729,9 @@ describe("fetchDittoAPI", () => {
 
       // Strict schema should fail on extra fields
       expect(result.err).toBeDefined()
-      expect(result.err?.message).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should accept extra fields with standard (non-strict) schema", async () => {
@@ -1059,7 +1069,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/users/123", UserSchema)
-      ).rejects.toThrow("Invalid response:")
+      ).rejects.toThrow("this version of the app doesn't understand")
     })
   })
 

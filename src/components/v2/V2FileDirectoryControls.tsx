@@ -14,6 +14,7 @@ import {
   V2_FILE_SOURCE_FILTERS,
   type V2FileSort,
 } from "@/components/v2/v2FilesState"
+import { V2_LIBRARY_TYPE_FILTERS } from "@/components/v2/v2LibraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
@@ -82,7 +83,11 @@ export function formatV2FileSize(sizeBytes: number): string {
   return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
 }
 
-export function V2FileFilterMenu(props: { class?: string }) {
+export function V2FileFilterMenu(props: {
+  class?: string
+  /** Where the menu opens; the Library's header menu drops down from the right. */
+  placement?: "bottom-end"
+}) {
   const t = useT()
   const directory = useV2FilesDirectory()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
@@ -91,6 +96,21 @@ export function V2FileFilterMenu(props: { class?: string }) {
     V2_FILE_SOURCE_FILTERS.find(
       (source) => source.id === directory.sourceFilter()
     )?.label ?? t(msg("All files"))
+  // Google Drive is a source only where the backend has the Library.
+  const sourceChoices = () =>
+    V2_FILE_SOURCE_FILTERS.filter(
+      (source) =>
+        source.id !== "all" &&
+        (source.id !== "google-drive" || directory.driveAvailable())
+    )
+  const typeLabel = () =>
+    directory.typeFilter().size === 0
+      ? "Any type"
+      : V2_LIBRARY_TYPE_FILTERS.filter((type) =>
+          directory.typeFilter().has(type.id)
+        )
+          .map((type) => type.label)
+          .join(", ")
   const sortLabel = () =>
     V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
       ?.label ?? t(msg("Date"))
@@ -163,14 +183,18 @@ export function V2FileFilterMenu(props: { class?: string }) {
     <Popover
       fitViewport
       gutter={8}
-      placement={isDesktop() ? "right-start" : "bottom-end"}
+      placement={
+        props.placement ?? (isDesktop() ? "right-start" : "bottom-end")
+      }
     >
       <PopoverTrigger
         class={`v2-file-filter-trigger ${props.class ?? ""}`}
-        aria-label={`Filter and sort files. Agent: ${directory.agentFilterLabel()}. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
+        aria-label={`Filter and sort files. Type: ${typeLabel()}. Agent: ${directory.agentFilterLabel()}. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
+        title={t(msg("Filters"))}
         aria-pressed={
           directory.agentFilter() !== null ||
           directory.sourceFilter() !== "all" ||
+          directory.typeFilter().size > 0 ||
           directory.sort() !== "date"
         }
       >
@@ -178,6 +202,77 @@ export function V2FileFilterMenu(props: { class?: string }) {
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
+          <section
+            class="v2-file-filter-section is-type"
+            aria-label={t(msg("File type"))}
+          >
+            <header>
+              <strong>{t(msg("File type"))}</strong>
+              <Show when={directory.typeFilter().size > 0}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    for (const type of [...directory.typeFilter()])
+                      directory.toggleTypeFilter(type)
+                  }}
+                >
+                  Clear
+                </button>
+              </Show>
+            </header>
+            <div class="v2-file-filter-source-list">
+              <For each={V2_LIBRARY_TYPE_FILTERS}>
+                {(type) => (
+                  <button
+                    type="button"
+                    classList={{
+                      "is-selected": directory.typeFilter().has(type.id),
+                    }}
+                    aria-pressed={directory.typeFilter().has(type.id)}
+                    onClick={() => directory.toggleTypeFilter(type.id)}
+                  >
+                    <span>{t(type.label)}</span>
+                    <V2Icon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
+          <section
+            class="v2-file-filter-section is-source"
+            aria-label={t(msg("Source"))}
+          >
+            <header>
+              <strong>{t(msg("Source"))}</strong>
+              <Show when={directory.sourceFilter() !== "all"}>
+                <button
+                  type="button"
+                  onClick={() => directory.selectSourceFilter("all")}
+                >
+                  Clear
+                </button>
+              </Show>
+            </header>
+            <div class="v2-file-filter-source-list">
+              <For each={sourceChoices()}>
+                {(source) => (
+                  <button
+                    type="button"
+                    classList={{
+                      "is-selected": directory.sourceFilter() === source.id,
+                    }}
+                    aria-pressed={directory.sourceFilter() === source.id}
+                    onClick={() => selectSource(source.id)}
+                  >
+                    <span>{source.label}</span>
+                    <V2Icon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
           <section
             class="v2-file-filter-section is-agent"
             aria-label={t(msg("Agent"))}
@@ -234,40 +329,6 @@ export function V2FileFilterMenu(props: { class?: string }) {
                       }}
                     </Index>
                   </Show>
-                )}
-              </For>
-            </div>
-          </section>
-
-          <section
-            class="v2-file-filter-section is-source"
-            aria-label={t(msg("Source"))}
-          >
-            <header>
-              <strong>{t(msg("Source"))}</strong>
-              <Show when={directory.sourceFilter() !== "all"}>
-                <button
-                  type="button"
-                  onClick={() => directory.selectSourceFilter("all")}
-                >
-                  Clear
-                </button>
-              </Show>
-            </header>
-            <div class="v2-file-filter-source-list">
-              <For each={V2_FILE_SOURCE_FILTERS}>
-                {(source) => (
-                  <button
-                    type="button"
-                    classList={{
-                      "is-selected": directory.sourceFilter() === source.id,
-                    }}
-                    aria-pressed={directory.sourceFilter() === source.id}
-                    onClick={() => selectSource(source.id)}
-                  >
-                    <span>{source.label}</span>
-                    <V2Icon name="check" />
-                  </button>
                 )}
               </For>
             </div>

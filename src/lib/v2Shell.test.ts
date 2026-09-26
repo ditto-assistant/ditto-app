@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  requestAgentTasks,
+  requestCode,
   requestSettings,
   returnFromSettings,
   setMainSurface,
@@ -17,6 +19,7 @@ import {
   V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
   v2NavigationEntryIsCurrent,
+  v2PanelShowsChats,
 } from "./v2Shell"
 
 describe("V2 shell destination registry", () => {
@@ -26,12 +29,21 @@ describe("V2 shell destination registry", () => {
     returnFromSettings()
   })
 
+  it("maps the agent-tasks surface to Code or the Library by its view", () => {
+    requestCode()
+    expect(v2DestinationForSurface("agent-tasks")).toBe("code")
+    expect(v2PanelShowsChats("agent-tasks")).toBe(false)
+    expect(shouldShowV2Composer("agent-tasks")).toBe(false)
+    requestAgentTasks()
+    expect(v2DestinationForSurface("agent-tasks")).toBe("files")
+  })
+
   it("keeps the approved mobile information architecture in order", () => {
     // Content first; Agents & AI and Connections share one Customize entry,
     // and Friends / Temporary chat move under More.
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "files", "ai"])
+    ).toEqual(["chats", "code", "files", "ai"])
     expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "files",
@@ -39,7 +51,7 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Customize"])
+    ).toEqual(["Chats", "Code", "Library", "Customize"])
     expect(V2_MORE_DESTINATIONS).toEqual(["friends", "temporary"])
     // Every visible or More destination resolves through the full registry.
     for (const id of [

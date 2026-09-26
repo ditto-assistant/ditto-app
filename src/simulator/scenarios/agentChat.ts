@@ -28,6 +28,8 @@ export const threadTopic = (ownerUid: string, threadID: string) =>
   `thread:${ownerUid}${THREAD_TOPIC_SEPARATOR}${threadID}`
 /** Sends go over the socket only when the server advertises this (see chatQueueTransport.ts). */
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
+/** Failed turns can be re-run in place with `turn.retry`. */
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export function parseThreadTopic(
   topic: string
 ): { ownerUid: string; threadID: string } | null {
@@ -83,6 +85,9 @@ interface SimTurn {
   started: boolean
   finished: boolean
   canceled: boolean
+  failed: boolean
+  /** Retried attempts stream normally, so the error variant can recover. */
+  retried: boolean
 }
 
 function agentChatStreams(timing: Timing) {
@@ -96,7 +101,10 @@ function agentChatStreams(timing: Timing) {
         socket.send({
           type: "ready",
           protocolVersion: 1,
-          capabilities: [CHAT_COMMAND_CAPABILITY],
+          capabilities: [
+            CHAT_COMMAND_CAPABILITY,
+            CHAT_FAILED_TURN_RETRY_CAPABILITY,
+          ],
         })
         // The server auto-subscribes the personal topic; honour the resume cursor from the URL.
         const since = ctx.query.get("sinceEventID")
@@ -245,6 +253,75 @@ function agentChatStreams(timing: Timing) {
               )
               return
             }
+            if (name === "turn.retry") {
+              const turn = turns.get(String(payload.turnID ?? ""))
+              if (!turn || !turn.failed) {
+                socket.send({
+                  type: "command.nack",
+                  commandID,
+                  error: "turn is missing or cannot be retried",
+                  code: "turn_not_retryable",
+                  retryable: false,
+                })
+                return
+              }
+              // Mirrors RetryFailedAgentChatMessage: the SAME row is re-queued
+              // in place, so a retry never adds a second copy of the prompt.
+              Object.assign(turn, {
+                streamID: "",
+                seq: 0,
+                started: false,
+                finished: false,
+                canceled: false,
+                failed: false,
+                retried: true,
+              })
+              const requeued = {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID: turn.threadID,
+                graphID: "",
+                role: "user",
+                status: "queued",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                createdAt: ctx.clock.iso(),
+              }
+              const published = ctx.streams.publish(turn.topic, requeued) as {
+                eventID?: string
+              }
+              socket.send({
+                type: "command.ack",
+                commandID,
+                topic: turn.topic,
+                threadID: turn.threadID,
+                data: {
+                  turnID: turn.messageID,
+                  messageID: turn.messageID,
+                  disposition: "starting",
+                  revision: 3,
+                  queuePosition: 0,
+                  message: {
+                    ...requeued,
+                    topic: turn.topic,
+                    eventID: published?.eventID ?? "",
+                  },
+                },
+              })
+              reply(
+                ctx,
+                socket,
+                turn.topic,
+                turn.threadID,
+                turn.content,
+                timing,
+                turn.messageID,
+                turn
+              )
+              return
+            }
             if (name !== "turn.submit") {
               socket.send({
                 type: "command.nack",
@@ -303,6 +380,8 @@ function agentChatStreams(timing: Timing) {
               started: false,
               finished: false,
               canceled: false,
+              failed: false,
+              retried: false,
             }
             turns.set(turnID, turn)
             reply(
@@ -378,12 +457,15 @@ function reply(
         graphID: "",
         seq: 1,
       })
-      if (timing.failStream) {
+      if (timing.failStream && !turn?.retried) {
         ctx.clock.after(
           timing.chunkMs,
           () => {
             if (!live()) return
-            if (turn) turn.finished = true
+            if (turn) {
+              turn.finished = true
+              turn.failed = true
+            }
             ctx.streams.publish(topic, {
               type: "stream.error",
               streamID,
@@ -394,6 +476,29 @@ function reply(
               error: "simulated upstream failure",
               retryable: true,
             })
+            // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
+            // with the default retryable failure, which is what renders the
+            // Retry card.
+            if (turn) {
+              ctx.streams.publish(topic, {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID,
+                graphID: "",
+                role: "user",
+                status: "failed",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                code: "generation_failed",
+                error:
+                  "Ditto couldn't generate a response. Your message is saved and can be retried.",
+                retryable: true,
+                createdAt: ctx.clock.iso(),
+                failedAt: ctx.clock.iso(),
+              })
+            }
           },
           "stream.error"
         )
@@ -602,7 +707,8 @@ export const agentChatVariants: AgentChatVariant[] = [
   {
     name: "agent-chat-error",
     label: "Stream error",
-    description: "Every reply ends in stream.error (retryable).",
+    description:
+      "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
     timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
   },
   {

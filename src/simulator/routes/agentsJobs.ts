@@ -20,6 +20,7 @@ import {
   removeSimulatorAgentJob,
   resumeSimulatorAgentJob,
   runSimulatorAgentJob,
+  SIMULATOR_CREATED_JOB_PREFIX,
   simulatorAgentJobById,
   type SimulatorAgentJobStep,
   simulatorAgentWorkflowById,
@@ -107,7 +108,7 @@ function createTask(fields: {
   jobCounter += 1
   return addSimulatorAgentJob(
     makeSimulatorAgentJob({
-      id: `sim-job-demo-${jobCounter}`,
+      id: `${SIMULATOR_CREATED_JOB_PREFIX}${jobCounter}`,
       prompt: fields.prompt,
       title: fields.title ?? simulatorTaskTitle(fields.prompt),
       kgId: fields.kgId ?? "",

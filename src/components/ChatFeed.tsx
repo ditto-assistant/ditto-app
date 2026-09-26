@@ -50,6 +50,7 @@ import {
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  agentTasksView,
   browserOpen,
   consumeRequestedThreadForScope,
   mainSurface,
@@ -62,6 +63,7 @@ import {
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
+import { V2CodeSurface } from "@/components/code/V2CodeSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
@@ -119,6 +121,7 @@ import {
   chatQueueKey,
   type ChatQueueState,
   MAIN_SESSION_ID,
+  withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
@@ -463,6 +466,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
     const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    // The timeline hides this turn's live row only while it is failed; once
+    // dismissed, that row (ending in the error text) must not reappear.
+    conversationHistory.discardCommandMessage(
+      activeThreadId() ?? null,
+      graph.kgID,
+      messageID
+    )
     queryClient.setQueryData<ChatQueueState>(
       chatQueueKey(graph.kgID, agentID),
       (state) =>
@@ -488,6 +498,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!topic || !messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
+    // Retry re-runs the same turn in place. Reset its live row (keeping the
+    // prompt) so the new attempt streams into it, not after the previous
+    // attempt's error text. Done before sending: the `queued` frame can remove
+    // the failed card before the ack resolves, and while the turn is still
+    // failed the timeline hides this row anyway.
+    const promptText = row.content.replaceAll("\u200b", "").trim()
+    conversationHistory.restartCommandMessage(
+      promptText ? [{ type: "text", content: promptText }] : [],
+      activeThreadId() ?? null,
+      graph.kgID,
+      messageID
+    )
     const result = await retryChatQueueMessage({
       client: chatSocket.client(),
       topic,
@@ -647,7 +669,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
   let pendingMessageScrollRun = 0
-  let newChatPendingMessageId: string | null = null
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
 
@@ -983,8 +1004,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
-          if (showHome()) {
-            newChatPendingMessageId = pendingId
+          // The real new-agent path assigns its new thread ID before this
+          // stream becomes active, so showHome()/isNewChatSurface() are already
+          // false here. mainSurface remains "new-chat" until this effect moves
+          // it, which makes it the stable signal for first-send intent.
+          if (mainSurface() === "new-chat") {
             setPreserveNewChatSendPosition(true)
           }
           setMainSurface("chat")
@@ -1368,11 +1392,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
-        const pendingId = newChatPendingMessageId
-        newChatPendingMessageId = null
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            if (pendingId) {
+            // Read at execution time: the active thread ID can hide the home
+            // surface just before the streaming effect marks this as a send.
+            if (preserveNewChatSendPosition()) {
               return
             }
             scrollChatFeedToBottom()
@@ -1609,7 +1633,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={showAgentTasks()}>
             <Suspense fallback={<AgentTasksSkeleton />}>
-              <AgentTasksSurface />
+              <Show
+                when={agentTasksView() === "code"}
+                fallback={<AgentTasksSurface />}
+              >
+                <V2CodeSurface />
+              </Show>
             </Suspense>
           </Match>
 
@@ -2486,6 +2515,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         ...parts,
       ]
     }
+    // A saved stopped turn keeps its marker across refetches and reloads.
+    parts = withStoppedNotice(parts, msg.tokenUsage?.stopped)
     // Persisted usage snapshot (conversations endpoint). Messages streamed
     // this session already carry a token_usage part from the live chat.usage
     // event — don't double-render.

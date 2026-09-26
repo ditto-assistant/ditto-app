@@ -19,6 +19,10 @@ interface StudioSettingsNavProps {
   onSelect: (tab: SettingsSurfaceTab) => void
   collapsed?: boolean
   class?: string
+  /** Vertical list grouped by section, whatever the space (sidebar panels). */
+  grouped?: boolean
+  /** Accessible name when the list spans more than one space (Customize). */
+  label?: string
 }
 
 /** One tab order and focus policy wherever configuration navigation is shown. */
@@ -31,7 +35,7 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
     )
   )
   const orderedItems = createMemo(() =>
-    props.space === "settings"
+    props.space === "settings" || props.grouped
       ? groups().flatMap((section) =>
           props.items.filter((item) => item.section === section)
         )
@@ -57,7 +61,11 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
     props.onSelect(ids[next])
     queueMicrotask(() =>
       focusSettingsNavigationItem(
-        navigation.closest<HTMLElement>(".v2-studio-sidebar") ?? navigation,
+        // In the desktop panel the list is its own scroller; elsewhere the
+        // sidebar scrolls.
+        navigation.closest<HTMLElement>(
+          ".v2-studio-panel > nav, .v2-studio-sidebar"
+        ) ?? navigation,
         document.getElementById(`studio-settings-tab-${ids[next]}`) ?? undefined
       )
     )
@@ -90,12 +98,16 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
       class={`v2-studio-settings-nav ${props.class ?? ""}`}
       classList={{ "is-collapsed": !!props.collapsed }}
       role="tablist"
-      aria-orientation={props.space === "settings" ? "vertical" : "horizontal"}
-      aria-label={t(msg("{{space}} sections"), { space: title() })}
+      aria-orientation={
+        props.space === "settings" || props.grouped ? "vertical" : "horizontal"
+      }
+      aria-label={
+        props.label ?? t(msg("{{space}} sections"), { space: title() })
+      }
       onKeyDown={selectWithKeyboard}
     >
       <Show
-        when={props.space === "settings"}
+        when={props.space === "settings" || props.grouped}
         fallback={
           <For each={props.items.map((item) => item.id)}>
             {(id) => <SectionLink id={id} />}

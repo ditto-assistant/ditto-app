@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
 import V2StudioSettingsLayout from "./V2StudioSettingsLayout"
@@ -21,6 +20,7 @@ vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
 afterEach(() => {
   cleanup()
   mediaState.desktop = true
+  vi.clearAllMocks()
 })
 
 describe("Studio Settings keyboard navigation", () => {
@@ -72,67 +72,77 @@ describe("Studio Settings keyboard navigation", () => {
     ).toBeInTheDocument()
   })
 
-  it("keeps desktop configuration navigation local to AI and Connections", () => {
-    const [space, setSpace] = createSignal<"ai" | "connections">("ai")
-    render(() => (
-      <V2StudioSettingsLayout
-        enabled
-        space={space()}
-        activeTab={space() === "ai" ? "agents" : "apps"}
-        items={visibleNavigationSpaceItems(space(), () => true)}
-        onSelect={() => {}}
-      >
-        <div />
-      </V2StudioSettingsLayout>
-    ))
-    expect(
-      screen.getByRole("tablist", { name: "Agents & AI sections" })
-    ).toHaveAttribute("aria-orientation", "horizontal")
-    setSpace("connections")
-    expect(
-      screen.getByRole("tablist", { name: "Connections sections" })
-    ).toHaveAttribute("aria-orientation", "horizontal")
-  })
+  it.each(["ai", "connections"] as const)(
+    "leaves desktop %s navigation to the sidebar panel, with no in-page tab strip or Customize switch",
+    (space) => {
+      render(() => (
+        <V2StudioSettingsLayout
+          enabled
+          space={space}
+          activeTab={space === "ai" ? "models" : "mcp"}
+          items={visibleNavigationSpaceItems(space, () => true)}
+          pickerItems={[
+            ...visibleNavigationSpaceItems("ai", () => true),
+            ...visibleNavigationSpaceItems("connections", () => true),
+          ]}
+          onSelect={() => {}}
+        >
+          <input aria-label="Setting value" />
+        </V2StudioSettingsLayout>
+      ))
+      expect(screen.queryByRole("tablist")).toBeNull()
+      expect(screen.queryByRole("tab")).toBeNull()
+      expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Agents & AI" })).toBeNull()
+      expect(screen.queryByRole("button", { name: /section$/ })).toBeNull()
+      // The content still names the sidebar tab that labels it.
+      expect(screen.getByRole("tabpanel")).toHaveAttribute(
+        "aria-labelledby",
+        `studio-settings-tab-${space === "ai" ? "models" : "mcp"}`
+      )
+      expect(
+        screen.getByRole("textbox", { name: "Setting value" })
+      ).toBeInTheDocument()
+    }
+  )
 
-  it("switches between the two halves of Customize", async () => {
-    const [space, setSpace] = createSignal<"ai" | "connections">("ai")
+  it("offers both halves of Customize in the mobile picker and routes across them", async () => {
+    mediaState.desktop = false
+    const select = vi.fn()
     render(() => (
       <V2StudioSettingsLayout
         enabled
-        space={space()}
-        activeTab={space() === "ai" ? "agents" : "apps"}
-        items={visibleNavigationSpaceItems(space(), () => true)}
-        onSelect={() => {}}
+        space="ai"
+        activeTab="agents"
+        items={visibleNavigationSpaceItems("ai", () => true)}
+        pickerItems={[
+          ...visibleNavigationSpaceItems("ai", () => true),
+          ...visibleNavigationSpaceItems("connections", () => true),
+        ]}
+        onSelect={select}
       >
         <div />
       </V2StudioSettingsLayout>
     ))
-    const group = screen.getByRole("group", { name: "Customize" })
-    const ai = screen.getByRole("button", { name: "Agents & AI" })
-    const connections = screen.getByRole("button", { name: "Connections" })
-    expect(group).toContainElement(ai)
-    expect(ai).toHaveAttribute("aria-pressed", "true")
-    expect(connections).toHaveAttribute("aria-pressed", "false")
-    await fireEvent.click(ai)
-    expect(surfaces.openAI).not.toHaveBeenCalled()
-    await fireEvent.click(connections)
-    expect(surfaces.openConnections).toHaveBeenCalledOnce()
-    setSpace("connections")
-    expect(connections).toHaveAttribute("aria-pressed", "true")
-  })
-
-  it("does not show the Customize switch on Settings", () => {
-    render(() => (
-      <V2StudioSettingsLayout
-        enabled
-        space="settings"
-        activeTab="general"
-        items={visibleNavigationSpaceItems("settings", () => true)}
-        onSelect={() => {}}
-      >
-        <div />
-      </V2StudioSettingsLayout>
-    ))
+    expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    const trigger = screen.getByRole("button", { name: "Agents & AI section" })
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    await press(await screen.findByRole("menuitemradio", { name: "Models" }))
+    expect(select).toHaveBeenCalledWith("models")
+    expect(surfaces.openConnections).not.toHaveBeenCalled()
+
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    await press(
+      await screen.findByRole("menuitemradio", { name: "Apps & services" })
+    )
+    expect(surfaces.openConnections).toHaveBeenCalledWith("apps")
+    expect(select).toHaveBeenCalledOnce()
+    expect(surfaces.openAI).not.toHaveBeenCalled()
   })
 })
