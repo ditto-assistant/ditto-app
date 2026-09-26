@@ -11,6 +11,9 @@ import type { ArtifactFileDownloadTarget } from "@/hooks/useArtifactFileDownload
 export interface MediaMetadata {
   contentType?: string
   filename?: string
+  sizeBytes?: number
+  /** Already loaded neighbors; the viewer never fetches a directory. */
+  gallery?: readonly ImageViewerItem[]
   /**
    * The artifact behind the media, when the opener knows it. The viewer then
    * saves through the authenticated content API instead of fetching its
@@ -19,18 +22,23 @@ export interface MediaMetadata {
   artifact?: ArtifactFileDownloadTarget & { kg?: string }
 }
 
-export interface MediaGalleryItem {
+export interface ImageViewerItem extends Omit<MediaMetadata, "gallery"> {
   url: string
-  filename: string
   error?: boolean
   retry?: () => void
+}
+export interface MediaGalleryItem extends ImageViewerItem {
+  filename: string
 }
 
 interface MediaViewerContextType {
   mediaUrl: Accessor<string>
   mediaMetadata: Accessor<MediaMetadata>
   setMediaUrl: (url: string, metadata?: MediaMetadata) => void
-  mediaGallery: Accessor<MediaGalleryItem[]>
+  mediaGallery: Accessor<readonly ImageViewerItem[]>
+  returnFocusTo: Accessor<HTMLElement | null>
+  setReturnFocusTo: (element: HTMLElement | null) => void
+  selectMedia: (item: ImageViewerItem) => void
   mediaGalleryIndex: Accessor<number>
   setMediaGallery: (
     id: string,
@@ -53,15 +61,26 @@ const MediaViewerContext = createContext<MediaViewerContextType | null>(null)
 export function MediaViewerProvider(props: { children: JSX.Element }) {
   const [mediaUrl, setUrl] = createSignal("")
   const [mediaMetadata, setMediaMetadata] = createSignal<MediaMetadata>({})
-  const [mediaGallery, setMediaGalleryItems] = createSignal<MediaGalleryItem[]>(
-    []
-  )
+  const [mediaGallery, setMediaGalleryItems] = createSignal<
+    readonly ImageViewerItem[]
+  >([])
   const [mediaGalleryIndex, setMediaGalleryIndex] = createSignal(0)
+  const [returnFocusTo, setReturnFocusTo] = createSignal<HTMLElement | null>(
+    null
+  )
   let galleryId = ""
   const setMediaUrl = (url: string, metadata: MediaMetadata = {}) => {
     batch(() => {
       galleryId = ""
-      setMediaGalleryItems([])
+      setMediaGalleryItems(metadata.gallery ?? [])
+      setMediaGalleryIndex(
+        metadata.gallery?.findIndex((item) =>
+          metadata.artifact
+            ? item.artifact?.id === metadata.artifact.id &&
+              item.artifact.agentId === metadata.artifact.agentId
+            : item.url === url
+        ) ?? 0
+      )
       setMediaMetadata(metadata)
       setUrl(url)
     })
@@ -71,7 +90,11 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     if (!item) return
     batch(() => {
       setMediaGalleryIndex(index)
-      setMediaMetadata({ contentType: "image/*", filename: item.filename })
+      setMediaMetadata({
+        contentType: "image/*",
+        ...item,
+        gallery: mediaGallery(),
+      })
       setUrl(item.url)
     })
   }
@@ -113,6 +136,15 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
     const next = mediaGalleryIndex() + delta
     if (next >= 0 && next < mediaGallery().length) selectGalleryItem(next)
   }
+  const selectMedia = (item: ImageViewerItem) => {
+    const gallery = mediaGallery()
+    if (!gallery.includes(item)) return
+    batch(() => {
+      setMediaGalleryIndex(gallery.indexOf(item))
+      setMediaMetadata({ contentType: "image/*", ...item, gallery })
+      setUrl(item.url)
+    })
+  }
   return (
     <MediaViewerContext.Provider
       value={{
@@ -120,6 +152,9 @@ export function MediaViewerProvider(props: { children: JSX.Element }) {
         mediaMetadata,
         setMediaUrl,
         mediaGallery,
+        returnFocusTo,
+        setReturnFocusTo,
+        selectMedia,
         mediaGalleryIndex,
         setMediaGallery,
         updateMediaGalleryItem,

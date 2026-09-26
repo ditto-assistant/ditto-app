@@ -46,6 +46,9 @@ import {
   useRecentProjects,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
+import { v2PreviewDownloadName } from "@/components/v2/v2FilePreviewChrome"
 import {
   rightSidebarOpen,
   setRightPaneTab,
@@ -198,6 +201,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
+  const { handleImageClick } = useImageViewerHandler()
   const [preferences, setPreferences] = createSignal(
     readV2FilePreferences("", "")
   )
@@ -508,7 +512,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (artifactsQuery.isPending || artifactsQuery.isLoading) {
       return []
     }
-    const entries = recentFiles()
+    const entries = category() === "recents" ? recentFiles() : []
     const recentKeys =
       category() === "recents"
         ? new Set(
@@ -700,6 +704,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const selectCategory = (nextCategory: V2FileCategory): void => {
     if (deferSurfaceLeave(() => selectCategory(nextCategory))) return
+    if (nextCategory === "recents")
+      setRecentRevision((revision) => revision + 1)
     setCategory(nextCategory)
     setFolderFilter(null)
     showList()
@@ -727,17 +733,59 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     v2RecentFileAccessedAt(artifact, recentFiles())
 
-  const noteOpenedArtifact = (artifact: AgentArtifact): void => {
+  const noteOpenedArtifact = (
+    artifact: AgentArtifact,
+    refresh = true
+  ): void => {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
     if (!userId || kgID === undefined) return
     recordV2RecentFile(userId, kgID, artifact)
-    setRecentRevision((revision) => revision + 1)
+    if (refresh) setRecentRevision((revision) => revision + 1)
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
     if (deferSurfaceLeave(() => openArtifact(artifact))) return
     invalidateProjectOpen()
+    const imageURL = isImageArtifact(artifact)
+      ? safeBrowserURL(
+          artifact.fileURL || artifact.downloadURL || artifact.previewURL
+        )
+      : ""
+    if (imageURL) {
+      // Snapshot the visible collection before recording the open reorders Recents.
+      // Keeping the library mounted also keeps its filters, focus and scroll.
+      const kg = activeGraphKgID()
+      const gallery = artifacts()
+        .filter((file) => isImageArtifact(file))
+        .flatMap((file) => {
+          const url = safeBrowserURL(
+            file.fileURL || file.downloadURL || file.previewURL
+          )
+          return url
+            ? [
+                {
+                  url,
+                  filename: v2PreviewDownloadName(file),
+                  contentType: file.contentType,
+                  sizeBytes: file.sizeBytes,
+                  artifact: { ...file, kg },
+                },
+              ]
+            : []
+        })
+      handleImageClick(imageURL, {
+        filename: v2PreviewDownloadName(artifact),
+        contentType: artifact.contentType,
+        sizeBytes: artifact.sizeBytes,
+        artifact: { ...artifact, kg },
+        gallery,
+      })
+      // Keep the focused row mounted while the image overlay is open. The
+      // persisted order is picked up when Recents is entered again.
+      noteOpenedArtifact(artifact, category() !== "recents")
+      return
+    }
     setRightSidebarOpen(false)
     noteOpenedArtifact(artifact)
     persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
