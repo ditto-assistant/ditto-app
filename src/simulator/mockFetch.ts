@@ -174,6 +174,59 @@ export const addSimulatorDiscordInstall = (
 }
 
 /**
+ * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer
+ * before the route table. mockFetchDittoAPI consults the route table early
+ * (synchronously, for timing parity with its own handlers) and must defer
+ * these so a broad route such as `/kg/subjects/:subjectId` never shadows the
+ * specific `/kg/subjects/top` answered here. Keep in step with the handlers;
+ * mockFetch.test.ts checks every entry is really answered locally.
+ */
+export const MOCK_FETCH_LEGACY_PATHS: ReadonlyArray<{
+  method: string
+  pattern: RegExp
+}> = [
+  {
+    method: "GET",
+    pattern:
+      /^\/api\/v5\/users\/[^/]+\/connectors\/(telegram|whatsapp)\/avatars\/[^/]+\/?$/,
+  },
+  { method: "PATCH", pattern: /^\/api\/v4\/users\/[^/]+\/google\/settings$/ },
+  { method: "*", pattern: /^\/api\/v3\/users\/[^/]+\/sessions(?:\/[^/]+)?$/ },
+  {
+    method: "*",
+    pattern: /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/(top|search)$/,
+  },
+  {
+    method: "*",
+    pattern: /^\/api\/v4\/users\/[^/]+\/memories\/search-with-details$/,
+  },
+  { method: "POST", pattern: /^\/api\/v2\/users\/[^/]+\/profile\/avatar$/ },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/v2\/users\/[^/]+\/(slack|discord)\/installs\/[^/]+$/,
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v2\/users\/[^/]+\/slack\/installs\/[^/]+$/,
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v2\/users\/[^/]+\/(slack|discord|github)\/status$/,
+  },
+  { method: "GET", pattern: /^\/api\/v2\/users\/[^/]+\/github\/repos$/ },
+]
+
+export const answeredByMockFetchLegacy = (
+  pathname: string,
+  method: string
+): boolean =>
+  MOCK_FETCH_LEGACY_PATHS.some(
+    (entry) =>
+      (entry.method === "*" || entry.method === method.toUpperCase()) &&
+      entry.pattern.test(pathname)
+  )
+
+/**
  * Simulator presigned upload: the simulator's presign handlers hand out
  * `SIMULATOR_UPLOAD_ORIGIN` URLs, so the bytes stay in the page (kept as an
  * object URL for later previews) instead of reaching a real bucket.

@@ -35,7 +35,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders } from "./mockFetch"
+import { answeredByMockFetchLegacy, fetchWithDittoHeaders } from "./mockFetch"
 import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
@@ -72,6 +72,7 @@ import {
   listSimulatorMcpServers,
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
+import { handleSimulatorRoutes } from "./routes"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -6471,6 +6472,22 @@ const handleSimulatorRequest = (
       }
       return { handled: true, status: 200, body: report }
     }
+  }
+
+  // The declarative route table (src/simulator/routes/) answers here too, in
+  // the same synchronous pass as the legacy handlers above. Reaching it only
+  // through the mockFetch fallback adds several awaits, and that later answer
+  // painted a connector transcript at the top for one frame on a cold
+  // remount (simulator-scroll v2-connector-remount-paints-no-transient-position).
+  // Paths mockFetch answers with its own legacy handlers keep precedence.
+  if (
+    !answeredByMockFetchLegacy(
+      new URL(path, "https://sim.local").pathname,
+      method
+    )
+  ) {
+    const routed = handleSimulatorRoutes(path, method, options.body)
+    if (routed) return routed
   }
 
   return { handled: false }
