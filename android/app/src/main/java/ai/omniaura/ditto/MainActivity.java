@@ -4,9 +4,13 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.Window;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.Collections;
@@ -31,6 +35,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
+        installDittoNavigationBarInsets();
         installDittoSidebarGestureExclusion();
     }
 
@@ -56,6 +61,24 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applyStoredDittoSystemBarTheme();
+    }
+
+    private void installDittoNavigationBarInsets() {
+        // This is outside the WebView's parent, where Capacitor owns its inset
+        // listener. Reserve the real navigation area before it reaches either
+        // Capacitor or CSS; status-bar/cutout handling stays with Capacitor.
+        View content = findViewById(android.R.id.content);
+        TypedValue background = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
+        content.setBackgroundColor(background.data | 0xff000000);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            view.setPadding(navigation.left, 0, navigation.right, navigation.bottom);
+            // Also subtract this area from IME insets. Capacitor then reserves
+            // only the remaining keyboard height, rather than adding both.
+            return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
+        });
+        ViewCompat.requestApplyInsets(content);
     }
 
     private void installDittoSidebarGestureExclusion() {
@@ -127,6 +150,7 @@ public class MainActivity extends BridgeActivity {
         dittoSidebarGestureExclusionView = null;
     }
 
+    @SuppressWarnings("deprecation")
     private void applyStoredDittoSystemBarTheme() {
         if (dittoSystemBarBackgroundColor == null) {
             return;
@@ -135,6 +159,16 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         View decorView = window.getDecorView();
         decorView.setBackgroundColor(dittoSystemBarBackgroundColor);
+        findViewById(android.R.id.content).setBackgroundColor(dittoSystemBarBackgroundColor);
+        // Older Android versions honor these colors. On edge-to-edge Android,
+        // the opaque native content background paints the reserved bar area.
+        window.setNavigationBarColor(dittoSystemBarBackgroundColor);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.setNavigationBarDividerColor(dittoSystemBarBackgroundColor);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setNavigationBarContrastEnforced(false);
+        }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             View webView = getBridge().getWebView();
