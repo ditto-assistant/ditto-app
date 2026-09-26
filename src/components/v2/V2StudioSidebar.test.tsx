@@ -1,3 +1,68 @@
+const chatSectionsState = vi.hoisted(() => ({
+  available: true,
+  sections: [] as {
+    id: string
+    name: string
+    position: number
+    threadIds: string[]
+  }[],
+  created: 0,
+}))
+vi.mock("@/hooks/useChatSections", async () => {
+  const { createSignal } = await import("solid-js")
+  const [version, setVersion] = createSignal(0)
+  const bump = () => setVersion((value) => value + 1)
+  return {
+    useChatSections: () => ({
+      sections: () => (version(), [...chatSectionsState.sections]),
+      available: () => chatSectionsState.available,
+      sectionOf: (threadId: string) => (
+        version(),
+        chatSectionsState.sections.find((section) =>
+          section.threadIds.includes(threadId)
+        )
+      ),
+      create: async (name: string) => {
+        const section = {
+          id: `section-${++chatSectionsState.created}`,
+          name,
+          position: chatSectionsState.sections.length,
+          threadIds: [],
+        }
+        chatSectionsState.sections.push(section)
+        bump()
+        return section
+      },
+      // Replace, never mutate: the real hook writes new objects through the
+      // query cache, and the rail keys sections by identity.
+      rename: async (id: string, name: string) => {
+        chatSectionsState.sections = chatSectionsState.sections.map((section) =>
+          section.id === id ? { ...section, name } : section
+        )
+        bump()
+      },
+      remove: async (id: string) => {
+        chatSectionsState.sections = chatSectionsState.sections.filter(
+          (section) => section.id !== id
+        )
+        bump()
+      },
+      file: async (id: string, threadId: string) => {
+        for (const section of chatSectionsState.sections)
+          section.threadIds = section.threadIds.filter((t) => t !== threadId)
+        chatSectionsState.sections
+          .find((section) => section.id === id)
+          ?.threadIds.push(threadId)
+        bump()
+      },
+      unfile: async (threadId: string) => {
+        for (const section of chatSectionsState.sections)
+          section.threadIds = section.threadIds.filter((t) => t !== threadId)
+        bump()
+      },
+    }),
+  }
+})
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -214,6 +279,9 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
 })
 beforeEach(() => {
   localStorage.removeItem("ditto.v2.studioRail")
+  chatSectionsState.available = true
+  chatSectionsState.sections = []
+  chatSectionsState.created = 0
   vi.clearAllMocks()
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
@@ -408,6 +476,59 @@ describe("Studio sidebar live navigation", () => {
     expect(
       screen.getByRole("button", { name: "Collapse Chats" })
     ).toHaveAttribute("aria-expanded", "true")
+  })
+  it("creates a section from the organize menu and names it in place", async () => {
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    render(() => <V2StudioSidebar />)
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await press(await screen.findByRole("menuitem", { name: "New section" }))
+    const field = await screen.findByRole("textbox", { name: "Section name" })
+    expect(field).toHaveValue("New section")
+    await fireEvent.input(field, { target: { value: "Launch week" } })
+    await fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Launch week" })).toBeVisible()
+    )
+    expect(chatSectionsState.sections[0]?.name).toBe("Launch week")
+    // Sections sit between Pinned and the chats list.
+    const order = Array.from(
+      document.querySelectorAll("[data-section-id]")
+    ).map((node) => node.getAttribute("data-section-id"))
+    expect(order).toEqual(["pinned", "custom:section-1", "chats"])
+  })
+  it("shows a filed chat only in its section", async () => {
+    chatSectionsState.sections = [
+      { id: "work", name: "Work", position: 0, threadIds: ["recent"] },
+    ]
+    localStorage.setItem(
+      "ditto.v2.studioRail",
+      JSON.stringify({ view: "recent", sort: "updated", collapsedSections: [] })
+    )
+    render(() => <V2StudioSidebar />)
+    const work = screen.getByRole("region", { name: "Work" })
+    expect(within(work).getByRole("button", { name: "recent" })).toBeVisible()
+    expect(
+      within(screen.getByRole("region", { name: "Recents" })).queryByRole(
+        "button",
+        { name: "recent" }
+      )
+    ).toBeNull()
+  })
+  it("offers no sections on a backend without them", async () => {
+    chatSectionsState.available = false
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    render(() => <V2StudioSidebar />)
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await screen.findByRole("menuitem", { name: /Organize sidebar/ })
+    expect(screen.queryByRole("menuitem", { name: "New section" })).toBeNull()
   })
   it("keeps Slack rows in message order when opening a chat refreshes its shell", async () => {
     const channel = session("slack-channel", {

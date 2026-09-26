@@ -1,3 +1,15 @@
+vi.mock("@/hooks/useChatSections", () => ({
+  useChatSections: () => ({
+    sections: () => [],
+    available: () => false,
+    sectionOf: () => undefined,
+    create: async () => null,
+    rename: async () => {},
+    remove: async () => {},
+    file: async () => {},
+    unfile: async () => {},
+  }),
+}))
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2MobileAppMenu from "./V2MobileAppMenu"

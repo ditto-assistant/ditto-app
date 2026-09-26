@@ -311,6 +311,29 @@
 .v2-studio-section-body[hidden] {
   display: none;
 }
+/* Renaming happens in place: the input takes the label's exact slot. */
+.v2-studio-section-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 2px 0 2px -4px;
+  padding: 0 4px;
+  border: 1px solid var(--v2-studio-accent, var(--v2-ink));
+  border-radius: 5px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  outline: none;
+}
+.v2-studio-section-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
 @media (pointer: coarse) {
   .v2-studio-section-actions,
   .v2-studio-section-toggle > .v2-icon {
@@ -380,6 +403,11 @@
 }
 .v2-studio-section .v2-studio-chat-group {
   margin-bottom: 0;
+}
+/* A group's chats hang under its label (icon + gap = 24px), so the hierarchy
+   reads without a guide line. Ditto's agent tree keeps its own nesting. */
+.v2-studio-section .v2-studio-chat-group > [id] > .v2-studio-recent-row {
+  margin-left: 24px;
 }
 .v2-studio-app-group-toggle .v2-studio-group-title {
   min-width: 0;

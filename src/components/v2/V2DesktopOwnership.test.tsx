@@ -1,3 +1,15 @@
+vi.mock("@/hooks/useChatSections", () => ({
+  useChatSections: () => ({
+    sections: () => [],
+    available: () => false,
+    sectionOf: () => undefined,
+    create: async () => null,
+    rename: async () => {},
+    remove: async () => {},
+    file: async () => {},
+    unfile: async () => {},
+  }),
+}))
 import {
   fireEvent,
   render,
