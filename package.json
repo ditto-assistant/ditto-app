@@ -51,6 +51,7 @@
     "test:simulator-agent-chats": "bun scripts/tests/simulator-agent-chats.ts",
     "test:simulator-file-suggestions": "bun scripts/tests/simulator-file-suggestions.ts",
     "test:simulator-ios-launch-keyboard": "bun scripts/tests/simulator-ios-launch-keyboard.ts",
+    "test:simulator-ios-keyboard-motion": "bun scripts/tests/simulator-ios-keyboard-motion.ts",
     "test:simulator-ios-keyboard:ci": "bash scripts/tests/run-simulator-ios-keyboard-ci.sh",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",
     "test:simulator-tool-stream": "bun scripts/tests/simulator-tool-arg-streaming.ts",

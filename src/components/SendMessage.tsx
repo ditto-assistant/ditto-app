@@ -6205,6 +6205,31 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const focusNativeComposerOnPointerDown = (
+    event: PointerEvent & { currentTarget: HTMLTextAreaElement }
+  ) => {
+    const textarea = event.currentTarget
+    if (
+      !isNativeApp ||
+      !isIOS ||
+      isDesktopViewport() ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      !textarea.closest(".v2-mobile-command-region") ||
+      (document.activeElement === textarea &&
+        document.body.classList.contains("ios-keyboard-open")) ||
+      !canFocusTextareaNode(textarea)
+    )
+      return
+    // WKWebView's default tap focus pans the whole viewport to reveal the
+    // input. Focus first with preventScroll while retaining the native tap's
+    // default caret placement and text-selection behavior. Interactive keyboard
+    // dismissal retains DOM focus, so an explicit tap must also pass these
+    // options when reopening the keyboard on that still-active textarea.
+    textarea.focus({ preventScroll: true })
+  }
+
   const clearPendingFocusTimeouts = () => {
     for (const timeoutId of pendingFocusTimeouts) {
       window.clearTimeout(timeoutId)
@@ -7292,6 +7317,10 @@ export default function SendMessage(props: SendMessageProps) {
                     isMac
                   )}
                   onKeyDown={handleKeyDown}
+                  on:pointerdown={{
+                    handleEvent: focusNativeComposerOnPointerDown,
+                    capture: true,
+                  }}
                   value={composerText()}
                   data-has-composer-mentions={
                     activeComposerContextMentions(

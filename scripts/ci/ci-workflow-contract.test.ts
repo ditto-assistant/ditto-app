@@ -148,3 +148,14 @@ test("CI scroll runner runs every viewport concurrently and retains full evidenc
   assert.match(stabilityRunner, /simulator-stability-report\.txt/)
   assert.match(stabilityRunner, /simulator-stability-timing\.txt/)
 })
+
+// Both probes execute real composer/feed code in WebKit. Keep the motion probe
+// in the required job so removing the ResizeObserver wiring is observable.
+test("native iOS keyboard runner includes launch and populated-feed motion", () => {
+  const runner = readFileSync(
+    new URL("../tests/run-simulator-ios-keyboard-ci.sh", import.meta.url),
+    "utf8"
+  )
+  assert.match(runner, /bun run test:simulator-ios-launch-keyboard/)
+  assert.match(runner, /bun run test:simulator-ios-keyboard-motion/)
+})

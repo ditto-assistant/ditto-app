@@ -56,6 +56,15 @@ body.platform-ios.ios-keyboard-open .v2-product-shell {
   height: var(--ios-visual-viewport-height, 100dvh);
 }
 
+/* Native keyboard geometry must take effect in the same layout update. Keep
+   following partial viewport changes during interactive dismissal as well;
+   the keyboard-open threshold is for state, not for clipping the composer. */
+body.platform-native.platform-ios .v2-product-shell {
+  top: var(--ios-visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--ios-visual-viewport-height, 100dvh);
+}
+
 .v2-product-shell *,
 .v2-product-shell *::before,
 .v2-product-shell *::after,
