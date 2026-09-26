@@ -749,6 +749,47 @@ async function selectStudioRecents(page: Page, sidebar: Locator) {
   await recents.waitFor({ state: "hidden" })
 }
 
+/**
+ * The studio rail shows Chats, Folders and Customize directly; Agents & AI
+ * and Connections are the two halves of Customize, and Friends lives under
+ * More. Settings is the footer gear.
+ */
+async function clickStudioDestination(
+  page: Page,
+  navigation: Locator,
+  label: string
+) {
+  if (label === "Settings") {
+    await navigation
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+    return
+  }
+  if (label === "Friends" || label === "Temporary") {
+    await navigation.getByRole("button", { name: "More", exact: true }).click()
+    await page
+      .getByRole("menuitem", {
+        name: label === "Friends" ? "Friends" : "Temporary chat",
+        exact: true,
+      })
+      .click()
+    return
+  }
+  if (label === "Agents & AI" || label === "Connections") {
+    await navigation
+      .getByRole("link", { name: "Customize", exact: true })
+      .click()
+    if (label === "Connections") {
+      await page
+        .getByRole("group", { name: "Customize", exact: true })
+        .getByRole("button", { name: "Connections", exact: true })
+        .click()
+    }
+    return
+  }
+  await navigation.getByRole("link", { name: label, exact: true }).click()
+}
+
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
 async function readPromptTop(page: Page): Promise<number> {
   const top = await page.evaluate(() => {
@@ -1261,12 +1302,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         label === "Settings"
           ? page.locator(".v2-studio-sidebar-footer")
           : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
-      await navigation
-        .getByRole(label === "Settings" ? "button" : "link", {
-          name: label,
-          exact: true,
-        })
-        .click()
+      await clickStudioDestination(page, navigation, label)
     } else {
       const drawer = await openMobileMenu()
       const navigation =
@@ -1278,12 +1314,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
               name: "Primary navigation",
               exact: true,
             })
-      await navigation
-        .getByRole(label === "Settings" ? "button" : "link", {
-          name: label,
-          exact: true,
-        })
-        .click()
+      await clickStudioDestination(page, navigation, label)
       await drawer.waitFor({ state: "detached" })
     }
   }

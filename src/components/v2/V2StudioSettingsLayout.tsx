@@ -23,6 +23,7 @@ import {
   settingsNavTitleForTab,
   visibleNavigationSpaceItems,
 } from "@/components/modals/Settings/settingsNav"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
 import { createV2ListMotion } from "./v2ListMotion"
 import "./V2StudioSettings.css"
@@ -94,6 +95,9 @@ export default function V2StudioSettingsLayout(
             : "v2-studio-settings-pass-through"
         }
       >
+        <Show when={props.enabled && props.space !== "settings"}>
+          <V2CustomizeSwitch space={props.space} />
+        </Show>
         <Show when={props.enabled}>
           <Show
             when={usesDesktopNavigation()}
@@ -155,6 +159,40 @@ export default function V2StudioSettingsLayout(
           {props.children}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Agents & AI and Connections share the sidebar's single Customize entry, so
+ * the page itself says which half is open and switches between them.
+ */
+function V2CustomizeSwitch(props: { space: NavigationSpace }) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  return (
+    <div
+      class="v2-customize-switch"
+      role="group"
+      aria-label={t(msg("Customize"))}
+      data-layout-key="customize-switch"
+    >
+      <button
+        type="button"
+        aria-pressed={props.space === "ai"}
+        onClick={() => props.space !== "ai" && surfaces.openAI()}
+      >
+        {t(msg("Agents & AI"))}
+      </button>
+      <button
+        type="button"
+        aria-pressed={props.space === "connections"}
+        onClick={() =>
+          props.space !== "connections" && surfaces.openConnections()
+        }
+      >
+        {t(msg("Connections"))}
+      </button>
     </div>
   )
 }

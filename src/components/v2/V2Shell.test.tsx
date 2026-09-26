@@ -547,13 +547,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of [
-      "Chats",
-      "Folders",
-      "Agents & AI",
-      "Connections",
-      "Friends",
-    ]) {
+    for (const destination of ["Chats", "Folders", "Customize"]) {
       const button = within(navigation).getByRole("link", {
         name: destination,
       })
@@ -564,7 +558,10 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).queryByRole("link", { name: "Temporary" })
     ).toBeNull()
-    expect(within(navigation).getAllByRole("link")).toHaveLength(5)
+    expect(within(navigation).getAllByRole("link")).toHaveLength(3)
+    expect(
+      within(navigation).getByRole("button", { name: "More" })
+    ).toBeInTheDocument()
   }
 
   beforeEach(() => {
@@ -1647,9 +1644,10 @@ describe("V2Shell desktop sidebar", () => {
     const sidebar = screen.getByRole("complementary", {
       name: "Ditto navigation",
     })
-    expect(
-      within(sidebar).getByRole("link", { name: "Friends" })
-    ).toHaveAttribute("aria-current", "page")
+    // Friends lives under More, which lights up while Friends is open.
+    expect(within(sidebar).getByRole("button", { name: "More" })).toHaveClass(
+      "is-selected"
+    )
     expect(
       within(sidebar).queryByRole("region", { name: "Friends navigation" })
     ).toBeNull()
@@ -1824,7 +1822,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(header).toContainElement(memory)
       expect(
         within(menu).getByRole("button", {
-          name: /Open Alan.* account settings/,
+          name: /Account menu for Alan/,
         })
       ).toHaveTextContent("Alan")
       expect(
@@ -1878,7 +1876,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
       within(footer).getByRole("button", {
-        name: /Open Alan.* account settings/,
+        name: /Account menu for Alan/,
       })
     ).toBeVisible()
     expect(
@@ -1886,9 +1884,10 @@ describe("V2Shell desktop sidebar", () => {
         name: mocks.mainSurface === "settings" ? "Exit settings" : "Settings",
       })
     ).toBeVisible()
+    // Appearance moved into the account menu; the footer is account + gear.
     expect(
-      within(footer).getByRole("button", { name: "Switch to light theme" })
-    ).toBeVisible()
+      within(footer).queryByRole("button", { name: "Switch to light theme" })
+    ).toBeNull()
   })
 
   it("uses the primary navigation names and icons inside the drawer", async () => {
@@ -1903,7 +1902,7 @@ describe("V2Shell desktop sidebar", () => {
 
     const expectedDestinations = [
       ["Folders", "files", "files-folder-stack"],
-      ["Friends", "friends", "friends-sparkle"],
+      ["Customize", "ai", "agents-settings-sparkles"],
     ] as const
 
     for (const [label, destination, providedIcon] of expectedDestinations) {
@@ -1916,13 +1915,15 @@ describe("V2Shell desktop sidebar", () => {
     }
     expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     expect(screen.queryByRole("link", { name: "Temporary" })).toBeNull()
-    await fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Chat navigation options" }),
-      { pointerType: "mouse", button: 0 }
-    )
+    expect(screen.queryByRole("link", { name: "Friends" })).toBeNull()
+    await fireEvent.pointerDown(screen.getByRole("button", { name: "More" }), {
+      pointerType: "mouse",
+      button: 0,
+    })
     expect(
       await screen.findByRole("menuitem", { name: "Temporary chat" })
     ).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Friends" })).toBeVisible()
   })
 
   it("reaches primary navigation from Files without a bottom dock", async () => {
@@ -1954,8 +1955,12 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).getByRole("link", { name: "Folders" })
     ).toHaveAttribute("aria-current", "page")
+    await fireEvent.pointerDown(
+      within(navigation).getByRole("button", { name: "More" }),
+      { pointerType: "mouse", button: 0 }
+    )
     await fireEvent.click(
-      within(navigation).getByRole("link", { name: "Friends" })
+      await screen.findByRole("menuitem", { name: "Friends" })
     )
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
@@ -2549,7 +2554,7 @@ describe("V2Shell desktop sidebar", () => {
     const drawer = await openDrawer()
     await fireEvent.click(
       within(drawer).getByRole("button", {
-        name: /Open Alan.* account settings/,
+        name: /Account menu for Alan/,
       })
     )
 

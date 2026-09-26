@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
@@ -9,6 +9,13 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mediaState.desktop,
 }))
 vi.mock("./v2ListMotion", () => ({ createV2ListMotion: () => () => {} }))
+const surfaces = vi.hoisted(() => ({
+  openAI: vi.fn(),
+  openConnections: vi.fn(),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => surfaces,
+}))
 afterEach(() => {
   cleanup()
   mediaState.desktop = true
@@ -83,5 +90,47 @@ describe("Studio Settings keyboard navigation", () => {
     expect(
       screen.getByRole("tablist", { name: "Connections sections" })
     ).toHaveAttribute("aria-orientation", "horizontal")
+  })
+
+  it("switches between the two halves of Customize", async () => {
+    const [space, setSpace] = createSignal<"ai" | "connections">("ai")
+    render(() => (
+      <V2StudioSettingsLayout
+        enabled
+        space={space()}
+        activeTab={space() === "ai" ? "agents" : "apps"}
+        items={visibleNavigationSpaceItems(space(), () => true)}
+        onSelect={() => {}}
+      >
+        <div />
+      </V2StudioSettingsLayout>
+    ))
+    const group = screen.getByRole("group", { name: "Customize" })
+    const ai = screen.getByRole("button", { name: "Agents & AI" })
+    const connections = screen.getByRole("button", { name: "Connections" })
+    expect(group).toContainElement(ai)
+    expect(ai).toHaveAttribute("aria-pressed", "true")
+    expect(connections).toHaveAttribute("aria-pressed", "false")
+    await fireEvent.click(ai)
+    expect(surfaces.openAI).not.toHaveBeenCalled()
+    await fireEvent.click(connections)
+    expect(surfaces.openConnections).toHaveBeenCalledOnce()
+    setSpace("connections")
+    expect(connections).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("does not show the Customize switch on Settings", () => {
+    render(() => (
+      <V2StudioSettingsLayout
+        enabled
+        space="settings"
+        activeTab="general"
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={() => {}}
+      >
+        <div />
+      </V2StudioSettingsLayout>
+    ))
+    expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
   })
 })

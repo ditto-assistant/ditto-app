@@ -1,4 +1,4 @@
-import { Moon, Sun } from "lucide-solid"
+import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -63,7 +63,13 @@ import {
   isChatSidebarConnectorProvider,
   normalizeChatSidebarProvider,
 } from "@/lib/chatSidebarProviders"
-import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import {
+  shouldShowV2ChatHistory,
+  V2_MORE_DESTINATIONS,
+  V2_PRIMARY_DESTINATIONS,
+  type V2PrimaryDestination,
+} from "@/lib/v2Shell"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
@@ -124,6 +130,18 @@ export default function V2StudioSidebar(props: {
           <V2Icon name={props.mobile ? "close" : "sidebar"} />
         </button>
       </header>
+      <Show when={desktopSettingsActive()}>
+        <button
+          type="button"
+          class="v2-studio-nav-search v2-studio-settings-back"
+          onClick={() => navigate(surfaces.returnFromSettings)}
+        >
+          <V2Icon name="back" />
+          <span>
+            <T>Back to app</T>
+          </span>
+        </button>
+      </Show>
       <button
         type="button"
         class="v2-studio-create"
@@ -167,6 +185,11 @@ export default function V2StudioSidebar(props: {
             />
           )}
         </For>
+        <V2StudioMoreMenu
+          collapsed={props.collapsed}
+          suppressSelection={settingsActive()}
+          onNavigate={props.onNavigate}
+        />
       </nav>
       <div
         id={props.mobile ? undefined : "v2-desktop-context-pane"}
@@ -220,10 +243,20 @@ export default function V2StudioSidebar(props: {
         />
       </Show>
       <footer class="v2-studio-sidebar-footer">
-        <V2QuickTheme />
+        <Suspense
+          fallback={
+            <div class="v2-studio-account-placeholder" aria-hidden="true" />
+          }
+        >
+          <V2StudioAccount
+            collapsed={props.collapsed}
+            onNavigate={props.onNavigate}
+          />
+        </Suspense>
         <button
           type="button"
-          class="v2-studio-footer-settings"
+          class="v2-studio-icon-button v2-studio-footer-settings-icon"
+          classList={{ "is-selected": settingsActive() }}
           aria-label={
             settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
@@ -239,19 +272,7 @@ export default function V2StudioSidebar(props: {
           }
         >
           <V2Icon name={settingsActive() ? "back" : "sliders"} />
-          <span>
-            <Show when={settingsActive()} fallback={<T>Settings</T>}>
-              <T>Exit settings</T>
-            </Show>
-          </span>
         </button>
-        <Suspense
-          fallback={
-            <div class="v2-studio-account-placeholder" aria-hidden="true" />
-          }
-        >
-          <V2StudioAccount onNavigate={props.onNavigate} />
-        </Suspense>
       </footer>
     </div>
   )
@@ -279,29 +300,142 @@ function V2StudioSidebarSettings(props: {
   )
 }
 
-function V2StudioAccount(props: { onNavigate?: () => void }) {
+/**
+ * The footer is the account, and only the account (Claude/ChatGPT pattern):
+ * Settings, appearance and sign-out live in its menu instead of competing
+ * with navigation for the bottom of the rail.
+ */
+function V2StudioAccount(props: {
+  collapsed?: boolean
+  onNavigate?: () => void
+}) {
+  const t = useT()
   const identity = useV2ProfileIdentity()
   const surfaces = useSurfaceCoordinator()
+  const appearance = useAppearance()
+  const { signOut } = useAuth()
+  const dark = () => appearance.effectiveTheme() === "dark"
+  const go = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
   return (
-    <button
-      type="button"
-      class="v2-studio-account"
-      aria-label={`Open ${identity.name()} account settings`}
-      title={identity.name()}
-      onClick={() => {
-        surfaces.openSettings("general")
-        props.onNavigate?.()
-      }}
+    <DropdownMenu
+      modal={false}
+      placement={props.collapsed ? "right-end" : "top-start"}
+      gutter={6}
     >
-      <span class="v2-studio-avatar" aria-hidden="true">
-        {identity.initials()}
-      </span>
-      <span class="v2-studio-account-copy">
-        <strong>{identity.name()}</strong>
-        <small>{identity.detail()}</small>
-      </span>
-      <V2Icon name="down" />
-    </button>
+      <DropdownMenuTrigger
+        class="v2-studio-account"
+        aria-label={t(msg("Account menu for {{name}}"), {
+          name: identity.name(),
+        })}
+        title={identity.name()}
+      >
+        <span class="v2-studio-avatar" aria-hidden="true">
+          {identity.initials()}
+        </span>
+        <span class="v2-studio-account-copy">
+          <strong>{identity.name()}</strong>
+          <small>{identity.detail()}</small>
+        </span>
+        <V2Icon name="down" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-account-menu">
+        <div class="v2-studio-account-menu-identity">
+          <strong>{identity.name()}</strong>
+          <small>{identity.detail()}</small>
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openSettings("general"))}
+        >
+          <UserRound size={16} aria-hidden="true" />
+          <T>Account</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          closeOnSelect={false}
+          aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
+          onSelect={() =>
+            appearance.setAppearance({
+              theme:
+                `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
+            })
+          }
+        >
+          <Show when={dark()} fallback={<Moon size={16} aria-hidden="true" />}>
+            <Sun size={16} aria-hidden="true" />
+          </Show>
+          <Show when={dark()} fallback={<T>Dark mode</T>}>
+            <T>Light mode</T>
+          </Show>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut size={16} aria-hidden="true" />
+          <T>Log out</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * Low-frequency destinations. Rendered as a row like the others so the nav
+ * column keeps one rhythm; it lights up when one of its destinations is open.
+ */
+function V2StudioMoreMenu(props: {
+  collapsed?: boolean
+  suppressSelection?: boolean
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const current = () => v2DestinationForSurface(mainSurface())
+  const selected = () =>
+    !props.suppressSelection &&
+    (V2_MORE_DESTINATIONS.includes(current() as V2PrimaryDestination) ||
+      mainSurface() === "archived")
+  const go = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
+  return (
+    <DropdownMenu
+      modal={false}
+      placement={props.collapsed ? "right-start" : "bottom-start"}
+      gutter={4}
+    >
+      <DropdownMenuTrigger
+        class="v2-sidebar-nav-button v2-studio-more"
+        classList={{ "is-selected": selected() }}
+        aria-label={t(msg("More"))}
+        title={props.collapsed ? t(msg("More")) : undefined}
+      >
+        <V2Icon name="more" class="v2-navigation-icon" aria-hidden="true" />
+        <span>
+          <strong>
+            <T>More</T>
+          </strong>
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-more-menu">
+        <DropdownMenuItem onSelect={() => go(surfaces.openFriends)}>
+          <V2Icon name="people" size={16} />
+          <T>Friends</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openTemporaryChats())}
+        >
+          <V2Icon name="temporary-chat" size={16} />
+          <T>Temporary chat</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => go(surfaces.openArchive)}>
+          <V2Icon name="folder" size={16} />
+          <T>Archive</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -564,22 +698,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             }}
           >
             <T>All chats</T>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              surfaces.openArchive()
-              props.onNavigate?.()
-            }}
-          >
-            <T>Archive</T>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              surfaces.openTemporaryChats()
-              props.onNavigate?.()
-            }}
-          >
-            <T>Temporary chat</T>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -1128,28 +1246,5 @@ function appLabel(provider: string): string {
       (_, gap: string, letter: string) =>
         `${gap ? " " : ""}${letter.toUpperCase()}`
     )
-  )
-}
-
-function V2QuickTheme() {
-  const appearance = useAppearance()
-  const dark = () => appearance.effectiveTheme() === "dark"
-  return (
-    <button
-      class="v2-studio-theme-toggle"
-      type="button"
-      aria-label={dark() ? "Switch to light theme" : "Switch to dark theme"}
-      onClick={() =>
-        appearance.setAppearance({
-          theme:
-            `${brandPaletteFor(appearance.appearance().theme)}-${dark() ? "light" : "dark"}` as Theme,
-        })
-      }
-    >
-      <Show when={dark()} fallback={<Moon size={17} />}>
-        <Sun size={17} />
-      </Show>
-      <span>{dark() ? "Light mode" : "Dark mode"}</span>
-    </button>
   )
 }
