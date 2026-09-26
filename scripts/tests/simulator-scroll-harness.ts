@@ -780,10 +780,22 @@ async function clickStudioDestination(
       .getByRole("link", { name: "Customize", exact: true })
       .click()
     if (label === "Connections") {
-      await page
-        .getByRole("group", { name: "Customize", exact: true })
-        .getByRole("button", { name: "Connections", exact: true })
-        .click()
+      const customize = page.getByRole("group", {
+        name: "Customize",
+        exact: true,
+      })
+      // Desktop has the Agents & AI | Connections switch; the mobile picker
+      // lists both halves instead.
+      if (await customize.isVisible().catch(() => false))
+        await customize
+          .getByRole("button", { name: "Connections", exact: true })
+          .click()
+      else
+        await selectMobileSettingsSection(
+          page,
+          "Apps & services",
+          "Agents & AI section"
+        )
     }
     return
   }

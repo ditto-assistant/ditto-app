@@ -485,6 +485,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     returnFromSettings: mocks.returnFromSettings,
     openFriendSearch: mocks.openFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
+    openArchive: vi.fn(),
   }),
 }))
 
@@ -2552,10 +2553,13 @@ describe("V2Shell desktop sidebar", () => {
     }
 
     const drawer = await openDrawer()
+    // The account row opens its menu; Account is the full settings surface.
+    await fireEvent.pointerDown(
+      within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
+      { pointerType: "mouse", button: 0 }
+    )
     await fireEvent.click(
-      within(drawer).getByRole("button", {
-        name: /Account menu for Alan/,
-      })
+      await screen.findByRole("menuitem", { name: "Account" })
     )
 
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
@@ -2830,10 +2834,9 @@ describe("V2Shell desktop sidebar", () => {
       const navigation = screen.getByRole("navigation", {
         name: "Primary navigation",
       })
+      // Both halves of Customize light up the one Customize entry.
       expect(
-        within(navigation).getByRole("link", {
-          name: surface === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(navigation).getByRole("link", { name: "Customize" })
       ).toHaveAttribute("aria-current", "page")
       expect(
         within(navigation).getByRole("link", { name: "Chats" })
@@ -2845,8 +2848,8 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it.each(["ai", "connections"])(
-    "opens %s directly from the mobile menu and closes it",
+  it.each(["ai"])(
+    "opens %s (Customize) directly from the mobile menu and closes it",
     async (destination) => {
       setIsDesktop(false)
       render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
@@ -2857,9 +2860,7 @@ describe("V2Shell desktop sidebar", () => {
         name: "App menu",
       })
       await fireEvent.click(
-        within(drawer).getByRole("link", {
-          name: destination === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(drawer).getByRole("link", { name: "Customize" })
       )
       expect(mocks.openPrimary).toHaveBeenCalledWith(destination)
       expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
@@ -2881,9 +2882,7 @@ describe("V2Shell desktop sidebar", () => {
         within(drawer).getByRole("button", { name: "Close app menu" })
       ).toBeVisible()
       expect(
-        within(drawer).getByRole("link", {
-          name: surface === "ai" ? "Agents & AI" : "Connections",
-        })
+        within(drawer).getByRole("link", { name: "Customize" })
       ).toHaveAttribute("aria-current", "page")
       expect(within(drawer).getByRole("link", { name: "Chats" })).toBeVisible()
       expect(

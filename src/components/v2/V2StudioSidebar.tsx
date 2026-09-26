@@ -420,7 +420,9 @@ function V2StudioMoreMenu(props: {
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-more-menu">
-        <DropdownMenuItem onSelect={() => go(surfaces.openFriends)}>
+        <DropdownMenuItem
+          onSelect={() => go(() => surfaces.openPrimary("friends"))}
+        >
           <V2Icon name="people" size={16} />
           <T>Friends</T>
         </DropdownMenuItem>

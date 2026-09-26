@@ -13,8 +13,10 @@ const surfaces = vi.hoisted(() => ({
   openAI: vi.fn(),
   openConnections: vi.fn(),
 }))
-vi.mock("@/hooks/useSurfaceCoordinator", () => ({
-  useSurfaceCoordinator: () => surfaces,
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestAI: surfaces.openAI,
+  requestConnections: surfaces.openConnections,
 }))
 afterEach(() => {
   cleanup()

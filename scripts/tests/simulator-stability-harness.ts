@@ -3720,9 +3720,11 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
         : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  // Agents & AI and Connections are the two halves of the rail's Customize
+  // entry; the page's switch picks the half.
   await menu
     .getByRole(destination === "Settings" ? "button" : "link", {
-      name: destination,
+      name: destination === "Settings" ? "Settings" : "Customize",
       exact: true,
     })
     .click()
@@ -3730,8 +3732,13 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
     state: "detached",
     timeout: 30_000,
   })
-  // Each destination owns its section picker; the app menu remains global.
-  await selectMobileSettingsSection(page, tab.label, sectionLabel)
+  // Customize lands on Agents & AI; its mobile picker also lists the
+  // Connections sections, so both halves are one picker choice away.
+  await selectMobileSettingsSection(
+    page,
+    tab.label,
+    destination === "Settings" ? sectionLabel : "Agents & AI section"
+  )
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
