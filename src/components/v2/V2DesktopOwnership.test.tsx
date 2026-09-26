@@ -559,7 +559,17 @@ describe("V2 desktop content ownership", () => {
       screen.queryByRole("region", { name: "Folders carousel" })
     ).not.toBeInTheDocument()
     expect(within(main).queryByRole("heading", { name: "Library" })).toBeNull()
-    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(1)
+    // The top bar names the surface and the context panel names its folder
+    // list; the main pane repeats neither.
+    const shellHeader = document.querySelector<HTMLElement>(".v2-shell-header")!
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(
+      within(shellHeader).getAllByRole("heading", { name: "Library" })
+    ).toHaveLength(1)
+    expect(
+      within(pane).getAllByRole("heading", { name: "Library" })
+    ).toHaveLength(1)
+    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(2)
     expect(screen.queryByText("Your files, memories, and projects.")).toBeNull()
     expect(sidebar).toContainElement(screen.getByText("Browse your library"))
     expect(within(main).queryByText("Browse your library")).toBeNull()
