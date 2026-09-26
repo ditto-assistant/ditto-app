@@ -106,7 +106,7 @@
     "graphology-communities-louvain": "^2.0.2",
     "graphology-layout-forceatlas2": "^0.10.1",
     "graphology-layout-noverlap": "^0.4.2",
-    "lucide-solid": "^0.564.0",
+    "lucide-solid": "^1.17.0",
     "marked": "^18.0.0",
     "pdfjs-dist": "^5.7.284",
     "perfect-debounce": "^2.1.0",

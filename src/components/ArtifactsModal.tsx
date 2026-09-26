@@ -22,7 +22,6 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  Github,
   Globe,
   Info,
   Layers,
@@ -49,6 +48,7 @@ import {
   Wand2,
   X,
 } from "lucide-solid"
+import { SiGithub } from "@/lib/brand-icons"
 import {
   type Accessor,
   batch,
@@ -12297,7 +12297,7 @@ const SavedItemListItem: Component<{
     (artifact().metadata as Record<string, unknown> | undefined)
       ?.isRepoPlaceholder === true
   const ItemIcon = () => {
-    if (isRepoPlaceholder()) return Github
+    if (isRepoPlaceholder()) return SiGithub
     return getArtifactIcon(artifact())
   }
   const isBookmark = () => isBookmarkArtifact(artifact())
@@ -13837,7 +13837,7 @@ function ProjectCardList(props: {
                           class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground transition-colors"
                           onClick={(e: MouseEvent) => e.stopPropagation()}
                         >
-                          <Github class="h-2.5 w-2.5" />
+                          <SiGithub class="h-2.5 w-2.5" />
                           {repo.split("/").pop()}
                         </a>
                       )}

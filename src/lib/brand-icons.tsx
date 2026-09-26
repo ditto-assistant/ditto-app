@@ -11,6 +11,7 @@ import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
 import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
 import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
+import slackSvg from "@/components/connectors/brand-icons/slack.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
 import inceptionSvg from "@lobehub/icons-static-svg/icons/inception.svg?raw"
@@ -92,6 +93,7 @@ function createLobeIcon(svgContent: string, name: string) {
 // Auth provider icons
 export const SiApple = createLobeIcon(appleSvg, "Apple")
 export const SiGithub = createLobeIcon(githubSvg, "GitHub")
+export const SiSlack = createLobeIcon(slackSvg, "Slack")
 // Firebase still identifies this provider as `twitter.com`, but the
 // user-facing brand is X. Keep the export name aligned with the Firebase
 // provider id so future maintainers can trace it back.

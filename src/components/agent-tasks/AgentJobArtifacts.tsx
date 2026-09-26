@@ -5,13 +5,13 @@ import {
   FileArchive,
   FileText,
   FileWarning,
-  Github,
   Image as ImageIcon,
   Info,
   Music,
   Package,
 } from "lucide-solid"
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { SiGithub } from "@/lib/brand-icons"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { VirtualizedList } from "@/components/ui/VirtualizedList"
@@ -83,7 +83,7 @@ function dispositionLabel(d: string): string {
 }
 
 function dispositionIcon(d: string): JSX.Element {
-  if (d === "repo_placeholder") return <Github class="h-3.5 w-3.5" />
+  if (d === "repo_placeholder") return <SiGithub class="h-3.5 w-3.5" />
   if (d === "repo_stored") return <Database class="h-3.5 w-3.5" />
   if (d === "failed") return <FileWarning class="h-3.5 w-3.5" />
   return <Ban class="h-3.5 w-3.5" />
@@ -110,7 +110,7 @@ const StorageBadge = (p: { kind: "ditto" | "github"; label?: string }) => {
       )}
     >
       {p.kind === "github" ? (
-        <Github class="h-2.5 w-2.5" />
+        <SiGithub class="h-2.5 w-2.5" />
       ) : (
         <Database class="h-2.5 w-2.5" />
       )}
@@ -184,7 +184,7 @@ const RepoLinkRow = (p: { repo: AgentArtifact }) => {
   const Inner = () => (
     <>
       <span class="shrink-0 text-muted-foreground">
-        <Github class="h-3.5 w-3.5" />
+        <SiGithub class="h-3.5 w-3.5" />
       </span>
       <span class="min-w-0 flex-1">
         <span class="block truncate text-[12px] font-medium text-foreground/90">

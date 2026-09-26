@@ -17,7 +17,6 @@ import {
   Database,
   ExternalLink,
   Files,
-  Github,
   Grid2X2,
   Headphones,
   Landmark,
@@ -53,6 +52,7 @@ import {
   untrack,
 } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
+import { SiGithub } from "@/lib/brand-icons"
 import { toast } from "sonner-solid"
 import type {
   ComposioApp,
@@ -885,7 +885,7 @@ const NativeCatalogAppRow: Component<{
         >
           <Show
             when={props.app.slug !== "github"}
-            fallback={<Github class="h-5 w-5" aria-hidden="true" />}
+            fallback={<SiGithub class="h-5 w-5" aria-hidden="true" />}
           >
             <ConnectorLogo
               logoKey={props.app.logoKey}
