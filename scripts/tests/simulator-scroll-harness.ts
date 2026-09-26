@@ -7258,7 +7258,15 @@ async function main() {
         // scroll-to-bottom that overrode the send-time prompt lift.
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
-          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          if (viewport.id === "desktop") {
+            await page.getByRole("button", { name: "New chat" }).click()
+          } else {
+            await openMobileAppMenu(page)
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .getByRole("button", { name: "New chat", exact: true })
+              .click()
+          }
           await page
             .getByRole("region", { name: "Chats home" })
             .waitFor({ state: "visible", timeout: 15_000 })

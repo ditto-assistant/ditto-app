@@ -647,7 +647,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
   let pendingMessageScrollRun = 0
-  let newChatPendingMessageId: string | null = null
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
 
@@ -983,8 +982,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
-          if (showHome()) {
-            newChatPendingMessageId = pendingId
+          // The real new-agent path assigns its new thread ID before this
+          // stream becomes active, so showHome()/isNewChatSurface() are already
+          // false here. mainSurface remains "new-chat" until this effect moves
+          // it, which makes it the stable signal for first-send intent.
+          if (mainSurface() === "new-chat") {
             setPreserveNewChatSendPosition(true)
           }
           setMainSurface("chat")
@@ -1368,11 +1370,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
-        const pendingId = newChatPendingMessageId
-        newChatPendingMessageId = null
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            if (pendingId) {
+            // Read at execution time: the active thread ID can hide the home
+            // surface just before the streaming effect marks this as a send.
+            if (preserveNewChatSendPosition()) {
               return
             }
             scrollChatFeedToBottom()
