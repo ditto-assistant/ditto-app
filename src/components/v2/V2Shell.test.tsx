@@ -1960,9 +1960,13 @@ describe("V2Shell desktop sidebar", () => {
       within(navigation).getByRole("button", { name: "More" }),
       { pointerType: "mouse", button: 0 }
     )
-    await fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Friends" })
-    )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Friends" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
     )
@@ -2558,9 +2562,13 @@ describe("V2Shell desktop sidebar", () => {
       within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
       { pointerType: "mouse", button: 0 }
     )
-    await fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Account" })
-    )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Account" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
 
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")

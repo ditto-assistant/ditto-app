@@ -823,9 +823,13 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" }),
       { pointerType: "mouse", button: 0 }
     )
-    await fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Account" })
-    )
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitem", { name: "Account" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
   it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
