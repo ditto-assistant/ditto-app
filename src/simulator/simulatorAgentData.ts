@@ -122,7 +122,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       id: 1,
       jobId: "sim-job-001",
       eventType: "status_change",
-      payload: { status: "running", message: "Sandbox ready — cloning repo." },
+      payload: { status: "running", message: "Sandbox ready. Cloning repo." },
       createdAt: T0,
     },
     {
@@ -132,7 +132,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Read",
         content:
-          "AgentJobsList.tsx — traced how the list falls back when the jobs query errors.",
+          "AgentJobsList.tsx: traced how the list falls back when the jobs query errors.",
       },
       createdAt: "2026-06-07T18:00:40.000Z",
     },
@@ -143,7 +143,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "CombinedListView — ordered <Switch>: error → loading → empty → content, with a retry action on the error branch.",
+          "CombinedListView: ordered <Switch>: error → loading → empty → content, with a retry action on the error branch.",
       },
       createdAt: "2026-06-07T18:02:00.000Z",
     },
@@ -154,7 +154,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Run",
         content:
-          "bunx vitest run src/components/agent-tasks — 14 tests, 14 passed.",
+          "bunx vitest run src/components/agent-tasks: 14 tests, 14 passed.",
       },
       createdAt: "2026-06-07T18:03:30.000Z",
     },
@@ -184,7 +184,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Read",
         content:
-          "src/api/billingWebhook.ts — mapped the verify, decode, and apply paths and where they interleave.",
+          "src/api/billingWebhook.ts: mapped the verify, decode, and apply paths and where they interleave.",
       },
       createdAt: "2026-06-07T17:20:35.000Z",
     },
@@ -206,7 +206,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "billingWebhook.test.ts — table-driven tests covering all three stages plus the replayed-event case.",
+          "billingWebhook.test.ts: table-driven tests covering all three stages plus the replayed-event case.",
       },
       createdAt: "2026-06-07T17:25:05.000Z",
     },
@@ -217,7 +217,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Run",
         content:
-          "bunx vitest run src/api/billingWebhook.test.ts — 11 tests, 11 passed.",
+          "bunx vitest run src/api/billingWebhook.test.ts: 11 tests, 11 passed.",
       },
       createdAt: "2026-06-07T17:26:20.000Z",
     },
@@ -246,7 +246,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "agent_action",
       payload: {
         label: "Run",
-        content: "bunx knip — 23 unused exports across 11 files.",
+        content: "bunx knip: 23 unused exports across 11 files.",
       },
       createdAt: "2026-06-07T16:40:45.000Z",
     },
@@ -267,7 +267,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "agent_action",
       payload: {
         label: "Run",
-        content: "bunx knip && bun run typecheck — both clean.",
+        content: "bunx knip && bun run typecheck: both clean.",
       },
       createdAt: "2026-06-07T16:43:05.000Z",
     },
@@ -307,7 +307,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "reports/release-notes-draft.md — grouped into Features / Fixes / Performance with user-facing notes.",
+          "reports/release-notes-draft.md: grouped into Features / Fixes / Performance with user-facing notes.",
       },
       createdAt: "2026-06-07T15:56:40.000Z",
     },

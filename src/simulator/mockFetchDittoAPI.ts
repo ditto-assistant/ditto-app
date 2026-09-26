@@ -1911,7 +1911,7 @@ let simulatorConnections: SimulatorConnection[] = [
     agentId: "sim-agent-slack",
     messageCount: 4821,
     lastSyncedAt: simulatorTimestamp,
-    lastError: "Slack token expired — reconnect to resume syncing.",
+    lastError: "Slack token expired. Reconnect to resume syncing.",
     logoKey: "slack",
     // The read-only branch of the native connector chat composer: canSend
     // false renders the disabled bar carrying this hint, and sendMode
@@ -1932,7 +1932,7 @@ let simulatorConnections: SimulatorConnection[] = [
     agentId: "sim-agent-telegram",
     messageCount: 1290,
     lastSyncedAt: simulatorTimestamp,
-    lastError: "Session expired — reconnect to keep syncing.",
+    lastError: "Session expired. Reconnect to keep syncing.",
     logoKey: "telegram",
     // Sends post from the user's own Telegram account.
     capabilities: { canSend: true, sendHint: "", sendMode: "user" },
@@ -6438,7 +6438,7 @@ const handleSimulatorRequest = (
                     reportId,
                     authorType: "human",
                     visibility: "user",
-                    body: "Thanks — we can reproduce this on iOS 26 and an engineer is on it.",
+                    body: "Thanks, we can reproduce this on iOS 26 and an engineer is on it.",
                     createdAt: simulatorTimestamp,
                   },
                 ]
