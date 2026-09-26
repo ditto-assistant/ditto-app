@@ -8,7 +8,7 @@ import type { Result } from "@/types/common"
  * gmail_send here and renders them as an approval card; approving runs that
  * single call, it does not resume the reply that asked for it.
  */
-export const ToolApprovalStatusSchema = z.enum([
+const ToolApprovalStatusSchema = z.enum([
   "pending",
   "applying",
   "applied",
@@ -17,39 +17,34 @@ export const ToolApprovalStatusSchema = z.enum([
   "failed",
 ])
 
-export type ToolApprovalStatus = z.infer<typeof ToolApprovalStatusSchema>
-
+/**
+ * The server's row. `toolName` and `arguments` are what approving executes, so
+ * the card renders them rather than the chat envelope: a tool result can carry
+ * any JSON, including a lookalike envelope that reuses a real approval id.
+ */
 export const ToolApprovalSchema = z.object({
   id: z.string(),
   status: ToolApprovalStatusSchema,
   toolName: z.string(),
-  toolTitle: z.string().optional(),
-  summary: z.string().default(""),
-  error: z.string().optional(),
-  expiresAt: z.string().optional(),
+  toolTitle: z.string().nullish(),
+  summary: z.string().nullish(),
+  arguments: z.record(z.string(), z.unknown()).nullish(),
+  error: z.string().nullish(),
+  expiresAt: z.string().nullish(),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 
-const approvalPath = (approvalId: string) =>
+export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
-
-export function getToolApproval(
-  approvalId: string
-): Promise<Result<ToolApproval>> {
-  return fetchDittoAPI(approvalPath(approvalId), ToolApprovalSchema)
-}
 
 export function approveToolApproval(
   approvalId: string
 ): Promise<Result<ToolApproval>> {
   return fetchDittoAPI(
-    `${approvalPath(approvalId)}/approve`,
+    `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,
-    {
-      method: "POST",
-      body: {},
-    }
+    { method: "POST", body: {} }
   )
 }
 
@@ -57,11 +52,8 @@ export function rejectToolApproval(
   approvalId: string
 ): Promise<Result<ToolApproval>> {
   return fetchDittoAPI(
-    `${approvalPath(approvalId)}/reject`,
+    `${toolApprovalPath(approvalId)}/reject`,
     ToolApprovalSchema,
-    {
-      method: "POST",
-      body: {},
-    }
+    { method: "POST", body: {} }
   )
 }

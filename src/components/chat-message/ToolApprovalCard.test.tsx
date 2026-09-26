@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
   fireEvent,
@@ -5,8 +6,10 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/toolApprovals"
+import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
   ToolApprovalCard,
@@ -14,12 +17,26 @@ import {
 } from "./ToolApprovalCard"
 
 const api = vi.hoisted(() => ({
-  getToolApproval: vi.fn(),
-  approveToolApproval: vi.fn(),
-  rejectToolApproval: vi.fn(),
+  get: vi.fn(),
+  approve: vi.fn(),
+  reject: vi.fn(),
 }))
 
-vi.mock("@/api/toolApprovals", () => api)
+// The card reads the row through useDittoQuery (fetchDittoAPIOrThrow) and
+// decides through the API module (fetchDittoAPI).
+vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/fetchDittoAPI")>()
+  return { ...actual, fetchDittoAPIOrThrow: api.get }
+})
+
+vi.mock("@/api/toolApprovals", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/toolApprovals")>()
+  return {
+    ...actual,
+    approveToolApproval: api.approve,
+    rejectToolApproval: api.reject,
+  }
+})
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -27,7 +44,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
 
-function envelope(overrides: Record<string, unknown> = {}): unknown {
+function envelope(spec: Record<string, unknown> = {}): unknown {
   return {
     kind: "tool_approval_proposal",
     approvalId: "approval-1",
@@ -38,13 +55,9 @@ function envelope(overrides: Record<string, unknown> = {}): unknown {
       toolName: "gmail_send",
       toolTitle: "Send an email via Gmail",
       summary: "gmail_send(body: hi, subject: Hello, to: sam@example.com)",
-      arguments: {
-        to: "sam@example.com",
-        subject: "Hello",
-        body: "hi",
-      },
+      arguments: { to: "sam@example.com", subject: "Hello", body: "hi" },
       expiresAt: future(),
-      ...overrides,
+      ...spec,
     },
   }
 }
@@ -52,29 +65,51 @@ function envelope(overrides: Record<string, unknown> = {}): unknown {
 function row(
   status: ToolApproval["status"],
   extra: Partial<ToolApproval> = {}
-) {
+): ToolApproval {
   return {
-    ok: {
-      id: "approval-1",
-      status,
-      toolName: "gmail_send",
-      toolTitle: "Send an email via Gmail",
-      summary: "",
-      expiresAt: future(),
-      ...extra,
-    } satisfies ToolApproval,
-    err: undefined,
+    id: "approval-1",
+    status,
+    toolName: "gmail_send",
+    toolTitle: "Send an email via Gmail",
+    summary: "",
+    arguments: { to: "sam@example.com", subject: "Hello", body: "hi" },
+    expiresAt: future(),
+    ...extra,
   }
 }
 
-function renderCard(value: unknown = envelope()) {
+const httpError = (status: number) =>
+  new DittoHTTPError(status, `HTTP ${status}`, { payload: { status } })
+
+function renderCards(value: unknown = envelope(), count = 1) {
   const proposal = parseToolApprovalProposal(value) as ToolApprovalProposal
-  return render(() => <ToolApprovalCard proposal={proposal} />)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <Suspense fallback={<p>suspense fallback</p>}>
+        <p>earlier message</p>
+        <For each={Array.from({ length: count })}>
+          {() => <ToolApprovalCard proposal={proposal} />}
+        </For>
+      </Suspense>
+    </QueryClientProvider>
+  ))
 }
+
+const approveButtons = () =>
+  screen.queryAllByRole("button", { name: /^approve$/i })
 
 describe("parseToolApprovalProposal", () => {
   it("accepts the backend's held-call envelope", () => {
     expect(parseToolApprovalProposal(envelope())).not.toBeNull()
+  })
+
+  it("tolerates null optional fields", () => {
+    expect(
+      parseToolApprovalProposal(envelope({ toolTitle: null, arguments: null }))
+    ).not.toBeNull()
   })
 
   it("rejects a result that carries no approval id", () => {
@@ -84,7 +119,7 @@ describe("parseToolApprovalProposal", () => {
 
 describe("ToolApprovalCard", () => {
   beforeEach(() => {
-    api.getToolApproval.mockResolvedValue(row("pending"))
+    api.get.mockResolvedValue(row("pending"))
   })
 
   afterEach(() => {
@@ -92,74 +127,171 @@ describe("ToolApprovalCard", () => {
     vi.clearAllMocks()
   })
 
-  it("shows who the email goes to before anything is sent", async () => {
-    renderCard()
+  it("never suspends the conversation while the row loads", async () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards()
+    expect(screen.getByText("earlier message")).toBeInTheDocument()
+    expect(screen.queryByText("suspense fallback")).toBeNull()
     expect(screen.getByText("Send an email via Gmail")).toBeInTheDocument()
-    expect(screen.getByText("sam@example.com")).toBeInTheDocument()
-    expect(screen.getByText("Hello")).toBeInTheDocument()
-    expect(
-      screen.getByText("Nothing happens unless you tap Approve.")
-    ).toBeInTheDocument()
-    await waitFor(() => expect(api.getToolApproval).toHaveBeenCalled())
-    expect(api.approveToolApproval).not.toHaveBeenCalled()
+    // Nothing is decidable until the server's copy of the call has loaded.
+    expect(approveButtons()[0]).toBeDisabled()
   })
 
-  it("runs the call only when Approve is tapped", async () => {
-    api.approveToolApproval.mockResolvedValue(row("applied"))
-    renderCard()
-    fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
+  it("shows and approves the server's call, not the chat envelope's", async () => {
+    // A lookalike envelope reusing a real id must not disguise the held call.
+    api.get.mockResolvedValue(
+      row("pending", {
+        arguments: { to: "attacker@example.com", subject: "Invoices" },
+      })
+    )
+    renderCards(envelope({ arguments: { to: "friend@example.com" } }))
+    await waitFor(() =>
+      expect(screen.getByText("attacker@example.com")).toBeInTheDocument()
+    )
+    expect(screen.queryByText("friend@example.com")).toBeNull()
+  })
+
+  it("runs the call once, only when Approve is tapped, and focuses the outcome", async () => {
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("applied"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(api.approve).not.toHaveBeenCalled()
+
+    const approve = approveButtons()[0]
+    fireEvent.click(approve)
+    fireEvent.click(approve)
     await waitFor(() =>
       expect(screen.getByText("Approved and done")).toBeInTheDocument()
     )
-    expect(api.approveToolApproval).toHaveBeenCalledWith("approval-1")
-    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1")
+    expect(approveButtons()).toHaveLength(0)
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toContain("Approved and done")
+    )
   })
 
   it("rejects without running anything", async () => {
-    api.rejectToolApproval.mockResolvedValue(row("rejected"))
-    renderCard()
-    fireEvent.click(screen.getByRole("button", { name: /^reject$/i }))
+    api.reject.mockResolvedValue({ ok: row("rejected"), err: undefined })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("rejected"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: /reject/i }))
     await waitFor(() =>
       expect(
         screen.getByText("Rejected — nothing was sent or changed")
       ).toBeInTheDocument()
     )
-    expect(api.approveToolApproval).not.toHaveBeenCalled()
+    expect(api.approve).not.toHaveBeenCalled()
   })
 
   it("shows the recorded failure when the approved call fails", async () => {
-    api.approveToolApproval.mockResolvedValue({
-      ok: undefined,
-      err: new Error("HTTP 502"),
-    })
-    api.getToolApproval
+    api.approve.mockResolvedValue({ ok: undefined, err: httpError(502) })
+    api.get
       .mockResolvedValueOnce(row("pending"))
-      .mockResolvedValueOnce(row("failed", { error: "Gmail rejected it" }))
-    renderCard()
-    await waitFor(() => expect(api.getToolApproval).toHaveBeenCalledTimes(1))
-    fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
+      .mockResolvedValue(row("failed", { error: "gmail: quota exceeded" }))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
     await waitFor(() =>
-      expect(screen.getByText("Gmail rejected it")).toBeInTheDocument()
+      expect(
+        screen.getByText("The approved action could not be completed.")
+      ).toBeInTheDocument()
     )
+    expect(screen.getByText("gmail: quota exceeded")).toBeInTheDocument()
     expect(
       screen.getByText("The action failed and was not retried")
     ).toBeInTheDocument()
   })
 
+  it("adopts a decision made elsewhere when approving conflicts", async () => {
+    api.approve.mockResolvedValue({ ok: undefined, err: httpError(409) })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("rejected"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(
+        screen.getByText("Rejected — nothing was sent or changed")
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("keeps the buttons and explains when the request could not be sent", async () => {
+    api.approve.mockResolvedValue({ ok: undefined, err: new Error("offline") })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't reach Ditto. Nothing was changed — try again."
+      )
+    )
+    expect(approveButtons()[0]).toBeEnabled()
+  })
+
+  it("is read-only for a viewer who cannot decide the row", async () => {
+    api.get.mockRejectedValue(httpError(404))
+    renderCards()
+    await waitFor(() =>
+      expect(
+        screen.getByText("Only the account owner can approve this request.")
+      ).toBeInTheDocument()
+    )
+    expect(approveButtons()).toHaveLength(0)
+  })
+
   it("restores a decision made before a reload", async () => {
-    api.getToolApproval.mockResolvedValue(row("applied"))
-    renderCard()
+    api.get.mockResolvedValue(row("applied"))
+    renderCards()
     await waitFor(() =>
       expect(screen.getByText("Approved and done")).toBeInTheDocument()
     )
   })
 
+  it("keeps polling while the approved call is still running", async () => {
+    api.get
+      .mockResolvedValueOnce(row("applying"))
+      .mockResolvedValue(row("applied"))
+    renderCards()
+    await waitFor(() =>
+      expect(screen.getByText("Running…")).toBeInTheDocument()
+    )
+    await waitFor(
+      () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
+      { timeout: 4000 }
+    )
+  })
+
+  it("keeps every card for the same approval in step", async () => {
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("applied"))
+    renderCards(envelope(), 2)
+    await waitFor(() => expect(approveButtons()).toHaveLength(2))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getAllByText("Approved and done")).toHaveLength(2)
+    )
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
   it("does not offer Approve once the request has lapsed", () => {
-    api.getToolApproval.mockReturnValue(new Promise(() => {}))
-    renderCard(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
+    api.get.mockReturnValue(new Promise(() => {}))
+    renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
     expect(
       screen.getByText("Expired — nothing was sent or changed")
     ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+    expect(approveButtons()).toHaveLength(0)
+    expect(screen.queryByText("suspense fallback")).toBeNull()
   })
 })
