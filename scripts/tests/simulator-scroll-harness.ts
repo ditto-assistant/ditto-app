@@ -7153,6 +7153,45 @@ async function main() {
         },
       },
       {
+        // The New Chat -> first turn transition used to schedule a delayed
+        // scroll-to-bottom that overrode the send-time prompt lift.
+        id: "new-chat-send-lifts-prompt-to-top",
+        run: async () => {
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .getByRole("region", { name: "Chats home" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await sendMessage(page, `new-chat lift ${viewport.id}`)
+          await page.waitForTimeout(1400)
+          const promptTop = await readPromptTop(page)
+          assertPromptLifted("after first send", promptTop)
+          await page
+            .locator('[data-streaming="true"]')
+            .waitFor({ state: "hidden", timeout: 15_000 })
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+          await page.waitForTimeout(800)
+          const afterThreadSwitch = await readScroll(page)
+          if (
+            !afterThreadSwitch.wasAtBottom &&
+            afterThreadSwitch.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after switching away from the completed New Chat turn, got fraction ${afterThreadSwitch.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            promptTop,
+            switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
+            switchedThreadFraction: afterThreadSwitch.fractionFromTop,
+          }
+        },
+      },
+      {
         // The ChatGPT-style send: the just-sent prompt is lifted to the top of
         // the feed so the whole viewport below it is free for the reply. This
         // regressed silently on the V2 shell when its list padding overwrote
