@@ -105,7 +105,10 @@ export default function V2Library(props: {
       <header class="v2-library-header">
         <h1 id="v2-library-title">{t(msg("Library"))}</h1>
         <div class="v2-library-toolbar">
-          <V2FileFilterMenu class="v2-library-icon-button" />
+          <V2FileFilterMenu
+            class="v2-library-icon-button"
+            placement="bottom-end"
+          />
           <V2FileLayoutToggle />
           <V2LibrarySearch />
           <V2LibraryNewMenu />
