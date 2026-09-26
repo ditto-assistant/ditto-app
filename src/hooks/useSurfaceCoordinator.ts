@@ -13,6 +13,7 @@ import {
   requestAI,
   requestArchive,
   requestBrowser,
+  requestCode,
   requestConnections,
   requestFiles,
   type RequestFilesOptions,
@@ -43,6 +44,7 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 export type PrimarySurfaceDestination =
   | "chats"
+  | "code"
   | "friends"
   | "files"
   | "temporary"
@@ -96,6 +98,8 @@ export interface SurfaceCoordinator {
   openArchive: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
+  /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
+  openCode: () => void
   openBrowser: () => void
   applyView: (view: ParsedView) => void
 }
@@ -243,6 +247,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestAgentTasks()
   }
 
+  const openCode = (): void => {
+    leaveCardSurface()
+    requestCode()
+  }
+
   // The remote browser floats above whatever surface is up, so it must not
   // leave the card surface or touch the active thread.
   const openBrowser = (): void => {
@@ -255,6 +264,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "chats":
         if (activeThreadId()) requestMainAgent()
         else openChatDirectory()
+        break
+      case "code":
+        openCode()
         break
       case "friends":
         openFriends()
@@ -319,7 +331,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         } else openMemories(view.memoriesTab ?? undefined)
         break
       case "agent-tasks":
-        openAgentTasks()
+        if (view.codeView) openCode()
+        else openAgentTasks()
         break
       case "browser":
         // The remote browser is a portal overlay, not a main surface: opening
@@ -367,6 +380,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openArchive: guarded(openArchive),
     openMemories: guarded(openMemories),
     openAgentTasks: guarded(openAgentTasks),
+    openCode: guarded(openCode),
     openBrowser,
     applyView: guarded(applyView),
   }

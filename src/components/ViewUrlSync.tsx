@@ -4,7 +4,11 @@ import {
   consumeCanonicalGraphNavigation,
   projectActiveGraphLocation,
 } from "@/hooks/activeGraphParam"
-import { filesMemoryView, filesRouteState } from "@/hooks/useHomeScreen"
+import {
+  agentTasksView,
+  filesMemoryView,
+  filesRouteState,
+} from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -172,6 +176,7 @@ export default function ViewUrlSync() {
       memoriesTab: surfaces.memoriesTab(),
       filesCategory: filesRouteState().category,
       filesMemoryView: filesMemoryView(),
+      agentTasksView: agentTasksView(),
     })
     const query = new URLSearchParams(location.search)
     if (

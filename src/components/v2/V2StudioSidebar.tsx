@@ -71,6 +71,7 @@ import {
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
 import { useAuth } from "@/hooks/useAuth"
+import { V2CodeSidebarPanel } from "@/components/code/V2CodeSidebarPanel"
 import { useChatSections } from "@/hooks/useChatSections"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
@@ -311,16 +312,19 @@ function V2StudioRailedSidebar(props: {
   const customizeActive = () =>
     destination() === "ai" || destination() === "connections"
   const filesActive = () => destination() === "files"
+  const codeActive = () => destination() === "code"
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
       : customizeActive()
         ? t(msg("Customize"))
-        : filesActive()
-          ? t(msg("Library"))
-          : destination() === "friends"
-            ? t(msg("Friends"))
-            : t(msg("Chats"))
+        : codeActive()
+          ? t(msg("Code"))
+          : filesActive()
+            ? t(msg("Library"))
+            : destination() === "friends"
+              ? t(msg("Friends"))
+              : t(msg("Chats"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -416,9 +420,14 @@ function V2StudioRailedSidebar(props: {
         <Show when={customizeActive()}>
           <V2StudioSidebarCustomize onNavigate={props.onNavigate} />
         </Show>
+        <Show when={codeActive()}>
+          <div class="v2-studio-sidebar-scroll">
+            <V2CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+          </div>
+        </Show>
         <div
           class="v2-studio-panel-home"
-          hidden={settingsActive() || customizeActive()}
+          hidden={settingsActive() || customizeActive() || codeActive()}
         >
           <button
             type="button"

@@ -50,6 +50,7 @@ import {
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  agentTasksView,
   browserOpen,
   consumeRequestedThreadForScope,
   mainSurface,
@@ -62,6 +63,7 @@ import {
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
+import { V2CodeSurface } from "@/components/code/V2CodeSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
@@ -1631,7 +1633,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={showAgentTasks()}>
             <Suspense fallback={<AgentTasksSkeleton />}>
-              <AgentTasksSurface />
+              <Show
+                when={agentTasksView() === "code"}
+                fallback={<AgentTasksSurface />}
+              >
+                <V2CodeSurface />
+              </Show>
             </Suspense>
           </Match>
 

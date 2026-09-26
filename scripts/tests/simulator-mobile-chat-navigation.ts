@@ -291,14 +291,14 @@ async function runStudioMobileChatNavigation(page: Page) {
       name: "Primary navigation",
       exact: true,
     })
-    for (const name of ["Chats", "Library", "Customize"]) {
+    for (const name of ["Chats", "Code", "Library", "Customize"]) {
       await navigation.getByRole("link", { name, exact: true }).waitFor()
     }
     await navigation
       .getByRole("button", { name: "More", exact: true })
       .waitFor()
     assert(
-      (await navigation.getByRole("link").count()) === 3,
+      (await navigation.getByRole("link").count()) === 4,
       "Studio mobile navigation duplicated a destination"
     )
     // Rows inside a folded app group stay mounted but hidden; any visible

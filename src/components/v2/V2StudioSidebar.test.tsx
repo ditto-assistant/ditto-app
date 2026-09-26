@@ -119,6 +119,10 @@ vi.mock("./V2AgentRowMenu", () => ({
 vi.mock("./V2FilesSurface", () => ({
   V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
+const codeView = vi.hoisted(() => ({ value: "tasks" as "tasks" | "code" }))
+vi.mock("@/components/code/V2CodeSidebarPanel", () => ({
+  V2CodeSidebarPanel: () => <nav aria-label="Code tasks">code tasks</nav>,
+}))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
   openThread: vi.fn(),
@@ -162,6 +166,7 @@ vi.mock("@/api/connectors", () => ({
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => codeView.value,
   mainSurface: () => mocks.readSurface?.() ?? mocks.surface,
   settingsSurfaceTab: () => mocks.readTab(),
   returnFromSettings: mocks.returnFromSettings,
@@ -278,6 +283,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
   chatSectionsState.available = true
   chatSectionsState.sections = []
@@ -937,7 +943,7 @@ describe("Studio sidebar live navigation", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-    ).toEqual(["/", "/files/recents", "/ai/agents"])
+    ).toEqual(["/", "/code", "/files/recents", "/ai/agents"])
     expect(within(nav).getByRole("button", { name: "More" })).toBeVisible()
     await fireEvent.click(within(nav).getByRole("link", { name: /Library/ }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
@@ -1027,6 +1033,31 @@ describe("Studio sidebar live navigation", () => {
       else expect(history).toBeVisible()
     }
   )
+  it("shows the Code panel for Code mode and the Library for the Tasks folder", () => {
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    const { unmount } = render(() => <V2StudioSidebar />)
+    const pane = document.getElementById("v2-desktop-context-pane")!
+    expect(pane).toHaveAccessibleName("Code")
+    expect(
+      within(pane).getByRole("navigation", { name: "Code tasks" })
+    ).toBeVisible()
+    expect(
+      within(pane).queryByRole("button", { name: "Chat navigation options" })
+    ).toBeNull()
+    const nav = screen.getByRole("navigation", { name: "Primary navigation" })
+    expect(within(nav).getByRole("link", { name: "Code" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
+    unmount()
+
+    codeView.value = "tasks"
+    render(() => <V2StudioSidebar />)
+    expect(
+      document.getElementById("v2-desktop-context-pane")
+    ).toHaveAccessibleName("Library")
+  })
   it("shows the folder directory only for desktop Files surfaces and preserves it while collapsed", () => {
     const [surface, setSurface] = createSignal("files")
     const [collapsed, setCollapsed] = createSignal(false)
@@ -1328,7 +1359,7 @@ describe("Studio sidebar live navigation", () => {
   it("keeps all primary destinations named when the sidebar collapses", () => {
     render(() => <V2StudioSidebar collapsed />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })
-    for (const label of ["Chats", "Library", "Customize"]) {
+    for (const label of ["Chats", "Code", "Library", "Customize"]) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
         "aria-label",
         label
