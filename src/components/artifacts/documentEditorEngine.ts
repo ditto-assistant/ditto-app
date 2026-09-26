@@ -315,7 +315,13 @@ const tokenHTML = (token: Token): string => {
     throw new DocumentEditorCompatibilityError(
       "Merged table cells require the source editor."
     )
-  if (token.type === "html") return sanitizeDocumentHtml(token.raw)
+  if (token.type === "html") {
+    for (const element of container(token.raw).querySelectorAll("*")) {
+      if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
+        throw new DocumentEditorCompatibilityError()
+    }
+    return sanitizeDocumentHtml(token.raw)
+  }
   if (token.type !== "list") {
     // The legacy Markdown renderer drops inline line height, so reject it
     // before the unsupported formatting can disappear from a draft.
@@ -403,13 +409,10 @@ const documentHtmlTags = [
   "u",
   "ul",
 ]
+const documentHtmlInputTags = new Set([...documentHtmlTags, "col", "colgroup"])
 
 /** Preserve editor structure while admitting only model-supported HTML. */
 const sanitizeDocumentHtml = (html: string): string => {
-  for (const element of container(html).querySelectorAll("*")) {
-    if (!documentHtmlTags.includes(element.tagName.toLowerCase()))
-      throw new DocumentEditorCompatibilityError()
-  }
   const root = document.createElement("template")
   root.innerHTML = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: documentHtmlTags,
