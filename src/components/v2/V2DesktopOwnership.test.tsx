@@ -92,6 +92,20 @@ vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
   default: () => <section aria-label="Dittos and chats">Chat contacts</section>,
 }))
 
+// The Ditto group now remains mounted for accounts without saved chats.
+// Keep its directory on the same empty fixture as the thread lanes below.
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  useChatAgentDirectory: () => ({
+    agents: () => [],
+    isPending: () => false,
+    isFetching: () => false,
+    isError: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    refetch: vi.fn(),
+  }),
+}))
+
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => mocks.isDesktop,
 }))
