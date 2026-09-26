@@ -780,15 +780,12 @@ async function clickStudioDestination(
       .getByRole("link", { name: "Customize", exact: true })
       .click()
     if (label === "Connections") {
-      const customize = page.getByRole("group", {
-        name: "Customize",
-        exact: true,
-      })
-      // Desktop has the Agents & AI | Connections switch; the mobile picker
-      // lists both halves instead.
-      if (await customize.isVisible().catch(() => false))
-        await customize
-          .getByRole("button", { name: "Connections", exact: true })
+      // Desktop lists both halves of Customize in the sidebar panel; the
+      // mobile section picker lists them too.
+      const panelNav = page.locator(".v2-studio-customize-nav")
+      if (await panelNav.isVisible().catch(() => false))
+        await panelNav
+          .getByRole("tab", { name: "Apps & services", exact: true })
           .click()
       else
         await selectMobileSettingsSection(
