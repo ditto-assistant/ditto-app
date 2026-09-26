@@ -119,6 +119,7 @@ import {
   chatQueueKey,
   type ChatQueueState,
   MAIN_SESSION_ID,
+  withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
@@ -463,6 +464,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
     const event = await cancelChatMessageREST(agentID, messageID, graph.kgID)
+    // The timeline hides this turn's live row only while it is failed; once
+    // dismissed, that row (ending in the error text) must not reappear.
+    conversationHistory.discardCommandMessage(
+      activeThreadId() ?? null,
+      graph.kgID,
+      messageID
+    )
     queryClient.setQueryData<ChatQueueState>(
       chatQueueKey(graph.kgID, agentID),
       (state) =>
@@ -488,6 +496,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (!topic || !messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
+    // Retry re-runs the same turn in place. Reset its live row (keeping the
+    // prompt) so the new attempt streams into it, not after the previous
+    // attempt's error text. Done before sending: the `queued` frame can remove
+    // the failed card before the ack resolves, and while the turn is still
+    // failed the timeline hides this row anyway.
+    const promptText = row.content.replaceAll("\u200b", "").trim()
+    conversationHistory.restartCommandMessage(
+      promptText ? [{ type: "text", content: promptText }] : [],
+      activeThreadId() ?? null,
+      graph.kgID,
+      messageID
+    )
     const result = await retryChatQueueMessage({
       client: chatSocket.client(),
       topic,
@@ -2486,6 +2506,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         ...parts,
       ]
     }
+    // A saved stopped turn keeps its marker across refetches and reloads.
+    parts = withStoppedNotice(parts, msg.tokenUsage?.stopped)
     // Persisted usage snapshot (conversations endpoint). Messages streamed
     // this session already carry a token_usage part from the live chat.usage
     // event — don't double-render.

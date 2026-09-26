@@ -162,6 +162,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       costAvailable: z.boolean(),
       coveredByDitto: z.boolean().optional(),
       byok: z.boolean().optional(),
+      // The user stopped this turn; its saved output is the partial answer.
+      stopped: z.boolean().optional(),
       execution: z
         .object({
           requestID: z.string().optional(),

@@ -415,6 +415,27 @@ interface ConversationContextType {
     graphID?: string,
     identity?: RemoteStreamIdentity
   ) => void
+  /**
+   * Prepare a failed command turn's `remote-<turnID>` row for a retry of the
+   * same turn: keep the prompt, drop the previous attempt's error output, and
+   * recreate the row from `input` when it is gone (e.g. after a reload, where
+   * only the failed card survived).
+   */
+  restartCommandMessage: (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ) => void
+  /**
+   * Forget a command turn's `remote-<turnID>` row, e.g. when its failed turn
+   * is dismissed: the timeline hides that row only while the turn is failed.
+   */
+  discardCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ) => void
   /** Finalize only the matching remote turn, preserving its DOM row in-place. */
   finishRemoteStream: (
     sessionId: string,
@@ -1600,6 +1621,74 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
     )
     setPendingCommandRevision((revision) => revision + 1)
+  }
+
+  const restartCommandMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ): void => {
+    if (!turnID) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (!existing?.some((message) => message.id === pendingMessageId)) {
+      if (graphID === activeConversationGraphID())
+        addCommandMessage(input, sessionId, turnID)
+      return
+    }
+    const clearOutput = (message: Memory): Memory =>
+      message.id === pendingMessageId ? { ...message, output: [] } : message
+    pendingCommandMessages.set(commandScopeKey, existing.map(clearOutput))
+    setPendingCommandRevision((revision) => revision + 1)
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        oldData && {
+          ...oldData,
+          pages: oldData.pages.map((page) => ({
+            ...page,
+            items: page.items.map(clearOutput),
+          })),
+        }
+    )
+    notifyConversationCacheMutation()
+  }
+
+  const discardCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ): void => {
+    if (!turnID) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (existing?.some((message) => message.id === pendingMessageId)) {
+      const remaining = existing.filter(
+        (message) => message.id !== pendingMessageId
+      )
+      if (remaining.length === 0) pendingCommandMessages.delete(commandScopeKey)
+      else pendingCommandMessages.set(commandScopeKey, remaining)
+      setPendingCommandRevision((revision) => revision + 1)
+    }
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        removeMemoryFromAllPages(oldData, pendingMessageId)
+    )
+    notifyConversationCacheMutation()
   }
 
   // Roll back pending message and return user input data for restoration
@@ -3279,6 +3368,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setRemoteImageCompleted,
     presentRemoteArtifact,
     setRemotePairID,
+    restartCommandMessage,
+    discardCommandMessage,
     finishRemoteStream,
     confirmRemoteStreamCompletion,
     clearRemoteStream,

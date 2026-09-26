@@ -651,6 +651,9 @@ interface SendMessageProps {
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
+/** How long an accepted stop may wait for its terminal frame before Stop is
+ * offered again. */
+const STOP_TERMINAL_GRACE_MS = 10_000
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -888,17 +891,6 @@ export default function SendMessage(props: SendMessageProps) {
   let submitCancelled = false
   let pendingGenUIAction: A2UIClientAction | undefined
   let pendingGenUIMeta: GenUIProvenance | undefined
-  const commandRollbackDataByTurnID = new Map<
-    string,
-    {
-      agentID: string
-      graphID: string
-      data: RollbackData
-      revision: ComposerRevision
-      mentions: ComposerContextMention[]
-    }
-  >()
-
   const restoreComposerData = (data: RollbackData | null): boolean => {
     if (!data) return false
     setMessage(data.messageText)
@@ -907,8 +899,6 @@ export default function SendMessage(props: SendMessageProps) {
     setAudios(data.audios)
     return true
   }
-
-  onCleanup(() => commandRollbackDataByTurnID.clear())
 
   // Temporary Chats borrow the composer's DOM, not the chat draft behind it.
   // Routing reads and writes at this boundary keeps a temporary draft out of
@@ -3062,7 +3052,6 @@ export default function SendMessage(props: SendMessageProps) {
         (event.type === "stream.done" || event.type === "stream.error") &&
         eventTurnID
       ) {
-        commandRollbackDataByTurnID.delete(eventTurnID)
         if (eventTurnID === activeCommandTurnID()) {
           setActiveCommandTurnID("")
         }
@@ -3223,7 +3212,6 @@ export default function SendMessage(props: SendMessageProps) {
           throw new Error("The running response is not available to stop yet.")
         const agentID = activeAgentId()
         const graphID = activeKgID()
-        const rollback = commandRollbackDataByTurnID.get(turnID)
         // Mark before sending: the worker can close the stream before the
         // cancel ack arrives, and that terminal must read as a stop.
         markTurnStopRequested(turnID)
@@ -3243,16 +3231,27 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (!sameAccount()) return
         applyQueueCommandEvent(result.event)
+        // Stop halts the reply where it is, like Claude Code and Codex: the
+        // prompt and any partial answer stay in the transcript, and the
+        // composer is left alone. Editing a sent prompt is the Edit action's
+        // job.
         if (!cancellationWasConfirmed(result)) {
+          // A running turn acks as still `running`: cancellation is requested
+          // and the stream ends with its terminal frame. A turn that can no
+          // longer be stopped is nacked instead and throws above.
           if (stillVisible()) {
-            setStopRequest({ ...request, state: "unconfirmed" })
-            toast.info(
-              t(msg("Stop requested, but cancellation is not confirmed yet."))
-            )
+            const accepted = { ...request, state: "accepted" as const }
+            setStopRequest(accepted)
+            // The terminal frame clears this. If it is lost, let Stop be
+            // pressed again rather than leaving the button stuck.
+            window.setTimeout(() => {
+              if (stopRequest() === accepted)
+                setStopRequest({ ...accepted, state: "unconfirmed" })
+            }, STOP_TERMINAL_GRACE_MS)
           }
           return
         }
-        // Finalize the matching turn rather than deleting its partial output.
+        // The turn was still queued and never ran; finalize its row here.
         finishRemoteStream(
           agentID,
           "",
@@ -3260,31 +3259,10 @@ export default function SendMessage(props: SendMessageProps) {
           { turnID },
           STOPPED_REPLY_MESSAGE
         )
-        commandRollbackDataByTurnID.delete(turnID)
         setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
           setIsWaitingForResponse(isAnyThreadWaiting())
-          const restored =
-            rollback &&
-            recoverSubmission(
-              rollback.revision,
-              rollback.data,
-              rollback.mentions
-            )
-          toast.info(
-            t(
-              restored
-                ? msg("Response stopped. Your message has been restored.")
-                : msg("Response generation stopped")
-            )
-          )
-        } else if (rollback) {
-          retainFailedSubmission(
-            rollback.revision,
-            rollback.data,
-            rollback.mentions
-          )
         }
         return
       }
@@ -5059,13 +5037,6 @@ export default function SendMessage(props: SendMessageProps) {
           )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
-            commandRollbackDataByTurnID.set(result.command.turnID, {
-              agentID: targetAgentID,
-              graphID: target.kgID,
-              data: rollbackData,
-              revision: submissionRevision,
-              mentions: submittedMentions,
-            })
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
@@ -5300,32 +5271,15 @@ export default function SendMessage(props: SendMessageProps) {
         ) {
           const stopWasRequested = stopRequest()?.submission === ownedSubmission
           // SSE termination, unlike the stop request receipt, is terminal.
-          // Keep the partial answer in the existing row instead of rollback.
+          // Stop keeps the prompt and partial answer where they are; the
+          // composer is not touched (editing a sent prompt is the Edit action).
           if (sameSubmissionAccount()) {
             if (ownedSubmission.pairID)
               finalizeOptimisticMessage(ownedSubmission.pairID)
             if (sameSubmissionScope()) {
               finishSubmissionWaiting()
-              const restored = recoverSubmission(
-                submissionRevision,
-                submittedDraft,
-                submittedMentions
-              )
-              if (stopWasRequested) {
-                toast.info(
-                  t(
-                    restored
-                      ? msg("Response stopped. Your message has been restored.")
-                      : msg("Response generation stopped")
-                  )
-                )
-              }
-            } else {
-              retainFailedSubmission(
-                submissionRevision,
-                submittedDraft,
-                submittedMentions
-              )
+              if (stopWasRequested)
+                toast.info(t(msg("Response generation stopped")))
             }
             setStopRequest(null)
           }

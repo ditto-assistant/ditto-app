@@ -109,6 +109,8 @@ export interface TokenUsage {
   costAvailable: boolean
   coveredByDitto?: boolean
   byok?: boolean
+  /** The user stopped this turn; its saved output is the partial answer. */
+  stopped?: boolean
   execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
