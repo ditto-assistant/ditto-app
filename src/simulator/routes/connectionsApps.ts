@@ -29,6 +29,7 @@ import {
   addSimulatorSlackInstall,
 } from "../mockFetch"
 import {
+  getSimulatorDittoCodeInstallation,
   getSimulatorGitHubStatus,
   setSimulatorGitHubConnected,
 } from "../simulatorGitHub"
@@ -94,6 +95,13 @@ export const appConnectionRoutes: SimulatorRoute[] = [
   route("DELETE", "/api/v2/users/:userId/github", () => {
     setSimulatorGitHubConnected(false)
     return noContent()
+  }),
+  // Code mode's install check. The client short-circuits it in simulator
+  // builds; this answers the same state for anything that asks over HTTP,
+  // with the backend's 409 when no GitHub account is connected.
+  route("GET", "/api/v2/users/:userId/github/installation", () => {
+    const installation = getSimulatorDittoCodeInstallation()
+    return installation ?? failure(409, "Connect GitHub first")
   }),
 
   // --- Slack bot install ------------------------------------------------------

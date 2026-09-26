@@ -240,12 +240,20 @@ describe("simulator app connections", () => {
       connected: true,
       reauthorizationRequired: false,
     })
+    const installation = await raw(`/api/v2/users/${USER}/github/installation`)
+    expect(installation.json).toMatchObject({
+      installed: true,
+      accountLogin: "ditto-assistant",
+    })
 
     const removed = await raw(`/api/v2/users/${USER}/github`, {
       method: "DELETE",
     })
     expect(removed.status).toBe(204)
     expect(getSimulatorGitHubStatus().connected).toBe(false)
+    expect(
+      (await raw(`/api/v2/users/${USER}/github/installation`)).status
+    ).toBe(409)
   })
 
   it("links, renames and removes a Google account", async () => {

@@ -679,9 +679,7 @@ export function settleSimulatorAgentJobs(now = Date.now()) {
   }
   for (const workflow of SIMULATOR_AGENT_WORKFLOWS) {
     if (workflow.status !== "running" || workflow.jobIds.length === 0) continue
-    const jobs = workflow.jobIds.map((id) =>
-      storedJob(id)
-    )
+    const jobs = workflow.jobIds.map((id) => storedJob(id))
     if (!jobs.every((job) => job && job.status === "completed")) continue
     const finishedAt = jobs
       .map((job) => job?.completedAt ?? "")

@@ -52,7 +52,7 @@ const DRIVE_FIXTURES: Fixture[] = [
   },
   {
     externalId: "1PdInvestorUpdateSep",
-    name: "Investor update — September",
+    name: "Investor update: September",
     mimeType: SLIDES,
     fileType: "presentation",
     kind: "created",
@@ -93,7 +93,7 @@ const DRIVE_FIXTURES: Fixture[] = [
   },
   {
     externalId: "1DcMeetingNotesWeekly",
-    name: "Weekly sync — meeting notes with a long title that has to wrap across two lines",
+    name: "Weekly sync: meeting notes with a long title that has to wrap across two lines",
     mimeType: DOC,
     fileType: "document",
     kind: "opened",
