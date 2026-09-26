@@ -116,7 +116,7 @@ const css = (await readFile("src/components/v2/v2.css", "utf8"))
 
 const browser = await webkit.launch({ headless: true })
 try {
-  for (const width of [390, 414, 768]) {
+  for (const width of [390, 414, 768, 1024, 1366]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({
         ...devices["iPhone 13"],
@@ -214,6 +214,20 @@ try {
         },
         { theme, composerSelector }
       )
+      // Simulate the device inset before platform detection caches it. The
+      // CSS substitution below covers stylesheet env(), while wide iPads use
+      // the composer's measured platform inset because the footer is contents.
+      await page.route("**/src/lib/platform.ts*", async (route) => {
+        const response = await route.fetch()
+        const source = await response.text()
+        const anchor =
+          'testEl.style.paddingBottom = "env(safe-area-inset-bottom)";'
+        assert.ok(source.includes(anchor), "platform safe-area probe exists")
+        await route.fulfill({
+          response,
+          body: source.replace(anchor, 'testEl.style.paddingBottom = "34px";'),
+        })
+      })
       await delayStartupQueries(page)
       await page.goto(simulatorURL.href)
       const textarea = page.locator(composerSelector)
@@ -235,8 +249,18 @@ try {
       await assertStartupStable(page, `${width}px ${theme} cached`)
       await page.addStyleTag({ content: css })
       const footer = page.locator(".v2-mobile-command-region")
+      const mobileFooter = width < 1024
+      const insetOwner = mobileFooter
+        ? footer
+        : page.locator(".composer-form-body").locator("..")
       assert.equal(
-        await footer.evaluate((node) => getComputedStyle(node).paddingBottom),
+        await footer.evaluate((node) => getComputedStyle(node).display),
+        mobileFooter ? "grid" : "contents"
+      )
+      assert.equal(
+        await insetOwner.evaluate(
+          (node) => getComputedStyle(node).paddingBottom
+        ),
         "34px",
         "closed keyboard keeps the home-indicator inset"
       )
@@ -250,14 +274,20 @@ try {
         document.body.classList.contains("ios-keyboard-open")
       )
       assert.equal(
-        await footer.evaluate((node) => getComputedStyle(node).paddingBottom),
-        "12px",
+        await insetOwner.evaluate(
+          (node) => getComputedStyle(node).paddingBottom
+        ),
+        mobileFooter ? "12px" : "34px",
         "open keyboard replaces the device inset with control clearance"
       )
       const innerPadding = await page
         .locator(".composer-form-body")
         .evaluate((node) => getComputedStyle(node.parentElement!).paddingBottom)
-      assert.equal(innerPadding, "0px", "composer must not add another inset")
+      assert.equal(
+        innerPadding,
+        mobileFooter ? "0px" : "34px",
+        "only the active spacing owner adds the device inset"
+      )
       // Let the old startup recovery window expire while the keyboard is open.
       await page.waitForTimeout(1700)
       assert.equal(
@@ -282,7 +312,9 @@ try {
         () => !document.body.classList.contains("ios-keyboard-open")
       )
       assert.equal(
-        await footer.evaluate((node) => getComputedStyle(node).paddingBottom),
+        await insetOwner.evaluate(
+          (node) => getComputedStyle(node).paddingBottom
+        ),
         "34px",
         "dismissal restores safe-area clearance"
       )

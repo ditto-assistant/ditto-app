@@ -6650,11 +6650,11 @@ export default function SendMessage(props: SendMessageProps) {
         onOpenChange={setProviderKeyRecoveryDialogOpen}
         onReconnect={handleReconnectProviderKey}
       />
-      {/* Native iOS safe-area spacing belongs to the outer command region. */}
+      {/* The mobile native region owns its inset; wide iPads use this wrapper. */}
       <div
         style={{
           "padding-bottom":
-            isNativeApp && isIOS
+            isNativeApp && isIOS && !isDesktopViewport()
               ? "0px"
               : isPWA || isIOS
                 ? `${safeAreaBottom}px`

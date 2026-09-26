@@ -2996,6 +2996,82 @@ describe("SendMessage", () => {
       }
     )
 
+    it("restarts native launch settling after a previously visible composer is hidden", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        vi.advanceTimersByTime(200)
+        parent.setAttribute("aria-hidden", "true")
+        vi.advanceTimersByTime(500)
+        parent.removeAttribute("aria-hidden")
+        vi.advanceTimersByTime(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("consumes native launch focus before a later composer remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(350)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        first.unmount()
+        renderSendMessage()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        expect(document.activeElement).not.toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+      } finally {
+        focusSpy.mockRestore()
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([1024, 1366])(
+      "keeps native iPad safe-area padding at %ipx",
+      (width) => {
+        Object.assign(mockPlatformInfo, {
+          isIOS: true,
+          isTablet: true,
+          safeAreaBottom: 34,
+        })
+        mockIsNativePlatform = true
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn((query: string) => ({
+          ...originalMatchMedia(query),
+          matches: query === "(min-width: 1024px)" && width >= 1024,
+        }))
+        try {
+          const { container } = renderSendMessage()
+          const form = container.querySelector(".composer-form-body")!
+          expect((form.parentElement as HTMLElement).style.paddingBottom).toBe(
+            "34px"
+          )
+        } finally {
+          window.matchMedia = originalMatchMedia
+        }
+      }
+    )
+
     it("does not duplicate the native iOS footer safe area inside the composer", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,

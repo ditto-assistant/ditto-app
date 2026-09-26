@@ -33,7 +33,6 @@ import {
 } from "@/api/chatSocket"
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
-import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   FLAG_CHAT_CONNECTORS,
   FLAG_GEN_UI,
@@ -213,7 +212,10 @@ import {
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
 import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
-import { createQueryProjection } from "@/lib/createQueryProjection"
+import {
+  createChatFeedFailedPrompts,
+  createChatFeedModeration,
+} from "./ChatFeed/queryProjections"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -440,35 +442,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  // This reads the same persisted queue as the composer. Reading its resource
-  // in a memo subscribes the whole feed to Suspense before the startup refetch
-  // settles, detaching the already-focused composer when that response lands.
-  const failedPrompts = createQueryProjection<ChatSocketEvent[]>(() => {
-    if (
-      chatQueueQuery.isLoading ||
-      chatQueueQuery.isPending ||
-      chatQueueQuery.status !== "success"
-    ) {
-      return []
-    }
-    const state = chatQueueQuery.data
-    if (!state || (state.agentID && state.agentID !== activeAgentID()))
-      return []
-    const uid = authUser()?.uid ?? ""
-    return state.items
-      .filter(
-        (row) =>
-          row.status === "failed" && (!row.authorUID || row.authorUID === uid)
-      )
-      .slice()
-      .sort((a, b) => {
-        const bySequence = a.sequence - b.sequence
-        if (bySequence !== 0) return bySequence
-        return (a.createdAt || a.updatedAt).localeCompare(
-          b.createdAt || b.updatedAt
-        )
-      })
-  })
+  const failedPrompts = createChatFeedFailedPrompts(
+    chatQueueQuery,
+    activeAgentID,
+    () => authUser()?.uid ?? ""
+  )
   // Dismiss goes straight to the REST status endpoint, NOT the `turn.cancel`
   // command. The command's query filters `status IN ('queued','running')`, so a
   // FAILED turn matches nothing, the UPDATE touches zero rows, and the backend
@@ -646,31 +624,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
-  // Moderation is an explicit company capability, not a synonym for canWrite.
-  // The accessible graph identifies its owning company; the company list gives
-  // the caller's role in that company. Cached query keys make these shared with
-  // the existing sender-attribution reads rather than additional requests.
-  const canModerateActiveGraph = createQueryProjection(() => {
-    if (
-      accessibleGraphs.isLoading ||
-      accessibleGraphs.isPending ||
-      accessibleGraphs.status !== "success" ||
-      companies.isLoading ||
-      companies.isPending ||
-      companies.status !== "success"
-    ) {
-      return false
-    }
-    const graph = (
-      (accessibleGraphs.data?.knowledgeGraphs ??
-        []) as AccessibleKnowledgeGraph[]
-    ).find((candidate) => candidate.kgID === activeKgID())
-    if (!graph?.companyID) return false
-    const company = (companies.data?.companies ?? []).find(
-      (candidate) => candidate.id === graph.companyID
-    )
-    return company?.role === "owner" || company?.role === "admin"
-  })
+  const canModerateActiveGraph = createChatFeedModeration(
+    accessibleGraphs,
+    companies,
+    activeKgID
+  )
   const liveMode = useLiveMode()
   // Cache projection avoids registering ChatFeed under app-root Suspense during
   // a profile-query reset, while preserving the auth-photo fallback.
