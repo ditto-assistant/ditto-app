@@ -1,7 +1,8 @@
 // Native regression harness: compile alongside App/KeyboardOpeningAnimator.swift
 // with the simulator Capacitor/Cordova frameworks, then install as a test app.
 // Pass the running simulator URL as the first launch argument (default :3001).
-// No messages are typed or sent. A failure exits 1; two openings must pass.
+// An unsent draft is preserved. A failure exits 1; DOM and native dismissal
+// must both return the composer to the screen bottom.
 import UIKit
 import WebKit
 import Capacitor
@@ -18,6 +19,8 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
     private var previousHeight = 0.0
     private var nativeSamples = 0
     private var nativeGap = 0.0
+    private var keyboardBegin = 0.0
+    private var keyboardEnd = 0.0
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -30,6 +33,8 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         web.scrollView.keyboardDismissMode = .interactive
         web.navigationDelegate = self
         view = web
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardFrameChanged),
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         animator = KeyboardOpeningAnimator(webView: web)
         reference.isUserInteractionEnabled = false
         reference.translatesAutoresizingMaskIntoConstraints = false
@@ -61,8 +66,29 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.open() }
     }
 
+    @objc private func keyboardFrameChanged(_ note: Notification) {
+        guard let begin = (note.userInfo?[UIResponder.keyboardFrameBeginUserInfoKey] as? NSValue)?.cgRectValue,
+              let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        keyboardBegin = min(web.bounds.height, begin.minY)
+        keyboardEnd = min(web.bounds.height, end.minY)
+    }
+
+    private func referenceHeight() -> Double {
+        let presented = (reference.layer.presentation()?.frame ?? reference.frame).height
+        let animations = (reference.layer.animationKeys() ?? [])
+            .compactMap { reference.layer.animation(forKey: $0) as? CABasicAnimation }
+            .filter { $0.keyPath == "bounds.size" && $0.isAdditive }
+        let delta = animations.reduce(0.0) { $0 + ((($1.fromValue as? NSValue)?.cgSizeValue.height) ?? 0) }
+        guard abs(delta) > 1 else { return keyboardEnd > 0 ? keyboardEnd : web.bounds.height }
+        // Measure UIKit's presentation layer, independently of the sampled JS
+        // timeline, but use actual keyboard endpoints rather than the guide's
+        // stale accessory inset. The settled screen-bottom assertion below is
+        // independent of either animation implementation.
+        return keyboardEnd + (presented - reference.bounds.height) / delta * (keyboardBegin - keyboardEnd)
+    }
+
     @objc private func sampleNative() {
-        let before = (reference.layer.presentation()?.frame ?? reference.frame).height
+        let before = referenceHeight()
         let previous = previousHeight
         previousHeight = before
         guard probing, !busy else { return }
@@ -70,7 +96,7 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         web.evaluateJavaScript("document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().bottom") { value, error in
             defer { self.busy = false }
             guard self.probing, error == nil, let bottom = value as? Double else { return }
-            let after = (self.reference.layer.presentation()?.frame ?? self.reference.frame).height
+            let after = self.referenceHeight()
             guard abs(after - previous) > 0.25 else { return }
             let low = min(previous, before, after), high = max(previous, before, after)
             self.nativeSamples += 1
@@ -95,6 +121,10 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
               const input = document.querySelector('.composer-message-box-row textarea');
               const footer = document.querySelector('.v2-mobile-command-region');
               if (!input || !footer) throw new Error('Composer must be mounted');
+              if (\(self.opening && self.completed == 0 ? "true" : "false")) {
+                input.value = 'Unsent keyboard regression draft';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+              }
               const start = performance.now();
               window.keyboardOpeningFrames = [];
               const tick = () => {
@@ -103,15 +133,21 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
                   viewport: visualViewport.height,
                   focused: document.activeElement === input,
                   ms: performance.now() - start,
-                  sameInput: document.querySelector('.composer-message-box-row textarea') === input
+                  sameInput: document.querySelector('.composer-message-box-row textarea') === input,
+                  draft: input.value
                 });
                 if (performance.now() - start < 1500) requestAnimationFrame(tick);
               };
               tick();
-              setTimeout(() => \(self.opening ? "input.focus({preventScroll:true})" : "input.blur()"), 100);
+              setTimeout(() => \(self.opening ? "input.focus({preventScroll:true})" : self.completed == 0 ? "input.blur()" : "void 0"), 100);
             })();
             """) { _, error in
                 if let error { self.fail(String(describing: error)) }
+                if !self.opening, self.completed == 1 {
+                    // UIKit dismissal, as used by the native scroll gesture,
+                    // can leave the DOM textarea focused after hiding the IME.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.web.endEditing(true) }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.check() }
             }
         }
@@ -128,18 +164,24 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
             var intermediate = Set<Int>()
             for frame in frames {
                 guard let bottom = frame["bottom"] as? Double,
-                      frame["sameInput"] as? Bool == true else { self.fail("Composer remounted") }
+                      frame["sameInput"] as? Bool == true,
+                      frame["draft"] as? String == "Unsent keyboard regression draft" else { self.fail("Composer remounted or draft changed") }
                 if bottom < min(first, last) - 2 || bottom > max(first, last) + 2 { self.fail("Composer overshot keyboard bounds") }
                 if self.opening ? bottom > previous + 2 : bottom < previous - 2 { self.fail("Keyboard transition reversed direction") }
                 if bottom < max(first, last) - 2 && bottom > min(first, last) + 2 { intermediate.insert(Int(bottom)) }
                 previous = bottom
             }
             guard intermediate.count >= 3 else { self.fail("Composer jumped directly to its destination") }
-            guard frames.last?["focused"] as? Bool == self.opening else { self.fail("Unexpected focus state") }
+            if !self.opening, abs(last - self.web.bounds.height) > 1 {
+                self.fail("Dismissed composer must reach screen bottom: composer=\(last), screen=\(self.web.bounds.height), guide=\(self.reference.bounds.height)")
+            }
+            if self.opening || self.completed == 0 {
+                guard frames.last?["focused"] as? Bool == self.opening else { self.fail("Unexpected focus state") }
+            }
             guard self.nativeSamples >= 5 else { self.fail("Insufficient native keyboard motion samples: \(self.nativeSamples)") }
             guard self.nativeGap <= 8 else { self.fail("Composer trails native keyboard by more than one frame: \(self.nativeGap)pt") }
             if !self.opening { self.completed += 1 }
-            print("KEYBOARD_MOTION_PASS opening=\(self.opening) nativeSamples=\(self.nativeSamples) excessGap=\(self.nativeGap)")
+            print("KEYBOARD_MOTION_PASS opening=\(self.opening) bottom=\(last) nativeSamples=\(self.nativeSamples) excessGap=\(self.nativeGap)")
             if !self.opening { print("KEYBOARD_OPENING_PASS run=\(self.completed) intermediateHeights=\(intermediate.count)") }
             self.opening.toggle()
             fflush(stdout)
