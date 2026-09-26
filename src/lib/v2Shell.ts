@@ -29,7 +29,7 @@ export interface V2DestinationDefinition {
 // have no reactive scope of their own.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: msg("Chats"), path: "/" },
-  { id: "files", label: msg("Folders"), path: "/files/recents" },
+  { id: "files", label: msg("Library"), path: "/files/recents" },
   { id: "friends", label: msg("Friends"), path: "/friends" },
 ]
 

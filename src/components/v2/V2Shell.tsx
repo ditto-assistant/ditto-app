@@ -308,12 +308,10 @@ export default function V2Shell(props: V2ShellProps) {
       if (collapsed !== desktopSidebarCollapsed()) return
       if (container?.isConnected && snapshot)
         restoreChatScrollState(snapshot, { container })
-      const toggle = shellRef?.querySelector<HTMLButtonElement>(
-        collapsed
-          ? '.v2-studio-sidebar [aria-label="Expand sidebar"]'
-          : '.v2-studio-sidebar [aria-label="Collapse sidebar"]'
-      )
-      toggle?.focus({ preventScroll: true })
+      // The toggle does not move, so focus simply stays on it.
+      shellRef
+        ?.querySelector<HTMLButtonElement>(".v2-shell-sidebar-toggle")
+        ?.focus({ preventScroll: true })
     })
   }
 
@@ -763,6 +761,45 @@ export default function V2Shell(props: V2ShellProps) {
               />
             </Show>
           </aside>
+        </Show>
+
+        <Show when={isDesktop()}>
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar,
+              just past the icon rail, and never moves. It folds only the
+              context panel; the rail stays. While folded, New chat sits
+              beside it so the most common action is still one click. */}
+          <div class="v2-shell-sidebar-controls">
+            <button
+              type="button"
+              class="v2-studio-icon-button v2-shell-sidebar-toggle"
+              aria-label={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              title={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              aria-expanded={!desktopSidebarCollapsed()}
+              aria-controls="v2-desktop-context-pane"
+              onClick={toggleDesktopSidebar}
+            >
+              <V2Icon name="sidebar" />
+            </button>
+            <Show when={desktopSidebarCollapsed()}>
+              <button
+                type="button"
+                class="v2-studio-icon-button v2-shell-sidebar-new-chat"
+                aria-label={t(msg("New chat"))}
+                title={t(msg("New chat"))}
+                onClick={() => shellSurfaces.openNewChat()}
+              >
+                <V2Icon name="chat-plus" />
+              </button>
+            </Show>
+          </div>
         </Show>
 
         <Show when={sidebarMounted()}>
