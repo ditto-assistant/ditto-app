@@ -140,7 +140,7 @@ export async function openMobileAppMenu(page: Page) {
 
 export async function navigateMobilePrimary(
   page: Page,
-  destination: "Folders" | "Friends" | "Temporary"
+  destination: "Library" | "Friends" | "Temporary"
 ) {
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
@@ -148,8 +148,8 @@ export async function navigateMobilePrimary(
     name: "Primary navigation",
     exact: true,
   })
-  if (destination === "Folders") {
-    await navigation.getByRole("link", { name: "Folders", exact: true }).click()
+  if (destination === "Library") {
+    await navigation.getByRole("link", { name: "Library", exact: true }).click()
   } else {
     // Friends and Temporary chat live under the rail's More menu.
     await navigation.getByRole("button", { name: "More", exact: true }).click()
@@ -1096,7 +1096,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
       // correctly starts another fresh draft. Leave that surface first so
       // this fixture control can explicitly open empty personal Main and its
       // onboarding projection, rather than racing the fresh-home contract.
-      await navigateMobilePrimary(page, "Folders")
+      await navigateMobilePrimary(page, "Library")
       await page.locator('[data-main-surface="files"]').waitFor()
     }
     await page.evaluate(() => window.__dittoSimulator!.openMainThread())

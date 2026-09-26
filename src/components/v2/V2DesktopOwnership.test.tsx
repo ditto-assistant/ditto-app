@@ -558,8 +558,8 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.queryByRole("region", { name: "Folders carousel" })
     ).not.toBeInTheDocument()
-    expect(within(main).queryByRole("heading", { name: "Folders" })).toBeNull()
-    expect(screen.getAllByRole("heading", { name: "Folders" })).toHaveLength(1)
+    expect(within(main).queryByRole("heading", { name: "Library" })).toBeNull()
+    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(1)
     expect(screen.queryByText("Your files, memories, and projects.")).toBeNull()
     expect(sidebar).toContainElement(screen.getByText("Browse your library"))
     expect(within(main).queryByText("Browse your library")).toBeNull()
@@ -670,7 +670,7 @@ describe("V2 desktop content ownership", () => {
       screen.getAllByRole("navigation", { name: "File folders" })
     ).toHaveLength(1)
     expect(
-      within(sidebar).getByRole("link", { name: "Folders" })
+      within(sidebar).getByRole("link", { name: "Library" })
     ).toHaveAttribute("aria-current", "page")
     expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
@@ -1062,8 +1062,8 @@ describe("V2 desktop content ownership", () => {
     const workspace = within(header).getByText("Workspace switcher")
     const main = screen.getByRole("main")
     expect(workspace).toBeInTheDocument()
-    expect(within(main).queryByRole("heading", { name: "Folders" })).toBeNull()
-    expect(screen.getAllByRole("heading", { name: "Folders" })).toHaveLength(1)
+    expect(within(main).queryByRole("heading", { name: "Library" })).toBeNull()
+    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(1)
     expect(screen.queryByText("Your files, memories, and projects.")).toBeNull()
     const controls = main.querySelector<HTMLElement>(
       ".v2-folder-carousel-controls"

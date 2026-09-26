@@ -14,13 +14,13 @@ const openFiles = async (page: import("playwright").Page): Promise<void> => {
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
     await menu
       .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("button", { name: "Folders", exact: true })
+      .getByRole("button", { name: "Library", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
   } else {
     await page
       .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("button", { name: "Folders", exact: true })
+      .getByRole("button", { name: "Library", exact: true })
       .click()
   }
   await page.locator('[data-main-surface="files"]').waitFor()

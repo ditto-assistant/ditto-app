@@ -1243,7 +1243,7 @@ describe("Studio sidebar live navigation", () => {
   it("keeps all primary destinations named when the sidebar collapses", () => {
     render(() => <V2StudioSidebar collapsed />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })
-    for (const label of ["Chats", "Folders", "Customize"]) {
+    for (const label of ["Chats", "Library", "Customize"]) {
       expect(within(nav).getByRole("link", { name: label })).toHaveAttribute(
         "aria-label",
         label

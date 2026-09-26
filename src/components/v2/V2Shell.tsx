@@ -1094,7 +1094,7 @@ function V2ShellHeader(props: {
       return {
         "agent-tasks": "Tasks",
         browser: "Browser",
-        files: "Folders",
+        files: "Library",
         friends: "Friends",
         memories: "Memories",
         "new-chat": "Chats",

@@ -565,7 +565,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Folders", "Customize"]) {
+    for (const destination of ["Chats", "Library", "Customize"]) {
       const button = within(navigation).getByRole("link", {
         name: destination,
       })
@@ -1744,7 +1744,7 @@ describe("V2Shell desktop sidebar", () => {
       })
       expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
       expect(
-        within(sidebar).getByRole("link", { name: "Folders" })
+        within(sidebar).getByRole("link", { name: "Library" })
       ).toHaveAttribute("aria-current", "page")
       expect(
         within(sidebar).queryByRole("region", { name: "Folders navigation" })
@@ -1760,7 +1760,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
     expect(
-      within(sidebar).getByRole("link", { name: "Folders" })
+      within(sidebar).getByRole("link", { name: "Library" })
     ).toHaveAttribute("aria-current", "page")
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     expect(document.querySelector(".v2-shell-header")).toContainElement(
@@ -1919,7 +1919,7 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const expectedDestinations = [
-      ["Folders", "files", "files-folder-stack"],
+      ["Library", "files", "files-folder-stack"],
       ["Customize", "ai", "agents-settings-sparkles"],
     ] as const
 
@@ -1971,7 +1971,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
     expect(
-      within(navigation).getByRole("link", { name: "Folders" })
+      within(navigation).getByRole("link", { name: "Library" })
     ).toHaveAttribute("aria-current", "page")
     await fireEvent.pointerDown(
       within(navigation).getByRole("button", { name: "More" }),
@@ -3007,7 +3007,7 @@ describe("V2Shell desktop sidebar", () => {
       ["new-chat", "Chats"],
       ["chat", "Chats"],
       ["friends", "Friends"],
-      ["files", "Folders"],
+      ["files", "Library"],
       ["temporary", "Temporary chat"],
       ["settings", "Settings"],
       ["agent-tasks", "Tasks"],
