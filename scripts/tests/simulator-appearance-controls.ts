@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** Real Appearance UI in mobile WebKit and desktop Chromium. Run with the app simulator on port 3001.
+/** Real Appearance UI in iOS WebKit and Android/desktop Chromium. Run with the app simulator on port 3001.
  * Native CSS is enabled for mobile; this does not exercise the Capacitor bridge or hardware.
  */
 import assert from "node:assert/strict"
@@ -10,7 +10,8 @@ const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const output = process.env.APPEARANCE_QA_OUTPUT ?? "/tmp/ditto-appearance-qa"
 await mkdir(output, { recursive: true })
 for (const scenario of [
-  { name: "mobile", engine: webkit, width: 393, height: 852, touch: true },
+  { name: "ios", engine: webkit, width: 393, height: 852, touch: true },
+  { name: "android", engine: chromium, width: 393, height: 852, touch: true },
   { name: "desktop", engine: chromium, width: 1440, height: 900, touch: false },
 ]) {
   const browser = await scenario.engine.launch({ headless: true })
@@ -26,11 +27,14 @@ for (const scenario of [
         }, theme)
         await page.goto(baseURL, { waitUntil: "domcontentloaded" })
         await page.waitForFunction(() => !!window.__dittoSimulator)
-        await page.evaluate((touch) => {
-          if (touch)
-            document.body.classList.add("platform-native", "platform-ios")
+        await page.evaluate((platform) => {
+          if (platform !== "desktop")
+            document.body.classList.add(
+              "platform-native",
+              `platform-${platform}`
+            )
           window.__dittoSimulator!.openSettingsTab("preferences")
-        }, scenario.touch)
+        }, scenario.name)
         await page.addStyleTag({
           content: "[data-solid-pulse] { display: none !important; }",
         })
@@ -40,6 +44,48 @@ for (const scenario of [
         })
         await slider.waitFor({ state: "attached" })
         await page.evaluate(() => document.fonts.ready)
+        if (scenario.touch) {
+          for (const [width, gutter] of [
+            [393, 20],
+            [580, 23.2],
+            [768, 28],
+          ]) {
+            await page.setViewportSize({ width, height: scenario.height })
+            const geometry = await page.evaluate(() => {
+              const scroll = document.querySelector<HTMLElement>(
+                '.settings-surface-scroll[data-settings-tab="preferences"]'
+              )!
+              const copy = document
+                .querySelector(".v2-personalization-intro")!
+                .getBoundingClientRect()
+              const box = scroll.getBoundingClientRect()
+              return {
+                rightInset: innerWidth - box.right,
+                copyLeft: copy.left - box.left,
+                copyRight: box.right - copy.right,
+                overflow: scroll.scrollWidth - scroll.clientWidth,
+              }
+            })
+            assert(
+              // Tablet chrome retains a 4px outer shell inset.
+              geometry.rightInset <= 4,
+              `${scenario.name} ${width}px scrollbar is inset ${geometry.rightInset}px from the screen edge`
+            )
+            assert(
+              Math.abs(geometry.copyLeft - gutter) <= 1 &&
+                Math.abs(geometry.copyRight - gutter) <= 1,
+              `Content gutters changed: ${JSON.stringify(geometry)}`
+            )
+            assert(
+              geometry.overflow <= 1,
+              "Settings must not scroll horizontally"
+            )
+          }
+          await page.setViewportSize({
+            width: scenario.width,
+            height: scenario.height,
+          })
+        }
         const gap = await page.evaluate(() => {
           const intro = document.querySelector(".v2-personalization-intro")!
           const copy = intro.querySelector("div > p")!.getBoundingClientRect()
