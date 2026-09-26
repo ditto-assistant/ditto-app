@@ -1,11 +1,12 @@
-import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
-import { createSignal, ErrorBoundary, For, JSX, onMount } from "solid-js"
+import { AlertTriangle, Copy, Home } from "lucide-solid"
+import { createSignal, ErrorBoundary, For, JSX, onMount, Show } from "solid-js"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   applyUpdate,
   isOutdatedChunkError,
@@ -120,48 +121,23 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
       window.location.reload()
     }
 
-    const handleReportIssue = () => {
-      track("error", { component: "Router", action: "report_issue" })
-      const issueTitle = encodeURIComponent(
-        `Routing Error: ${getErrorMessage()}`
+    // No composer is mounted behind a full-screen crash, so "Send feedback"
+    // cannot reach the agent from here. Copy a short report instead — the
+    // Error ID ties it to the analytics event — for the user to paste into any
+    // chat once they are back. (This used to open a PUBLIC GitHub issue
+    // prefilled with the stack trace.)
+    const [copied, setCopied] = createSignal(false)
+    const handleCopyDetails = async () => {
+      track("error", { component: "Router", action: "copy_details" })
+      const ok = await copyTextToClipboard(
+        [
+          `Reference: ${errorId()}`,
+          `Error: ${getErrorMessage()}`,
+          `Where: ${window.location.pathname}`,
+          `When: ${new Date().toISOString()}`,
+        ].join("\n")
       )
-
-      let errorInfo = ""
-      if (error instanceof Error) {
-        errorInfo = `**Error Message:**
-\`${error.message}\`
-
-**Stack Trace:**
-\`\`\`
-${error.stack || "No stack trace available"}
-\`\`\``
-      } else {
-        errorInfo = `**Error Details:**
-\`${String(error)}\``
-      }
-
-      const issueBody = encodeURIComponent(
-        `## Routing Error Report
-
-${errorInfo}
-
-**Browser Information:**
-- User Agent: ${navigator.userAgent}
-- URL: ${window.location.href}
-- Timestamp: ${new Date().toISOString()}
-
-**Steps to Reproduce:**
-1. [Please describe the navigation or routing action that led to this error]
-
-**Expected Behavior:**
-[Please describe what you expected to happen during navigation]
-
-**Actual Behavior:**
-The routing failed with the error shown above.`
-      )
-
-      const issueURL = `https://github.com/ditto-assistant/ditto-app/issues/new?title=${issueTitle}&body=${issueBody}&labels=bug,routing`
-      window.open(issueURL, "_blank", "noopener,noreferrer")
+      setCopied(ok)
     }
 
     console.error("Router error caught:", error)
@@ -211,37 +187,32 @@ The routing failed with the error shown above.`
               </p>
             </div>
 
-            {/* Error Message */}
-            <div class="bg-muted/50 px-4 py-2 rounded-md border">
-              <p class="text-sm font-medium text-foreground">
-                {getErrorMessage()}
-              </p>
-            </div>
-
-            {/* Error Details (Collapsible) */}
-            <details class="w-full max-w-lg">
-              <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors">
-                <T>View technical details</T>
-              </summary>
-              <div class="mt-3 p-4 bg-muted/50 rounded-md border text-left">
-                <div class="space-y-2 text-sm font-mono">
-                  <For each={Object.entries(getErrorDetails())}>
-                    {([key, value]) => (
-                      <div>
-                        <span class="font-semibold text-destructive capitalize">
-                          {key}:
-                        </span>
-                        <p class="text-muted-foreground break-all">
-                          {typeof value === "object"
-                            ? JSON.stringify(value, null, 2)
-                            : String(value)}
-                        </p>
-                      </div>
-                    )}
-                  </For>
+            {/* Technical details are for developers: dev builds only. */}
+            <Show when={import.meta.env.DEV}>
+              <details class="w-full max-w-lg">
+                <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors">
+                  <T>View technical details</T>
+                </summary>
+                <div class="mt-3 p-4 bg-muted/50 rounded-md border text-left">
+                  <div class="space-y-2 text-sm font-mono">
+                    <For each={Object.entries(getErrorDetails())}>
+                      {([key, value]) => (
+                        <div>
+                          <span class="font-semibold text-destructive capitalize">
+                            {key}:
+                          </span>
+                          <p class="text-muted-foreground break-all">
+                            {typeof value === "object"
+                              ? JSON.stringify(value, null, 2)
+                              : String(value)}
+                          </p>
+                        </div>
+                      )}
+                    </For>
+                  </div>
                 </div>
-              </div>
-            </details>
+              </details>
+            </Show>
 
             <Separator class="bg-border/50" />
 
@@ -277,10 +248,13 @@ The routing failed with the error shown above.`
             {/* Report Issue Section */}
             <div class="flex flex-col items-center space-y-3">
               <p class="text-sm text-muted-foreground">
-                <T>Help us improve Ditto by reporting this routing error</T>
+                <T>
+                  If this keeps happening, copy the details and send them to
+                  Ditto from any chat.
+                </T>
               </p>
               <Button
-                onClick={handleReportIssue}
+                onClick={() => void handleCopyDetails()}
                 variant="outline"
                 size="sm"
                 class={cn(
@@ -289,9 +263,8 @@ The routing failed with the error shown above.`
                   "hover:shadow-[0_0_15px_rgba(148,163,184,0.2)] active:scale-95 cursor-pointer"
                 )}
               >
-                <Bug class="h-4 w-4" />
-                <T>Report Issue</T>
-                <ExternalLink class="h-3 w-3 ml-1 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:translate-y-[-0.5px]" />
+                <Copy class="h-4 w-4" />
+                {copied() ? t(msg("Details copied")) : t(msg("Copy details"))}
               </Button>
             </div>
 

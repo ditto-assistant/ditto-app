@@ -144,6 +144,8 @@ export const ChatSocketEventSchema = z.object({
   data: z.unknown().optional(),
   error: z.string().optional().default(""),
   code: z.string().optional(),
+  // Error reference (backend request id / error_events.ref) for failures.
+  ref: z.string().optional(),
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,

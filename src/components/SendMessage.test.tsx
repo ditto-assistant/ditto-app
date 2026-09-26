@@ -4962,7 +4962,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Too many requests. Please try again later."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Wait a few seconds, then try again.",
+          })
         )
       })
     })
@@ -4992,7 +4995,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Check your connection and try again.",
+          })
         )
       })
     })
@@ -5008,7 +5014,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description: "Check your connection and try again.",
+          })
         )
       })
 
@@ -5060,7 +5069,11 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Network error: HTTP 500 Internal Server Error"
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description:
+              "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })
@@ -5075,7 +5088,11 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Error: Something bizarre happened"
+          "Your message wasn't sent",
+          expect.objectContaining({
+            description:
+              "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })

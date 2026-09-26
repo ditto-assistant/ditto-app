@@ -1,4 +1,12 @@
-import { AlertCircle, Loader2, Paperclip, RotateCcw, X } from "lucide-solid"
+import {
+  AlertCircle,
+  Copy,
+  Loader2,
+  MessageSquareWarning,
+  Paperclip,
+  RotateCcw,
+  X,
+} from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { ChatSocketEvent } from "@/api/chatSocket"
@@ -7,6 +15,13 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  formatErrorDetails,
+  notifyError,
+  sendErrorFeedback,
+  toUserFacingError,
+} from "@/lib/errors"
 import { formatChatTimestamp } from "@/lib/time"
 import "./ChatResponsePresentation.css"
 
@@ -65,6 +80,24 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       ? "OpenRouter"
       : t(msg("AI provider"))
   )
+  // The card's copy comes from the failure CODE, never the stored error text:
+  // rows written before the backend sanitized stream failures still hold raw
+  // provider output there.
+  const failure = createMemo(() =>
+    toUserFacingError(
+      {
+        code: props.message.code ?? "generation_failed",
+        ref: props.message.ref,
+      },
+      t
+    )
+  )
+  const copyDetails = async () => {
+    const copied = await copyTextToClipboard(
+      formatErrorDetails(failure(), { where: "Chat" })
+    )
+    if (copied) toast.success(t(msg("Error details copied")))
+  }
   const failureTitle = createMemo(() => {
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
@@ -85,11 +118,9 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       await props.onRetry()
       toast.success(t(msg("Message queued")))
     } catch (error) {
-      toast.error(t(msg("Couldn't retry this message")), {
-        description:
-          error instanceof Error
-            ? error.message
-            : t(msg("Try again in a moment.")),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't retry this message")),
+        where: "Chat › failed message",
       })
     } finally {
       setRetrying(false)
@@ -102,11 +133,10 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     try {
       await props.onDismiss()
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Couldn't dismiss this message."))
-      )
+      notifyError(error, t, {
+        operation: t(msg("Couldn't dismiss this message.")),
+        where: "Chat › failed message",
+      })
       setDismissing(false)
     }
     // On success the row leaves the feed, so the component unmounts — leaving
@@ -170,12 +200,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                           "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
                         )
                       )
-                    : props.message.error ||
-                      t(
-                        msg(
-                          "Ditto couldn't generate a response. Your message is saved and can be retried."
-                        )
-                      )}
+                    : failure().message}
               </p>
             </CardContent>
 
@@ -189,15 +214,42 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Manage API keys</T>
                 </Button>
               </Show>
-              <Show when={props.message.code}>
+              <Show when={!isProviderCreditFailure() && !providerAuthFailure()}>
+                <Button
+                  variant="outline"
+                  class="h-11"
+                  onClick={() =>
+                    sendErrorFeedback(failure(), t, "Chat › failed message")
+                  }
+                >
+                  <MessageSquareWarning aria-hidden="true" class="size-4" />
+                  <T>Send feedback</T>
+                </Button>
+              </Show>
+              <Show when={props.message.code || props.message.ref}>
                 <details class="chat-failed-turn-diagnostics text-xs text-muted-foreground">
                   <summary>{t(msg("Error details"))}</summary>
-                  <p>
-                    {t(msg("Error code"))}: {props.message.code}
-                  </p>
+                  <Show when={props.message.ref}>
+                    <p>
+                      {t(msg("Reference"))}: {props.message.ref}
+                    </p>
+                  </Show>
+                  <Show when={props.message.code}>
+                    <p>
+                      {t(msg("Error code"))}: {props.message.code}
+                    </p>
+                  </Show>
                   <Show when={providerAuthFailure()}>
                     <p>{t(msg("Provider authentication rejected"))}</p>
                   </Show>
+                  <button
+                    type="button"
+                    class="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                    onClick={() => void copyDetails()}
+                  >
+                    <Copy aria-hidden="true" class="size-3" />
+                    {t(msg("Copy details"))}
+                  </button>
                 </details>
               </Show>
               {/* Dismiss is always offered — a turn that cannot be retried is

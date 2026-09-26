@@ -1270,7 +1270,10 @@ export async function prompt(opts: {
               break
 
             case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              // Backend sends EventContent{Message, Code, Ref, Action, Retryable}.
+              // A classified failure (code present) carries its code and ref on
+              // the error so toUserFacingError can pick copy and actions without
+              // reading the message.
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
                 approvedTextDisplay.cancel()
@@ -1278,6 +1281,20 @@ export async function prompt(opts: {
               }
               const msg: string = String(eventData?.message || message.data)
               approvedTextDisplay.cancel()
+              if (typeof eventData?.code === "string" && eventData.code) {
+                throw new DittoHTTPError(0, msg, {
+                  payload: {
+                    code: eventData.code,
+                    ref: eventData.ref,
+                    action: eventData.action,
+                    retryable: eventData.retryable,
+                  },
+                  referenceId:
+                    typeof eventData.ref === "string"
+                      ? eventData.ref
+                      : undefined,
+                })
+              }
               throw new Error(msg)
             }
 

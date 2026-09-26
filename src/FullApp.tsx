@@ -56,6 +56,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
@@ -609,6 +610,7 @@ const FullApp = () => {
                                           >
                                             <Layout class="main-layout">
                                               <ViewUrlSync />
+                                              <ErrorActionHost />
                                               <HomeScreen />
                                             </Layout>
                                           </AuthenticatedRoute>
