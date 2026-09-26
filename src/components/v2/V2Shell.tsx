@@ -816,6 +816,7 @@ export default function V2Shell(props: V2ShellProps) {
             onPointerMove={updateSidebarCloseGesture}
             onPointerUp={finishSidebarCloseGesture}
             onPointerCancel={finishSidebarCloseGesture}
+            onLostPointerCapture={finishSidebarCloseGesture}
           />
         </Show>
       </div>

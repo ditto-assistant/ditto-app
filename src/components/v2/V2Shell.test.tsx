@@ -511,7 +511,12 @@ vi.mock("@/hooks/useModal", () => ({
 
 const firePointer = async (
   element: Element,
-  type: "pointerdown" | "pointermove" | "pointerup",
+  type:
+    | "pointerdown"
+    | "pointermove"
+    | "pointerup"
+    | "pointercancel"
+    | "lostpointercapture",
   clientX: number,
   pointerId: number
 ): Promise<void> => {
@@ -2711,6 +2716,49 @@ describe("V2Shell desktop sidebar", () => {
         name: "App menu",
       })
     ).toBeInTheDocument()
+  })
+
+  it.each(["pointercancel", "lostpointercapture"] as const)(
+    "settles an interrupted Settings sidebar close gesture after %s",
+    async (interruption) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "settings"
+      render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+      const shell = screen.getByRole("main").closest(".v2-product-shell")!
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await fireTouch(shell, "touchstart", 12, attempt + 10, 220)
+        await fireTouch(shell, "touchmove", 34, attempt + 10, 222)
+        await fireTouch(shell, "touchend", 72, attempt + 10, 224)
+        const dismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+        await firePointer(dismiss, "pointerdown", 380, attempt + 20)
+        await firePointer(dismiss, "pointermove", 260, attempt + 20)
+        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -120px")
+        await firePointer(dismiss, interruption, 260, attempt + 20)
+        expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
+        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      }
+    }
+  )
+
+  it("snaps a short interrupted drawer drag fully open and still allows dismissal", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "settings"
+    render(() => <V2Shell chatFeed={<div>Settings canvas</div>} />)
+    const main = screen.getByRole("main")
+    const shell = main.closest(".v2-product-shell")!
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const dismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+    await firePointer(dismiss, "pointerdown", 380, 42)
+    await firePointer(dismiss, "pointermove", 360, 42)
+    await firePointer(dismiss, "lostpointercapture", 360, 42)
+    expect(shell).toHaveClass("is-mobile-sidebar-open")
+    expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
+    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+    await fireEvent.click(dismiss)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByRole("main")).toBe(main)
+    expect(main.parentElement).not.toHaveAttribute("inert")
   })
 
   it("uses the same unified sidebar outside Chats", async () => {
