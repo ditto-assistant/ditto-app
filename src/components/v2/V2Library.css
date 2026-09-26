@@ -658,6 +658,26 @@
   gap: 10px;
   min-width: 0;
 }
+/* The folder's own tools (folder path filter, sort) sit in one row. The
+   shared toolbar dissolves (display: contents) into whatever holds it. */
+.v2-library-folder-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.v2-studio-shell .v2-library-folder-tools .v2-file-toolbar-button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 260px;
+  height: 36px;
+  min-height: 36px;
+}
+/* Favorites is a Library tab; the folder toolbar's own star toggle would
+   be a second way to say the same thing. */
+.v2-studio-shell .v2-library-folder-tools .v2-file-toolbar-starred {
+  display: none;
+}
 .v2-library-breadcrumb {
   display: flex;
   align-items: center;

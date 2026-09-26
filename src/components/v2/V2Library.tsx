@@ -147,7 +147,9 @@ export default function V2Library(props: {
                     )}
                   </span>
                 </nav>
-                <V2FileLibraryToolbar />
+                <div class="v2-library-folder-tools">
+                  <V2FileLibraryToolbar />
+                </div>
                 <V2FileDirectoryList variant="main" />
               </div>
             )}

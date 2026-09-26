@@ -96,10 +96,18 @@ export function useLibraryItems(options: {
   // dataUpdatedAt is a millisecond stamp: an optimistic write and its rollback
   // inside one millisecond share it, so local writes also bump a revision.
   const [revision, setRevision] = createSignal(0)
+  // Read the cache, not the query proxy: the proxy's `.data` is backed by a
+  // resource that only catches up on the next fetch, so an optimistic write
+  // and its rollback would show a stale value in between. The cache is what
+  // setQueryData writes, and reading it can never suspend.
   const page = createMemo(() => {
     void query.dataUpdatedAt
     void revision()
-    return untrack(() => query.data) ?? EMPTY
+    return (
+      untrack(() => client.getQueryData<LibraryPage>(key())) ??
+      untrack(() => query.data) ??
+      EMPTY
+    )
   })
   const available = () => query.isSuccess && query.dataUpdatedAt > 0
   const sources = createMemo(() => (available() ? page().sources : []))
