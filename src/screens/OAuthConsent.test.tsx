@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
-import OAuthConsent from "./OAuthConsent"
+import OAuthConsent, { isAccountAgentID } from "./OAuthConsent"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -44,14 +44,69 @@ const mocks = vi.hoisted(() => ({
     nonce: "nonce-value",
     _api_base: "",
   },
+  navigate: vi.fn(),
+  location: {
+    pathname: "/oauth/consent",
+    search: "?client_id=example-app&state=state",
+    hash: "",
+  },
+  switchAccount: vi.fn(),
+  addAccount: vi.fn(),
+  initialAgentId: "main",
 }))
 vi.mock("@solidjs/router", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => mocks.navigate,
+  useLocation: () => mocks.location,
   useSearchParams: () => [mocks.params],
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user" }), isLoading: () => false }),
+  useAuth: () => ({
+    user: () => ({
+      uid: "user",
+      email: "personal@example.com",
+      displayName: "Personal User",
+      photoURL: null,
+    }),
+    isLoading: () => false,
+    accountSessions: () => [
+      {
+        id: "default",
+        uid: "user",
+        email: "personal@example.com",
+        displayName: "Personal User",
+        photoURL: null,
+        lastActiveAt: 2,
+      },
+      {
+        id: "work",
+        uid: "work-uid",
+        email: "work@example.com",
+        displayName: "Work User",
+        photoURL: null,
+        lastActiveAt: 1,
+      },
+    ],
+    activeAccountID: () => "default",
+    switchAccount: mocks.switchAccount,
+    addAccount: mocks.addAccount,
+  }),
 }))
+vi.mock("@/components/agents/AgentConnectionForm", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/agents/AgentConnectionForm")
+    >()
+  return {
+    ...actual,
+    defaultAgentConnectionValue: (
+      overrides: Parameters<typeof actual.defaultAgentConnectionValue>[0]
+    ) =>
+      actual.defaultAgentConnectionValue({
+        ...overrides,
+        agentId: mocks.initialAgentId,
+      }),
+  }
+})
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
 }))
@@ -236,6 +291,12 @@ describe("OAuth spending consent UI", () => {
     mocks.params.scope = "credits:spend"
     mocks.profile = null
     mocks.params._api_base = ""
+    mocks.navigate.mockReset()
+    mocks.switchAccount.mockReset()
+    mocks.switchAccount.mockResolvedValue(undefined)
+    mocks.addAccount.mockReset()
+    mocks.addAccount.mockResolvedValue(undefined)
+    mocks.initialAgentId = "main"
   })
   afterEach(cleanup)
   it("hides app permissions and spending consent for MCP connections", async () => {
@@ -282,5 +343,48 @@ describe("OAuth spending consent UI", () => {
       scope: "openid credits:spend",
       spend_limit_tokens: 5_000_000_000,
     })
+  })
+
+  it("shows which account is connecting and switches to a saved one", async () => {
+    mocks.params.scope = "mcp:read mcp:write"
+    // A previously chosen agent belongs to the account that listed it.
+    mocks.initialAgentId = "agent-from-personal"
+    render(withQuery(() => <OAuthConsent />))
+
+    expect(screen.getByText("Connecting as")).toBeInTheDocument()
+    expect(screen.getByText("Personal User")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    expect(
+      screen.queryByRole("button", { name: "Use Personal User" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    await waitFor(() =>
+      expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0].agent_id).toBe("main")
+  })
+
+  it("adds an account and returns to the full consent URL", async () => {
+    render(withQuery(() => <OAuthConsent />))
+
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+
+    await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      "/login?redirect=%2Foauth%2Fconsent%3Fclient_id%3Dexample-app%26state%3Dstate"
+    )
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+})
+
+describe("isAccountAgentID", () => {
+  it("keeps the choices every account has across a switch", () => {
+    expect(isAccountAgentID("main")).toBe(false)
+    expect(isAccountAgentID("__new__")).toBe(false)
+    expect(isAccountAgentID("agent-123")).toBe(true)
   })
 })

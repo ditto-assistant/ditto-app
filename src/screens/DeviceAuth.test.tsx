@@ -319,7 +319,7 @@ describe("DeviceAuth", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
-    fireEvent.click(screen.getByRole("button", { name: "Use another account" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }))
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1))
     expect(mocks.navigate.mock.calls[0][0]).toBe(

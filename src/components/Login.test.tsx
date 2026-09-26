@@ -45,6 +45,16 @@ const mocks = vi.hoisted(() => ({
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
+  accountSessions: [] as Array<{
+    id: string
+    uid: string
+    email: string | null
+    displayName: string | null
+    photoURL: string | null
+    lastActiveAt: number
+  }>,
+  activeAccountID: "default",
+  switchAccount: vi.fn(),
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -124,6 +134,9 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => mocks.authUser,
     signOut: mocks.signOut,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    switchAccount: mocks.switchAccount,
   }),
 }))
 
@@ -228,6 +241,10 @@ describe("Login", () => {
     })
     mocks.sendEmailVerification.mockResolvedValue(undefined)
     mocks.createUser.mockResolvedValue({ ok: { userID: "new-user-1" } })
+    mocks.accountSessions = []
+    mocks.activeAccountID = "default"
+    mocks.switchAccount.mockReset()
+    mocks.switchAccount.mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -266,6 +283,38 @@ describe("Login", () => {
     expect(
       screen.getByText(/Sign in to connect Claude Code/)
     ).toBeInTheDocument()
+  })
+
+  it("offers the accounts already signed in on this device", async () => {
+    // Mid "Add account": the active slot is a fresh, empty session.
+    mocks.activeAccountID = "adding"
+    mocks.searchParams = { redirect: "/oauth/consent?client_id=abc" }
+    mocks.accountSessions = [
+      {
+        id: "work",
+        uid: "work-uid",
+        email: "work@example.com",
+        displayName: "Work User",
+        photoURL: null,
+        lastActiveAt: 1,
+      },
+    ]
+    render(() => <Login />)
+
+    expect(
+      screen.getByText("Continue with a signed-in account")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    await Promise.resolve()
+    expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+  })
+
+  it("hides the signed-in account list when none are saved", () => {
+    render(() => <Login />)
+
+    expect(
+      screen.queryByText("Continue with a signed-in account")
+    ).not.toBeInTheDocument()
   })
 
   it("submits input event values with the sign-in button without requiring blur", () => {

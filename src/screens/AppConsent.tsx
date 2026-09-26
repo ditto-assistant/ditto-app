@@ -22,6 +22,7 @@ import {
   ConsentRequestResponseSchema,
   declineConsentRequest,
 } from "@/api/appGrants"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -252,6 +253,12 @@ export default function AppConsent() {
 
             {/* The consent prompt */}
             <Match when={isActionable()}>
+              <ActingAccountChooser
+                id="app-consent"
+                heading={<T>Approving for</T>}
+                disabled={busy()}
+                onBeforeSwitch={() => setErrorMessage("")}
+              />
               <div class="space-y-1 text-center">
                 <p class="text-sm text-muted-foreground">
                   <strong>{appName()}</strong>{" "}

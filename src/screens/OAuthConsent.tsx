@@ -13,6 +13,7 @@ import {
   getConsentProfile,
   type OAuthAuthorizeRequest,
 } from "@/api/oauth"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import {
   AgentConnectionForm,
   type AgentConnectionValue,
@@ -115,6 +116,15 @@ export function consentScopes(scope?: string): string[] {
   const known = order.filter((s) => requested.has(s))
   const unknown = [...requested].filter((s) => !order.includes(s))
   return [...known, ...unknown]
+}
+
+/**
+ * True when the connection targets one of the signed-in account's own agents
+ * rather than the "main agent" / "new agent" choices every account has, so the
+ * selection cannot survive an account switch.
+ */
+export function isAccountAgentID(agentId: string): boolean {
+  return agentId !== MAIN_AGENT_ID && agentId !== NEW_AGENT_ID
 }
 
 /** Identity and spending grants do not write into an agent. Empty scopes retain legacy MCP behavior. */
@@ -455,6 +465,25 @@ export default function OAuthConsent() {
               when={consentState() === "success"}
               fallback={
                 <>
+                  {/* Which Ditto account the app is connecting to. Agents are
+                      per account, so a switch drops the previous account's
+                      agent choice and the list re-keys on the new user. */}
+                  <ActingAccountChooser
+                    id="oauth-consent"
+                    heading={<T>Connecting as</T>}
+                    disabled={consentState() === "authorizing"}
+                    onBeforeSwitch={() => {
+                      setConsentState("idle")
+                      setErrorMessage("")
+                    }}
+                    onSwitched={() =>
+                      setConnection((current) =>
+                        isAccountAgentID(current.agentId)
+                          ? { ...current, agentId: MAIN_AGENT_ID }
+                          : current
+                      )
+                    }
+                  />
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>

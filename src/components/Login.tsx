@@ -44,6 +44,7 @@ import { toast } from "sonner-solid"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
+import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { LanguageMenu } from "@/components/LanguageMenu"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -1238,6 +1239,11 @@ const Login = () => {
         </div>
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            <SignedInAccountsList
+              disabled={isSubmitting() || socialProviderLoading() !== null}
+            />
+          </Show>
           <Switch>
             {/* Email signup success */}
             <Match when={createdAccountEmail()}>
