@@ -2,6 +2,7 @@ import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import { batch, createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   getNavigationSpaceDefaultTab,
   getSettingsTabSpace,
@@ -74,7 +75,11 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
-  return setMainSurfaceSignal(next)
+  return batch(() => {
+    if (mainSurface() === "new-chat" && next !== "new-chat")
+      clearPendingAgentThread()
+    return setMainSurfaceSignal(next)
+  })
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
 // who closes it mid-run means it, so a close suppresses further auto-opens

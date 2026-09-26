@@ -5,11 +5,13 @@ import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
+  createEffect,
   createMemo,
   createSignal,
   For,
   type JSX,
   Match,
+  on,
   Show,
   Suspense,
   Switch,
@@ -51,6 +53,7 @@ import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
@@ -775,6 +778,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
     new Set(["ditto:main"])
   )
+  const pendingThread = () =>
+    mainSurface() === "new-chat" ? pendingAgentThread() : null
+  // Run once for each new draft (also when the mobile drawer remounts).
+  // A user's subsequent manual collapse must remain respected.
+  createEffect(
+    on(pendingThread, (pending) => {
+      if (!pending) return
+      setExpandedApps((current) => new Set([...current, "ditto"]))
+    })
+  )
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -1253,6 +1266,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   }
   const DittoAgent = (props: { contact: Accessor<V2ChatContact> }) => {
     const expanded = () => expandedAgents().has(props.contact().id)
+    const ownsPendingThread = () =>
+      !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
+    createEffect(
+      on(pendingThread, (pending) => {
+        if (pending && pending.agentId === props.contact().agentId)
+          setExpandedAgents(
+            (current) => new Set([...current, props.contact().id])
+          )
+      })
+    )
     const agentLane = useAppScopedThreads({
       provider: () => "",
       agentId: () => props.contact().agentId ?? "",
@@ -1323,6 +1346,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </Show>
         </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
+          <Show when={ownsPendingThread()}>
+            <PendingThreadRow />
+          </Show>
           <Show
             when={
               props.contact().kind === "ditto" &&
@@ -1447,6 +1473,24 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </div>
     )
   }
+  const PendingThreadRow = () => (
+    <div
+      class="v2-studio-recent-row is-selected is-agent-thread"
+      data-pending-agent-thread={pendingThread()?.agentId}
+    >
+      <button
+        type="button"
+        class="v2-studio-recent"
+        aria-current="page"
+        onClick={() => onNavigate?.()}
+      >
+        <V2Icon name="chat" size={15} />
+        <em class="v2-studio-pending-thread-title">
+          <T>New thread</T>
+        </em>
+      </button>
+    </div>
+  )
   const Group = (group: {
     label: string
     rows: Session[]
@@ -1677,6 +1721,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             </Key>
           </Match>
           <Match when={view() === "recent"}>
+            <Show when={pendingThread()}>
+              <PendingThreadRow />
+            </Show>
             <Key each={recent()} by="id">
               {(session) => <ThreadRow session={session} avatarEnabled />}
             </Key>

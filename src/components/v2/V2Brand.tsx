@@ -181,11 +181,9 @@ function V2UtilityIcon(
 
 export function V2Icon(props: V2IconProps): JSX.Element {
   const [local, rest] = splitProps(props, ["name", "class", "label", "size"])
-  const className = `v2-icon ${local.class ?? ""}`
   const size = local.size ?? 20
   const commonProps = {
     ...rest,
-    class: className,
     "data-v2-icon": local.name,
     width: size,
     height: size,
@@ -193,7 +191,13 @@ export function V2Icon(props: V2IconProps): JSX.Element {
     "aria-label": local.label || undefined,
     "aria-hidden": local.label ? undefined : true,
   } as const
-  return <V2UtilityIcon {...commonProps} name={local.name} />
+  return (
+    <V2UtilityIcon
+      {...commonProps}
+      class={`v2-icon ${local.class ?? ""}`}
+      name={local.name}
+    />
+  )
 }
 
 export function V2Glyph(props: {

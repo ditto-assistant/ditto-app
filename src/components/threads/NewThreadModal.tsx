@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useAuth } from "@/hooks/useAuth"
@@ -404,6 +405,7 @@ export function NewThreadModal() {
           ...(details() ? { metadata: { description: details() } } : {}),
         })
         setActiveThreadId(newSession.id)
+        if (isAgentEditor()) requestMainAgent()
         track("threads", {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
+import { createResource, Suspense } from "solid-js"
 import { ModalId, ModalProvider, useModal } from "./useModal"
 
 vi.mock("@/lib/haptics", () => ({
@@ -38,6 +39,42 @@ function EntryPoints() {
 }
 
 describe("modal opening context", () => {
+  it("keeps the app attached while a newly opened modal loads", async () => {
+    let finish!: (value: string) => void
+    const LoadingEditor = () => {
+      const [data] = createResource(
+        () => new Promise<string>((resolve) => (finish = resolve))
+      )
+      return <div role="dialog">{data()}</div>
+    }
+    render(() => (
+      <Suspense fallback={<div>App loading</div>}>
+        <ModalProvider
+          registry={{ [ModalId.newThread]: { component: LoadingEditor } }}
+        >
+          <main>
+            <input aria-label="Draft" />
+            <EntryPoints />
+          </main>
+        </ModalProvider>
+      </Suspense>
+    ))
+    const draft = screen.getByRole("textbox", { name: "Draft" })
+    fireEvent.input(draft, { target: { value: "Keep this draft" } })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+      await Promise.resolve()
+      expect(screen.queryByText("App loading")).not.toBeInTheDocument()
+      expect(draft.isConnected).toBe(true)
+      expect(draft).toHaveValue("Keep this draft")
+      finish("Editor ready")
+      expect(await screen.findByRole("dialog")).toHaveTextContent(
+        "Editor ready"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Close editor" }))
+    }
+  })
+
   it("keeps agent entry context separate and clears it on a normal reopen", () => {
     render(() => (
       <ModalProvider

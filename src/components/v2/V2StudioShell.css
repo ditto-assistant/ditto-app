@@ -512,6 +512,9 @@
 .v2-studio-agent-threads {
   padding-left: 12px;
 }
+.v2-studio-pending-thread-title {
+  font-style: italic;
+}
 .v2-studio-agent-threads[hidden] {
   display: none;
 }

@@ -1,56 +1,48 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2DittoGroupMenu from "./V2DittoGroupMenu"
 
-vi.mock("./V2NewAgentSheet", () => ({
-  default: (props: { onClose: () => void; onCreated?: () => void }) => (
-    <div role="dialog" aria-label="New Ditto">
-      <button onClick={props.onClose}>Cancel</button>
-      <button onClick={props.onCreated}>Create</button>
-    </div>
-  ),
+const mocks = vi.hoisted(() => ({
+  setEditingSession: vi.fn(),
+  createOpenHandler: vi.fn(),
+  open: vi.fn(),
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ setEditingSession: mocks.setEditingSession }),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 10 },
+  useModal: () => ({
+    createOpenHandler: mocks.createOpenHandler,
+    getModalState: () => undefined,
+  }),
+}))
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.createOpenHandler.mockReturnValue(mocks.open)
+})
 
 describe("V2DittoGroupMenu", () => {
-  it("opens creation with the keyboard and restores focus on cancel", async () => {
+  it("opens the shared editor in new-agent mode, clearing the previous edit", async () => {
     const onNavigate = vi.fn()
     render(() => <V2DittoGroupMenu onNavigate={onNavigate} />)
     const trigger = screen.getByRole("button", { name: "Ditto options" })
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
-    const item = await screen.findByRole("menuitem", { name: "New Ditto" })
-    await fireEvent.keyDown(item, { key: "Enter" })
-    const sheet = await screen.findByRole("dialog", { name: "New Ditto" })
-    expect(onNavigate).not.toHaveBeenCalled()
-    await fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
-    await waitFor(() => expect(trigger).toHaveFocus())
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(onNavigate).not.toHaveBeenCalled()
-  })
-
-  it("keeps the drawer mounted until creation succeeds", async () => {
-    const onNavigate = vi.fn()
-    render(() => <V2DittoGroupMenu onNavigate={onNavigate} />)
-    await fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Ditto options" }),
-      {
-        button: 0,
-        pointerType: "mouse",
-      }
+    await fireEvent.keyDown(
+      await screen.findByRole("menuitem", { name: "New Ditto" }),
+      { key: "Enter" }
     )
-    const item = await screen.findByRole("menuitem", { name: "New Ditto" })
-    await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
-    await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
-    await fireEvent.click(item)
-    const sheet = await screen.findByRole("dialog", { name: "New Ditto" })
-    expect(onNavigate).not.toHaveBeenCalled()
-    await fireEvent.click(within(sheet).getByRole("button", { name: "Create" }))
+    expect(mocks.setEditingSession).toHaveBeenCalledExactlyOnceWith(null)
+    expect(mocks.createOpenHandler).toHaveBeenCalledExactlyOnceWith(
+      10,
+      undefined,
+      "agent"
+    )
+    expect(mocks.setEditingSession.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.open.mock.invocationCallOrder[0]!
+    )
+    expect(mocks.open).toHaveBeenCalledOnce()
     expect(onNavigate).toHaveBeenCalledOnce()
   })
 })
