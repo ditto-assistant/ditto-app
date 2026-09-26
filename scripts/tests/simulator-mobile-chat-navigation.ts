@@ -304,8 +304,11 @@ async function runStudioMobileChatNavigation(page: Page) {
       (await navigation.getByRole("link").count()) === 5,
       "Studio mobile navigation duplicated a destination"
     )
+    // Rows inside a folded app group stay mounted but hidden; any visible
+    // chat row (Pinned, Recents, or an open group) proves the list rendered.
     await menu
-      .locator(".v2-studio-chat-group [data-chat-thread-id]")
+      .locator(".v2-studio-sidebar-scroll [data-chat-thread-id]")
+      .filter({ visible: true })
       .first()
       .waitFor()
     await closeMobileAppMenu(page)

@@ -8,8 +8,11 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
+  Match,
   Show,
   Suspense,
+  Switch,
 } from "solid-js"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { isMCPSession, type Session } from "@/api/sessions"
@@ -35,6 +38,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -46,6 +52,12 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
+import {
+  loadStudioRailPrefs,
+  persistStudioRailPrefs,
+  type StudioRailSort,
+  type StudioRailView,
+} from "./v2StudioRailPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   isChatSidebarConnectorProvider,
@@ -302,18 +314,67 @@ function TelegramConversationAvatar(props: {
     <V2TelegramAvatar
       threadId={props.threadId}
       title={props.title}
-      size={28}
+      size={20}
       enabled={props.enabled}
     />
   )
 }
 
 function V2StudioRecentChats(props: { onNavigate?: () => void }) {
+  const t = useT()
   const onNavigate = props.onNavigate
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps" | "all">("apps")
+  const initialPrefs = loadStudioRailPrefs()
+  // "all" is a navigation, not a layout: it is never persisted, so a reload
+  // returns to the organization the user actually chose.
+  const [view, setViewSignal] = createSignal<StudioRailView | "all">(
+    initialPrefs.view
+  )
+  const [sort, setSortSignal] = createSignal<StudioRailSort>(initialPrefs.sort)
+  const [collapsedSections, setCollapsedSections] = createSignal<
+    ReadonlySet<string>
+  >(new Set(initialPrefs.collapsedSections))
+  const persistPrefs = () => {
+    const current = view()
+    persistStudioRailPrefs({
+      view: current === "all" ? "apps" : current,
+      sort: sort(),
+      collapsedSections: [...collapsedSections()],
+    })
+  }
+  const setView = (next: StudioRailView | "all") => {
+    setViewSignal(next)
+    if (next !== "all") persistPrefs()
+  }
+  const setSort = (next: StudioRailSort) => {
+    setSortSignal(next)
+    persistPrefs()
+  }
+  const toggleSection = (id: string) => {
+    setCollapsedSections((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    persistPrefs()
+  }
+  const activityAt = (session: Session) =>
+    Date.parse(session.lastActivityAt || session.updatedAt) || 0
+  // "Priority" floats unread conversations above read ones; both modes then
+  // fall back to message activity, never to a shell refresh timestamp.
+  const sortRows = (sessions: readonly Session[]): Session[] =>
+    [...sessions].sort(
+      (left, right) =>
+        (sort() === "priority"
+          ? Number(threads.isThreadUnread(right)) -
+            Number(threads.isThreadUnread(left))
+          : 0) ||
+        activityAt(right) - activityAt(left) ||
+        left.id.localeCompare(right.id)
+    )
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -331,11 +392,10 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  // One list means ONE list: Ditto chats and connected conversations share a
+  // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
-    rows().filter((session) => !session.pinned && !session.metadata?.provider)
-  )
-  const connected = createMemo(() =>
-    rows().filter((session) => !session.pinned && !!session.metadata?.provider)
+    sortRows(rows().filter((session) => !session.pinned))
   )
   const appGroups = createMemo(() => {
     const groups = new Map<
@@ -422,58 +482,150 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       return next
     })
   }
-  const ChatOptions = () => (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger
-        class="v2-studio-icon-button"
-        aria-label="Chat navigation options"
+  /**
+   * The rail's organize menu. It belongs to the chats SECTION, not to
+   * whichever group happens to render first, so it never jumps between the
+   * Pinned header and an app row as chats are pinned and unpinned.
+   */
+  const ChatOptions = () => {
+    const [open, setOpen] = createSignal(false)
+    return (
+      <DropdownMenu
+        modal={false}
+        placement="bottom-end"
+        open={open()}
+        onOpenChange={setOpen}
       >
-        <V2Icon name="more" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
-        <DropdownMenuRadioGroup
-          value={view()}
-          onChange={(value) => setView(value as "recent" | "apps")}
+        <DropdownMenuTrigger
+          class="v2-studio-icon-button v2-studio-section-action"
+          aria-label="Chat navigation options"
+          title={t(msg("Organize chats"))}
         >
-          <DropdownMenuRadioItem value="recent" closeOnSelect>
-            <T>Recents</T>
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="apps" closeOnSelect>
-            <T>Apps</T>
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() => {
-            // "All chats" must undo an app-only directory view; otherwise
-            // Main Ditto and the user's agents disappear from the directory.
-            showAllV2Chats()
-            setView("all")
-            surfaces.openChatDirectory()
-            props.onNavigate?.()
-          }}
-        >
-          All chats
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openArchive()
-            props.onNavigate?.()
-          }}
-        >
-          Archive
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => {
-            surfaces.openTemporaryChats()
-            props.onNavigate?.()
-          }}
-        >
-          Temporary chat
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+          <V2Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-organize-menu">
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+              <span>
+                <T>Organize sidebar</T>
+              </span>
+              <span class="v2-composer-menu-value">
+                {view() === "recent" ? t(msg("One list")) : t(msg("By app"))}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+              <DropdownMenuRadioGroup
+                value={view() === "all" ? "apps" : view()}
+                onChange={(value) => setView(value as StudioRailView)}
+              >
+                <DropdownMenuRadioItem value="apps" closeOnSelect>
+                  <T>By app</T>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="recent" closeOnSelect>
+                  <T>One list</T>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+              <span>
+                <T>Sort chats by</T>
+              </span>
+              <span class="v2-composer-menu-value">
+                {sort() === "priority"
+                  ? t(msg("Unread first"))
+                  : t(msg("Last updated"))}
+              </span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+              <DropdownMenuRadioGroup
+                value={sort()}
+                onChange={(value) => setSort(value as StudioRailSort)}
+              >
+                <DropdownMenuRadioItem value="updated" closeOnSelect>
+                  <T>Last updated</T>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="priority" closeOnSelect>
+                  <T>Unread first</T>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              // "All chats" must undo an app-only directory view; otherwise
+              // Main Ditto and the user's agents disappear from the directory.
+              showAllV2Chats()
+              setView("all")
+              surfaces.openChatDirectory()
+              props.onNavigate?.()
+            }}
+          >
+            <T>All chats</T>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              surfaces.openArchive()
+              props.onNavigate?.()
+            }}
+          >
+            <T>Archive</T>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              surfaces.openTemporaryChats()
+              props.onNavigate?.()
+            }}
+          >
+            <T>Temporary chat</T>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+  /**
+   * A Codex-style section: a quiet label that folds its body, with actions
+   * that fade in on hover. The actions keep their width while hidden so
+   * revealing them never shifts the label.
+   */
+  const Section = (section: {
+    id: string
+    label: string
+    actions?: JSX.Element
+    children: JSX.Element
+  }) => {
+    const collapsed = () => collapsedSections().has(section.id)
+    const bodyId = `v2-studio-section-${section.id}`
+    return (
+      <section
+        class="v2-studio-section"
+        aria-label={section.label}
+        data-section-id={section.id}
+      >
+        <div class="v2-studio-section-head">
+          <button
+            type="button"
+            class="v2-studio-section-toggle"
+            aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+            aria-expanded={!collapsed()}
+            aria-controls={bodyId}
+            onClick={() => toggleSection(section.id)}
+          >
+            <span>{section.label}</span>
+            <V2Icon name="down" size={12} />
+          </button>
+          <Show when={section.actions}>
+            <span class="v2-studio-section-actions">{section.actions}</span>
+          </Show>
+        </div>
+        <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
+          {section.children}
+        </div>
+      </section>
+    )
+  }
   const ThreadRow = (row: {
     session: Accessor<Session>
     displayTitle?: string
@@ -760,8 +912,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const Group = (group: {
     label: string
     rows: Session[]
-    pinned?: boolean
-    options?: boolean
     provider?: string
     id?: string
     collapsible?: boolean
@@ -785,12 +935,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       // Connector thread shells can refresh independently of messages. Keep
       // the expanded app list in message-activity order when a selected row
       // re-enters the recent lane with a newer shell timestamp.
-      return rows.sort(
-        (left, right) =>
-          Date.parse(right.lastActivityAt || right.updatedAt) -
-            Date.parse(left.lastActivityAt || left.updatedAt) ||
-          left.id.localeCompare(right.id)
-      )
+      return sortRows(rows)
     })
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
@@ -808,7 +953,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
         <Show when={group.collapsible}>
-          <V2Icon name="down" size={20} />
+          <V2Icon name="down" size={14} />
         </Show>
       </>
     )
@@ -835,14 +980,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                 <GroupName />
               </button>
             </Show>
-            <span class="v2-studio-group-actions">
-              <Show when={group.pinned}>
-                <V2Icon name="pin" size={12} />
-              </Show>
-              <Show when={group.options}>
-                <ChatOptions />
-              </Show>
-            </span>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
             <Show
@@ -896,59 +1033,49 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </Show>
     )
   }
+  const chatsLabel = () => (view() === "recent" ? "Recents" : "Chats")
   return (
     <>
-      <Show when={!rows().length}>
-        <div class="v2-studio-chats-tools">
-          <ChatOptions />
-        </div>
-        <p class="v2-studio-sidebar-status" role="status">
-          {threads.isPending()
-            ? "Loading chats…"
-            : threads.isError()
-              ? "Couldn’t load chats."
-              : "Your conversations will appear here."}
-        </p>
-        <Show when={threads.isError()}>
-          <button
-            type="button"
-            class="v2-studio-sidebar-retry"
-            onClick={() => void threads.refetchThreads()}
-          >
-            Try again
-          </button>
+      <Show when={pinned().length > 0}>
+        <Section id="pinned" label="Pinned">
+          <Key each={sortRows(pinned())} by="id">
+            {(session) => <ThreadRow session={session} />}
+          </Key>
+          <Show when={threads.hasPinnedNextPage()}>
+            <InfiniteListSentinel
+              hasMore={threads.hasPinnedNextPage}
+              isFetching={threads.isFetchingPinnedNextPage}
+              fetchNext={() => void threads.fetchNextPinnedPage()}
+              label="pinned chats"
+              quiet
+            />
+          </Show>
+        </Section>
+      </Show>
+      <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
+        <Show when={!rows().length}>
+          <p class="v2-studio-sidebar-status" role="status">
+            {threads.isPending()
+              ? "Loading chats…"
+              : threads.isError()
+                ? "Couldn’t load chats."
+                : "Your conversations will appear here."}
+          </p>
+          <Show when={threads.isError()}>
+            <button
+              type="button"
+              class="v2-studio-sidebar-retry"
+              onClick={() => void threads.refetchThreads()}
+            >
+              Try again
+            </button>
+          </Show>
         </Show>
-      </Show>
-      <Group label="Pinned" rows={pinned()} pinned options />
-      <Show when={threads.hasPinnedNextPage()}>
-        <InfiniteListSentinel
-          hasMore={threads.hasPinnedNextPage}
-          isFetching={threads.isFetchingPinnedNextPage}
-          fetchNext={() => void threads.fetchNextPinnedPage()}
-          label="pinned chats"
-          quiet
-        />
-      </Show>
-      <Show
-        when={view() === "all"}
-        fallback={
-          <Show
-            when={view() === "apps"}
-            fallback={
-              <>
-                <Group
-                  label="Recent chats"
-                  rows={recent()}
-                  options={!pinned().length}
-                />
-                <Group
-                  label="Connected conversations"
-                  rows={connected()}
-                  options={!pinned().length && !recent().length}
-                />
-              </>
-            }
-          >
+        <Switch>
+          <Match when={view() === "all"}>
+            <V2ChatContactsSidebar onNavigate={props.onNavigate} />
+          </Match>
+          <Match when={view() === "apps"}>
             <Key each={appGroups()} by="id">
               {(group) => (
                 <Group
@@ -959,32 +1086,27 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
                   collapsible
                   scoped
                   total={group().total}
-                  options={
-                    !pinned().length && group().id === appGroups()[0]?.id
-                  }
                 />
               )}
             </Key>
-          </Show>
-        }
-      >
-        <Show when={!pinned().length && rows().length}>
-          <div class="v2-studio-chats-tools">
-            <ChatOptions />
-          </div>
+          </Match>
+          <Match when={view() === "recent"}>
+            <Key each={recent()} by="id">
+              {(session) => <ThreadRow session={session} avatarEnabled />}
+            </Key>
+          </Match>
+        </Switch>
+        <Show when={view() !== "all"}>
+          <InfiniteListSentinel
+            hasMore={threads.hasNextPage}
+            isFetching={threads.isFetchingNextPage}
+            isError={threads.isError}
+            fetchNext={() => void threads.fetchNextPage()}
+            label="older chats"
+            quiet
+          />
         </Show>
-        <V2ChatContactsSidebar onNavigate={props.onNavigate} />
-      </Show>
-      <Show when={view() !== "all"}>
-        <InfiniteListSentinel
-          hasMore={threads.hasNextPage}
-          isFetching={threads.isFetchingNextPage}
-          isError={threads.isError}
-          fetchNext={() => void threads.fetchNextPage()}
-          label="older chats"
-          quiet
-        />
-      </Show>
+      </Section>
     </>
   )
 }

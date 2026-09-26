@@ -234,6 +234,94 @@
 .v2-studio-chat-group {
   margin-bottom: 21px;
 }
+/* Codex-style sections: a quiet label that folds its body. The chevron and
+   the actions appear on hover but always keep their space, so revealing them
+   never moves the label or the rows. */
+.v2-studio-section {
+  margin-bottom: 14px;
+}
+.v2-studio-section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-inline: 8px 0;
+}
+.v2-studio-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  cursor: pointer;
+}
+.v2-studio-section-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-section-toggle > .v2-icon {
+  flex: none;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    transform 140ms ease;
+}
+.v2-studio-section-toggle[aria-expanded="false"] > .v2-icon {
+  opacity: 1;
+  transform: rotate(-90deg);
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-toggle {
+  color: var(--v2-ink);
+}
+.v2-studio-section-head:is(:hover, :focus-within)
+  .v2-studio-section-toggle
+  > .v2-icon {
+  opacity: 1;
+}
+.v2-studio-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-actions,
+.v2-studio-section-actions:has([data-expanded]) {
+  opacity: 1;
+}
+.v2-studio-section-actions .v2-studio-section-action {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.v2-studio-section-actions .v2-studio-section-action > .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-section-body[hidden] {
+  display: none;
+}
+@media (pointer: coarse) {
+  .v2-studio-section-actions,
+  .v2-studio-section-toggle > .v2-icon {
+    opacity: 1;
+  }
+  .v2-studio-section-actions .v2-studio-section-action {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
 .v2-studio-group-label {
   display: flex;
   align-items: center;
@@ -255,27 +343,43 @@
   flex: 0 0 auto;
 }
 .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 28px;
-  gap: 0;
-  margin-inline: 0;
+  display: block;
+  margin: 0;
 }
+/* App groups are rows, not headings: same height, inset and type as the
+   navigation above them, so the rail reads as one column of controls. */
 .v2-studio-app-group-toggle {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 20px;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 36px;
+  min-height: 34px;
   margin: 0;
-  padding: 8px 10px;
+  padding: 5px 8px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
-  color: inherit;
+  color: var(--v2-ink);
   font: inherit;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
   text-align: start;
   cursor: pointer;
+}
+.v2-studio-app-group-toggle:is(:hover, :focus-visible) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-app-group-toggle > :is(svg, img, .v2-app-mark) {
+  width: 16px !important;
+  height: 16px !important;
+}
+.v2-studio-app-group-toggle > .v2-icon[data-v2-icon="down"] {
+  color: var(--v2-muted);
+}
+.v2-studio-section .v2-studio-chat-group {
+  margin-bottom: 0;
 }
 .v2-studio-app-group-toggle .v2-studio-group-title {
   min-width: 0;
@@ -384,9 +488,10 @@
   gap: 9px;
   flex: 1;
   min-width: 0;
-  min-height: 36px;
+  min-height: 34px;
   border: 0;
-  padding: 8px 8px 8px 10px;
+  padding: 7px 8px;
+  gap: 8px;
   background: transparent;
   text-align: left;
   font-size: 12px;
@@ -406,8 +511,8 @@
 .v2-studio-recent > svg,
 .v2-studio-recent > .v2-icon {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .v2-studio-recent-row .v2-thread-row-menu {
@@ -1022,26 +1127,35 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  /* Keep the logo in the corner and its toggle directly below it in both
-     desktop states, including while the sidebar width animates. */
+  /* The sidebar toggle is a toggle: it sits at the same pixel in both
+     desktop states (and throughout the width animation) so a second click
+     lands on it again. It shares the header's 48px row, the wordmark follows
+     it, and collapsing simply hides the wordmark. */
   .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand-row {
     position: relative;
-    height: 76px;
-    margin-inline: -6px;
-    align-items: flex-start;
+    flex-direction: row;
+    height: var(--v2-desktop-header-height);
+    margin: -12px -6px 8px;
+    align-items: center;
     justify-content: flex-start;
   }
   .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand {
     height: 28px;
-    margin-left: 8px;
+    margin-left: 50px;
     flex: none;
+  }
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-collapsed
+    .v2-studio-brand {
+    display: none;
   }
   .v2-studio-shell
     .v2-desktop-sidebar
     .v2-studio-brand-row
     .v2-studio-sidebar-toggle {
     position: absolute;
-    top: 32px;
+    top: calc((var(--v2-desktop-header-height) - 44px) / 2);
     left: 0;
     width: 44px;
     height: 44px;
@@ -1055,6 +1169,7 @@
     .v2-desktop-sidebar
     .v2-studio-sidebar.is-collapsed
     .v2-studio-brand-row {
+    height: var(--v2-desktop-header-height);
     margin-inline: 0;
   }
   .v2-studio-shell
@@ -1393,7 +1508,7 @@
 
 @media (max-width: 1023px) {
   .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-    grid-template-columns: minmax(0, 1fr) 44px;
+    display: block;
   }
   .v2-studio-app-group-toggle {
     min-height: 44px;
