@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
-  chatSectionsPath,
   ChatSectionListSchema,
+  chatSectionsPath,
   normalizeChatSectionName,
 } from "./chatSections"
 
