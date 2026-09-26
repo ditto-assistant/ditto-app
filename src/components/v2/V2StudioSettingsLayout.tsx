@@ -29,6 +29,7 @@ import {
   visibleNavigationSpaceItems,
 } from "@/components/modals/Settings/settingsNav"
 import { createV2ListMotion } from "./v2ListMotion"
+import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import "./V2StudioSettings.css"
 
 /** Project flags from the cache, so a navigation refresh cannot suspend the shell. */
@@ -73,7 +74,11 @@ export default function V2StudioSettingsLayout(
   )
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const usesDesktopNavigation = () => isDesktop()
+  const shellNavigation = useV2ShellNavigation()
+  // The panel is the navigation on desktop; with it folded the page needs its
+  // own picker or its sections would be unreachable.
+  const usesDesktopNavigation = () =>
+    isDesktop() && (shellNavigation.desktopPanelOpen?.() ?? true)
   const title = () => t(navigationSpaceTitle(props.space))
   const activeId = () => `studio-settings-tab-${props.activeTab}`
   // The mobile picker can offer the other half of Customize; choosing one of

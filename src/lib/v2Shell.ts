@@ -106,6 +106,21 @@ export function v2DestinationForSurface(
   }
 }
 
+/**
+ * The desktop context panel shows the chat list for every surface except the
+ * ones with a panel of their own: the Library (folders), Customize (Agents &
+ * AI, Connections) and Settings. Those use the compact panel width.
+ */
+export function v2PanelShowsChats(surface: MainSurface): boolean {
+  if (surface === "settings") return false
+  const destination = v2DestinationForSurface(surface)
+  return (
+    destination !== "files" &&
+    destination !== "ai" &&
+    destination !== "connections"
+  )
+}
+
 export function shouldShowV2ChatHistory(surface: MainSurface): boolean {
   return ["chat", "new-chat", "temporary", "archived"].includes(surface)
 }

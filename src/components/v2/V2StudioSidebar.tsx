@@ -397,81 +397,85 @@ function V2StudioRailedSidebar(props: {
             <V2Icon name="search" />
           </button>
         </header>
-        <Switch>
-          <Match when={settingsActive()}>
-            <button
-              type="button"
-              class="v2-studio-nav-search v2-studio-settings-back"
-              onClick={() => navigate(surfaces.returnFromSettings)}
-            >
-              <V2Icon name="back" />
-              <span>
-                <T>Back to app</T>
-              </span>
-            </button>
-            <V2StudioSidebarSettings onNavigate={props.onNavigate} />
-          </Match>
-          <Match when={customizeActive()}>
-            <V2StudioSidebarCustomize onNavigate={props.onNavigate} />
-          </Match>
-          <Match when={true}>
-            <button
-              type="button"
-              class="v2-studio-create"
-              title={t(msg("New chat"))}
-              onClick={() => navigate(() => surfaces.openNewChat())}
-            >
-              <V2Icon name="chat-plus" />
-              <span>
-                <T>New chat</T>
-              </span>
-              <kbd class="v2-studio-shortcut" aria-hidden="true">
-                {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
-              </kbd>
-            </button>
-            <div class="v2-studio-sidebar-scroll">
-              <Show when={filesActive()}>
-                <Suspense
-                  fallback={
-                    <p class="v2-studio-sidebar-status" role="status">
-                      <T>Loading folders…</T>
-                    </p>
-                  }
-                >
-                  <V2FilesSidebarDirectory />
-                </Suspense>
-              </Show>
-              {/* Home's panel is the chat list on every surface except the
+        {/* Settings and Customize have their own panels. The chat list below
+            stays mounted (hidden) while they are open, so its expanded groups
+            and scroll position are still there on the way back. */}
+        <Show when={settingsActive()}>
+          <button
+            type="button"
+            class="v2-studio-nav-search v2-studio-settings-back"
+            onClick={() => navigate(surfaces.returnFromSettings)}
+          >
+            <V2Icon name="back" />
+            <span>
+              <T>Back to app</T>
+            </span>
+          </button>
+          <V2StudioSidebarSettings onNavigate={props.onNavigate} />
+        </Show>
+        <Show when={customizeActive()}>
+          <V2StudioSidebarCustomize onNavigate={props.onNavigate} />
+        </Show>
+        <div
+          class="v2-studio-panel-home"
+          hidden={settingsActive() || customizeActive()}
+        >
+          <button
+            type="button"
+            class="v2-studio-create"
+            title={t(msg("New chat"))}
+            onClick={() => navigate(() => surfaces.openNewChat())}
+          >
+            <V2Icon name="chat-plus" />
+            <span>
+              <T>New chat</T>
+            </span>
+            <kbd class="v2-studio-shortcut" aria-hidden="true">
+              {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
+            </kbd>
+          </button>
+          <div class="v2-studio-sidebar-scroll">
+            <Show when={filesActive()}>
+              <Suspense
+                fallback={
+                  <p class="v2-studio-sidebar-status" role="status">
+                    <T>Loading folders…</T>
+                  </p>
+                }
+              >
+                <V2FilesSidebarDirectory />
+              </Suspense>
+            </Show>
+            {/* Home's panel is the chat list on every surface except the
                   Library, which shows its folders instead. */}
-              <div hidden={filesActive()}>
-                <Suspense
+            <div hidden={filesActive()}>
+              <Suspense
+                fallback={
+                  <p class="v2-studio-sidebar-status" role="status">
+                    <T>Loading chats…</T>
+                  </p>
+                }
+              >
+                <Show
+                  when={mainSurface() === "temporary"}
                   fallback={
-                    <p class="v2-studio-sidebar-status" role="status">
-                      <T>Loading chats…</T>
-                    </p>
+                    <V2StudioRecentChats onNavigate={props.onNavigate} />
                   }
                 >
-                  <Show
-                    when={mainSurface() === "temporary"}
-                    fallback={
-                      <V2StudioRecentChats onNavigate={props.onNavigate} />
-                    }
+                  <button
+                    type="button"
+                    class="v2-studio-return-chats"
+                    onClick={() => navigate(surfaces.openChatDirectory)}
                   >
-                    <button
-                      type="button"
-                      class="v2-studio-return-chats"
-                      onClick={() => navigate(surfaces.openChatDirectory)}
-                    >
-                      <V2Icon name="back" size={16} />
-                      <T>Back to chats</T>
-                    </button>
-                    <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
-                  </Show>
-                </Suspense>
-              </div>
+                    <V2Icon name="back" size={16} />
+                    <T>Back to chats</T>
+                  </button>
+                  <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
+                </Show>
+              </Suspense>
             </div>
-          </Match>
-        </Switch>
+          </div>
+        </div>
       </section>
     </div>
   )

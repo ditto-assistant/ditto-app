@@ -67,7 +67,7 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { shouldShowV2ChatHistory, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { V2_DESKTOP_MEDIA_QUERY, v2PanelShowsChats } from "@/lib/v2Shell"
 import {
   clampDesktopSidebarWidth,
   desktopSidebarMaxWidth,
@@ -212,9 +212,13 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
+      // Desktop: the panel's search button, or the top-bar sidebar toggle
+      // while the panel is folded (its search button is then hidden).
       const trigger = shellRef?.querySelector<HTMLButtonElement>(
         isDesktop()
-          ? ".v2-studio-nav-search"
+          ? desktopContextPaneVisible()
+            ? ".v2-studio-panel-search"
+            : ".v2-shell-sidebar-toggle"
           : ".v2-studio-header-leading .v2-studio-icon-button"
       )
       trigger?.focus({ preventScroll: true })
@@ -293,7 +297,7 @@ export default function V2Shell(props: V2ShellProps) {
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed()
   const desktopSidebarHasChatHistory = (): boolean =>
-    shouldShowV2ChatHistory(mainSurface())
+    v2PanelShowsChats(mainSurface())
   const desktopSidebarCanResize = (): boolean =>
     desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
@@ -689,6 +693,7 @@ export default function V2Shell(props: V2ShellProps) {
         openSidebar,
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
+        desktopPanelOpen: desktopContextPaneVisible,
         contactContext,
         setContactContext,
       }}

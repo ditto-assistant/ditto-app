@@ -61,7 +61,11 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
     props.onSelect(ids[next])
     queueMicrotask(() =>
       focusSettingsNavigationItem(
-        navigation.closest<HTMLElement>(".v2-studio-sidebar") ?? navigation,
+        // In the desktop panel the list is its own scroller; elsewhere the
+        // sidebar scrolls.
+        navigation.closest<HTMLElement>(
+          ".v2-studio-panel > nav, .v2-studio-sidebar"
+        ) ?? navigation,
         document.getElementById(`studio-settings-tab-${ids[next]}`) ?? undefined
       )
     )
