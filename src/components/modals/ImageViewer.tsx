@@ -572,7 +572,7 @@ function MediaViewer(props: MediaViewerProps) {
             {props.filename || t(msg("Image"))}
           </h2>
           <Show when={hasGallery()}>
-            <span class="image-viewer-count">
+            <span class="image-viewer-count media-gallery-count">
               {galleryIndex() + 1} / {props.gallery.length}
             </span>
           </Show>
