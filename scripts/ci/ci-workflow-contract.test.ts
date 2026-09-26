@@ -106,6 +106,19 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       ["production"],
       name
     )
+    const stabilitySteps = config.jobs["simulator-stability"].steps
+    assert.ok(
+      stabilitySteps.some((step) =>
+        step.run?.includes("playwright install --with-deps webkit")
+      ),
+      `${name}: WebKit is available for native iOS regressions`
+    )
+    assert.ok(
+      stabilitySteps.some(
+        (step) => step.run === "bun run test:simulator-ios-keyboard:ci"
+      ),
+      `${name}: required stability job runs iOS keyboard coverage`
+    )
   }
   const config = parseWorkflow(workflow)
   assert.ok(

@@ -18,6 +18,7 @@ import {
 import { UserAcknowledgementsResponseSchema } from "@/api/modelCuration"
 import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const AI_DATA_CONSENT_QUERY_KEY = "aiDataConsent"
@@ -74,10 +75,14 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   let activePromise: Promise<boolean> | null = null
   let resolveActive: ((accepted: boolean) => void) | null = null
 
-  const status = () =>
+  // Consent is read by the always-mounted shell's dialog gates. A cached
+  // resource read there registers the shell's Suspense boundary, so a startup
+  // refresh can detach the focused composer when the response arrives.
+  const status = createQueryProjection(() =>
     statusQuery.isLoading || statusQuery.isPending
       ? EMPTY_AI_DATA_CONSENT_STATUS
       : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
+  )
   const hasAccepted = () => hasAcceptedCurrentAIDataConsent(status())
   const isLoading = () => statusQuery.isLoading || statusQuery.isPending
   const isAccepting = () => acceptMutation.isPending
