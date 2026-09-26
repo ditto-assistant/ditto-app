@@ -1,6 +1,9 @@
 import { getPlatformInfo } from "./platform"
 import { setAndroidKeyboardMotionEnabled } from "./systemBars"
-import { animateIOSKeyboardComposer } from "./iosKeyboardComposerMotion"
+import {
+  animateIOSKeyboardComposer,
+  createIOSKeyboardPaddingTracker,
+} from "./iosKeyboardComposerMotion"
 
 /** Native coordinates and timing, sent once per system keyboard transition. */
 export interface NativeKeyboardMotion {
@@ -25,6 +28,9 @@ export const NATIVE_KEYBOARD_MOTION_EVENT = "ditto:native-keyboard-motion"
  */
 export function installNativeKeyboardMotion() {
   let cancelMotion: (() => void) | undefined
+  let iosPaddingTracker:
+    | ReturnType<typeof createIOSKeyboardPaddingTracker>
+    | undefined
   const android = getPlatformInfo().isAndroid
   let ownsAndroidKeyboard = false
   const releaseGeometry = () => {
@@ -93,13 +99,40 @@ export function installNativeKeyboardMotion() {
 
     const shell = document.querySelector<HTMLElement>(".v2-product-shell")
     const startTime = motion.startedAt - performance.timeOrigin
+    const iosSnapshotPadding = iosFooter
+      ? (iosPaddingTracker ??= createIOSKeyboardPaddingTracker())(
+          iosFooter,
+          iosPadding,
+          keyboardHeight,
+          open,
+          motion.duration > 0 && heights.length > 1
+        )
+      : undefined
     if (
       !shell ||
       motion.duration <= 0 ||
       heights.length < 2 ||
       performance.now() >= startTime + motion.duration
-    )
+    ) {
+      if (
+        iosFooter &&
+        iosSnapshotPadding !== undefined &&
+        Math.abs(
+          iosSnapshotPadding -
+            parseFloat(getComputedStyle(iosFooter).paddingBottom)
+        ) > 0.01
+      ) {
+        // A constant effect keeps this position until the next native frame.
+        // Cancel it before reading the CSS endpoints on the next update.
+        const padding = iosFooter.animate(
+          [{ paddingBottom: `${iosSnapshotPadding}px` }],
+          { duration: 0, fill: "both" }
+        )
+        padding.startTime = performance.now()
+        cancelMotion = () => padding.cancel()
+      }
       return
+    }
 
     document.body.classList.add("native-keyboard-animating")
     const options: KeyframeAnimationOptions = {

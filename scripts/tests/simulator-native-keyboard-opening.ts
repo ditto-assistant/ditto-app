@@ -7,6 +7,11 @@ import { chromium, devices, webkit } from "playwright"
 const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const selector = ".composer-message-box-row textarea"
 for (const platform of ["android", "ios"] as const) {
+  if (
+    process.env.KEYBOARD_HARNESS_PLATFORM &&
+    process.env.KEYBOARD_HARNESS_PLATFORM !== platform
+  )
+    continue
   const browser = await (platform === "ios" ? webkit : chromium).launch()
   try {
     for (const mode of ["empty", "bottom", "reader"] as const) {
@@ -250,6 +255,36 @@ for (const platform of ["android", "ios"] as const) {
           .evaluate((el) => el === document.activeElement),
         "Reversal retains focus"
       )
+      if (platform === "ios") {
+        const errors = await page.evaluate(async () => {
+          const footer = document.querySelector<HTMLElement>(
+            ".v2-mobile-command-region"
+          )!
+          const openHeight = footer.getBoundingClientRect().height
+          const errors: number[] = []
+          // UIKit sends current geometry, without a timeline, during a swipe.
+          for (const height of [540, 600, 680, 720, 780, 844]) {
+            window.__dittoKeyboardMotion = {
+              width: 390,
+              height: 844,
+              heights: [height],
+              duration: 0,
+              startedAt: Date.now(),
+            }
+            window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+            const expected = openHeight + (22 * (height - 508)) / (844 - 508)
+            errors.push(
+              Math.abs(footer.getBoundingClientRect().height - expected)
+            )
+          }
+          return errors
+        })
+        assert.ok(
+          errors.every((error) => error <= 2),
+          `iOS/${mode}: interactive dismissal padding follows position: ${errors}`
+        )
+      }
       console.log(
         `${platform}/${mode}: repeated opening, closing, reversal and scroll intent PASS`
       )

@@ -1,3 +1,33 @@
+/** Interactive UIKit dismissals send positions without an animation timeline.
+ * Keep the safe-area change proportional to that same keyboard travel, including
+ * the frames on either side of the boolean keyboard-open threshold.
+ */
+export function createIOSKeyboardPaddingTracker() {
+  let closedPadding = 0
+  let openPadding = 0
+  let travel = 0
+  return (
+    footer: HTMLElement,
+    fromPadding: number,
+    keyboardHeight: number,
+    open: boolean,
+    animated: boolean
+  ) => {
+    const restingPadding = parseFloat(getComputedStyle(footer).paddingBottom)
+    if (travel === 0) closedPadding = fromPadding
+    if (keyboardHeight === 0) closedPadding = restingPadding
+    if (open) openPadding = restingPadding
+    travel =
+      animated && keyboardHeight > 0
+        ? keyboardHeight
+        : Math.max(travel, keyboardHeight)
+    const progress = travel > 0 ? Math.min(1, keyboardHeight / travel) : 0
+    const padding = closedPadding + (openPadding - closedPadding) * progress
+    if (!animated && keyboardHeight === 0) travel = 0
+    return padding
+  }
+}
+
 /** Keep both edges of the iOS composer on the keyboard's clock. Its bottom
  * padding changes when the home indicator is covered; switching that padding
  * immediately moves the top edge by 22pt even with a perfectly aligned bottom.
