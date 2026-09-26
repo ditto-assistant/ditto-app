@@ -6399,7 +6399,9 @@ const handleSimulatorRequest = (
     }
     if (rest.startsWith("reports/")) {
       const [reportId, sub] = rest.slice("reports/".length).split("/")
-      const report = simulatorFeedbackReports.find((entry) => entry.id === reportId)
+      const report = simulatorFeedbackReports.find(
+        (entry) => entry.id === reportId
+      )
       if (!report)
         return {
           handled: true,

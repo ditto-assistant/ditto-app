@@ -539,8 +539,9 @@ describe("files and app routes", () => {
       { method: "DELETE" }
     )
     expect(
-      (await projects()).find((project) => project.projectDir === "sim-chat-agent")
-        ?.serviceURL
+      (await projects()).find(
+        (project) => project.projectDir === "sim-chat-agent"
+      )?.serviceURL
     ).toBe("")
   })
 

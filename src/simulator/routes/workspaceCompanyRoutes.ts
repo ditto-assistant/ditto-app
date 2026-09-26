@@ -445,7 +445,10 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
       (c) => c.id === params.companyId
     )
     if (!option)
-      return failure(403, "your email domain is not allowed to join this company")
+      return failure(
+        403,
+        "your email domain is not allowed to join this company"
+      )
     const company = addCompany({
       id: option.id,
       slug: option.slug,

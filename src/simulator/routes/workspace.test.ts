@@ -31,10 +31,10 @@ import {
   CompanyDomainSchema,
   CompanyDomainsListSchema,
   CompanyInvitationsListSchema,
-  CompanyJoinOptionsListSchema,
   CompanyInviteLinkSchema,
   CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
+  CompanyJoinOptionsListSchema,
   CompanyLifecycleSummarySchema,
   CompanyMCPConnectionRequestsListSchema,
   CompanyMembersListSchema,
@@ -189,16 +189,16 @@ describe("simulator companies", () => {
       status: "joined",
     })
     const list = await ok("/api/v5/companies", CompaniesListSchema)
-    expect(list.companies.find((c) => c.id === "sim-join-company")).toMatchObject(
-      { name: "Example Team", role: "member" }
-    )
+    expect(
+      list.companies.find((c) => c.id === "sim-join-company")
+    ).toMatchObject({ name: "Example Team", role: "member" })
     expect((await options()).companies).toEqual([])
     expect(
       await status("/api/v5/companies/sim-join-company/join", "POST")
     ).toBe(409)
-    expect(await status("/api/v5/companies/sim-harbor-company/join", "POST")).toBe(
-      403
-    )
+    expect(
+      await status("/api/v5/companies/sim-harbor-company/join", "POST")
+    ).toBe(403)
   })
 
   it("keeps the company quota in step with the companies Maya owns", async () => {

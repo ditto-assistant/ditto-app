@@ -10,8 +10,8 @@ import {
 } from "../mockChatState"
 import {
   simulatorExternalMemories,
-  simulatorFeedbackReports,
   type SimulatorFeedbackReport,
+  simulatorFeedbackReports,
   simulatorFriendDirectory,
   simulatorInsightReport,
   simulatorKGSubscriptions,
@@ -162,7 +162,6 @@ function friendSharesFor(kg: string): FriendShare[] {
   }
   return shares
 }
-
 
 export const memoryRoutes: SimulatorRoute[] = [
   // Terms of service by version (the accepted version's text).
@@ -435,7 +434,8 @@ export const memoryRoutes: SimulatorRoute[] = [
     const friend = simulatorFriendDirectory.find(
       (user) => user.username === username
     )
-    if (!friend) return failure(409, "You can only share with an accepted friend")
+    if (!friend)
+      return failure(409, "You can only share with an accepted friend")
     const shares = friendSharesFor(friendShareKG(query))
     const existing = shares.find((share) => share.friendUsername === username)
     if (existing) return { ...existing }
