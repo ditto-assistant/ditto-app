@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createIOSFeedResizePreserver } from "./iosFeedResize"
 
 function fixture(scrollTop = 1800) {
@@ -42,7 +42,83 @@ function fixture(scrollTop = 1800) {
 }
 
 describe("native iOS feed height preservation", () => {
-  afterEach(() => document.body.replaceChildren())
+  const frames = new Map<number, FrameRequestCallback>()
+  beforeEach(() => {
+    frames.clear()
+    let nextFrame = 0
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.set(++nextFrame, callback)
+      return nextFrame
+    })
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      frames.delete(id)
+    })
+  })
+  afterEach(() => {
+    document.body.replaceChildren()
+    vi.restoreAllMocks()
+  })
+  const paint = () => {
+    const pending = [...frames.values()]
+    frames.clear()
+    pending.forEach((callback) => callback(performance.now()))
+  }
+
+  it("coalesces full long-feed anchor scans while keeping same-frame reading intent", () => {
+    const { state, container, row, guard } = fixture(900)
+    const reads = Array.from({ length: 1000 }, (_, index) => {
+      const extra = document.createElement("div")
+      extra.className = "message-pair"
+      extra.dataset.messageId = `extra-${index}`
+      const read = vi.fn(() => ({ top: 5000, bottom: 5100 }) as DOMRect)
+      extra.getBoundingClientRect = read
+      container.append(extra)
+      return read
+    })
+    const retainedRead = vi.spyOn(row, "getBoundingClientRect")
+    for (let i = 0; i < 20; i++) {
+      state.scrollTop += 2
+      container.dispatchEvent(new Event("scroll"))
+    }
+    // Event handling reads only the retained anchor, independent of row count.
+    reads.forEach((read) => expect(read).not.toHaveBeenCalled())
+    expect(retainedRead).toHaveBeenCalledTimes(20)
+    expect(frames.size).toBe(0)
+    for (let i = 0; i < 20; i++) {
+      state.scrollTop += 12
+      container.dispatchEvent(new Event("scroll"))
+    }
+    reads.forEach((read) => expect(read).not.toHaveBeenCalled())
+    expect(frames.size).toBe(1)
+    paint()
+    reads.forEach((read) => expect(read).toHaveBeenCalledOnce())
+    guard.dispose()
+  })
+
+  it("preserves the latest scroll anchor when resize beats the queued capture", () => {
+    const { state, container, row, guard } = fixture(900)
+    state.scrollTop = 1140
+    container.dispatchEvent(new Event("scroll"))
+    expect(frames.size).toBe(1)
+    const offset = row.getBoundingClientRect().top
+    state.clientHeight = 400
+    state.rowTop += 18
+    // RAF sees the new height before RO; it must not overwrite old geometry.
+    paint()
+    guard.resize()
+    expect(row.getBoundingClientRect().top).toBe(offset)
+    expect(state.scrollTop).toBe(1158)
+    guard.dispose()
+  })
+
+  it("cancels queued anchor capture on dispose", () => {
+    const { state, container, guard } = fixture(900)
+    state.scrollTop = 1140
+    container.dispatchEvent(new Event("scroll"))
+    expect(frames.size).toBe(1)
+    guard.dispose()
+    expect(frames.size).toBe(0)
+  })
 
   it("keeps an already-pinned feed at bottom before every keyboard/composer animation paint", () => {
     const { state, guard } = fixture()
