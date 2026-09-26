@@ -41,3 +41,4 @@ fi
 export SIMULATOR_URL="$(<"$KEYBOARD_TEMP_DIR/ready")"
 bun scripts/tests/warm-ios-keyboard-simulator.ts 2>&1 | tee "$KEYBOARD_TEMP_DIR/ios-keyboard-warmup.log"
 bun run test:simulator-ios-launch-keyboard 2>&1 | tee "$KEYBOARD_TEMP_DIR/ios-keyboard-launch.log"
+bun run test:simulator-ios-keyboard-motion 2>&1 | tee "$KEYBOARD_TEMP_DIR/ios-keyboard-motion.log"
