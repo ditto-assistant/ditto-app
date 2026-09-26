@@ -11,6 +11,7 @@
 import type { ContentV2, Memory } from "@/types/memory"
 import {
   makeSimulatorMemory,
+  renameSimulatorContextSubject,
   simulatorTopSubjects as simulatorContextSubjects,
   simulatorConversationsBySession,
 } from "../mockChatState"
@@ -243,7 +244,15 @@ export function editSimulatorSubject(
   edit: { subjectText?: string; description?: string }
 ): SimulatorSubjectRecord {
   subjectEdits.set(subjectID, { ...subjectEdits.get(subjectID), ...edit })
-  // Keep the Memories map and the top-subjects feed in step with the edit.
+  // Keep the Memories map, the top-subjects feed and the subject chips search
+  // shows (unified search and the New agent sheet) in step with the edit.
+  for (const subject of simulatorSearchSubjects) {
+    if (subject.id !== subjectID) continue
+    if (edit.subjectText !== undefined) subject.subjectText = edit.subjectText
+    if (edit.description !== undefined) subject.description = edit.description
+  }
+  if (edit.subjectText !== undefined)
+    renameSimulatorContextSubject(subjectID, edit.subjectText)
   for (const node of simulatorGraphSubjects) {
     if (node.id !== subjectID) continue
     if (edit.subjectText !== undefined) node.title = edit.subjectText

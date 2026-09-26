@@ -35,7 +35,12 @@ import { presignURLV2 } from "@/api/bucket"
 import { UserSchema } from "@/api/getUser"
 import { fetchMemoryByPairID, fetchSingleMemory } from "@/api/getSingleMemory"
 import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
-import { createFeedbackReport } from "@/api/feedbackReports"
+import {
+  createFeedbackReport,
+  getFeedbackReportByToolCall,
+  getFeedbackSummary,
+  listFeedbackReports,
+} from "@/api/feedbackReports"
 import { getInsight } from "@/api/insights"
 import {
   getComprehensivePairDetails,
@@ -44,9 +49,13 @@ import {
   getSubjectById,
   getTopSubjects,
   patchSubject,
+  searchSubjects,
 } from "@/api/kg"
 import {
+  KnowledgeGraphFriendSharesSchema,
   KnowledgeGraphSubscriptionsSchema,
+  revokeKnowledgeGraphFriendShare,
+  shareKnowledgeGraphWithFriend,
   subscribeKnowledgeGraph,
   unsubscribeKnowledgeGraph,
 } from "@/api/knowledgeGraphs"
@@ -180,6 +189,42 @@ describe("simulator memory routes", () => {
     ).toBeTruthy()
   })
 
+  it("carries a subject rename into the chips search returns", async () => {
+    const renamed = "Ditto launch roadmap"
+    await patchSubject({
+      subjectId: "subject-ditto-roadmap",
+      updates: { subjectText: renamed },
+    })
+    const unified = await searchSubjects({ query: "launch roadmap" })
+    expect(unified.ok?.results.map((s) => [s.id, s.subjectText])).toEqual([
+      ["subject-ditto-roadmap", renamed],
+    ])
+
+    // The New agent sheet's picker searches the context subjects directly.
+    await patchSubject({
+      subjectId: "sim-subject-pricing",
+      updates: { subjectText: "Pricing tiers" },
+    })
+    const picker = await fetchWithDittoHeaders(
+      `/api/v4/users/${uid}/kg/subjects/search?query=tiers`
+    )
+    const { results } = (await picker.json()) as {
+      results: { id: string; subjectText: string }[]
+    }
+    expect(results.map((s) => [s.id, s.subjectText])).toEqual([
+      ["sim-subject-pricing", "Pricing tiers"],
+    ])
+
+    await patchSubject({
+      subjectId: "subject-ditto-roadmap",
+      updates: { subjectText: "Ditto roadmap" },
+    })
+    await patchSubject({
+      subjectId: "sim-subject-pricing",
+      updates: { subjectText: "Pricing" },
+    })
+  })
+
   it("links search subjects to pairs with details and full memories", async () => {
     const pairs = await getPairIdsBySubjectId("subject-ditto-roadmap")
     expect(pairs.ok?.pairIds).toContain("memory-search-1")
@@ -236,6 +281,62 @@ describe("simulator memory routes", () => {
     expect(
       (await subscriptions()).ok?.map((graph) => graph.graphUsername)
     ).not.toContain("jordanlee")
+  })
+
+  it("shares main memory with a friend and makes it private again", async () => {
+    const shares = async (kg = "") =>
+      (
+        await fetchDittoAPI(
+          `/api/v4/users/${uid}/kg/friend-shares${kg ? `?kg=${kg}` : ""}`,
+          KnowledgeGraphFriendSharesSchema
+        )
+      ).ok!.map((share) => share.friendUsername)
+    expect(await shares()).toEqual(["jordanlee"])
+
+    const added = await shareKnowledgeGraphWithFriend("@rivertan")
+    expect(added.friendUsername).toBe("rivertan")
+    expect(await shares()).toEqual(["jordanlee", "rivertan"])
+    await expect(shareKnowledgeGraphWithFriend("stranger")).rejects.toThrow()
+
+    // Group graphs keep their own list.
+    await shareKnowledgeGraphWithFriend("sampatel", "app_sim_writing")
+    expect(await shares("app_sim_writing")).toEqual(["sampatel"])
+
+    // "Make private" revokes every listed share; the real route answers 204,
+    // which the client parses as void, and repeating a revoke is harmless.
+    for (const username of await shares())
+      await revokeKnowledgeGraphFriendShare(username)
+    await revokeKnowledgeGraphFriendShare("mayarivera")
+    expect(await shares()).toEqual([])
+    expect(await shares("app_sim_writing")).toEqual(["sampatel"])
+    await revokeKnowledgeGraphFriendShare("sampatel", "app_sim_writing")
+  })
+
+  it("lists a feedback report filed from the demo", async () => {
+    const before = await listFeedbackReports(uid)
+    const summaryBefore = await getFeedbackSummary(uid)
+    const filed = await createFeedbackReport(uid, {
+      sourceToolCallId: "sim-tool-call-demo-feedback",
+      category: "improvement",
+      title: "Let me reorder pinned threads",
+      summary: "Dragging a pinned thread should change its position.",
+      userMessageQuote: "can I drag these around",
+    })
+    const report = filed.ok!
+    expect(report.ticketNumber).toBeGreaterThan(
+      Math.max(...before.map((entry) => entry.ticketNumber ?? 0))
+    )
+    const after = await listFeedbackReports(uid)
+    expect(after[0]?.id).toBe(report.id)
+    expect(after).toHaveLength(before.length + 1)
+    expect((await listFeedbackReports(uid, "open")).map((r) => r.id)).toContain(
+      report.id
+    )
+    expect((await getFeedbackSummary(uid)).total).toBe(summaryBefore.total + 1)
+    expect(
+      (await getFeedbackReportByToolCall(uid, "sim-tool-call-demo-feedback"))
+        ?.id
+    ).toBe(report.id)
   })
 
   it("serves insight reports, personality runs, feedback and name changes", async () => {

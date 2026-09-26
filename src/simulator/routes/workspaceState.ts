@@ -591,6 +591,17 @@ export const SIM_DIRECTORY_COMPANIES: SimDirectoryCompany[] = [
   { id: "sim-fieldwork-company", slug: "fieldwork", name: "Fieldwork Studio" },
 ]
 
+/** Companies Maya's verified email domain may join (Settings -> Companies). */
+export const SIM_DOMAIN_JOIN_OPTIONS = [
+  {
+    id: "sim-join-company",
+    slug: "example-team",
+    name: "Example Team",
+    description: "Available through your verified domain",
+    autoJoinRole: "member",
+  },
+]
+
 // ---------------------------------------------------------------------------
 // Live state
 // ---------------------------------------------------------------------------

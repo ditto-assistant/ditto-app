@@ -2352,8 +2352,19 @@ const simulatorSubjects = [
   { id: "sim-subject-support", subjectText: "Customer support", pairCount: 3 },
 ] as const
 
+/** Renames made through the Memories surface (routes/memoryFixtures.ts). */
+const simulatorSubjectRenames = new Map<string, string>()
+
+export function renameSimulatorContextSubject(id: string, subjectText: string) {
+  simulatorSubjectRenames.set(id, subjectText)
+}
+
 export const simulatorTopSubjects = () =>
-  simulatorSubjects.map((subject) => ({ ...subject, isKeySubject: false }))
+  simulatorSubjects.map((subject) => ({
+    ...subject,
+    subjectText: simulatorSubjectRenames.get(subject.id) ?? subject.subjectText,
+    isKeySubject: false,
+  }))
 
 export const searchSimulatorSubjects = (query: string) => {
   const term = query.trim().toLowerCase()

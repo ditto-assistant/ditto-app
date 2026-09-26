@@ -10,6 +10,8 @@ import {
 } from "../mockChatState"
 import {
   simulatorExternalMemories,
+  simulatorFeedbackReports,
+  type SimulatorFeedbackReport,
   simulatorFriendDirectory,
   simulatorInsightReport,
   simulatorKGSubscriptions,
@@ -117,11 +119,50 @@ const subscribableGraphs = () => [
 ]
 let subscriptionID = 81
 
-// --- Feedback reports ---------------------------------------------------------
+// --- Per-friend sharing of your own graphs --------------------------------------
 
-type FiledReport = Record<string, unknown> & { id: string }
-const filedReports = new Map<string, FiledReport>()
-let ticketNumber = 13
+type FriendShare = {
+  id: number
+  ownerUserId: string
+  friendUserId: string
+  friendUsername: string
+  friendFirstName: string
+  friendLastName: string
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** Friend shares per graph; "" is the user's main memory (no ?kg=). */
+const friendShares = new Map<string, FriendShare[]>()
+let friendShareID = 61
+
+const friendShareKG = (query: URLSearchParams) => (query.get("kg") ?? "").trim()
+
+function friendSharesFor(kg: string): FriendShare[] {
+  let shares = friendShares.get(kg)
+  if (!shares) {
+    shares = []
+    // Main memory starts shared with one accepted friend, so "Specific
+    // friends" has a row to show and "Make private" has something to revoke.
+    const jordan = kg === "" ? simulatorFriendDirectory[0] : undefined
+    if (jordan)
+      shares.push({
+        id: friendShareID,
+        ownerUserId: SIMULATOR_USER_ID,
+        friendUserId: jordan.uid,
+        friendUsername: jordan.username,
+        friendFirstName: jordan.firstName,
+        friendLastName: jordan.lastName,
+        status: "active",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      })
+    friendShares.set(kg, shares)
+  }
+  return shares
+}
+
 
 export const memoryRoutes: SimulatorRoute[] = [
   // Terms of service by version (the accepted version's text).
@@ -383,6 +424,53 @@ export const memoryRoutes: SimulatorRoute[] = [
     }
   ),
 
+  // --- Per-friend sharing ("Specific friends", "Make private") ----------------
+  route("GET", "/api/v4/users/:userId/kg/friend-shares", ({ query }) =>
+    friendSharesFor(friendShareKG(query)).map((share) => ({ ...share }))
+  ),
+  route("POST", "/api/v4/users/:userId/kg/friend-shares", ({ query, body }) => {
+    const username = textField(body.username).replace(/^@/, "").toLowerCase()
+    if (!username) return failure(400, "username is required")
+    // The backend only shares with an accepted friend and answers 409 otherwise.
+    const friend = simulatorFriendDirectory.find(
+      (user) => user.username === username
+    )
+    if (!friend) return failure(409, "You can only share with an accepted friend")
+    const shares = friendSharesFor(friendShareKG(query))
+    const existing = shares.find((share) => share.friendUsername === username)
+    if (existing) return { ...existing }
+    friendShareID += 1
+    const share: FriendShare = {
+      id: friendShareID,
+      ownerUserId: SIMULATOR_USER_ID,
+      friendUserId: friend.uid,
+      friendUsername: friend.username,
+      friendFirstName: friend.firstName,
+      friendLastName: friend.lastName,
+      status: "active",
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+    }
+    shares.push(share)
+    return reply({ ...share }, 201)
+  }),
+  // Idempotent like the backend: revoking a grant that is already gone still 204s.
+  route(
+    "DELETE",
+    "/api/v4/users/:userId/kg/friend-shares/:username",
+    ({ params, query }) => {
+      const username = params.username.replace(/^@/, "").toLowerCase()
+      const kg = friendShareKG(query)
+      friendShares.set(
+        kg,
+        friendSharesFor(kg).filter(
+          (share) => share.friendUsername.toLowerCase() !== username
+        )
+      )
+      return noContent()
+    }
+  ),
+
   // --- Friends -----------------------------------------------------------------
   // Numeric friendship ids are handled (and mutated) by the legacy friends
   // handler; anything else is an id the backend would not recognise either.
@@ -405,16 +493,23 @@ export const memoryRoutes: SimulatorRoute[] = [
   ),
 
   // --- Feedback reports ---------------------------------------------------------
+  // Filed into the list Settings -> Feedback reads (simulatorFeedbackReports),
+  // idempotent on the chat tool call like the backend.
   route("POST", "/api/v4/users/:userId/feedback-reports", ({ body }) => {
     const toolCallID = textField(body.sourceToolCallId)
-    const existing = toolCallID ? filedReports.get(toolCallID) : undefined
+    const existing = toolCallID
+      ? simulatorFeedbackReports.find(
+          (report) => report.sourceToolCallId === toolCallID
+        )
+      : undefined
     if (existing) return existing
     const title = textField(body.title)
     const summary = textField(body.summary)
     if (!title || !summary)
       return failure(400, "title and summary are required")
-    ticketNumber += 1
-    const report: FiledReport = {
+    const ticketNumber =
+      Math.max(0, ...simulatorFeedbackReports.map((r) => r.ticketNumber)) + 1
+    const report: SimulatorFeedbackReport = {
       id: `sim-feedback-${ticketNumber}`,
       userId: SIMULATOR_USER_ID,
       category: textField(body.category) || "other",
@@ -437,8 +532,9 @@ export const memoryRoutes: SimulatorRoute[] = [
       submittedAt: simulatorTimestamp,
       attachments: [],
       engineering: { state: "untracked", linkedCount: 0 },
+      ...(toolCallID ? { sourceToolCallId: toolCallID } : {}),
     }
-    filedReports.set(toolCallID || report.id, report)
+    simulatorFeedbackReports.unshift(report)
     return reply(report, 201)
   }),
 

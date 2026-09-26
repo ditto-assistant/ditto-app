@@ -45,6 +45,11 @@ import {
   fetchAgentArtifactContent,
 } from "@/api/agentArtifacts"
 import {
+  getAgentArtifactShareState,
+  publishAgentArtifactShare,
+  unpublishAgentArtifactShare,
+} from "@/api/artifactShares"
+import {
   approveAgentJob,
   cancelAgentJob,
   createAgentJob,
@@ -490,6 +495,53 @@ describe("files and app routes", () => {
     await expect(
       fetchAgentArtifactContent("main", "sim-missing")
     ).rejects.toSatisfy((error) => statusOf(error) === 404)
+  })
+
+  it("shares and unshares a Space file without touching the file", async () => {
+    const file = {
+      agentId: "main",
+      artifactId: "sim-nested-notes-ditto-app-README-md",
+      kg: "app_sim_writing",
+    }
+    expect(await getAgentArtifactShareState(file)).toMatchObject({
+      artifactId: file.artifactId,
+      published: false,
+    })
+    const published = await publishAgentArtifactShare(file, {
+      visibility: "friends",
+    })
+    expect(published).toMatchObject({ published: true, visibility: "friends" })
+    expect(published.publicUrl).not.toBe("")
+    expect((await getAgentArtifactShareState(file)).published).toBe(true)
+    await unpublishAgentArtifactShare(file)
+    expect((await getAgentArtifactShareState(file)).published).toBe(false)
+    const content = await fetchAgentArtifactContent("main", file.artifactId)
+    expect(await content.text()).toContain("# Ditto App")
+  })
+
+  it("takes the seeded project offline by its service name", async () => {
+    const projects = async () =>
+      (
+        await fetchDittoAPI(
+          "/api/v5/agents/main/projects",
+          AgentProjectsResponseSchema
+        )
+      ).ok!.projects
+    const seeded = (await projects()).find(
+      (project) => project.projectDir === "sim-chat-agent"
+    )
+    // ArtifactsModal's Unpublish reads the Cloud Run service name off the URL.
+    const serviceName = seeded?.serviceURL.match(/(ditto-app-[a-f0-9]+)/)?.[1]
+    expect(serviceName).toBeDefined()
+    await fetchWithDittoHeadersForUser(
+      principal,
+      `https://api.heyditto.ai/api/v2/users/${uid}/agent/apps/${serviceName}`,
+      { method: "DELETE" }
+    )
+    expect(
+      (await projects()).find((project) => project.projectDir === "sim-chat-agent")
+        ?.serviceURL
+    ).toBe("")
   })
 
   it("publishes, unpublishes and deletes a project", async () => {

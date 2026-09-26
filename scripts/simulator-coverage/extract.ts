@@ -13,7 +13,9 @@
  *
  * It also reports "naked" requests: direct `fetch(`, `XMLHttpRequest`,
  * `EventSource`, `WebSocket` and `navigator.sendBeacon` usage outside the
- * sanctioned layer, which the simulator cannot intercept.
+ * sanctioned layer, which the simulator cannot intercept, plus programmatic
+ * form posts (`HTMLFormElement.submit()` / `requestSubmit()`), which navigate
+ * the page to the form's action and which the demo's CSP blocks outright.
  */
 import { relative, sep } from "node:path"
 import ts from "typescript"
@@ -45,6 +47,7 @@ export type NakedKind =
   | "EventSource"
   | "WebSocket"
   | "sendBeacon"
+  | "formSubmit"
 
 export interface NakedRequest {
   kind: NakedKind
@@ -960,6 +963,11 @@ export function extractAppRequests(options: ExtractOptions): ExtractResult {
   const nakedCalls = new Map<ts.CallExpression, NakedRequest>()
   const lib = (decl: ts.Declaration | undefined) =>
     !decl || decl.getSourceFile().isDeclarationFile
+  const isFormElementMethod = (decl: ts.Declaration | undefined) =>
+    !!decl &&
+    decl.getSourceFile().isDeclarationFile &&
+    ts.isInterfaceDeclaration(decl.parent) &&
+    decl.parent.name.text === "HTMLFormElement"
 
   for (const sf of sourceFiles) {
     const rel = relOf(sf.fileName)
@@ -990,6 +998,19 @@ export function extractAppRequests(options: ExtractOptions): ExtractResult {
             }
             naked.push(entry)
             if (isGlobalFetch) nakedCalls.set(node, entry)
+          }
+          // form.submit() / form.requestSubmit() on a DOM form element.
+          if (
+            ts.isPropertyAccessExpression(callee) &&
+            (callee.name.text === "submit" ||
+              callee.name.text === "requestSubmit") &&
+            isFormElementMethod(declOf(callee.name))
+          ) {
+            naked.push({
+              kind: "formSubmit",
+              ...siteOf(node, rootDir),
+              target: collapse(callee.expression.getText()),
+            })
           }
         }
         if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {

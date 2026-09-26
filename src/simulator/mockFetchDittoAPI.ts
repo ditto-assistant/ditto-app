@@ -377,7 +377,9 @@ let simulatorArtifacts = [
           projectDir: "sim-chat-agent",
           projectType: "app",
           entrypoint: "index.html",
-          serviceUrl: "https://sim-chat-agent.example.test",
+          // Unpublish reads the service name off the URL the way it reads a
+          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal).
+          serviceUrl: "https://ditto-app-5c1a9e27.example.test",
         },
       }
     )
@@ -629,6 +631,9 @@ const simulatorFeatureFlagSeedKeys = [
   "discord",
   "whatsapp",
   "google_messages",
+  // Demo visitors are on Strong, below the company-creating plan; the
+  // temporary creation allowlist lets them reach "Create company" anyway.
+  "company_creation_whitelist",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -1682,6 +1687,88 @@ export const simulatorKGSubscriptions = [
 
 // Whole-graph insight report served by GET /insights/latest and an unscoped
 // POST /insights/generate.
+/**
+ * Feedback reports in the Settings -> Feedback list. routes/memory.ts files new
+ * reports into this list so a report sent from the demo shows up there.
+ */
+export type SimulatorFeedbackReport = Record<string, unknown> & {
+  id: string
+  status: string
+  ticketNumber: number
+  attachments: Array<Record<string, unknown>>
+  sourceToolCallId?: string
+}
+
+export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
+  {
+    id: "sim-feedback-1",
+    userId: SIMULATOR_USER_ID,
+    category: "bug",
+    status: "in_progress",
+    statusSource: "issue_sync",
+    title: "Voice input stops after a few seconds",
+    summary: "Recording ends by itself on iOS when the screen dims.",
+    userMessageQuote: "the mic keeps cutting out on my phone",
+    ticketNumber: 12,
+    draftRevision: 2,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    lastTeamReplyAt: simulatorTimestamp,
+    expectedBehavior: "Recording continues until I stop it.",
+    actualBehavior: "It stops after roughly three seconds.",
+    impact: "medium",
+    reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
+    attachments: [
+      {
+        id: "sim-feedback-att-1",
+        kind: "screenshot",
+        filename: "voice.png",
+        contentType: "image/png",
+        included: true,
+        addedBy: "agent",
+        url: "",
+      },
+    ],
+    engineering: { state: "in_progress", linkedCount: 1 },
+  },
+  {
+    id: "sim-feedback-2",
+    userId: SIMULATOR_USER_ID,
+    category: "feature",
+    status: "new",
+    statusSource: "system",
+    title: "Pin favourite Dittos to the top",
+    summary: "A way to keep three Dittos always visible in the sidebar.",
+    userMessageQuote: "let me pin my favourite dittos",
+    ticketNumber: 13,
+    draftRevision: 1,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    attachments: [],
+    engineering: { state: "untracked", linkedCount: 0 },
+  },
+  {
+    id: "sim-feedback-3",
+    userId: SIMULATOR_USER_ID,
+    category: "improvement",
+    status: "resolved",
+    statusSource: "issue_sync",
+    title: "Export includes archived memories",
+    summary: "The backup should skip archived memories by default.",
+    userMessageQuote: "my export has stuff I archived",
+    ticketNumber: 9,
+    draftRevision: 1,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    lastTeamReplyAt: simulatorTimestamp,
+    attachments: [],
+    engineering: { state: "shipped", linkedCount: 1 },
+  },
+]
+
 export const simulatorInsightReport = {
   id: "sim-insight-1",
   kind: "periodic",
@@ -3008,35 +3095,23 @@ const handleSimulatorRequest = (
       },
     }
   }
-  if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
+  // Friend shares (owner side) live in routes/memory.ts so a share or revoke
+  // shows up in the next list read.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/subscribers/.test(path)) {
     return {
       handled: true,
       status: 200,
-      body: path.includes("subscribers")
-        ? [
-            {
-              id: 71,
-              subscriberUserId: "sim-subscriber",
-              subscriberUsername: "atlas",
-              subscriberFirstName: "Atlas",
-              subscriberLastName: "Tester",
-              createdAt: simulatorTimestamp,
-              updatedAt: simulatorTimestamp,
-            },
-          ]
-        : [
-            {
-              id: 61,
-              ownerUserId: SIMULATOR_USER_ID,
-              friendUserId: "sim-friend",
-              friendUsername: "peyton",
-              friendFirstName: "Peyton",
-              friendLastName: "Tester",
-              status: "active",
-              createdAt: simulatorTimestamp,
-              updatedAt: simulatorTimestamp,
-            },
-          ],
+      body: [
+        {
+          id: 71,
+          subscriberUserId: "sim-subscriber",
+          subscriberUsername: "atlas",
+          subscriberFirstName: "Atlas",
+          subscriberLastName: "Tester",
+          createdAt: simulatorTimestamp,
+          updatedAt: simulatorTimestamp,
+        },
+      ],
     }
   }
   if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
@@ -3173,8 +3248,8 @@ const handleSimulatorRequest = (
     }
   }
 
-  // Companies, members, credits, provider-key shares and incoming
-  // invitations live in routes/workspaceState.ts (served by
+  // Companies, members, credits, provider-key shares, domain joins and
+  // incoming invitations live in routes/workspaceState.ts (served by
   // routes/workspaceCompanyRoutes.ts) so writes show up in every list.
   if (
     method === "GET" &&
@@ -3182,44 +3257,12 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
   }
-  if (method === "GET" && path === "/api/v5/company-join-options") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        companies: [
-          {
-            id: "sim-join-company",
-            slug: "example-team",
-            name: "Example Team",
-            description: "Available through your verified domain",
-            autoJoinRole: "member",
-          },
-        ],
-      },
-    }
-  }
   if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
   }
   if (method === "GET" && path === "/api/v5/mcp/tools") {
     return { handled: true, status: 200, body: { tools: [] } }
   }
-  if (method === "GET" && path === "/api/v5/entitlements") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        tier: 3,
-        entitlements: [
-          { resource: "dedicated_graph", limit: 10, used: 1 },
-          { resource: "company", limit: 1, used: 1 },
-          { resource: "app", limit: 10, used: 0 },
-        ],
-      },
-    }
-  }
-
   // App Store surfaces. Two approved apps keep the cross-app workspace picker
   // testable without depending on seeded backend data.
   if (method === "GET" && path === "/api/v5/apps") {
@@ -6067,8 +6110,12 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Share state for one file. A file inside a Space's folder carries ?kg=, so
+  // the query must not push this path onto the generic /artifacts/{id} handler
+  // below (which would answer a share read with the file and a share revoke by
+  // deleting the file).
   const artifactShareMatch = path.match(
-    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share$/
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share(?:\?|$)/
   )
   if (artifactShareMatch) {
     const agentId = decodeURIComponent(artifactShareMatch[1])
@@ -6297,75 +6344,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  const feedbackReports = [
-    {
-      id: "sim-feedback-1",
-      userId: SIMULATOR_USER_ID,
-      category: "bug",
-      status: "in_progress",
-      statusSource: "issue_sync",
-      title: "Voice input stops after a few seconds",
-      summary: "Recording ends by itself on iOS when the screen dims.",
-      userMessageQuote: "the mic keeps cutting out on my phone",
-      ticketNumber: 12,
-      draftRevision: 2,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      lastTeamReplyAt: simulatorTimestamp,
-      expectedBehavior: "Recording continues until I stop it.",
-      actualBehavior: "It stops after roughly three seconds.",
-      impact: "medium",
-      reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
-      attachments: [
-        {
-          id: "sim-feedback-att-1",
-          kind: "screenshot",
-          filename: "voice.png",
-          contentType: "image/png",
-          included: true,
-          addedBy: "agent",
-          url: "",
-        },
-      ],
-      engineering: { state: "in_progress", linkedCount: 1 },
-    },
-    {
-      id: "sim-feedback-2",
-      userId: SIMULATOR_USER_ID,
-      category: "feature",
-      status: "new",
-      statusSource: "system",
-      title: "Pin favourite Dittos to the top",
-      summary: "A way to keep three Dittos always visible in the sidebar.",
-      userMessageQuote: "let me pin my favourite dittos",
-      ticketNumber: 13,
-      draftRevision: 1,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      attachments: [],
-      engineering: { state: "untracked", linkedCount: 0 },
-    },
-    {
-      id: "sim-feedback-3",
-      userId: SIMULATOR_USER_ID,
-      category: "improvement",
-      status: "resolved",
-      statusSource: "issue_sync",
-      title: "Export includes archived memories",
-      summary: "The backup should skip archived memories by default.",
-      userMessageQuote: "my export has stuff I archived",
-      ticketNumber: 9,
-      draftRevision: 1,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      lastTeamReplyAt: simulatorTimestamp,
-      attachments: [],
-      engineering: { state: "shipped", linkedCount: 1 },
-    },
-  ]
   const feedbackBase = `/api/v4/users/${SIMULATOR_USER_ID}/feedback-`
   if (path.startsWith(feedbackBase)) {
     const url = new URL(path, "http://sim")
@@ -6374,13 +6352,22 @@ const handleSimulatorRequest = (
       return {
         handled: true,
         status: 200,
-        body: { counts: { new: 1, in_progress: 1, resolved: 1 }, total: 3 },
+        body: {
+          counts: simulatorFeedbackReports.reduce<Record<string, number>>(
+            (counts, report) => ({
+              ...counts,
+              [report.status]: (counts[report.status] ?? 0) + 1,
+            }),
+            {}
+          ),
+          total: simulatorFeedbackReports.length,
+        },
       }
     }
     if (method === "GET" && rest === "reports") {
       const status = url.searchParams.get("status") ?? ""
       const open = new Set(["new", "triaging", "planned", "in_progress"])
-      const filtered = feedbackReports.filter((report) => {
+      const filtered = simulatorFeedbackReports.filter((report) => {
         if (!status) return true
         if (status === "open") return open.has(report.status)
         if (status === "closed") return !open.has(report.status)
@@ -6392,7 +6379,7 @@ const handleSimulatorRequest = (
       const ticket = Number(
         rest.slice("report-by-ticket/".length).replace(/^FB-/i, "")
       )
-      const report = feedbackReports.find(
+      const report = simulatorFeedbackReports.find(
         (entry) => entry.ticketNumber === ticket
       )
       return report
@@ -6400,11 +6387,19 @@ const handleSimulatorRequest = (
         : { handled: true, status: 404, body: { message: "no such ticket" } }
     }
     if (rest.startsWith("report-by-tool-call/")) {
-      return { handled: true, status: 404, body: { message: "not filed yet" } }
+      const toolCallId = decodeURIComponent(
+        rest.slice("report-by-tool-call/".length)
+      )
+      const filed = simulatorFeedbackReports.find(
+        (entry) => entry.sourceToolCallId === toolCallId
+      )
+      return filed
+        ? { handled: true, status: 200, body: filed }
+        : { handled: true, status: 404, body: { message: "not filed yet" } }
     }
     if (rest.startsWith("reports/")) {
       const [reportId, sub] = rest.slice("reports/".length).split("/")
-      const report = feedbackReports.find((entry) => entry.id === reportId)
+      const report = simulatorFeedbackReports.find((entry) => entry.id === reportId)
       if (!report)
         return {
           handled: true,

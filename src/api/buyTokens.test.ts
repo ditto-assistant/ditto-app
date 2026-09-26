@@ -46,7 +46,7 @@ describe("startTokenCheckout", () => {
       ok: { token: "abc123", userID: "user-1", email: "user@example.com" },
     })
 
-    await startTokenCheckout()
+    await expect(startTokenCheckout()).resolves.toBe(true)
 
     expect(submitSpy).toHaveBeenCalledTimes(1)
     const form = submitSpy.mock.instances[0] as HTMLFormElement
@@ -110,6 +110,22 @@ describe("startTokenCheckout", () => {
     expect(estimateTokenTopUpTokens(75)).toBe(100_000_000_000)
     expect(estimateTokenTopUpTokens(100)).toBe(150_000_000_000)
     expect(estimateTokenTopUpTokens(17)).toBe(17_000_000_000)
+  })
+
+  it("opens the demo handoff instead of posting to Stripe in the simulator", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const handoff = vi.fn()
+    window.addEventListener("ditto:demo:handoff", handoff)
+    try {
+      await expect(startTokenCheckout(25)).resolves.toBe(false)
+    } finally {
+      window.removeEventListener("ditto:demo:handoff", handoff)
+      vi.unstubAllEnvs()
+    }
+    expect(handoff).toHaveBeenCalledTimes(1)
+    expect(mockGetToken).not.toHaveBeenCalled()
+    expect(submitSpy).not.toHaveBeenCalled()
+    expect(document.querySelector("form")).toBeNull()
   })
 
   it("throws and does not submit when the user is not signed in", async () => {

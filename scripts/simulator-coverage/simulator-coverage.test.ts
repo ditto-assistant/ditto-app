@@ -150,6 +150,33 @@ test("flags naked requests outside the sanctioned fetch layer", () => {
   assert.ok(!result.naked.some((n) => n.file === "src/lib/fetch.ts"))
 })
 
+test("flags programmatic form posts, not other submit() methods", () => {
+  const result = extractFixture({
+    ...FIXTURE,
+    "src/api/checkout.ts": `
+      export function checkout(action: string) {
+        const form = document.createElement("form")
+        form.method = "POST"
+        form.action = action
+        document.body.appendChild(form)
+        form.submit()
+      }
+      export function resubmit(el: HTMLFormElement) {
+        el.requestSubmit()
+      }
+      export function notAForm(job: { submit(): void }) {
+        job.submit()
+      }
+    `,
+  })
+  assert.deepEqual(
+    result.naked
+      .filter((n) => n.file === "src/api/checkout.ts")
+      .map((n) => `${n.kind} ${n.target}`),
+    ["formSubmit form", "formSubmit el"]
+  )
+})
+
 /** A simulator that answers `handled` paths and lets everything else escape. */
 const simulator =
   (handled: string[]): LayerDispatch =>

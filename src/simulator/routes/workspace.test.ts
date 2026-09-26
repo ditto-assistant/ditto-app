@@ -31,6 +31,7 @@ import {
   CompanyDomainSchema,
   CompanyDomainsListSchema,
   CompanyInvitationsListSchema,
+  CompanyJoinOptionsListSchema,
   CompanyInviteLinkSchema,
   CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
@@ -43,6 +44,11 @@ import {
   UpgradeHandleResultSchema,
 } from "@/api/companies"
 import { CreditPacksResponseSchema } from "@/api/creditPacks"
+import {
+  atLimit,
+  EntitlementsResponseSchema,
+  RESOURCE_COMPANY,
+} from "@/api/entitlements"
 import {
   InferenceAPIKeySchema,
   InferenceAPIKeysResponseSchema,
@@ -164,6 +170,51 @@ describe("simulator companies", () => {
     })
     list = await ok("/api/v5/companies", CompaniesListSchema)
     expect(list.companies.map((c) => c.id)).toEqual(["sim-company"])
+  })
+
+  it("joins a company through the verified-domain offer", async () => {
+    const options = () =>
+      ok("/api/v5/company-join-options", CompanyJoinOptionsListSchema)
+    expect((await options()).companies.map((c) => c.id)).toEqual([
+      "sim-join-company",
+    ])
+    const joined = await ok(
+      "/api/v5/companies/sim-join-company/join",
+      z.object({ companyID: z.string(), role: z.string(), status: z.string() }),
+      { method: "POST" }
+    )
+    expect(joined).toEqual({
+      companyID: "sim-join-company",
+      role: "member",
+      status: "joined",
+    })
+    const list = await ok("/api/v5/companies", CompaniesListSchema)
+    expect(list.companies.find((c) => c.id === "sim-join-company")).toMatchObject(
+      { name: "Example Team", role: "member" }
+    )
+    expect((await options()).companies).toEqual([])
+    expect(
+      await status("/api/v5/companies/sim-join-company/join", "POST")
+    ).toBe(409)
+    expect(await status("/api/v5/companies/sim-harbor-company/join", "POST")).toBe(
+      403
+    )
+  })
+
+  it("keeps the company quota in step with the companies Maya owns", async () => {
+    const companyQuota = async () =>
+      (
+        await ok("/api/v5/entitlements", EntitlementsResponseSchema)
+      ).entitlements.find((e) => e.resource === RESOURCE_COMPANY)
+    const before = await companyQuota()
+    // Omni Aura is one of three, so "Create company" is offered.
+    expect(before).toMatchObject({ used: 1, limit: 3 })
+    expect(atLimit(before)).toBe(false)
+    await ok("/api/v5/companies", CompanySchema, {
+      method: "POST",
+      body: { name: "Northwind Studio" },
+    })
+    expect((await companyQuota())?.used).toBe(2)
   })
 
   it("manages members, invites, domains, links and MCP requests", async () => {

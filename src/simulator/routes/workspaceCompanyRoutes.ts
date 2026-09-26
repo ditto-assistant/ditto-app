@@ -21,6 +21,7 @@ import {
   MAIN_KG_ID,
   nextWorkspaceId,
   SIM_DIRECTORY_COMPANIES,
+  SIM_DOMAIN_JOIN_OPTIONS,
   SIM_USER_HANDLE,
   type SimApp,
   type SimCompany,
@@ -115,7 +116,27 @@ function managed(companyId: string) {
   return { company }
 }
 
+/** Team companies a demo visitor may own; Omni Aura already uses one. */
+const SIM_COMPANY_LIMIT = 3
+
 export const workspaceCompanyRoutes: SimulatorRoute[] = [
+  // Plan quotas. The company count follows the live list, so "Create company"
+  // stays reachable until the visitor has made a couple of their own.
+  route("GET", "/api/v5/entitlements", () => ({
+    tier: 3,
+    entitlements: [
+      { resource: "dedicated_graph", limit: 10, used: 1 },
+      {
+        resource: "company",
+        limit: SIM_COMPANY_LIMIT,
+        used: workspace.companies.filter(
+          (c) => c.kind === "company" && c.role === "owner"
+        ).length,
+      },
+      { resource: "app", limit: 10, used: 0 },
+    ],
+  })),
+
   // ----- company list, search, create, handle upgrade -----
   route("GET", "/api/v5/companies", () => ({
     companies: workspace.companies.map((c) => ({ ...c })),
@@ -410,6 +431,30 @@ export const workspaceCompanyRoutes: SimulatorRoute[] = [
       return noContent()
     }
   ),
+
+  // ----- domain join (Settings -> Companies "You can join") -----
+  route("GET", "/api/v5/company-join-options", () => ({
+    companies: SIM_DOMAIN_JOIN_OPTIONS.filter((c) => !findCompany(c.id)).map(
+      (c) => ({ ...c })
+    ),
+  })),
+  route("POST", "/api/v5/companies/:companyId/join", ({ params }) => {
+    if (findCompany(params.companyId))
+      return failure(409, "you already belong to this company")
+    const option = SIM_DOMAIN_JOIN_OPTIONS.find(
+      (c) => c.id === params.companyId
+    )
+    if (!option)
+      return failure(403, "your email domain is not allowed to join this company")
+    const company = addCompany({
+      id: option.id,
+      slug: option.slug,
+      name: option.name,
+      description: option.description,
+      role: option.autoJoinRole,
+    })
+    return { companyID: company.id, role: company.role, status: "joined" }
+  }),
 
   // ----- membership (incoming invitations) -----
   route("GET", "/api/v5/company-invitations", () => ({

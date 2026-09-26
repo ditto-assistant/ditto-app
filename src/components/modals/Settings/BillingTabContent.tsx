@@ -52,6 +52,7 @@ import {
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
+import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
@@ -194,6 +195,8 @@ const WebBillingTabContent: Component<{
   }
 
   const handleSubscribe = async () => {
+    // Stripe redirects would drop a demo visitor out of the page.
+    if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
@@ -223,6 +226,7 @@ const WebBillingTabContent: Component<{
   }
 
   const handleManageSubscription = async () => {
+    if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return

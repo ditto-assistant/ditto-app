@@ -56,11 +56,6 @@
       "reason": "App invite deep link (/apps/invite/:token); not reachable by clicking inside the demo"
     },
     {
-      "method": "POST",
-      "path": "/api/v5/companies/:enc/join",
-      "reason": "Company join deep link (/companies/join/:token); not reachable by clicking inside the demo"
-    },
-    {
       "method": "GET",
       "path": "/api/v5/company-invite-links/:enc",
       "reason": "Company invite deep link (/companies/join/:token); not reachable by clicking inside the demo"
@@ -122,6 +117,12 @@
     }
   ],
   "naked": [
+    {
+      "file": "src/api/buyTokens.ts",
+      "kind": "formSubmit",
+      "target": "form",
+      "reason": "Stripe credit checkout form post. Simulator builds open the demo handoff (src/simulator/demoHandoff.ts) and return before the form is built; the demo CSP (form-action 'none') would block the post anyway."
+    },
     {
       "file": "src/api/chatSocket.ts",
       "kind": "WebSocket",
