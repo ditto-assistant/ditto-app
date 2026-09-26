@@ -213,6 +213,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  localStorage.removeItem("ditto.v2.studioRail")
   vi.clearAllMocks()
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
@@ -329,28 +330,84 @@ describe("Studio sidebar live navigation", () => {
       within(telegram).queryByRole("button", { name: /telegram on telegram/ })
     ).toBeNull()
 
-    await fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Chat navigation options" }),
-      { pointerType: "mouse", button: 0 }
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await press(
+      await screen.findByRole("menuitem", { name: /Organize sidebar/ })
     )
-    const recentsView = await screen.findByRole("menuitemradio", {
-      name: "Recents",
-    })
-    await fireEvent.pointerDown(recentsView, {
-      pointerType: "mouse",
-      button: 0,
-    })
-    await fireEvent.pointerUp(recentsView, {
-      pointerType: "mouse",
-      button: 0,
-    })
-    await fireEvent.click(recentsView)
-    expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
-    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
+    await press(await screen.findByRole("menuitemradio", { name: "One list" }))
+    // One list is ONE list: Ditto chats and connected conversations share
+    // the Recents section, and the app groups are gone.
+    const recents = screen.getByRole("region", { name: "Recents" })
+    expect(recents).toBeVisible()
     expect(
-      screen.getByRole("region", { name: "Connected conversations" })
+      within(recents).getByRole("button", { name: "recent" })
     ).toBeVisible()
+    expect(
+      within(recents).getByRole("button", { name: "slack-one on slack" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "mcp-recent" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+    expect(localStorage.getItem("ditto.v2.studioRail")).toContain(
+      '"view":"recent"'
+    )
+  })
+  it("keeps the organize menu on the chats section whether or not chats are pinned", async () => {
+    render(() => <V2StudioSidebar />)
+    const chats = screen.getByRole("region", { name: "Chats" })
+    expect(
+      within(chats).getByRole("button", { name: "Chat navigation options" })
+    ).toBeInTheDocument()
+    const pinned = screen.getByRole("region", { name: "Pinned" })
+    expect(
+      within(pinned).queryByRole("button", { name: "Chat navigation options" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Slack" })).queryByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeNull()
+    cleanup()
+
+    mocks.rows = () => [session("recent")]
+    render(() => <V2StudioSidebar />)
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Chats" })).getByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("region", { name: "Ditto" })).queryByRole(
+        "button",
+        { name: "Chat navigation options" }
+      )
+    ).toBeNull()
+  })
+  it("folds a section and remembers it across a remount", async () => {
+    render(() => <V2StudioSidebar />)
+    const toggle = screen.getByRole("button", { name: "Collapse Pinned" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await fireEvent.click(toggle)
+    expect(
+      screen.getByRole("button", { name: "Expand Pinned" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "pinned" })).toBeNull()
+    cleanup()
+
+    render(() => <V2StudioSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Expand Pinned" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.getByRole("button", { name: "Collapse Chats" })
+    ).toHaveAttribute("aria-expanded", "true")
   })
   it("keeps Slack rows in message order when opening a chat refreshes its shell", async () => {
     const channel = session("slack-channel", {

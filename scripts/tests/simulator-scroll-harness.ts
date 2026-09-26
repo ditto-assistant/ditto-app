@@ -463,6 +463,9 @@ async function prepareSimulatorContext(page: Page) {
       JSON.stringify([dismissedVersion])
     )
     localStorage.removeItem("show-whats-new-version")
+    // The studio rail remembers its organization; every scenario starts from
+    // the default rather than whatever the previous scenario selected.
+    localStorage.removeItem("ditto.v2.studioRail")
   }, APP_VERSION)
 }
 
@@ -732,12 +735,14 @@ async function navigateChatSurfaceRoundTrip(
 }
 
 /** Studio app groups start collapsed; select Recents when testing the flat list. */
+/** Organize the studio rail as one Recents list (Organize sidebar ▸ One list). */
 async function selectStudioRecents(page: Page, sidebar: Locator) {
   await sidebar
     .getByRole("button", { name: "Chat navigation options", exact: true })
     .click()
+  await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
   const recents = page.getByRole("menuitemradio", {
-    name: "Recents",
+    name: "One list",
     exact: true,
   })
   await recents.click()
@@ -3323,7 +3328,7 @@ async function main() {
         },
       },
       {
-        // Studio keeps Apps / Recents in the chat menu; All chats opens Chats home.
+        // Studio keeps By app / One list in the chats section menu; All chats opens Chats home.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
@@ -3336,31 +3341,38 @@ async function main() {
             exact: true,
           })
           await options.waitFor({ state: "visible", timeout: 15_000 })
-          await options.click()
-          const apps = page.getByRole("menuitemradio", {
-            name: "Apps",
-            exact: true,
-          })
+          const organize = async (name: "By app" | "One list") => {
+            await options.click()
+            await page
+              .getByRole("menuitem", { name: /Organize sidebar/ })
+              .click()
+            const choice = page.getByRole("menuitemradio", {
+              name,
+              exact: true,
+            })
+            await choice.waitFor({ state: "visible" })
+            return choice
+          }
+          const apps = await organize("By app")
           if ((await apps.getAttribute("aria-checked")) !== "true")
-            throw new Error("Apps is not the default chat menu selection")
+            throw new Error("By app is not the default rail organization")
           await page
-            .getByRole("menuitemradio", { name: "Recents", exact: true })
+            .getByRole("menuitemradio", { name: "One list", exact: true })
             .click()
           await sidebar
-            .getByRole("region", { name: "Recent chats", exact: true })
+            .getByRole("region", { name: "Recents", exact: true })
             .waitFor({ state: "visible" })
-          await options.click()
-          await apps.click()
+          await (await organize("By app")).click()
           await sidebar
             .locator(".v2-studio-app-group-toggle")
             .first()
             .waitFor({ state: "visible" })
           if (
             await sidebar
-              .getByRole("region", { name: "Recent chats", exact: true })
+              .getByRole("region", { name: "Recents", exact: true })
               .count()
           )
-            throw new Error("Apps did not replace the flat Recents view")
+            throw new Error("By app did not replace the flat Recents view")
           await options.click()
           await page
             .getByRole("menuitem", { name: "All chats", exact: true })
@@ -3368,7 +3380,7 @@ async function main() {
           await page
             .getByRole("region", { name: "Chats home", exact: true })
             .waitFor({ state: "visible" })
-          return { allChatsMenu: true, filterChoices: ["Recents", "Apps"] }
+          return { allChatsMenu: true, filterChoices: ["By app", "One list"] }
         },
       },
       {
@@ -9058,7 +9070,7 @@ async function main() {
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
           await selectStudioRecents(page, sidebar)
           const recent = sidebar.getByRole("region", {
-            name: "Recent chats",
+            name: "Recents",
             exact: true,
           })
           await recent.waitFor({ state: "visible", timeout: 15_000 })
@@ -9075,7 +9087,7 @@ async function main() {
               "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
             )
             const chats = sidebar?.querySelector<HTMLElement>(
-              '[aria-label="Recent chats"]'
+              '[aria-label="Recents"]'
             )
             const rows =
               chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
@@ -9713,7 +9725,7 @@ async function main() {
             await selectStudioRecents(page, menu)
             const recent = page
               .locator("#v2-mobile-sidebar")
-              .getByRole("region", { name: "Recent chats", exact: true })
+              .getByRole("region", { name: "Recents", exact: true })
             const launchChat = recent.locator(
               'button[data-chat-thread-id="sim-history-long"]'
             )
