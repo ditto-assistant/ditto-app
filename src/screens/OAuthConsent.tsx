@@ -467,7 +467,8 @@ export default function OAuthConsent() {
                 <>
                   {/* Which Ditto account the app is connecting to. Agents are
                       per account, so a switch drops the previous account's
-                      agent choice and the list re-keys on the new user. */}
+                      agents (selection and writer) and the list re-keys on
+                      the new user. */}
                   <ActingAccountChooser
                     id="oauth-consent"
                     heading={<T>Connecting as</T>}
@@ -476,13 +477,19 @@ export default function OAuthConsent() {
                       setConsentState("idle")
                       setErrorMessage("")
                     }}
-                    onSwitched={() =>
+                    onSwitched={() => {
+                      const kept = selectedAgentIds().filter(
+                        (id) => !isAccountAgentID(id)
+                      )
+                      setSelectedAgentIds(
+                        kept.length > 0 ? kept : [MAIN_AGENT_ID]
+                      )
                       setConnection((current) =>
                         isAccountAgentID(current.agentId)
                           ? { ...current, agentId: MAIN_AGENT_ID }
                           : current
                       )
-                    }
+                    }}
                   />
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
