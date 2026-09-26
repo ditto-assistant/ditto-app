@@ -135,8 +135,16 @@ export async function runSidebarCreateActions(page: Page) {
   }
 
   await chooseAction(name, "New Thread")
+  await expect(
+    page.getByRole("heading", { name: `Message ${name}`, exact: true })
+  ).toBeVisible()
+  if (mobile)
+    await expect(
+      page.getByRole("dialog", { name: "App menu", exact: true })
+    ).toHaveCount(0)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.fill("Plan the sidebar regression checks")
+  await expect(composer).toHaveValue("Plan the sidebar regression checks")
   await page.getByRole("button", { name: "Send message", exact: true }).click()
   await page.waitForFunction(() => {
     const chat = window.__dittoSimulator!.activeChat()
