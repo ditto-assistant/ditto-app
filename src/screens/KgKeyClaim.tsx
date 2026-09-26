@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, Loader2, Pencil, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import type { KgKeyClaimResult } from "@/api/kgKeyClaims"
 import GraphKeyToolEditor from "@/components/modals/Settings/GraphKeyToolEditor"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import CIInstructions from "@/components/modals/Settings/CIInstructions"
@@ -93,6 +94,17 @@ export default function KgKeyClaim() {
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={state() !== "success"}>
+            <ActingAccountChooser
+              id="kg-key-claim"
+              heading={<T>Claiming as</T>}
+              disabled={state() === "claiming"}
+              onBeforeSwitch={() => {
+                setErrMsg("")
+                setState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             <Match when={state() === "success" && minted()}>
               <div class="space-y-3">

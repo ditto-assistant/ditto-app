@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle, Loader2, Store, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { acceptAppInvite } from "@/api/appStore"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -69,6 +70,17 @@ export default function AppInviteAccept() {
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={state() !== "success"}>
+            <ActingAccountChooser
+              id="app-invite"
+              heading={<T>Accepting as</T>}
+              disabled={state() === "accepting"}
+              onBeforeSwitch={() => {
+                setErrMsg("")
+                setState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             <Match when={state() === "success"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">

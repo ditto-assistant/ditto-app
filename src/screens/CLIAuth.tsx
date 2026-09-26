@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { CheckCircle, Loader2, ShieldX, Terminal, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -100,6 +101,20 @@ export default function CLIAuth() {
           </p>
         </CardHeader>
         <CardContent>
+          {/* Only an Omniaura admin can authorize; a browser signed in to a
+              personal account first needs to switch to (or add) that one. */}
+          <Show when={paramsValid() && authorizeState() !== "success"}>
+            <ActingAccountChooser
+              id="cli-auth"
+              class="mb-6"
+              heading={<T>Signed in as</T>}
+              disabled={authorizeState() === "sending"}
+              onBeforeSwitch={() => {
+                setErrorMessage("")
+                setAuthorizeState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             {/* Invalid / missing params */}
             <Match when={!paramsValid()}>

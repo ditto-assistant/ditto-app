@@ -151,7 +151,7 @@ describe("CompanyInviteAccept", () => {
     expect(screen.getByText("test@example.com")).toBeInTheDocument()
     expect(screen.getByText("T")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
 
     expect(
       screen.getByRole("button", { name: "Use Work User" })
@@ -160,7 +160,7 @@ describe("CompanyInviteAccept", () => {
       screen.queryByRole("button", { name: "Use Test User" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Use another account" })
+      screen.getByRole("button", { name: "Add account" })
     ).toBeInTheDocument()
   })
 
@@ -170,7 +170,7 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByText("This account cannot use the invite")
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
 
     await waitFor(() => {
@@ -187,8 +187,8 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByRole("button", { name: "Join Acme" })
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Use another account" }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }))
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -207,7 +207,7 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByRole("button", { name: "Join Acme" })
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
 
     expect(
@@ -216,9 +216,7 @@ describe("CompanyInviteAccept", () => {
     expect(
       screen.queryByRole("button", { name: "Join Acme" })
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Use another account" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled()
 
     finishSwitch?.()
     await waitFor(() => {
