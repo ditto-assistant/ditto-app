@@ -52,8 +52,10 @@ import {
   searchSubjects,
 } from "@/api/kg"
 import {
+  dismissKnowledgeGraphShare,
   KnowledgeGraphFriendSharesSchema,
   KnowledgeGraphSubscriptionsSchema,
+  listKnowledgeGraphSharesToMe,
   revokeKnowledgeGraphFriendShare,
   shareKnowledgeGraphWithFriend,
   subscribeKnowledgeGraph,
@@ -310,6 +312,15 @@ describe("simulator memory routes", () => {
     expect(await shares()).toEqual([])
     expect(await shares("app_sim_writing")).toEqual(["sampatel"])
     await revokeKnowledgeGraphFriendShare("sampatel", "app_sim_writing")
+  })
+
+  it("dismisses a graph a friend shared with Maya", async () => {
+    const invites = async () =>
+      (await listKnowledgeGraphSharesToMe()).map((share) => share.graphUsername)
+    expect(await invites()).toEqual(["ariadne"])
+    // The real route answers 204, which the client parses as void.
+    await dismissKnowledgeGraphShare("ariadne", "shared_graph")
+    expect(await invites()).toEqual([])
   })
 
   it("lists a feedback report filed from the demo", async () => {

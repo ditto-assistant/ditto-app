@@ -1769,6 +1769,22 @@ export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
   },
 ]
 
+const simulatorSharesToMe = [
+  {
+    id: 91,
+    graphUserId: "sim-sharer",
+    kgId: "shared_graph",
+    graphUsername: "ariadne",
+    graphFirstName: "Ariadne",
+    graphLastName: "Tester",
+    graphTitle: "Shared research",
+    graphDescription: "Simulator invitation",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+const simulatorDismissedSharesToMe = new Set<string>()
+
 export const simulatorInsightReport = {
   id: "sim-insight-1",
   kind: "periodic",
@@ -3114,24 +3130,32 @@ const handleSimulatorRequest = (
       ],
     }
   }
-  if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
+  // Graphs friends shared with Maya. Dismissing one answers 204 like the
+  // backend and hides it; subscribing moves it to Subscribed Spaces.
+  const dismissMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me\/([^/?]+)\/dismiss(?:\?|$)/
+  )
+  if (dismissMatch && method === "POST") {
+    simulatorDismissedSharesToMe.add(
+      decodeURIComponent(dismissMatch[1]).replace(/^@/, "").toLowerCase()
+    )
+    return { handled: true, status: 204 }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me(?:\?|$)/.test(path)
+  ) {
+    const subscribed = new Set(
+      simulatorKGSubscriptions.map((graph) => graph.graphUsername)
+    )
     return {
       handled: true,
       status: 200,
-      body: [
-        {
-          id: 91,
-          graphUserId: "sim-sharer",
-          kgId: "shared_graph",
-          graphUsername: "ariadne",
-          graphFirstName: "Ariadne",
-          graphLastName: "Tester",
-          graphTitle: "Shared research",
-          graphDescription: "Simulator invitation",
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      ],
+      body: simulatorSharesToMe.filter(
+        (share) =>
+          !simulatorDismissedSharesToMe.has(share.graphUsername) &&
+          !subscribed.has(share.graphUsername)
+      ),
     }
   }
   if (
