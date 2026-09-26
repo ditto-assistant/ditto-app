@@ -453,18 +453,27 @@ function AppearancePreview() {
  * load-bearing for WCAG 1.4.4 — a gesture alone would leave anyone who cannot
  * perform it with no way to reach 200%.
  */
-function TextScaleSlider(props: {
+function TextScaleControls(props: {
   value: number
   onChange: (value: number) => void
+  onPresetChange: (value: FontSize) => void
 }) {
   const t = useT()
   const percent = () => textScalePercent(props.value)
   let input!: HTMLInputElement
+  let presets!: HTMLDivElement
   let frame = 0
   let dragging = false
   let settleFrames = 0
   let settleDeadline = 0
-  let anchor: { centerY: number; left: number; scroll: HTMLElement } | undefined
+  let anchor:
+    | {
+        element: HTMLElement
+        centerY: number
+        left: number
+        scroll: HTMLElement
+      }
+    | undefined
   let originalScrollBehavior = ""
   let originalOverflowAnchor = ""
   let offsetX = 0
@@ -482,13 +491,16 @@ function TextScaleSlider(props: {
 
   // Root rem scaling reflows every row above this control. Keep the range's
   // viewport center where the gesture began, after the provider applies it.
-  // Freeze its horizontal geometry too, so the range cannot move under a finger.
+  // Preset selection anchors the preset row instead. Only range gestures freeze
+  // horizontal geometry, so the thumb cannot move out from under a finger.
   const preserveAnchor = () => {
     frame = 0
     if (!anchor) return
-    const rect = input.getBoundingClientRect()
-    offsetX += anchor.left - rect.left
-    input.style.translate = `${offsetX}px 0`
+    const rect = anchor.element.getBoundingClientRect()
+    if (anchor.element === input) {
+      offsetX += anchor.left - rect.left
+      input.style.translate = `${offsetX}px 0`
+    }
     const driftY = rect.top + rect.height / 2 - anchor.centerY
     anchor.scroll.scrollTop += driftY
     // Segmented buttons above us can still be finishing a size transition.
@@ -500,11 +512,12 @@ function TextScaleSlider(props: {
     }
   }
 
-  const captureAnchor = () => {
+  const captureAnchor = (element: HTMLElement = input) => {
+    if (anchor && anchor.element !== element) release()
     settleFrames = 3
     settleDeadline = performance.now() + 500
     if (!anchor) {
-      let scroll = input.parentElement
+      let scroll = element.parentElement
       while (
         scroll &&
         !/(auto|scroll)/.test(getComputedStyle(scroll).overflowY)
@@ -512,14 +525,21 @@ function TextScaleSlider(props: {
         scroll = scroll.parentElement
       }
       if (!scroll) return
-      const rect = input.getBoundingClientRect()
-      anchor = { centerY: rect.top + rect.height / 2, left: rect.left, scroll }
+      const rect = element.getBoundingClientRect()
+      anchor = {
+        element,
+        centerY: rect.top + rect.height / 2,
+        left: rect.left,
+        scroll,
+      }
       originalScrollBehavior = scroll.style.scrollBehavior
       originalOverflowAnchor = scroll.style.overflowAnchor
       scroll.style.scrollBehavior = "auto"
       scroll.style.overflowAnchor = "none"
-      input.style.width = `${rect.width}px`
-      input.style.maxWidth = "none"
+      if (element === input) {
+        input.style.width = `${rect.width}px`
+        input.style.maxWidth = "none"
+      }
     }
     if (!frame) frame = requestAnimationFrame(preserveAnchor)
   }
@@ -538,56 +558,73 @@ function TextScaleSlider(props: {
   })
 
   return (
-    <div class="v2-personalization-text-scale">
-      <label
-        for="appearance-text-scale"
-        class="shrink-0 text-xs font-medium text-muted-foreground"
-      >
-        <T>Text size</T>
-      </label>
-      <input
+    <>
+      <div
         ref={(element) => {
-          input = element
+          presets = element
         }}
-        id="appearance-text-scale"
-        type="range"
-        class="v2-personalization-text-scale-range"
-        style={{
-          "--text-scale-progress": `${((props.value - TEXT_SCALE_MIN) / (TEXT_SCALE_MAX - TEXT_SCALE_MIN)) * 100}%`,
-        }}
-        min={TEXT_SCALE_MIN}
-        max={TEXT_SCALE_MAX}
-        step={TEXT_SCALE_STEP}
-        value={props.value}
-        aria-label={t(msg("Text size"))}
-        aria-valuetext={t(msg("{{percent}} percent"), {
-          percent: String(percent()),
-        })}
-        onPointerDown={(event) => {
-          if (!event.isPrimary || event.button !== 0) return
-          // WebKit owns the range thumb's capture; capturing the input itself
-          // prevents native dragging. Observe release even outside the input.
-          window.addEventListener("pointerup", finishDrag, true)
-          window.addEventListener("pointercancel", finishDrag, true)
-          dragging = true
-          captureAnchor()
-        }}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
-        onLostPointerCapture={finishDrag}
-        onBlur={finishDrag}
-        onInput={(event) => {
-          captureAnchor()
-          props.onChange(clampTextScale(event.currentTarget.valueAsNumber))
-        }}
-      />
-      <span
-        aria-hidden="true"
-        class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
       >
-        {percent()}%
-      </span>
-    </div>
+        <SegmentedChoices
+          value={fontSizePresetFor(props.value)}
+          choices={fontSizeChoices}
+          onChange={(fontSize) => {
+            captureAnchor(presets)
+            props.onPresetChange(fontSize)
+          }}
+          ariaLabel={t(msg("Global font size"))}
+        />
+      </div>
+      <div class="v2-personalization-text-scale">
+        <label
+          for="appearance-text-scale"
+          class="shrink-0 text-xs font-medium text-muted-foreground"
+        >
+          <T>Text size</T>
+        </label>
+        <input
+          ref={(element) => {
+            input = element
+          }}
+          id="appearance-text-scale"
+          type="range"
+          class="v2-personalization-text-scale-range"
+          style={{
+            "--text-scale-progress": `${((props.value - TEXT_SCALE_MIN) / (TEXT_SCALE_MAX - TEXT_SCALE_MIN)) * 100}%`,
+          }}
+          min={TEXT_SCALE_MIN}
+          max={TEXT_SCALE_MAX}
+          step={TEXT_SCALE_STEP}
+          value={props.value}
+          aria-label={t(msg("Text size"))}
+          aria-valuetext={t(msg("{{percent}} percent"), {
+            percent: String(percent()),
+          })}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return
+            // WebKit owns the range thumb's capture; capturing the input itself
+            // prevents native dragging. Observe release even outside the input.
+            window.addEventListener("pointerup", finishDrag, true)
+            window.addEventListener("pointercancel", finishDrag, true)
+            dragging = true
+            captureAnchor()
+          }}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
+          onBlur={finishDrag}
+          onInput={(event) => {
+            captureAnchor()
+            props.onChange(clampTextScale(event.currentTarget.valueAsNumber))
+          }}
+        />
+        <span
+          aria-hidden="true"
+          class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
+        >
+          {percent()}%
+        </span>
+      </div>
+    </>
   )
 }
 
@@ -932,20 +969,15 @@ const PreferencesTabContent: Component<{
             )}
             icon={Type}
           >
-            <SegmentedChoices
-              value={fontSizePresetFor(current().textScale)}
-              choices={fontSizeChoices}
-              onChange={(fontSize) =>
+            <TextScaleControls
+              value={current().textScale}
+              onChange={(textScale) => appearance.setAppearance({ textScale })}
+              onPresetChange={(fontSize) =>
                 setAppearance({
                   fontSize,
                   textScale: FONT_SIZE_SCALE_VALUE[fontSize],
                 })
               }
-              ariaLabel={t(msg("Global font size"))}
-            />
-            <TextScaleSlider
-              value={current().textScale}
-              onChange={(textScale) => appearance.setAppearance({ textScale })}
             />
           </SettingsSection>
           <SettingsSection
