@@ -271,7 +271,7 @@ export function buildViewPath(args: {
     case "files":
       if (args.filesMemoryView === "list") return "/files/memories"
       if (args.filesMemoryView === "graph") return "/files/graph"
-      return args.filesCategory && args.filesCategory !== "docs"
+      return args.filesCategory && args.filesCategory !== "recents"
         ? `/files/${args.filesCategory}`
         : "/files"
     case "friends":
@@ -322,8 +322,18 @@ function safeDecodeRouteSegment(value: string): string | null {
     return null
   }
 }
+/** `/files` alone is the Library's Suggested tab (`recents`). */
 function normalizeFilesCategory(value: string): V2FileCategory {
-  return ["recents", "docs", "projects", "images", "audio"].includes(value)
+  return [
+    "recents",
+    "favorites",
+    "folders",
+    "all",
+    "docs",
+    "projects",
+    "images",
+    "audio",
+  ].includes(value)
     ? (value as V2FileCategory)
-    : "docs"
+    : "recents"
 }

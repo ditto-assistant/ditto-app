@@ -1,4 +1,5 @@
 import { handleMockChatSections } from "./mockChatSections"
+import { handleMockLibrary } from "./mockLibrary"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -2242,6 +2243,15 @@ const handleSimulatorRequest = (
   }
   const chatSections = handleMockChatSections(path, options)
   if (chatSections) return chatSections
+  if (path.startsWith("/api/v5/library/")) {
+    // `localStorage["ditto:sim:library-404"] = "1"` plays an older backend
+    // without the Library API, so the Ditto-files-only fallback can be seen.
+    if (globalThis.localStorage?.getItem("ditto:sim:library-404") === "1") {
+      return { handled: true, status: 404, body: { message: "not found" } }
+    }
+    const library = handleMockLibrary(path, options)
+    if (library) return library
+  }
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (

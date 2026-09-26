@@ -19,10 +19,29 @@ import {
   writeV2FilePreferences,
 } from "@/lib/v2FilePreferences"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { LibraryItem, LibrarySource } from "@/api/library"
+import {
+  readV2LibraryPreferences,
+  type V2LibraryPreferences,
+  writeV2LibraryPreferences,
+} from "@/lib/v2LibraryPreferences"
+import {
+  V2_LIBRARY_SUGGESTED_LIMIT,
+  v2DittoLibraryEntry,
+  v2DriveLibraryEntry,
+  type V2LibraryEntry,
+  v2LibraryEntryMatchesQuery,
+  v2LibraryEntryMatchesTypes,
+  type V2LibraryTab,
+  type V2LibraryTypeFilter,
+  v2SortLibraryEntries,
+} from "@/components/v2/v2LibraryModel"
+import { useLibraryItems } from "@/hooks/useLibraryItems"
 import {
   loadV2ProjectEntrypoint,
   V2_FILE_CATEGORIES,
   V2_FILE_SOURCE_FILTERS,
+  V2_FOLDER_CATEGORIES,
   V2_MAIN_AGENT_LABEL,
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
@@ -33,6 +52,7 @@ import {
   type V2FileSourceFilter,
   type V2FilesView,
   v2IsLegacyAppArtifact,
+  v2LibraryTabForCategory,
   v2NormalizeAgentId,
   type V2ProjectSummary,
   v2SortArtifacts,
@@ -149,6 +169,29 @@ interface V2FilesDirectory {
   loadingMoreFiles: Accessor<boolean>
   /** Fetches the next keyset page. */
   loadMoreFiles: () => void
+
+  // ── Library ──────────────────────────────────────────────────────────
+  /** The Library tab the current category belongs to. */
+  libraryTab: Accessor<V2LibraryTab>
+  /** File type filter (empty = every type). */
+  typeFilter: Accessor<ReadonlySet<V2LibraryTypeFilter>>
+  toggleTypeFilter: (type: V2LibraryTypeFilter) => void
+  /**
+   * Suggested / Favorites / Images / All: Ditto's own files merged with the
+   * Drive files the agent touched, newest activity first. Empty for Folders.
+   */
+  libraryEntries: Accessor<V2LibraryEntry[]>
+  isEntryFavorite: (entry: V2LibraryEntry) => boolean
+  toggleEntryFavorite: (entry: V2LibraryEntry) => void
+  setDriveItemHidden: (item: LibraryItem, hidden: boolean) => void
+  openLibraryEntry: (entry: V2LibraryEntry) => void
+  /** False on a backend without the Library API: Drive is then never offered. */
+  driveAvailable: Accessor<boolean>
+  /** Google Drive's source row (enabled + item count), when the backend has one. */
+  driveSource: Accessor<LibrarySource | undefined>
+  setDriveEnabled: (enabled: boolean) => void
+  showHidden: Accessor<boolean>
+  setShowHidden: (value: boolean) => void
 }
 
 /**
@@ -165,6 +208,30 @@ export interface V2FilePreviewTarget {
 
 const V2FilesDirectoryContext = createContext<V2FilesDirectory>()
 
+const GOOGLE_FILE_HOSTS = new Set([
+  "docs.google.com",
+  "drive.google.com",
+  "sheets.google.com",
+  "slides.google.com",
+  "drive.usercontent.google.com",
+])
+
+/**
+ * A Drive link the app may open. The backend already only stores Google
+ * hosts; checking again here keeps a bad row from ever becoming a
+ * `javascript:` or look-alike link.
+ */
+export function safeDriveURL(value: string): string {
+  try {
+    const url = new URL(value)
+    return url.protocol === "https:" && GOOGLE_FILE_HOSTS.has(url.hostname)
+      ? url.href
+      : ""
+  } catch {
+    return ""
+  }
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer)
   const chunkSize = 0x8000
@@ -177,7 +244,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [view, setView] = createSignal<V2FilesView>("list")
-  const [category, setCategory] = createSignal<V2FileCategory>("docs")
+  const [category, setCategory] = createSignal<V2FileCategory>("recents")
   const [agentFilter, setAgentFilter] = createSignal<string | null>(null)
   const [sourceFilter, setSourceFilter] =
     createSignal<V2FileSourceFilter>("all")
@@ -207,6 +274,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   )
   const [starredOnly, setStarredOnly] = createSignal(false)
   const [folderFilter, setFolderFilter] = createSignal<string | null>(null)
+  const [typeFilter, setTypeFilter] = createSignal<
+    ReadonlySet<V2LibraryTypeFilter>
+  >(new Set())
+  const [libraryPreferences, setLibraryPreferences] =
+    createSignal<V2LibraryPreferences>(readV2LibraryPreferences())
+  const saveLibraryPreferences = (next: V2LibraryPreferences): void => {
+    if (!writeV2LibraryPreferences(next)) {
+      toast.error("Could not save your Library view on this device.")
+    }
+    // The choice still applies for this session even if storage refused it.
+    setLibraryPreferences(next)
+  }
+  const toggleTypeFilter = (type: V2LibraryTypeFilter): void => {
+    const next = new Set(typeFilter())
+    if (next.has(type)) next.delete(type)
+    else next.add(type)
+    setTypeFilter(next)
+  }
   createEffect(
     on([() => user()?.uid, activeGraphKgID], ([uid, kgID]) => {
       setPreferences(
@@ -216,6 +301,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       )
       setStarredOnly(false)
       setFolderFilter(null)
+      setTypeFilter(new Set<V2LibraryTypeFilter>())
     })
   )
   const savePreferences = (next: ReturnType<typeof preferences>): void => {
@@ -244,7 +330,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     agentFilter() !== null ||
     sourceFilter() !== "all" ||
     starredOnly() ||
-    folderFilter() !== null
+    folderFilter() !== null ||
+    typeFilter().size > 0
   const clearFilters = (): void =>
     batch(() => {
       setQuery("")
@@ -252,6 +339,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       setSourceFilter("all")
       setStarredOnly(false)
       setFolderFilter(null)
+      setTypeFilter(new Set<V2LibraryTypeFilter>())
     })
   const directoryActive = () => mainSurface() === "files"
   // URL state is authoritative: a copied folder link must never open a remembered file.
@@ -330,6 +418,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         case "docs":
         case "projects":
           return "doc"
+        // Suggested, Favorites, Folders and All span every kind.
         default:
           return undefined
       }
@@ -343,12 +432,20 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       switch (category()) {
         case "projects":
           return false
+        // The Library tabs list project files too, like Recents always did.
         case "recents":
+        case "favorites":
+        case "folders":
+        case "all":
           return undefined
         default:
           return false
       }
     },
+  })
+  const library = useLibraryItems({
+    enabled: directoryActive,
+    includeHidden: () => libraryPreferences().showHidden,
   })
   const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",
@@ -526,13 +623,22 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           : v2ArtifactMatchesCategory(artifact, category())
       )
       .filter((artifact) => matchesAgent(artifact.agentId))
-      .filter((artifact) => !starredOnly() || isStarred(artifact))
+      .filter(
+        (artifact) =>
+          !(starredOnly() || category() === "favorites") || isStarred(artifact)
+      )
       .filter(
         (artifact) =>
           folderFilter() === null || v2FileFolder(artifact) === folderFilter()
       )
       .filter(
         (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
+      )
+      .filter((artifact) =>
+        v2LibraryEntryMatchesTypes(
+          v2DittoLibraryEntry(artifact, 0),
+          typeFilter()
+        )
       )
       .filter((artifact) =>
         v2ArtifactMatchesSource(artifact, sourceFilter(), user()?.uid ?? "")
@@ -547,6 +653,89 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     return category() === "recents" && sort() === "date"
       ? v2SortRecentArtifacts(matchingArtifacts, entries)
       : v2SortArtifacts(matchingArtifacts, sort())
+  }
+
+  const isLibraryListing = (): boolean =>
+    !V2_FOLDER_CATEGORIES.has(category()) && category() !== "folders"
+
+  /**
+   * Ditto's own files for a Library tab. Unlike `artifacts()` for Recents,
+   * Suggested is not limited to files opened on this device: it is recent
+   * ACTIVITY, so a file an agent just wrote counts as much as one you opened.
+   */
+  const libraryArtifacts = (): AgentArtifact[] => {
+    if (artifactsQuery.isPending || artifactsQuery.isLoading) return []
+    const favoritesOnly = starredOnly() || category() === "favorites"
+    return fetchedArtifacts()
+      .filter((artifact) => v2ArtifactMatchesCategory(artifact, category()))
+      .filter((artifact) => matchesAgent(artifact.agentId))
+      .filter((artifact) => !favoritesOnly || isStarred(artifact))
+      .filter(
+        (artifact) =>
+          folderFilter() === null || v2FileFolder(artifact) === folderFilter()
+      )
+      .filter((artifact) =>
+        v2ArtifactMatchesSource(artifact, sourceFilter(), user()?.uid ?? "")
+      )
+  }
+
+  /** Drive files the agent touched, narrowed by the same filters. */
+  const driveEntries = (): V2LibraryEntry[] => {
+    // Drive files belong to no Ditto agent and live in no Ditto folder.
+    if (agentFilter() !== null || folderFilter() !== null) return []
+    if (sourceFilter() !== "all" && sourceFilter() !== "google-drive") return []
+    const favoritesOnly = starredOnly() || category() === "favorites"
+    return library
+      .items()
+      .filter((item) => !favoritesOnly || item.favorite)
+      .filter((item) => category() !== "images" || item.fileType === "image")
+      .map(v2DriveLibraryEntry)
+  }
+
+  const libraryEntries = createMemo((): V2LibraryEntry[] => {
+    if (!isLibraryListing()) return []
+    const openedAt = new Map(
+      recentFiles().map((entry) => [
+        `${entry.agentId}:${entry.artifactId}`,
+        entry.accessedAt,
+      ])
+    )
+    const entries = [
+      ...libraryArtifacts().map((artifact) =>
+        v2DittoLibraryEntry(
+          artifact,
+          openedAt.get(v2RecentFileKey(artifact)) ?? 0
+        )
+      ),
+      ...driveEntries(),
+    ]
+      .filter((entry) => v2LibraryEntryMatchesTypes(entry, typeFilter()))
+      .filter((entry) => v2LibraryEntryMatchesQuery(entry, query()))
+    const sorted = v2SortLibraryEntries(entries, sort())
+    return category() === "recents"
+      ? sorted.slice(0, V2_LIBRARY_SUGGESTED_LIMIT)
+      : sorted
+  })
+
+  const isEntryFavorite = (entry: V2LibraryEntry): boolean =>
+    entry.source === "ditto" ? isStarred(entry.artifact) : entry.item.favorite
+
+  const toggleEntryFavorite = (entry: V2LibraryEntry): void => {
+    if (entry.source === "ditto") toggleStarred(entry.artifact)
+    else void library.setFavorite(entry.item, !entry.item.favorite)
+  }
+
+  const openLibraryEntry = (entry: V2LibraryEntry): void => {
+    if (entry.source === "ditto") {
+      openArtifact(entry.artifact)
+      return
+    }
+    const url = safeDriveURL(entry.item.webUrl)
+    if (!url) {
+      toast.error("This file has no Google Drive link.")
+      return
+    }
+    window.open(url, "_blank", "noopener,noreferrer")
   }
 
   const projects = (): V2ProjectSummary[] => {
@@ -590,7 +779,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     agentFilter() !== null ||
     sourceFilter() !== "all" ||
     starredOnly() ||
-    folderFilter() !== null
+    folderFilter() !== null ||
+    typeFilter().size > 0 ||
+    category() === "favorites"
 
   // One screenful. Stopping at the first match would leave the user clicking
   // "Load older" through pages the filter has already rejected.
@@ -605,15 +796,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     void sourceFilter()
     void starredOnly()
     void folderFilter()
+    void typeFilter()
     void category()
     void query()
     setDrainedPages(0)
   })
 
+  const visibleRowCount = (): number =>
+    isLibraryListing()
+      ? libraryEntries().length
+      : artifacts().length + projects().length
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     clientSideFilterActive() &&
-    artifacts().length + projects().length < FILTER_DRAIN_TARGET_ROWS &&
+    // Drive is the whole answer to a Google Drive source filter; paging
+    // Ditto's feed cannot add anything to it.
+    sourceFilter() !== "google-drive" &&
+    visibleRowCount() < FILTER_DRAIN_TARGET_ROWS &&
     drainedPages() < FILTER_DRAIN_MAX_PAGES &&
     (!!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage)
 
@@ -639,7 +839,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const categoryEmpty = () =>
     category() === "projects"
       ? projects().length === 0 && artifacts().length === 0
-      : artifacts().length === 0
+      : isLibraryListing()
+        ? libraryEntries().length === 0
+        : artifacts().length === 0
   const categoryLabel = () =>
     V2_FILE_CATEGORIES.find((item) => item.id === category())?.label ?? "Files"
   const sourceFilterLabel = () =>
@@ -978,9 +1180,19 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ...content,
       })
       if (!sameScope()) return
-      if (file.type.startsWith("image/")) nextCategory = "images"
-      else if (file.type.startsWith("audio/")) nextCategory = "audio"
-      else nextCategory = "docs"
+      if (V2_FOLDER_CATEGORIES.has(category())) {
+        // Inside a folder, follow the file to the folder that shows it.
+        if (file.type.startsWith("image/")) nextCategory = "images"
+        else if (file.type.startsWith("audio/")) nextCategory = "audio"
+        else nextCategory = "docs"
+      } else if (
+        category() === "favorites" ||
+        category() === "folders" ||
+        (category() === "images" && !file.type.startsWith("image/"))
+      ) {
+        // A Library tab that would not list the new file hands over to All.
+        nextCategory = "all"
+      }
     }
     if (uploadInputRef) uploadInputRef.value = ""
     selectCategory(nextCategory)
@@ -1005,8 +1217,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         sourceFilter,
         sourceFilterLabel,
         sort,
-        layout: () => preferences().layout,
-        selectLayout: (layout) => savePreferences({ ...preferences(), layout }),
+        // The view is a device choice; an older per-graph choice still
+        // applies until one is made on this device.
+        layout: () => libraryPreferences().layout ?? preferences().layout,
+        selectLayout: (layout) =>
+          saveLibraryPreferences({ ...libraryPreferences(), layout }),
         starredOnly,
         setStarredOnly,
         isStarred,
@@ -1065,6 +1280,26 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             void artifactsQuery.fetchNextPage()
           }
         },
+        libraryTab: () => v2LibraryTabForCategory(category()),
+        typeFilter,
+        toggleTypeFilter,
+        libraryEntries,
+        isEntryFavorite,
+        toggleEntryFavorite,
+        setDriveItemHidden: (item, hidden) =>
+          void library.setHidden(item, hidden),
+        openLibraryEntry,
+        driveAvailable: library.available,
+        driveSource: library.driveSource,
+        setDriveEnabled: (enabled) => {
+          const source = library.driveSource()
+          if (source) void library.setSourceEnabled(source.provider, enabled)
+          if (!enabled && sourceFilter() === "google-drive")
+            setSourceFilter("all")
+        },
+        showHidden: () => libraryPreferences().showHidden,
+        setShowHidden: (showHidden) =>
+          saveLibraryPreferences({ ...libraryPreferences(), showHidden }),
       }}
     >
       {props.children}
