@@ -357,7 +357,34 @@ vi.mock("./V2FilePreview", () => ({
 }))
 
 vi.mock("./V2FilesDirectory", () => ({
+  safeDriveURL: (value: string) => value,
   useV2FilesDirectory: () => ({
+    libraryTab: () =>
+      ["docs", "projects", "audio", "folders"].includes(mocks.fileCategory)
+        ? "folders"
+        : mocks.fileCategory,
+    typeFilter: () => new Set(),
+    toggleTypeFilter: vi.fn(),
+    libraryEntries: () =>
+      mocks.fileArtifacts.map((artifact) => ({
+        source: "ditto",
+        key: `ditto:${String(artifact.id)}`,
+        name: String(artifact.title),
+        fileType: "document",
+        activityAt: Date.parse("2026-08-01T12:00:00Z"),
+        activityKind: "updated",
+        artifact,
+      })),
+    isEntryFavorite: () => false,
+    toggleEntryFavorite: vi.fn(),
+    setDriveItemHidden: vi.fn(),
+    openLibraryEntry: (entry: { artifact: unknown }) =>
+      mocks.openFileArtifact(entry.artifact),
+    driveAvailable: () => false,
+    driveSource: () => undefined,
+    setDriveEnabled: vi.fn(),
+    showHidden: () => false,
+    setShowHidden: vi.fn(),
     hasMoreFiles: () => false,
     loadingMoreFiles: () => false,
     loadMoreFiles: () => {},
@@ -499,33 +526,61 @@ describe("V2 desktop content ownership", () => {
     const main = screen.getByRole("main")
     const folderQueries = within(sidebar)
 
-    const heading = screen.getByRole("heading", { name: "Docs", level: 2 })
-    const header = heading.closest("header")!
-    const create = within(header).getByRole("button", { name: "New file" })
-    const upload = within(header).getByRole("button", { name: "Upload" })
-    expect(create.parentElement).toBe(upload.parentElement)
+    // The Files surface is the Library: one title, its tabs, and the Docs
+    // folder opened from the Folders tab behind a breadcrumb.
+    const title = within(main).getByRole("heading", {
+      name: "Library",
+      level: 1,
+    })
+    const header = title.closest("header")!
+    expect(within(header).getByRole("button", { name: "New" })).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: /^(Pin|Unpin) .+ folder$/ })
-    ).toBeNull()
-    expect(within(sidebar).queryByText("Pinned folders")).toBeNull()
+      within(header).getByRole("button", { name: "Library settings" })
+    ).toBeVisible()
+    const tabs = within(main).getByRole("tablist", { name: "Library sections" })
     expect(
-      within(screen.getByRole("main")).getAllByRole("button", {
-        name: "New file",
-      })
-    ).toHaveLength(1)
+      within(tabs)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual(["Suggested", "Favorites", "Folders", "Images", "All"])
+    expect(within(tabs).getByRole("tab", { name: "Folders" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    const breadcrumb = within(main).getByRole("navigation", {
+      name: "Folder path",
+    })
+    expect(breadcrumb).toHaveTextContent("Docs")
+    await fireEvent.click(
+      within(breadcrumb).getByRole("button", { name: "Folders" })
+    )
+    expect(mocks.selectFileCategory).toHaveBeenLastCalledWith("folders")
+
     expect(
       folderQueries.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()
     expect(
-      folderQueries.getByRole("button", { name: "Open Images folder" })
-    ).toBeInTheDocument()
+      folderQueries
+        .getAllByRole("button", { name: /Open .+ folder/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual([
+      "Open Docs folder",
+      "Open Projects folder",
+      "Open Audio folder",
+      "Open Memories folder",
+      "Open Tasks folder",
+    ])
+    const views = folderQueries.getByRole("navigation", {
+      name: "Library views",
+    })
     expect(
-      folderQueries.getByRole("button", { name: "Open Recents folder" })
-    ).toBeInTheDocument()
+      within(views)
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Suggested", "Favorites", "Images", "All files"])
     const memoriesFolder = folderQueries.getByRole("button", {
       name: "Open Memories folder",
     })
-    expect(memoriesFolder).toBeInTheDocument()
     expect(
       memoriesFolder.querySelector(
         '[data-v2-icon="memory-folder"][data-v2-provided-icon="memory-folder-brain"]'
@@ -541,53 +596,26 @@ describe("V2 desktop content ownership", () => {
         '[data-v2-icon="docs-folder"][data-v2-provided-icon="docs-folder-documents"]'
       )
     ).toBeInTheDocument()
-    const projectsFolder = folderQueries.getByRole("button", {
-      name: "Open Projects folder",
-    })
     expect(
-      projectsFolder.querySelector(
-        '[data-v2-icon="projects-folder"][data-v2-provided-icon="projects-folder-briefcase"]'
-      )
+      folderQueries
+        .getByRole("button", { name: "Open Projects folder" })
+        .querySelector(
+          '[data-v2-icon="projects-folder"][data-v2-provided-icon="projects-folder-briefcase"]'
+        )
     ).toBeInTheDocument()
+    expect(memoriesFolder).not.toHaveAttribute("aria-current")
     expect(
-      folderQueries.getByRole("button", { name: "Open Memories folder" })
-    ).not.toHaveAttribute("aria-current")
-    expect(
-      within(main).queryByRole("button", { name: "Open Images folder" })
+      within(main).queryByRole("navigation", { name: "File folders" })
     ).toBeNull()
     expect(
       screen.queryByRole("region", { name: "Folders carousel" })
     ).not.toBeInTheDocument()
-    expect(within(main).queryByRole("heading", { name: "Library" })).toBeNull()
-    // The top bar names the surface and the context panel names its folder
-    // list; the main pane repeats neither.
-    const shellHeader = document.querySelector<HTMLElement>(".v2-shell-header")!
-    const pane = document.getElementById("v2-desktop-context-pane")!
-    expect(
-      within(shellHeader).getAllByRole("heading", { name: "Library" })
-    ).toHaveLength(1)
-    expect(
-      within(pane).getAllByRole("heading", { name: "Library" })
-    ).toHaveLength(1)
-    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(2)
-    expect(screen.queryByText("Your files, memories, and projects.")).toBeNull()
-    expect(sidebar).toContainElement(screen.getByText("Browse your library"))
-    expect(within(main).queryByText("Browse your library")).toBeNull()
-    expect(within(main).getByRole("button", { name: "New file" })).toBeVisible()
-    expect(within(main).getByRole("button", { name: "Upload" })).toBeVisible()
+    expect(screen.queryByText("Browse your library")).toBeNull()
     expect(screen.queryByRole("button", { name: "Previous folder" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Next folder" })).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "New file" }))
-    expect(mocks.showFileCreate).toHaveBeenCalledOnce()
-    await fireEvent.click(screen.getByRole("button", { name: "Upload" }))
-    expect(mocks.openUploadPicker).toHaveBeenCalledOnce()
-    expect(
-      folderQueries.getAllByRole("button", { name: /Open .+ folder/ })
-    ).toHaveLength(7)
+
     const fileButton = within(main).getByRole("button", {
       name: "Open Project brief",
     })
-    expect(fileButton).toBeInTheDocument()
     expect(
       fileButton.querySelector(
         '[data-v2-icon="file-md"][data-v2-provided-icon="file-type-md"]'
@@ -597,14 +625,15 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.openFileArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "artifact-1" })
     )
+
     const fileSearch = within(main).getByRole("searchbox", {
-      name: "Search files",
+      name: "Search library",
     })
     const layout = screen.getByRole("group", { name: "File layout" })
     expect(layout.parentElement).toContainElement(fileSearch)
-    expect(layout.parentElement).toContainElement(
-      screen.getByRole("button", { name: "Filter by folder" })
-    )
+    expect(
+      within(main).getByRole("button", { name: "Filter by folder" })
+    ).toBeInTheDocument()
     await fireEvent.click(
       within(layout).getByRole("button", { name: "Grid view" })
     )
@@ -616,19 +645,25 @@ describe("V2 desktop content ownership", () => {
     await fireEvent.input(fileSearch, { target: { value: "brief" } })
     expect(mocks.setFileQuery).toHaveBeenCalledWith("brief")
     expect(
-      within(sidebar).queryByRole("searchbox", { name: "Search files" })
+      within(sidebar).queryByRole("searchbox", { name: "Search library" })
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByText("Select a folder to change the files shown above.")
-    ).not.toBeInTheDocument()
-    expect(
-      document.querySelector(".v2-storage-overview-status")
-    ).not.toBeInTheDocument()
-    expect(
-      within(main).queryByRole("navigation", { name: "File categories" })
-    ).not.toBeInTheDocument()
-    // DittoStorage is BYOK; an unconfigured provider says nothing at all now,
-    // so the connection row is absent rather than reading "Not connected".
+
+    // New ▾ offers only what Ditto can make: a document, an upload, and a
+    // route to connect an app. Kobalte opens on pointer down/up.
+    const newTrigger = within(header).getByRole("button", { name: "New" })
+    await fireEvent.pointerDown(newTrigger, { button: 0, pointerType: "mouse" })
+    await fireEvent.pointerUp(newTrigger, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(newTrigger)
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(3)
+    for (const name of ["Document", "Upload files", "Connect an app"])
+      expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+    const upload = within(menu).getByRole("menuitem", { name: "Upload files" })
+    await fireEvent.pointerDown(upload, { button: 0, pointerType: "mouse" })
+    await fireEvent.pointerUp(upload, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(upload)
+    await waitFor(() => expect(mocks.openUploadPicker).toHaveBeenCalledOnce())
+    // DittoStorage is BYOK; an unconfigured provider says nothing at all now.
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
   })
 
@@ -690,7 +725,7 @@ describe("V2 desktop content ownership", () => {
     )
     expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
     expect(
-      within(main).getByRole("heading", { name: "Docs", level: 2 })
+      within(main).getByRole("heading", { name: "Library", level: 1 })
     ).toBeInTheDocument()
     expect(screen.getByRole("main")).toBe(main)
   })
@@ -731,8 +766,9 @@ describe("V2 desktop content ownership", () => {
       })
       try {
         render(() => <V2FilesSidebarDirectory />)
+        // Images is a Library view now; Memories is still a folder.
         const button = screen.getByRole("button", {
-          name: `Open ${folder} folder`,
+          name: folder === "Images" ? "Images" : `Open ${folder} folder`,
         })
         await fireEvent.click(button)
         expect(beforeLeave).toHaveBeenCalledTimes(1)
@@ -922,19 +958,29 @@ describe("V2 desktop content ownership", () => {
     "preserves %s library navigation rules while a memory graph is open",
     async (_viewport, isDesktop) => {
       mocks.isDesktop.mockReturnValue(isDesktop)
+      // Desktop reaches Memories from the sidebar's folders; a phone from the
+      // Library's Folders tab.
+      if (!isDesktop) mocks.fileCategory = "folders"
       const view = render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
-      const folderRole = isDesktop ? "navigation" : "region"
-      const folderName = isDesktop ? "File folders" : "Folders carousel"
-      const uploadActionName = isDesktop ? "Upload" : "Add files"
-      const folders = screen.getByRole(folderRole, { name: folderName })
-      const expectMemoryHeading = () => {
+      const folders = isDesktop
+        ? screen.getByRole("navigation", { name: "File folders" })
+        : within(screen.getByRole("main")).getByRole("group", {
+            name: "File folders",
+          })
+      const expectMemoryList = () => {
         const heading = screen.getByRole("heading", {
           name: "Memories",
-          level: isDesktop ? 2 : 3,
+          level: 2,
         })
         expect(heading).toBeVisible()
+        expect(
+          screen.getAllByRole("heading", { name: "Memories" })
+        ).toHaveLength(1)
+        const header = heading.closest("header")!
+        expect(
+          within(header).getByRole("button", { name: "Back to Library" })
+        ).toBeVisible()
         if (isDesktop) {
-          const header = heading.closest("header")!
           expect(
             within(header).getByRole("button", { name: "New file" })
           ).toBeVisible()
@@ -942,27 +988,25 @@ describe("V2 desktop content ownership", () => {
             within(header).getByRole("button", { name: "Upload" })
           ).toBeVisible()
         } else {
-          expect(heading.closest("header")).toBeNull()
+          expect(screen.queryByRole("button", { name: "Upload" })).toBeNull()
         }
+        expect(screen.getByRole("heading", { name: "Subjects" })).toBeVisible()
+        expect(
+          screen.getByRole("region", { name: "Memories and subjects" })
+        ).toBeInTheDocument()
+        expect(
+          within(screen.getByRole("main")).queryByRole("heading", {
+            name: "Library",
+            level: 1,
+          })
+        ).toBeNull()
       }
 
       await fireEvent.click(
-        screen.getByRole("button", { name: "Open Memories folder" })
+        within(folders).getByRole("button", { name: "Open Memories folder" })
       )
-
-      expect(screen.getAllByRole("heading", { name: "Memories" })).toHaveLength(
-        1
-      )
-      expectMemoryHeading()
-      expect(screen.getByRole("heading", { name: "Subjects" })).toBeVisible()
-      expect(folders).toBeInTheDocument()
-      expect(screen.getByText("Browse your library")).toBeInTheDocument()
-      expect(
-        screen.getByRole("button", { name: uploadActionName })
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole("region", { name: "Memories and subjects" })
-      ).toBeInTheDocument()
+      expect(mocks.filesMemoryView()).toBe("list")
+      expectMemoryList()
       expect(
         screen
           .getByRole("button", { name: "Open Main Memory" })
@@ -992,15 +1036,11 @@ describe("V2 desktop content ownership", () => {
         screen.getByRole("button", { name: "Back to memories list" })
       ).toBeInTheDocument()
       if (isDesktop) {
-        expect(screen.getByRole(folderRole, { name: folderName })).toBe(folders)
-        expect(screen.getByText("Browse your library")).toBeVisible()
-      } else {
-        expect(screen.queryByRole(folderRole, { name: folderName })).toBeNull()
-        expect(screen.queryByText("Browse your library")).toBeNull()
+        expect(
+          screen.getByRole("navigation", { name: "File folders" })
+        ).toBeVisible()
       }
-      expect(
-        screen.queryByRole("button", { name: uploadActionName })
-      ).toBeNull()
+      expect(screen.queryByRole("button", { name: "Upload" })).toBeNull()
       expect(
         screen.queryByRole("region", { name: "Memories and subjects" })
       ).toBeNull()
@@ -1016,48 +1056,25 @@ describe("V2 desktop content ownership", () => {
       expect(
         screen.getByRole("heading", { name: "Main Memory", level: 2 })
       ).toBeInTheDocument()
-      if (isDesktop) {
-        expect(screen.getByRole(folderRole, { name: folderName })).toBeVisible()
-        expect(screen.getByText("Browse your library")).toBeVisible()
-      } else {
-        expect(screen.queryByRole(folderRole, { name: folderName })).toBeNull()
-        expect(screen.queryByText("Browse your library")).toBeNull()
-      }
-      expect(
-        screen.queryByRole("button", { name: uploadActionName })
-      ).toBeNull()
 
       await fireEvent.click(
         screen.getByRole("button", { name: "Back to memories list" })
       )
-
-      expect(screen.getAllByRole("heading", { name: "Memories" })).toHaveLength(
-        1
-      )
-      expectMemoryHeading()
-      expect(screen.getByRole("heading", { name: "Subjects" })).toBeVisible()
-      expect(
-        screen.getByRole(folderRole, { name: folderName })
-      ).toBeInTheDocument()
-      expect(screen.getByText("Browse your library")).toBeInTheDocument()
-      expect(
-        screen.getByRole("button", { name: uploadActionName })
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole("region", { name: "Memories and subjects" })
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole("button", { name: "Open Main Memory" })
-      ).toBeInTheDocument()
-      expect(screen.getByLabelText("Subjects")).toHaveTextContent(
-        "Launch planning"
-      )
+      expectMemoryList()
       expect(
         screen.queryByRole("application", { name: "Knowledge graph viewer" })
       ).toBeNull()
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to Library" })
+      )
+      expect(mocks.filesMemoryView()).toBe("closed")
       expect(
-        screen.queryByRole("button", { name: "Back to memories list" })
-      ).toBeNull()
+        within(screen.getByRole("main")).getByRole("heading", {
+          name: "Library",
+          level: 1,
+        })
+      ).toBeVisible()
     }
   )
 
@@ -1072,81 +1089,42 @@ describe("V2 desktop content ownership", () => {
     const workspace = within(header).getByText("Workspace switcher")
     const main = screen.getByRole("main")
     expect(workspace).toBeInTheDocument()
-    expect(within(main).queryByRole("heading", { name: "Library" })).toBeNull()
-    expect(screen.getAllByRole("heading", { name: "Library" })).toHaveLength(1)
-    expect(screen.queryByText("Your files, memories, and projects.")).toBeNull()
-    const controls = main.querySelector<HTMLElement>(
-      ".v2-folder-carousel-controls"
-    )!
-    expect(controls).toContainElement(screen.getByText("Browse your library"))
-    const addFiles = screen.getByRole("button", { name: "Add files" })
-    expect(controls).toContainElement(addFiles)
+    // A phone gets the same Library as desktop: title, toolbar and tabs, with
+    // no folder carousel in the Files surface.
     expect(
-      within(controls).getByRole("button", { name: "Previous folder" })
+      within(main).getByRole("heading", { name: "Library", level: 1 })
     ).toBeVisible()
     expect(
-      within(controls).getByRole("button", { name: "Next folder" })
+      screen.queryByRole("region", { name: "Folders carousel" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Browse your library")).toBeNull()
+    expect(
+      within(main).getByRole("tablist", { name: "Library sections" })
     ).toBeVisible()
-    await fireEvent.click(addFiles)
-    expect(mocks.openUploadPicker).toHaveBeenCalledOnce()
+    expect(within(main).getByRole("button", { name: "New" })).toBeVisible()
     expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
     const filterButton = screen.getByRole("button", {
-      name: "Filter and sort files. Agent: All agents. Source: All files. Sort: Date",
+      name: "Filter and sort files. Type: Any type. Agent: All agents. Source: All files. Sort: Date",
     })
-    expect(
-      screen
-        .getByRole("button", { name: "Add files" })
-        .querySelector('[data-v2-icon="plus"]')
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
-    ).not.toBeInTheDocument()
-    expect(filterButton).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open Images folder" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open Memories folder" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open Docs folder" })
-    ).toHaveAttribute("aria-pressed", "true")
-    expect(
-      screen.getByRole("region", { name: "Folders carousel" })
-    ).toHaveAttribute("aria-roledescription", "carousel")
-    expect(screen.queryByText("Swipe to browse")).not.toBeInTheDocument()
-    expect(
-      within(
-        screen.getByRole("region", { name: "Folders carousel" })
-      ).getAllByRole("button")
-    ).toHaveLength(7)
-    expect(
-      screen
-        .getAllByRole("button", { name: /Open .+ folder/ })
-        .map((button) => button.getAttribute("aria-label"))
-    ).toEqual([
-      "Open Recents folder",
-      "Open Memories folder",
-      "Open Images folder",
-      "Open Audio folder",
-      "Open Docs folder",
-      "Open Projects folder",
-      "Open Tasks folder",
-    ])
-    const filesHeading = screen.getByRole("heading", { name: "Docs" })
-    expect(filesHeading.closest(".v2-storage-files-tray")).toBeInTheDocument()
-    expect(filesHeading.parentElement?.querySelector("small")).toBeNull()
-    expect(screen.queryByText("All files")).not.toBeInTheDocument()
     expect(
       filterButton.querySelector('[data-v2-icon="file-filter"]')
     ).toBeInTheDocument()
     expect(filterButton.querySelector("span")).toBeNull()
     await fireEvent.click(filterButton)
-    const sourceFilter = screen.getByRole("region", { name: "Source" })
-    expect(within(sourceFilter).getByText("All files")).toBeInTheDocument()
+    const typeFilter = screen.getByRole("region", { name: "File type" })
     expect(
-      within(sourceFilter).getByRole("button", { name: "All files" })
-    ).toHaveAttribute("aria-pressed", "true")
+      within(typeFilter)
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+    ).toEqual(["Images", "Documents", "Spreadsheets", "Presentations", "PDFs"])
+    const sourceFilter = screen.getByRole("region", { name: "Source" })
+    expect(
+      within(sourceFilter).getByRole("button", { name: "Uploaded" })
+    ).toHaveAttribute("aria-pressed", "false")
+    // Google Drive is offered only by a backend with the Library API.
+    expect(
+      within(sourceFilter).queryByRole("button", { name: "Google Drive" })
+    ).toBeNull()
     expect(screen.getByRole("radio", { name: "Date" })).toHaveAttribute(
       "aria-checked",
       "true"
@@ -1188,11 +1166,13 @@ describe("V2 desktop content ownership", () => {
     expect(screen.getByRole("region", { name: "Source" })).toBeVisible()
   })
 
+  // The circular folder carousel now lives above Tasks on phones; the Files
+  // surface itself is the Library. Its gestures are exercised directly.
   it("tracks a mobile folder swipe continuously without scrolling its stage", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => (
-      <V2Shell chatFeed={<V2FilesSurface />} />
+      <V2FilesFolderBrowser layout="carousel" />
     ))
     const rail = screen.getByRole("region", { name: "Folders carousel" })
     expect(container.querySelectorAll("[data-v2-folder-index]")).toHaveLength(7)
@@ -1254,7 +1234,7 @@ describe("V2 desktop content ownership", () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => (
-      <V2Shell chatFeed={<V2FilesSurface />} />
+      <V2FilesFolderBrowser layout="carousel" />
     ))
     const rail = screen.getByRole("region", { name: "Folders carousel" })
     const imagesFolder = screen.getByRole("button", {
@@ -1310,7 +1290,7 @@ describe("V2 desktop content ownership", () => {
   it("opens a folder on the first click immediately after a swipe", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+    render(() => <V2FilesFolderBrowser layout="carousel" />)
     const rail = screen.getByRole("region", { name: "Folders carousel" })
     const audioFolder = screen.getByRole("button", {
       name: "Open Audio folder",
@@ -1361,7 +1341,7 @@ describe("V2 desktop content ownership", () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => (
-      <V2Shell chatFeed={<V2FilesSurface />} />
+      <V2FilesFolderBrowser layout="carousel" />
     ))
     const rail = screen.getByRole("region", { name: "Folders carousel" })
 
@@ -1401,7 +1381,7 @@ describe("V2 desktop content ownership", () => {
   it("starts a routed Projects folder in the center", () => {
     mocks.isDesktop.mockReturnValue(false)
     mocks.fileCategory = "projects"
-    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+    render(() => <V2FilesFolderBrowser layout="carousel" />)
     expect(
       screen.getByRole("button", { name: "Open Projects folder" })
     ).toHaveAttribute("data-v2-folder-slot", "0")
@@ -1410,7 +1390,7 @@ describe("V2 desktop content ownership", () => {
 
   it("makes every mobile folder reachable by arrow keys without navigating until clicked", async () => {
     mocks.isDesktop.mockReturnValue(false)
-    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+    render(() => <V2FilesFolderBrowser layout="carousel" />)
     const rail = screen.getByRole("region", { name: "Folders carousel" })
     const reached = new Set<string>()
     for (let index = 0; index < 7; index++) {

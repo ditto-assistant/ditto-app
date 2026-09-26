@@ -24,6 +24,7 @@ import {
 } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import V2FilePreview from "@/components/v2/V2FilePreview"
+import V2Library from "@/components/v2/V2Library"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import {
@@ -102,34 +103,45 @@ export default function V2FilesSurface() {
           >
             <div class="v2-files-library-pane">
               <Show
-                when={!isDesktop()}
+                when={memoriesSelected()}
                 fallback={
-                  <V2FilesDesktopLanding
-                    canReturnToTasks={canReturnToTasks()}
-                    memoriesSelected={memoriesSelected()}
-                    memoryGraphOpen={memoryGraphOpen()}
-                    onOpenMemoryGraph={() => setFilesMemoryView("graph")}
-                    onCloseMemoryGraph={() => setFilesMemoryView("list")}
-                    onReturnToTasks={returnFromFiles}
-                  />
+                  <div class="v2-depth-scroll v2-library-scroll">
+                    <V2Library
+                      onOpenMemories={() => {
+                        directory.showList()
+                        setFilesMemoryView("list")
+                      }}
+                      returnToTasks={
+                        <Show when={canReturnToTasks()}>
+                          <FilesReturnToTasksButton onClick={returnFromFiles} />
+                        </Show>
+                      }
+                    />
+                  </div>
                 }
               >
-                <div class="v2-depth-scroll">
-                  <Show when={!memoryGraphOpen()}>
-                    <V2FilesFolderBrowser
-                      layout="carousel"
+                <Show
+                  when={!isDesktop()}
+                  fallback={
+                    <V2FilesDesktopLanding
                       canReturnToTasks={canReturnToTasks()}
+                      memoriesSelected={memoriesSelected()}
+                      memoryGraphOpen={memoryGraphOpen()}
+                      onOpenMemoryGraph={() => setFilesMemoryView("graph")}
+                      onCloseMemoryGraph={() => setFilesMemoryView("list")}
                       onReturnToTasks={returnFromFiles}
                     />
-                  </Show>
-
-                  <V2SelectedFilesTray
-                    memoriesSelected={memoriesSelected()}
-                    memoryGraphOpen={memoryGraphOpen()}
-                    onOpenMemoryGraph={() => setFilesMemoryView("graph")}
-                    onCloseMemoryGraph={() => setFilesMemoryView("list")}
-                  />
-                </div>
+                  }
+                >
+                  <div class="v2-depth-scroll">
+                    <V2SelectedFilesTray
+                      memoriesSelected={memoriesSelected()}
+                      memoryGraphOpen={memoryGraphOpen()}
+                      onOpenMemoryGraph={() => setFilesMemoryView("graph")}
+                      onCloseMemoryGraph={() => setFilesMemoryView("list")}
+                    />
+                  </div>
+                </Show>
               </Show>
             </div>
           </div>
@@ -222,14 +234,23 @@ function V2SelectedFilesTray(props: {
           : "v2-storage-file-heading"
       }
     >
-      <Show
-        when={props.desktop || !props.memoriesSelected || props.memoryGraphOpen}
-      >
+      <Show when={props.desktop || props.memoriesSelected}>
         <header
           class="v2-storage-file-heading"
           classList={{ "is-desktop": props.desktop }}
         >
           <div>
+            <Show when={props.memoriesSelected && !props.memoryGraphOpen}>
+              <button
+                type="button"
+                class="v2-memory-files-back"
+                onClick={() => setFilesMemoryView("closed")}
+                aria-label={t(msg("Back to Library"))}
+                title={t(msg("Back to Library"))}
+              >
+                <V2Icon name="forward" />
+              </button>
+            </Show>
             <Show when={props.memoriesSelected && props.memoryGraphOpen}>
               <button
                 type="button"
@@ -298,9 +319,6 @@ function V2SelectedFilesTray(props: {
               role="region"
               aria-label={t(msg("Memories and subjects"))}
             >
-              <Show when={!props.desktop}>
-                <h3>{t(msg("Memories"))}</h3>
-              </Show>
               <V2MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
               <h3>{t(msg("Subjects"))}</h3>
               <V2SubjectDirectory fileTray />
@@ -539,12 +557,36 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
   },
 ]
 
+/** The Library's context-panel navigation: its tabs, then its folders. */
+const V2_LIBRARY_SIDEBAR_TABS: ReadonlyArray<{
+  id: "recents" | "favorites" | "images" | "all"
+  label: string
+  icon: V2IconName
+}> = [
+  { id: "recents", label: msg("Suggested"), icon: "clock" },
+  { id: "favorites", label: msg("Favorites"), icon: "bookmark" },
+  { id: "images", label: msg("Images"), icon: "image" },
+  { id: "all", label: msg("All files"), icon: "grid" },
+]
+
+const V2_LIBRARY_SIDEBAR_FOLDERS: ReadonlyArray<V2StorageFolderId> = [
+  "docs",
+  "projects",
+  "audio",
+  "memories",
+  "tasks",
+]
+
 export function V2FilesSidebarDirectory() {
   const t = useT()
   const directory = useV2FilesDirectory()
   const workspaces = useWorkspaceDirectory()
   const memoriesSelected = () =>
     mainSurface() === "memories" || filesMemoryView() !== "closed"
+  const folders = () =>
+    V2_LIBRARY_SIDEBAR_FOLDERS.map(
+      (id) => V2_STORAGE_FOLDERS.find((folder) => folder.id === id)!
+    )
 
   const isSelected = (id: V2StorageFolderId): boolean => {
     if (mainSurface() === "agent-tasks") return id === "tasks"
@@ -597,14 +639,47 @@ export function V2FilesSidebarDirectory() {
     directory.selectCategory(id)
   }
 
+  const openTab = (
+    id: (typeof V2_LIBRARY_SIDEBAR_TABS)[number]["id"]
+  ): void => {
+    if (deferSurfaceLeave(() => openTab(id))) return
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    setFilesMemoryView("closed")
+    directory.selectCategory(id)
+  }
+  const tabSelected = (id: string): boolean =>
+    mainSurface() === "files" &&
+    !memoriesSelected() &&
+    directory.category() === id
+
   return (
     <section
       class="v2-files-sidebar-directory"
-      aria-label={t(msg("Files sidebar"))}
+      aria-label={t(msg("Library sidebar"))}
     >
-      <h2 class="v2-studio-group-label">{t(msg("Browse your library"))}</h2>
+      {/* The panel is already titled Library; its views need no heading. */}
+      <nav class="v2-files-sidebar-list" aria-label={t(msg("Library views"))}>
+        <For each={V2_LIBRARY_SIDEBAR_TABS}>
+          {(tab) => (
+            <button
+              type="button"
+              class="v2-sidebar-nav-button v2-files-sidebar-folder"
+              classList={{ "is-selected": tabSelected(tab.id) }}
+              aria-current={tabSelected(tab.id) ? "page" : undefined}
+              aria-pressed={tabSelected(tab.id)}
+              onClick={() => openTab(tab.id)}
+            >
+              <V2Icon name={tab.icon} />
+              <span class="v2-files-sidebar-folder-label">
+                <strong>{t(tab.label)}</strong>
+              </span>
+            </button>
+          )}
+        </For>
+      </nav>
+      <h2 class="v2-studio-group-label">{t(msg("Folders"))}</h2>
       <nav class="v2-files-sidebar-list" aria-label={t(msg("File folders"))}>
-        <For each={V2_STORAGE_FOLDERS}>
+        <For each={folders()}>
           {(folder) => (
             <button
               type="button"

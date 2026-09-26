@@ -34,7 +34,7 @@ export interface FilesRouteState {
 }
 export const [filesRouteState, setFilesRouteState] =
   createSignal<FilesRouteState>({
-    category: "docs",
+    category: "recents",
     artifactId: null,
     ownerAgentId: null,
   })

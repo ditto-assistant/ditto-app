@@ -299,7 +299,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         break
       case "files":
         setFilesRouteState({
-          category: view.filesCategory ?? "docs",
+          category: view.filesCategory ?? "recents",
           artifactId: view.artifactId ?? null,
           ownerAgentId: view.ownerAgentId ?? null,
         })
