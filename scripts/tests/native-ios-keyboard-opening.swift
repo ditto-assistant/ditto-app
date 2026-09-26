@@ -111,7 +111,20 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
     }
 
     private func open() {
-        if opening { web.evaluateJavaScript("document.querySelector('.composer-message-box-row textarea')?.blur()") }
+        if opening {
+            // Seed before the settling delay: draft autoresizing is separate
+            // from the keyboard transition whose two edges we measure below.
+            web.evaluateJavaScript("""
+            (() => {
+              const input = document.querySelector('.composer-message-box-row textarea');
+              input?.blur();
+              if (input && \(completed == 0 ? "true" : "false")) {
+                input.value = 'Unsent keyboard regression draft';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            })();
+            """)
+        }
         nativeSamples = 0
         nativeGap = 0
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -121,15 +134,12 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
               const input = document.querySelector('.composer-message-box-row textarea');
               const footer = document.querySelector('.v2-mobile-command-region');
               if (!input || !footer) throw new Error('Composer must be mounted');
-              if (\(self.opening && self.completed == 0 ? "true" : "false")) {
-                input.value = 'Unsent keyboard regression draft';
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-              }
               const start = performance.now();
               window.keyboardOpeningFrames = [];
               const tick = () => {
                 window.keyboardOpeningFrames.push({
                   bottom: footer.getBoundingClientRect().bottom,
+                  height: footer.getBoundingClientRect().height,
                   viewport: visualViewport.height,
                   focused: document.activeElement === input,
                   ms: performance.now() - start,
@@ -139,7 +149,7 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
                 if (performance.now() - start < 1500) requestAnimationFrame(tick);
               };
               tick();
-              setTimeout(() => \(self.opening ? "input.focus({preventScroll:true})" : self.completed == 0 ? "input.blur()" : "void 0"), 100);
+              setTimeout(() => { \(self.opening ? "input.focus({preventScroll:true})" : self.completed == 0 ? "window.dispatchEvent(new Event('ditto:mobile-keyboard-dismissed')); input.blur()" : "void 0") }, 100);
             })();
             """) { _, error in
                 if let error { self.fail(String(describing: error)) }
@@ -159,15 +169,23 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
             guard error == nil, let frames = value as? [[String: Any]],
                   let first = frames.first?["bottom"] as? Double,
                   let last = frames.last?["bottom"] as? Double,
+                  let firstHeight = frames.first?["height"] as? Double,
+                  let lastHeight = frames.last?["height"] as? Double,
                   abs(first - last) > 150 else { self.fail("A docked keyboard must visibly open/close") }
             var previous = first
             var intermediate = Set<Int>()
             for frame in frames {
                 guard let bottom = frame["bottom"] as? Double,
+                      let height = frame["height"] as? Double,
                       frame["sameInput"] as? Bool == true,
                       frame["draft"] as? String == "Unsent keyboard regression draft" else { self.fail("Composer remounted or draft changed") }
                 if bottom < min(first, last) - 2 || bottom > max(first, last) + 2 { self.fail("Composer overshot keyboard bounds") }
                 if self.opening ? bottom > previous + 2 : bottom < previous - 2 { self.fail("Keyboard transition reversed direction") }
+                let progress = (bottom - first) / (last - first)
+                let expectedHeight = firstHeight + (lastHeight - firstHeight) * progress
+                if abs(height - expectedHeight) > 5 {
+                    self.fail("Composer height jumps independently of keyboard: height=\(height), expected=\(expectedHeight), progress=\(progress)")
+                }
                 if bottom < max(first, last) - 2 && bottom > min(first, last) + 2 { intermediate.insert(Int(bottom)) }
                 previous = bottom
             }

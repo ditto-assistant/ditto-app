@@ -24,6 +24,16 @@ for (const platform of ["android", "ios"] as const) {
           CapacitorCustomPlatform: { name: platform },
           keyboardProbeHeight: 844,
         })
+        if (platform === "ios") {
+          // The native controller publishes its closed geometry before focus.
+          window.__dittoKeyboardMotion = {
+            width: 390,
+            height: 844,
+            heights: [844],
+            duration: 0,
+            startedAt: Date.now(),
+          }
+        }
         Object.defineProperty(window.visualViewport, "height", {
           configurable: true,
           get: () =>
@@ -33,6 +43,16 @@ for (const platform of ["android", "ios"] as const) {
       }, platform)
       await page.goto(url)
       await page.locator(selector).waitFor()
+      if (platform === "ios") {
+        // Desktop WebKit has no device home-indicator inset. Supply the real
+        // phone padding so a top-edge snap cannot pass as smooth bottom motion.
+        await page.addStyleTag({
+          content: `
+            body.platform-native.platform-ios .v2-product-shell .v2-mobile-command-region { padding-bottom: 34px; }
+            body.platform-native.platform-ios.ios-keyboard-open .v2-product-shell .v2-mobile-command-region { padding-bottom: 12px; }
+          `,
+        })
+      }
       await page.waitForFunction(() => !!window.__dittoSimulator)
       if (mode !== "empty") {
         await page.evaluate(() =>
@@ -81,7 +101,7 @@ for (const platform of ["android", "ios"] as const) {
         [508, 844],
       ]) {
         const frames = await page.evaluate(
-          async ({ from, to, selector, initial }) => {
+          async ({ from, to, selector, initial, platform }) => {
             const input = document.querySelector(selector)
             const footer = document.querySelector<HTMLElement>(
               ".v2-mobile-command-region"
@@ -91,6 +111,7 @@ for (const platform of ["android", "ios"] as const) {
             const feed = document.querySelector<HTMLElement>(
               ".messages-scroll-view"
             )!
+            const fromHeight = footer.getBoundingClientRect().height
             Object.assign(window, { keyboardProbeHeight: to })
             window.visualViewport!.dispatchEvent(new Event("resize"))
             window.__dittoKeyboardMotion = {
@@ -103,6 +124,7 @@ for (const platform of ["android", "ios"] as const) {
             window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
             const frames: {
               bottom: number
+              heightError: number
               shell: number
               focused: boolean
               sameInput: boolean
@@ -117,8 +139,14 @@ for (const platform of ["android", "ios"] as const) {
                       `[data-message-id="${initial.id}"]`
                     )
                   : null
+                const rect = footer.getBoundingClientRect()
+                const expectedHeight =
+                  fromHeight +
+                  (platform === "ios" ? (to === 844 ? 22 : -22) : 0) *
+                    ((rect.bottom - from) / (to - from))
                 frames.push({
-                  bottom: footer.getBoundingClientRect().bottom,
+                  bottom: rect.bottom,
+                  heightError: Math.abs(rect.height - expectedHeight),
                   shell: shell.getBoundingClientRect().bottom,
                   focused: document.activeElement === input,
                   sameInput: input === document.querySelector(selector),
@@ -136,13 +164,18 @@ for (const platform of ["android", "ios"] as const) {
             })
             return frames
           },
-          { from, to, selector, initial }
+          { from, to, selector, initial, platform }
         )
         assert.ok(
           frames.filter((f) => f.bottom > 510 && f.bottom < 842).length >= 3,
           `${platform}/${mode}: real intermediate frames`
         )
         for (const [index, frame] of frames.entries()) {
+          if (platform === "ios")
+            assert.ok(
+              frame.heightError <= 5,
+              `iOS/${mode}: top edge follows keyboard; height error ${frame.heightError}`
+            )
           // WebKit samples compositor transforms and main-thread layout on
           // adjacent ticks. They must remain within one rendered frame.
           const before = frames[Math.max(0, index - 1)].shell

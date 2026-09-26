@@ -205,6 +205,14 @@ function App() {
     }
 
     const clearKeyboardState = () => {
+      // Native iOS owns the state and safe-area padding for the entire closing
+      // animation. A dismissal intent must not snap that padding ahead of it.
+      if (
+        isIOS &&
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
       document.body.classList.remove("ios-keyboard-open")
       document.body.classList.remove("kb-open")

@@ -1,5 +1,6 @@
 import { getPlatformInfo } from "./platform"
 import { setAndroidKeyboardMotionEnabled } from "./systemBars"
+import { animateIOSKeyboardComposer } from "./iosKeyboardComposerMotion"
 
 /** Native coordinates and timing, sent once per system keyboard transition. */
 export interface NativeKeyboardMotion {
@@ -64,6 +65,12 @@ export function installNativeKeyboardMotion() {
     )
       return
 
+    const iosFooter = document.body.classList.contains("platform-ios")
+      ? document.querySelector<HTMLElement>(".v2-mobile-command-region")
+      : null
+    const iosPadding = iosFooter
+      ? parseFloat(getComputedStyle(iosFooter).paddingBottom)
+      : 0
     cancelMotion?.()
     cancelMotion = undefined
     const viewport = window.visualViewport
@@ -122,17 +129,38 @@ export function installNativeKeyboardMotion() {
       footer.before(spacer)
       footer.setAttribute("data-native-keyboard-animating", "")
       const origin = footer.getBoundingClientRect().top
-      const resize = new ResizeObserver(reserve)
-      resize.observe(footer)
-      const moving = footer.animate(
-        heights.map((height) => ({
-          transform: `translate3d(0,calc(${height - origin}px - 100%),0)`,
-        })),
-        options
+      const iosMotion =
+        iosFooter === footer
+          ? animateIOSKeyboardComposer(
+              footer,
+              heights,
+              origin,
+              iosPadding,
+              options,
+              startTime
+            )
+          : undefined
+      const resize = new ResizeObserver(
+        iosMotion
+          ? () => {
+              reserve()
+              iosMotion.resize()
+            }
+          : reserve
       )
+      resize.observe(footer)
+      const moving =
+        iosMotion?.moving ??
+        footer.animate(
+          heights.map((height) => ({
+            transform: `translate3d(0,calc(${height - origin}px - 100%),0)`,
+          })),
+          options
+        )
       moving.startTime = startTime
       restoreComposer = () => {
         moving.cancel()
+        iosMotion?.cancel()
         resize.disconnect()
         footer.removeAttribute("data-native-keyboard-animating")
         spacer.remove()
