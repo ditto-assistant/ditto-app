@@ -48,6 +48,8 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom once (initial load). */
   scrollOnReady?: boolean
+  /** Consume the next ready transition without moving the reader. */
+  skipReadyScroll?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
   /** A changing value requests a fresh, guarded scroll to the latest content. */
@@ -339,6 +341,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         }
 
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          if (props.skipReadyScroll) {
+            hasScrolledOnReady = true
+            scrollResetGuard?.remember()
+            checkOverflow()
+            return
+          }
           // Pin synchronously first: effects run after the DOM swap and before
           // the browser paints, so a cached thread's first painted frame is
           // already at the bottom instead of one frame at the top followed by a

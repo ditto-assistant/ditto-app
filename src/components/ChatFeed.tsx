@@ -647,6 +647,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
   let pendingMessageScrollRun = 0
+  let newChatPendingMessageId: string | null = null
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
 
@@ -654,6 +655,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // placeholderData keeps old data visible during refetch, so we manually gate
   // on the thread ID changing and clear once isFetchingNextPage settles.
   const [switchingThread, setSwitchingThread] = createSignal(false)
+  const [preserveNewChatSendPosition, setPreserveNewChatSendPosition] =
+    createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
   let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
   const isNewChatSurface = createMemo(
@@ -809,7 +812,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   function scrollPendingMessageIntoView(
     pendingId: string,
-    behavior?: ScrollBehavior
+    behavior?: ScrollBehavior,
+    alignFromEitherDirection = false
   ) {
     const runId = ++pendingMessageScrollRun
     let attempts = 0
@@ -822,9 +826,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         ".messages-scroll-view"
       ) as HTMLElement | null
 
-      const userMessage = scrollContainer?.querySelector(
+      let userMessage = scrollContainer?.querySelector(
         `[data-message-id="${pendingId}"] .items-end`
       ) as HTMLElement | null
+
+      if (!userMessage && scrollContainer && alignFromEitherDirection) {
+        const userRows = scrollContainer.querySelectorAll<HTMLElement>(
+          ".chat-message-row.is-user"
+        )
+        userMessage = userRows[userRows.length - 1] ?? null
+      }
 
       if (!scrollContainer || !userMessage) {
         attempts += 1
@@ -844,7 +855,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       const desiredTopFromTop = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
       const scrollNeeded = currentTopFromTop - desiredTopFromTop
 
-      if (scrollNeeded > 0) {
+      if (scrollNeeded > 0 || alignFromEitherDirection) {
         settlePendingMessageSlideUp(
           scrollContainer,
           pendingId,
@@ -967,8 +978,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
+        if (!pendingId && prevPendingId) {
+          setPreserveNewChatSendPosition(false)
+        }
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
+          if (showHome()) {
+            newChatPendingMessageId = pendingId
+            setPreserveNewChatSendPosition(true)
+          }
           setMainSurface("chat")
           const isRemote = pendingId.startsWith("remote-")
           // A LOCAL send is explicit intent to see the new turn, so always
@@ -982,7 +1000,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           if (!isRemote || !isComposerFocused()) {
             scrollPendingMessageIntoView(
               pendingId,
-              isRemote ? "auto" : undefined
+              isRemote ? "auto" : undefined,
+              !isRemote
             )
           }
         }
@@ -1332,6 +1351,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => mainSurface(),
       (surface, previousSurface) => {
+        if (surface !== "chat") setPreserveNewChatSendPosition(false)
         if (
           surface === "chat" &&
           previousSurface !== undefined &&
@@ -1348,8 +1368,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
+        const pendingId = newChatPendingMessageId
+        newChatPendingMessageId = null
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => scrollChatFeedToBottom())
+          requestAnimationFrame(() => {
+            if (pendingId) {
+              return
+            }
+            scrollChatFeedToBottom()
+          })
         })
       }
     })
@@ -1363,7 +1390,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (_id, prevId) => {
         if (_id !== prevId) {
           const pendingId = streamingAssistant()?.pendingMessageId
-          if (pendingId) {
+          if (pendingId && !preserveNewChatSendPosition()) {
             scrollPendingMessageIntoView(pendingId)
           }
         }
@@ -1693,6 +1720,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   )}
                   scrollViewClassName="messages-scroll-view"
                   scrollOnReady={feedReadyLatch() && !showHome()}
+                  skipReadyScroll={preserveNewChatSendPosition()}
                   resetKey={feedKey()}
                   resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
                   isStreaming={!!streamingAssistant()}
