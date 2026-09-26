@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** Real shell + native geometry signals. Native timing is covered separately
- * by KeyboardOpeningTest and the iOS simulator opening probe. */
+ * by KeyboardMotionRenderingTest and the iOS simulator probe. */
 import assert from "node:assert/strict"
 import { chromium, devices, webkit } from "playwright"
 
@@ -14,6 +14,11 @@ for (const platform of ["android", "ios"] as const) {
         ...devices[platform === "ios" ? "iPhone 13" : "Pixel 7"],
         viewport: { width: 390, height: 844 },
       })
+      await page.routeWebSocket(
+        (socket) =>
+          socket.host === new URL(url).host && socket.searchParams.has("token"),
+        () => {}
+      )
       await page.addInitScript((platform) => {
         Object.assign(window, {
           CapacitorCustomPlatform: { name: platform },
@@ -69,94 +74,151 @@ for (const platform of ["android", "ios"] as const) {
             : 0,
         }
       })
-      for (const height of [844, 828, 796, 748, 684, 620, 572, 540, 516, 508]) {
-        // Android's native window shrinks, then visualViewport briefly removes
-        // the IME again. iOS reports the final viewport before UIKit has moved
-        // there, so the native opening height owns geometry until completion.
-        await page.evaluate(
-          ({ platform, height }) => {
-            Object.assign(window, {
-              keyboardProbeHeight:
-                platform === "ios"
-                  ? 508
-                  : Math.max(150, height - (844 - height)),
-            })
-            if (platform === "ios")
-              document.documentElement.style.setProperty(
-                "--ios-keyboard-opening-height",
-                `${height}px`
-              )
-            window.visualViewport!.dispatchEvent(new Event("resize"))
-          },
-          { platform, height }
-        )
-        if (platform === "android")
-          await page.setViewportSize({ width: 390, height })
-        await page.evaluate(
-          () =>
-            new Promise<void>((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve, 0))
-            )
-        )
-        const frame = await page.evaluate(
-          ({ selector, initial }) => {
-            const footer = document
-              .querySelector(".v2-mobile-command-region")!
-              .getBoundingClientRect()
+      for (const [from, to] of [
+        [844, 508],
+        [508, 844],
+        [844, 508],
+        [508, 844],
+      ]) {
+        const frames = await page.evaluate(
+          async ({ from, to, selector, initial }) => {
+            const input = document.querySelector(selector)
+            const footer = document.querySelector<HTMLElement>(
+              ".v2-mobile-command-region"
+            )!
+            const shell =
+              document.querySelector<HTMLElement>(".v2-product-shell")!
             const feed = document.querySelector<HTMLElement>(
               ".messages-scroll-view"
             )!
-            const anchor = initial.id
-              ? feed.querySelector<HTMLElement>(
-                  `[data-message-id="${initial.id}"]`
-                )
-              : null
-            return {
-              bottom: footer.bottom,
-              focused:
-                document.activeElement === document.querySelector(selector),
-              bottomGap: feed.scrollHeight - feed.clientHeight - feed.scrollTop,
-              anchorOffset: anchor
-                ? anchor.getBoundingClientRect().top -
-                  feed.getBoundingClientRect().top
-                : 0,
+            Object.assign(window, { keyboardProbeHeight: to })
+            window.visualViewport!.dispatchEvent(new Event("resize"))
+            window.__dittoKeyboardMotion = {
+              width: 390,
+              height: 844,
+              heights: [from, to],
+              duration: 240,
+              startedAt: Date.now(),
             }
+            window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
+            const frames: {
+              bottom: number
+              shell: number
+              focused: boolean
+              sameInput: boolean
+              gap: number
+              anchorOffset: number
+            }[] = []
+            const started = performance.now()
+            await new Promise<void>((resolve) => {
+              const tick = () => {
+                const anchor = initial.id
+                  ? feed.querySelector<HTMLElement>(
+                      `[data-message-id="${initial.id}"]`
+                    )
+                  : null
+                frames.push({
+                  bottom: footer.getBoundingClientRect().bottom,
+                  shell: shell.getBoundingClientRect().bottom,
+                  focused: document.activeElement === input,
+                  sameInput: input === document.querySelector(selector),
+                  gap: feed.scrollHeight - feed.clientHeight - feed.scrollTop,
+                  anchorOffset: anchor
+                    ? anchor.getBoundingClientRect().top -
+                      feed.getBoundingClientRect().top
+                    : 0,
+                })
+                if (performance.now() - started < 400)
+                  requestAnimationFrame(() => setTimeout(tick, 0))
+                else resolve()
+              }
+              requestAnimationFrame(() => setTimeout(tick, 0))
+            })
+            return frames
           },
-          { selector, initial }
+          { from, to, selector, initial }
         )
         assert.ok(
-          Math.abs(frame.bottom - height) <= 1,
-          `${platform}/${mode}: composer ${frame.bottom} must follow native keyboard ${height}`
+          frames.filter((f) => f.bottom > 510 && f.bottom < 842).length >= 3,
+          `${platform}/${mode}: real intermediate frames`
         )
-        assert.ok(frame.focused, `${platform}/${mode}: focus survives`)
-        if (mode === "bottom")
+        for (const [index, frame] of frames.entries()) {
+          // WebKit samples compositor transforms and main-thread layout on
+          // adjacent ticks. They must remain within one rendered frame.
+          const before = frames[Math.max(0, index - 1)].shell
+          const after = frames[Math.min(frames.length - 1, index + 1)].shell
           assert.ok(
-            Math.abs(frame.bottomGap) <= 3,
-            `${platform}: latest message follows composer; gap ${frame.bottomGap}`
+            frame.bottom >= Math.min(before, after) - 2 &&
+              frame.bottom <= Math.max(before, after) + 2,
+            `${platform}/${mode}: composer stays with transcript (${frame.bottom}, ${frame.shell})`
           )
-        if (mode === "reader")
           assert.ok(
-            Math.abs(frame.anchorOffset - initial.offset) <= 3,
-            `${platform}: reading anchor survives`
+            frame.focused && frame.sameInput,
+            `${platform}/${mode}: focus and DOM survive`
           )
+          if (mode === "bottom")
+            assert.ok(
+              Math.abs(frame.gap) <= 3,
+              `${platform}: latest message follows composer; gap ${frame.gap}`
+            )
+          if (mode === "reader")
+            assert.ok(
+              Math.abs(frame.anchorOffset - initial.offset) <= 3,
+              `${platform}: reading anchor survives`
+            )
+        }
+        assert.ok(
+          Math.abs(frames.at(-1)!.bottom - to) <= 1,
+          `${platform}: final position`
+        )
+        assert.equal(
+          await page.locator("[data-native-keyboard-animating]").count(),
+          0,
+          "Temporary positioning restored"
+        )
       }
-      // Hand geometry back to the settled visual viewport without a jump.
-      await page.evaluate(() => {
-        Object.assign(window, { keyboardProbeHeight: 508 })
-        window.visualViewport!.dispatchEvent(new Event("resize"))
-        document.documentElement.style.removeProperty(
-          "--ios-keyboard-opening-height"
-        )
+      // A reversal cancels the old timeline without replacing the focused input.
+      await page.evaluate(async () => {
+        const send = (
+          from: number,
+          to: number,
+          duration: number,
+          delay = 0
+        ) => {
+          window.__dittoKeyboardMotion = {
+            width: 390,
+            height: 844,
+            heights: [from, to],
+            duration,
+            startedAt: Date.now() - delay,
+          }
+          window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
+        }
+        send(844, 508, 240)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        const current = document
+          .querySelector(".v2-mobile-command-region")!
+          .getBoundingClientRect().bottom
+        send(current, 844, 150)
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        send(844, 508, 240, 120)
       })
+      const delayed = await page
+        .locator(".v2-mobile-command-region")
+        .evaluate((el) => el.getBoundingClientRect().bottom)
       assert.ok(
-        Math.abs(
-          (await page
-            .locator(".v2-mobile-command-region")
-            .evaluate((el) => el.getBoundingClientRect().bottom)) - 508
-        ) <= 1
+        delayed < 720,
+        `${platform}: delayed bridge delivery catches up to native clock`
+      )
+      await page.waitForTimeout(300)
+      assert.ok(
+        await page
+          .locator(selector)
+          .evaluate((el) => el === document.activeElement),
+        "Reversal retains focus"
       )
       console.log(
-        `${platform}/${mode}: native opening geometry and reading intent PASS`
+        `${platform}/${mode}: repeated opening, closing, reversal and scroll intent PASS`
       )
       await page.close()
     }

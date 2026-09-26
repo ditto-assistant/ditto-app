@@ -129,6 +129,11 @@ function App() {
     let androidInitialHeight =
       window.visualViewport?.height ?? window.innerHeight
     const handleAndroidKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
       // Track the tallest stable viewport as the no-keyboard baseline (covers
@@ -159,6 +164,11 @@ function App() {
     let initialHeight = window.visualViewport?.height ?? window.innerHeight
     let dismissedKeyboardFocus: HTMLElement | null = null
     const handleKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
 

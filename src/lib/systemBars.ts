@@ -6,6 +6,7 @@ import {
 } from "@capacitor/core"
 
 interface DittoSystemBarsPlugin {
+  setKeyboardMotionEnabled(options: { enabled: boolean }): Promise<void>
   setNavigationSurface(options: {
     backgroundColor: string
     darkIcons: boolean
@@ -17,6 +18,18 @@ interface DittoSystemBarsPlugin {
 }
 
 const DittoSystemBars = registerPlugin<DittoSystemBarsPlugin>("DittoSystemBars")
+
+/** Opt in only while the shell that consumes the native timeline is mounted.
+ * Older installed native builds keep their existing resize behavior. */
+export async function setAndroidKeyboardMotionEnabled(enabled: boolean) {
+  if (
+    !Capacitor.isNativePlatform() ||
+    Capacitor.getPlatform() !== "android" ||
+    !Capacitor.isPluginAvailable("DittoSystemBars")
+  )
+    return
+  await DittoSystemBars.setKeyboardMotionEnabled({ enabled }).catch(() => {})
+}
 
 export async function syncAndroidNavigationSurface(backgroundColor: string) {
   await DittoSystemBars.setNavigationSurface({

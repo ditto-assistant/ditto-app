@@ -10,6 +10,14 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
     private var web: WKWebView!
     private var animator: KeyboardOpeningAnimator!
     private var completed = 0
+    private var opening = true
+    private let reference = UIView()
+    private var probe: CADisplayLink?
+    private var probing = false
+    private var busy = false
+    private var previousHeight = 0.0
+    private var nativeSamples = 0
+    private var nativeGap = 0.0
 
     override func loadView() {
         let config = WKWebViewConfiguration()
@@ -23,6 +31,18 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         web.navigationDelegate = self
         view = web
         animator = KeyboardOpeningAnimator(webView: web)
+        reference.isUserInteractionEnabled = false
+        reference.translatesAutoresizingMaskIntoConstraints = false
+        web.addSubview(reference)
+        if #available(iOS 17.0, *) { web.keyboardLayoutGuide.usesBottomSafeArea = false }
+        NSLayoutConstraint.activate([
+            reference.topAnchor.constraint(equalTo: web.topAnchor),
+            reference.leftAnchor.constraint(equalTo: web.leftAnchor),
+            reference.widthAnchor.constraint(equalToConstant: 1),
+            reference.bottomAnchor.constraint(equalTo: web.keyboardLayoutGuide.topAnchor),
+        ])
+        probe = CADisplayLink(target: self, selector: #selector(sampleNative))
+        probe?.add(to: .main, forMode: .common)
     }
 
     override func viewDidLayoutSubviews() {
@@ -41,6 +61,23 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.open() }
     }
 
+    @objc private func sampleNative() {
+        let before = (reference.layer.presentation()?.frame ?? reference.frame).height
+        let previous = previousHeight
+        previousHeight = before
+        guard probing, !busy else { return }
+        busy = true
+        web.evaluateJavaScript("document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().bottom") { value, error in
+            defer { self.busy = false }
+            guard self.probing, error == nil, let bottom = value as? Double else { return }
+            let after = (self.reference.layer.presentation()?.frame ?? self.reference.frame).height
+            guard abs(after - previous) > 0.25 else { return }
+            let low = min(previous, before, after), high = max(previous, before, after)
+            self.nativeSamples += 1
+            self.nativeGap = max(self.nativeGap, low - bottom, bottom - high)
+        }
+    }
+
     private func fail(_ message: String) -> Never {
         print("KEYBOARD_OPENING_FAIL \(message)")
         fflush(stdout)
@@ -48,8 +85,11 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
     }
 
     private func open() {
-        web.evaluateJavaScript("document.querySelector('.composer-message-box-row textarea')?.blur()")
+        if opening { web.evaluateJavaScript("document.querySelector('.composer-message-box-row textarea')?.blur()") }
+        nativeSamples = 0
+        nativeGap = 0
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            self.probing = true
             self.web.evaluateJavaScript("""
             (() => {
               const input = document.querySelector('.composer-message-box-row textarea');
@@ -68,7 +108,7 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
                 if (performance.now() - start < 1500) requestAnimationFrame(tick);
               };
               tick();
-              setTimeout(() => input.focus({preventScroll:true}), 100);
+              setTimeout(() => \(self.opening ? "input.focus({preventScroll:true})" : "input.blur()"), 100);
             })();
             """) { _, error in
                 if let error { self.fail(String(describing: error)) }
@@ -78,25 +118,30 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
     }
 
     private func check() {
+        probing = false
         web.evaluateJavaScript("window.keyboardOpeningFrames") { value, error in
             guard error == nil, let frames = value as? [[String: Any]],
                   let first = frames.first?["bottom"] as? Double,
                   let last = frames.last?["bottom"] as? Double,
-                  first - last > 150 else { self.fail("A docked keyboard must visibly open") }
+                  abs(first - last) > 150 else { self.fail("A docked keyboard must visibly open/close") }
             var previous = first
             var intermediate = Set<Int>()
             for frame in frames {
                 guard let bottom = frame["bottom"] as? Double,
                       frame["sameInput"] as? Bool == true else { self.fail("Composer remounted") }
-                if bottom < last - 2 { self.fail("Composer overshot the keyboard: \(bottom) < \(last)") }
-                if bottom > previous + 2 { self.fail("Opening reversed direction: \(previous) -> \(bottom)") }
-                if bottom < first - 2 && bottom > last + 2 { intermediate.insert(Int(bottom)) }
+                if bottom < min(first, last) - 2 || bottom > max(first, last) + 2 { self.fail("Composer overshot keyboard bounds") }
+                if self.opening ? bottom > previous + 2 : bottom < previous - 2 { self.fail("Keyboard transition reversed direction") }
+                if bottom < max(first, last) - 2 && bottom > min(first, last) + 2 { intermediate.insert(Int(bottom)) }
                 previous = bottom
             }
             guard intermediate.count >= 3 else { self.fail("Composer jumped directly to its destination") }
-            guard frames.last?["focused"] as? Bool == true else { self.fail("Composer lost focus") }
-            self.completed += 1
-            print("KEYBOARD_OPENING_PASS run=\(self.completed) intermediateHeights=\(intermediate.count)")
+            guard frames.last?["focused"] as? Bool == self.opening else { self.fail("Unexpected focus state") }
+            guard self.nativeSamples >= 5 else { self.fail("Insufficient native keyboard motion samples: \(self.nativeSamples)") }
+            guard self.nativeGap <= 8 else { self.fail("Composer trails native keyboard by more than one frame: \(self.nativeGap)pt") }
+            if !self.opening { self.completed += 1 }
+            print("KEYBOARD_MOTION_PASS opening=\(self.opening) nativeSamples=\(self.nativeSamples) excessGap=\(self.nativeGap)")
+            if !self.opening { print("KEYBOARD_OPENING_PASS run=\(self.completed) intermediateHeights=\(intermediate.count)") }
+            self.opening.toggle()
             fflush(stdout)
             if self.completed == 2 { exit(0) }
             self.open()

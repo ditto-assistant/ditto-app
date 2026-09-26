@@ -1,105 +1,166 @@
 import UIKit
 import WebKit
 
-/// WebKit publishes the destination visual viewport before the keyboard gets
-/// there. During opening only, follow UIKit's presentation geometry instead.
-/// The existing visual-viewport path continues to own interactive dismissal.
+private final class KeyboardTrackingView: UIView {
+    var geometryChanged: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        geometryChanged?()
+    }
+}
+
+/// Sends one committed UIKit timeline to the browser compositor for opening,
+/// closing and keyboard-height changes. Resizing a WKWebView or sending each
+/// presented frame over the JS bridge makes the composer trail the keyboard.
 final class KeyboardOpeningAnimator: NSObject {
     private weak var webView: WKWebView?
-    private let trackingView = UIView()
+    private let tracker = KeyboardTrackingView()
+    private var lastSize = CGSize.zero
+    private var queued = false
     private var displayLink: CADisplayLink?
-    private var generation = 0
-    private var lastHeight: Int?
+    private var waitingFrames = 0
 
     init(webView: WKWebView) {
         self.webView = webView
         super.init()
-        trackingView.isUserInteractionEnabled = false
-        trackingView.isAccessibilityElement = false
-        let center = NotificationCenter.default
-        center.addObserver(self, selector: #selector(willShow), name: UIResponder.keyboardWillShowNotification, object: nil)
-        center.addObserver(self, selector: #selector(cancel), name: UIResponder.keyboardWillHideNotification, object: nil)
-        center.addObserver(self, selector: #selector(cancel), name: UIApplication.willResignActiveNotification, object: nil)
+        tracker.isUserInteractionEnabled = false
+        tracker.isAccessibilityElement = false
+        tracker.geometryChanged = { [weak self] in self?.geometryChanged() }
     }
 
     deinit {
-        NotificationCenter.default.removeObserver(self)
         displayLink?.invalidate()
-        trackingView.removeFromSuperview()
+        tracker.removeFromSuperview()
     }
 
-    /// Attach outside WKWebView, whose internal layout owns its native children.
-    /// Preparing before focus also gives the tracking layer a presentation frame.
     func prepare() {
-        guard displayLink == nil, let webView, let window = webView.window else { return }
-        if trackingView.superview !== window {
-            trackingView.removeFromSuperview()
-            window.addSubview(trackingView)
+        guard let webView, webView.window != nil else { return }
+        if tracker.superview !== webView {
+            tracker.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(tracker)
+            if #available(iOS 17.0, *) {
+                webView.keyboardLayoutGuide.usesBottomSafeArea = false
+            }
+            NSLayoutConstraint.activate([
+                tracker.topAnchor.constraint(equalTo: webView.topAnchor),
+                tracker.leftAnchor.constraint(equalTo: webView.leftAnchor),
+                tracker.widthAnchor.constraint(equalToConstant: 1),
+                tracker.bottomAnchor.constraint(equalTo: webView.keyboardLayoutGuide.topAnchor),
+            ])
         }
-        UIView.performWithoutAnimation {
-            trackingView.frame = webView.convert(webView.bounds, to: window)
-        }
+        geometryChanged()
     }
 
-    @objc private func willShow(_ notification: Notification) {
-        guard let webView, let window = webView.window,
-              let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-              let duration = notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double,
-              duration > 0 else { return }
+    private func heightAnimations() -> [CABasicAnimation] {
+        (tracker.layer.animationKeys() ?? [])
+            .compactMap { tracker.layer.animation(forKey: $0) as? CABasicAnimation }
+            .filter { $0.keyPath == "bounds.size" }
+    }
 
-        let webFrame = webView.convert(webView.bounds, to: window)
-        let keyboardFrame = window.convert(endFrame, from: window.screen.coordinateSpace)
-        let overlap = webFrame.intersection(keyboardFrame)
-        // Floating/split keyboards do not define a full-width bottom viewport.
-        guard !overlap.isNull, overlap.width >= webFrame.width - 1,
-              keyboardFrame.maxY >= webFrame.maxY - 1 else { return }
-
-        let endHeight = max(0, overlap.minY - webFrame.minY)
-        let beginFrame = (notification.userInfo?[UIResponder.keyboardFrameBeginUserInfoKey] as? CGRect)
-            .map { window.convert($0, from: window.screen.coordinateSpace) }
-        let startHeight = min(webFrame.height, max(endHeight, (beginFrame?.minY ?? webFrame.maxY) - webFrame.minY))
-        guard startHeight > endHeight + 1 else { return }
-
-        cancel()
-        prepare()
-        let run = generation
-        // Notifications arrive inside UIKit's animation transaction. Resetting
-        // the start frame with implicit animation would cancel out the opening
-        // motion on the second focus, leaving the composer at its destination.
-        UIView.performWithoutAnimation {
-            trackingView.frame = CGRect(x: webFrame.minX, y: webFrame.minY, width: webFrame.width, height: startHeight)
-        }
-        publish(height: startHeight)
-        displayLink = CADisplayLink(target: self, selector: #selector(sample))
-        displayLink?.add(to: .main, forMode: .common)
-        let curve = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 0
-        UIView.animate(withDuration: duration, delay: 0,
-                       options: [.allowUserInteraction, UIView.AnimationOptions(rawValue: curve << 16)]) {
-            self.trackingView.frame.size.height = endHeight
-        } completion: { [weak self] _ in
-            guard let self, self.generation == run else { return }
-            self.cancel()
+    private func geometryChanged() {
+        guard let webView, tracker.bounds.height > 0 else { return }
+        let size = CGSize(width: webView.bounds.width, height: tracker.bounds.height)
+        guard !queued, size != lastSize else { return }
+        queued = true
+        // Keyboard and accessory-bar constraints can change in the same UIKit
+        // transaction. Collect all additive animations after that layout pass.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let webView = self.webView else { return }
+            self.queued = false
+            self.lastSize = CGSize(width: webView.bounds.width, height: self.tracker.bounds.height)
+            self.displayLink?.invalidate()
+            if self.heightAnimations().isEmpty {
+                // Interactive drags and nonanimated changes have no timeline.
+                self.publish()
+                return
+            }
+            self.waitingFrames = 0
+            let link = CADisplayLink(target: self, selector: #selector(self.animationCommitted))
+            self.displayLink = link
+            link.add(to: .main, forMode: .common)
         }
     }
 
-    @objc private func sample() {
-        publish(height: (trackingView.layer.presentation()?.frame ?? trackingView.frame).height)
-    }
-
-    private func publish(height: CGFloat) {
-        let pixels = Int(height.rounded())
-        guard pixels != lastHeight, let webView else { return }
-        lastHeight = pixels
-        webView.evaluateJavaScript("document.documentElement.style.setProperty('--ios-keyboard-opening-height', '\(pixels)px')")
-    }
-
-    @objc private func cancel() {
-        generation += 1
+    @objc private func animationCommitted() {
+        waitingFrames += 1
+        // UIKit fills beginTime when the transaction commits, after the earlier
+        // keyboard notification. This is the clock shared with the keyboard.
+        guard heightAnimations().allSatisfy({ $0.beginTime > 0 }) || waitingFrames >= 3 else { return }
         displayLink?.invalidate()
         displayLink = nil
-        trackingView.layer.removeAllAnimations()
-        lastHeight = nil
-        prepare()
-        webView?.evaluateJavaScript("document.documentElement.style.removeProperty('--ios-keyboard-opening-height')")
+        publish()
+    }
+
+    private func progress(_ animation: CABasicAnimation, at time: Double) -> Double {
+        let elapsed = max(0, time - animation.beginTime)
+        guard animation.duration > 0, elapsed < animation.duration else { return 1 }
+        if let spring = animation as? CASpringAnimation {
+            let frequency = sqrt(spring.stiffness / spring.mass)
+            let damping = spring.damping / (2 * sqrt(spring.stiffness * spring.mass))
+            if damping < 0.999 {
+                let damped = frequency * sqrt(1 - damping * damping)
+                return 1 - exp(-damping * frequency * elapsed) * (
+                    cos(damped * elapsed) + (damping * frequency - spring.initialVelocity)
+                        / damped * sin(damped * elapsed))
+            }
+            if damping > 1.001 {
+                let root = sqrt(damping * damping - 1)
+                let slow = -frequency * (damping - root)
+                let fast = -frequency * (damping + root)
+                let coefficient = (-spring.initialVelocity - fast) / (slow - fast)
+                return 1 - coefficient * exp(slow * elapsed) - (1 - coefficient) * exp(fast * elapsed)
+            }
+            return 1 - (1 + (frequency - spring.initialVelocity) * elapsed) * exp(-frequency * elapsed)
+        }
+        let fraction = elapsed / animation.duration
+        guard let timing = animation.timingFunction else { return fraction }
+        var first: [Float] = [0, 0]
+        var second: [Float] = [0, 0]
+        timing.getControlPoint(at: 1, values: &first)
+        timing.getControlPoint(at: 2, values: &second)
+        func cubic(_ time: Double, _ a: Float, _ b: Float) -> Double {
+            let remaining = 1 - time
+            return 3 * remaining * remaining * time * Double(a)
+                + 3 * remaining * time * time * Double(b) + time * time * time
+        }
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 {
+            let midpoint = (low + high) / 2
+            if cubic(midpoint, first[0], second[0]) < fraction { low = midpoint } else { high = midpoint }
+        }
+        return cubic((low + high) / 2, first[1], second[1])
+    }
+
+    private func publish() {
+        guard let webView, webView.bounds.width > 0, webView.bounds.height > 0 else { return }
+        let animations = heightAnimations().filter { $0.beginTime > 0 && $0.duration > 0 }
+        var end = tracker.bounds.height
+        // Before iOS 17 the hidden keyboard guide includes the bottom safe area.
+        // The composer already owns that padding, so do not reserve it twice.
+        if #unavailable(iOS 17.0), webView.keyboardLayoutGuide.layoutFrame.height <= webView.safeAreaInsets.bottom + 1 {
+            end = webView.bounds.height
+        }
+        let startTime = animations.map(\.beginTime).min() ?? CACurrentMediaTime()
+        let endTime = animations.map { $0.beginTime + $0.duration }.max() ?? startTime
+        let duration = endTime - startTime
+        let count = animations.isEmpty ? 0 : 120
+        let heights = (0...count).map { index -> Double in
+            let time = startTime + (count > 0 ? duration * Double(index) / Double(count) : 0)
+            return animations.reduce(Double(end)) { height, animation in
+                let from = (animation.fromValue as? NSValue)?.cgSizeValue.height ?? 0
+                let to = (animation.toValue as? NSValue)?.cgSizeValue.height ?? 0
+                let value = from + (to - from) * progress(animation, at: time)
+                return animation.isAdditive ? height + value : value
+            }
+        }
+        let payload: [String: Any] = [
+            "width": webView.bounds.width, "height": webView.bounds.height,
+            "heights": heights, "duration": duration * 1000,
+            "startedAt": (Date().timeIntervalSince1970 - CACurrentMediaTime() + startTime) * 1000,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__dittoKeyboardMotion=\(json);window.dispatchEvent(new Event('ditto:native-keyboard-motion'))")
     }
 }

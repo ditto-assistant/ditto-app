@@ -76,6 +76,42 @@ body.platform-native.platform-ios .v2-product-shell {
   );
 }
 
+/* The native animation owns geometry in both directions. WebView viewport
+   events may report the destination early or the previous frame late. */
+body.platform-native.native-keyboard-motion .v2-product-shell {
+  top: 0;
+  bottom: auto;
+  height: var(--native-keyboard-height, 100%);
+}
+
+/* Main-thread clipping can trail a composited transform on Android, cutting
+   off the moving footer during dismissal. The transcript's own scroll viewport
+   still clips its contents; release only its outer ancestors for this motion. */
+body.platform-native.native-keyboard-animating
+  :is(
+    .v2-product-shell,
+    .v2-shell-stage,
+    .v2-main-content,
+    .chat-feed-container
+  ) {
+  overflow: visible;
+}
+
+@media (max-width: 1023px) {
+  body.platform-native .v2-mobile-command-region {
+    will-change: transform;
+  }
+
+  body.platform-native
+    .v2-mobile-command-region[data-native-keyboard-animating] {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: auto;
+    left: 0;
+  }
+}
+
 .v2-product-shell *,
 .v2-product-shell *::before,
 .v2-product-shell *::after,

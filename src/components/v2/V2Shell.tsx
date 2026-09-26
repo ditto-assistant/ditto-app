@@ -40,7 +40,8 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import {
   captureChatScrollState,
@@ -658,6 +659,11 @@ export default function V2Shell(props: V2ShellProps) {
     { ignoreInputs: false }
   )
   onMount(() => {
+    if (isNativePlatform()) {
+      const disposeKeyboardMotion = installNativeKeyboardMotion()
+      onCleanup(disposeKeyboardMotion)
+    }
+
     const modalRoot = document.getElementById("modal-root")
     const alreadyScoped = modalRoot?.classList.contains("v2-portal-scope")
     modalRoot?.classList.add("v2-portal-scope")

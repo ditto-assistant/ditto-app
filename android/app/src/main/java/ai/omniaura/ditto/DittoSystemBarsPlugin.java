@@ -10,6 +10,15 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class DittoSystemBarsPlugin extends Plugin {
 
     @PluginMethod
+    public void setKeyboardMotionEnabled(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", false);
+        getActivity().runOnUiThread(() -> {
+            ((MainActivity) getActivity()).setDittoKeyboardMotionEnabled(enabled);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void setNavigationSurface(PluginCall call) {
         String backgroundColor = call.getString("backgroundColor");
         if (backgroundColor == null) {
