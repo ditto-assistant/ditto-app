@@ -24,7 +24,6 @@ import {
   chatSocketRoutesAvailable,
   listChatQueueSummariesREST,
 } from "@/api/chatSocket"
-import type { ChatSidebarCounts } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
@@ -196,11 +195,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetchingPinnedNextPage,
     fetchNextPinnedPage,
     sidebarAgents,
-    sidebarCounts,
-    unreadSessions,
-    hasUnreadNextPage,
-    isFetchingUnreadNextPage,
-    fetchNextUnreadPage,
     updateThread,
   } = useThreads()
   const queryClient = useQueryClient()
@@ -592,23 +586,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           />
         </Show>
 
-        <Show when={!searching() && !props.compact && sidebarCounts()}>
-          {(counts) => <SidebarCountsSummary counts={counts()} />}
-        </Show>
-
-        <Show
-          when={!searching() && !props.compact && unreadSessions().length > 0}
-        >
-          <UnreadThreadsSection
-            sessions={unreadSessions()}
-            hasNextPage={hasUnreadNextPage()}
-            isFetching={isFetchingUnreadNextPage()}
-            onLoadMore={() => void fetchNextUnreadPage()}
-            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
-            {...folderProps()}
-          />
-        </Show>
-
         {/* The Main Agent's own threads sit right under it, indented. */}
         <Show when={orderedMainThreads().length > 0}>
           <div
@@ -755,96 +732,6 @@ interface FolderCommonProps {
   onSwitch: (sessionId: string | null) => void
   onTogglePinned: (session: Session) => void
   onArchive: (session: Session) => void
-}
-
-function SidebarCountsSummary(props: { counts: ChatSidebarCounts }) {
-  const showAgentsTotal = () => props.counts.agentsTotal !== undefined
-  return (
-    <section
-      class="mx-3 my-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2"
-      aria-label="Sidebar counts"
-    >
-      <div
-        class={cn(
-          "grid gap-2 text-center",
-          showAgentsTotal() ? "grid-cols-4" : "grid-cols-3"
-        )}
-      >
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Total</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.total}
-          </div>
-        </div>
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Pinned</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.pinnedTotal}
-          </div>
-        </div>
-        <div>
-          <div class="text-[10px] font-medium uppercase text-muted-foreground">
-            <T>Unread</T>
-          </div>
-          <div class="text-sm font-semibold tabular-nums">
-            {props.counts.unreadTotal}
-          </div>
-        </div>
-        <Show when={showAgentsTotal()}>
-          <div>
-            <div class="text-[10px] font-medium uppercase text-muted-foreground">
-              <T>Agents</T>
-            </div>
-            <div class="text-sm font-semibold tabular-nums">
-              {props.counts.agentsTotal}
-            </div>
-          </div>
-        </Show>
-      </div>
-    </section>
-  )
-}
-
-function UnreadThreadsSection(
-  props: FolderCommonProps & {
-    sessions: Session[]
-    hasNextPage: boolean
-    isFetching: boolean
-    onLoadMore: () => void
-    queueRevision: Accessor<number>
-  }
-) {
-  const t = useT()
-  return (
-    <section class="mb-2" aria-label="Unread threads">
-      <div class="mx-3 mb-1.5 mt-2 flex items-center gap-2">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <T>Unread</T>
-        </span>
-        <div class="h-px flex-1 bg-border/45" />
-      </div>
-      <ThreadList
-        sessions={props.sessions}
-        activeThreadId={props.activeThreadId}
-        chatSurfaceIsSelected={props.chatSurfaceIsSelected}
-        readOnly={props.readOnly}
-        queueRevision={props.queueRevision}
-        onSwitch={props.onSwitch}
-        onTogglePinned={props.onTogglePinned}
-        onArchive={props.onArchive}
-      />
-      <InfiniteListSentinel
-        hasMore={() => props.hasNextPage}
-        isFetching={() => props.isFetching}
-        fetchNext={props.onLoadMore}
-        label={t(msg("unread chats"))}
-      />
-    </section>
-  )
 }
 
 /** A ChatAgent stand-in built from a sidebar folder (see menuAgent). */
