@@ -6,6 +6,10 @@ import {
 } from "@capacitor/core"
 
 interface DittoSystemBarsPlugin {
+  setNavigationSurface(options: {
+    backgroundColor: string
+    darkIcons: boolean
+  }): Promise<void>
   setTheme(options: {
     backgroundColor: string
     darkIcons: boolean
@@ -13,6 +17,13 @@ interface DittoSystemBarsPlugin {
 }
 
 const DittoSystemBars = registerPlugin<DittoSystemBarsPlugin>("DittoSystemBars")
+
+export async function syncAndroidNavigationSurface(backgroundColor: string) {
+  await DittoSystemBars.setNavigationSurface({
+    backgroundColor,
+    darkIcons: backgroundNeedsDarkIcons(backgroundColor, true),
+  })
+}
 
 function hexChannel(hex: string): number {
   const channel = Number.parseInt(hex, 16) / 255

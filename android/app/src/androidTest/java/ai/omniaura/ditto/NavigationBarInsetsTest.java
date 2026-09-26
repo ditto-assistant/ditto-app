@@ -48,6 +48,7 @@ public class NavigationBarInsetsTest {
             int[] sample = new int[2];
             scenario.onActivity(activity -> {
                 activity.applyDittoSystemBarTheme(color, false);
+                activity.applyDittoNavigationSurface(color, false);
                 View decor = activity.getWindow().getDecorView();
                 Insets nav = ViewCompat.getRootWindowInsets(decor).getInsets(WindowInsetsCompat.Type.navigationBars());
                 WebView webView = activity.getBridge().getWebView();
@@ -66,6 +67,30 @@ public class NavigationBarInsetsTest {
             Bitmap screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
             assertNotNull(screenshot);
             assertEquals("Navigation protection is opaque and matches the selected theme", color, screenshot.getPixel(sample[0], sample[1]));
+            screenshot.recycle();
+
+            // A contrasting bottom surface must affect gestures only, and must
+            // survive a later theme sync without recoloring the status bar.
+            int surfaceColor = Color.rgb(232, 245, 237);
+            boolean[] gesture = {false};
+            scenario.onActivity(activity -> {
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView());
+                gesture[0] = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom > 0
+                    && insets.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom == 0;
+                activity.applyDittoNavigationSurface(surfaceColor, true);
+                activity.applyDittoSystemBarTheme(color, false);
+                assertFalse("Bottom surface must not change status icons",
+                    WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                        .isAppearanceLightStatusBars());
+                assertEquals("Navigation icons follow their own background", gesture[0],
+                    WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                        .isAppearanceLightNavigationBars());
+            });
+            SystemClock.sleep(200);
+            screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            assertNotNull(screenshot);
+            assertEquals("Gesture navigation follows the surface; buttons retain the page color",
+                gesture[0] ? surfaceColor : color, screenshot.getPixel(sample[0], sample[1]));
             screenshot.recycle();
 
             CountDownLatch safeArea = new CountDownLatch(1);

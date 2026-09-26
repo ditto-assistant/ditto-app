@@ -24,6 +24,9 @@ public class MainActivity extends BridgeActivity {
 
     private Integer dittoSystemBarBackgroundColor;
     private boolean dittoSystemBarDarkIcons;
+    private Integer dittoNavigationSurfaceColor;
+    private boolean dittoNavigationSurfaceDarkIcons;
+    private boolean dittoGestureNavigation;
     private View dittoSidebarGestureExclusionView;
     private final View.OnLayoutChangeListener dittoSidebarGestureExclusionLayoutListener =
         (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -51,6 +54,12 @@ public class MainActivity extends BridgeActivity {
         applyStoredDittoSystemBarTheme();
     }
 
+    public void applyDittoNavigationSurface(int backgroundColor, boolean darkIcons) {
+        dittoNavigationSurfaceColor = backgroundColor | 0xff000000;
+        dittoNavigationSurfaceDarkIcons = darkIcons;
+        applyStoredDittoNavigationSurface();
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -73,7 +82,11 @@ public class MainActivity extends BridgeActivity {
         content.setBackgroundColor(background.data | 0xff000000);
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
             Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            Insets tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
+            dittoGestureNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && navigation.bottom > 0 && tappable.bottom == 0;
             view.setPadding(navigation.left, 0, navigation.right, navigation.bottom);
+            applyStoredDittoNavigationSurface();
             // Also subtract this area from IME insets. Capacitor then reserves
             // only the remaining keyboard height, rather than adding both.
             return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
@@ -159,16 +172,6 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         View decorView = window.getDecorView();
         decorView.setBackgroundColor(dittoSystemBarBackgroundColor);
-        findViewById(android.R.id.content).setBackgroundColor(dittoSystemBarBackgroundColor);
-        // Older Android versions honor these colors. On edge-to-edge Android,
-        // the opaque native content background paints the reserved bar area.
-        window.setNavigationBarColor(dittoSystemBarBackgroundColor);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.setNavigationBarDividerColor(dittoSystemBarBackgroundColor);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.setNavigationBarContrastEnforced(false);
-        }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             View webView = getBridge().getWebView();
@@ -183,6 +186,26 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsControllerCompat controller =
             WindowCompat.getInsetsController(window, decorView);
         controller.setAppearanceLightStatusBars(dittoSystemBarDarkIcons);
-        controller.setAppearanceLightNavigationBars(dittoSystemBarDarkIcons);
+        applyStoredDittoNavigationSurface();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyStoredDittoNavigationSurface() {
+        if (dittoSystemBarBackgroundColor == null) return;
+        boolean useSurface = dittoGestureNavigation && dittoNavigationSurfaceColor != null;
+        int color = useSurface ? dittoNavigationSurfaceColor : dittoSystemBarBackgroundColor;
+        boolean darkIcons = useSurface ? dittoNavigationSurfaceDarkIcons : dittoSystemBarDarkIcons;
+        Window window = getWindow();
+        // Keep the WebView/status background independent of the bottom surface.
+        findViewById(android.R.id.content).setBackgroundColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.setNavigationBarDividerColor(color);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setNavigationBarContrastEnforced(false);
+        }
+        WindowCompat.getInsetsController(window, window.getDecorView())
+            .setAppearanceLightNavigationBars(darkIcons);
     }
 }
