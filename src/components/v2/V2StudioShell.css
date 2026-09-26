@@ -97,34 +97,49 @@
   height: 32px;
   min-height: 32px;
 }
+/* New chat is the first row of the navigation (Codex, Claude): same height,
+   inset and type as the rows under it, set apart only by ink colour. */
 .v2-studio-create {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: 36px;
+  min-height: 34px;
   width: 100%;
-  border: 1px solid var(--v2-line);
-  border-radius: 9px;
-  padding: 6px 10px;
-  background: var(--v2-surface);
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: transparent;
   color: var(--v2-ink);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: left;
 }
 .v2-studio-create .v2-icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 .v2-studio-create:hover {
-  border-color: var(--v2-muted);
+  background: var(--v2-studio-hover, var(--v2-raised));
 }
+/* Shortcuts are reference, not decoration: shown when the row is pointed at. */
+.v2-studio-sidebar .v2-studio-shortcut {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-sidebar
+  :is(.v2-studio-create, .v2-studio-nav-search):is(:hover, :focus-visible)
+  .v2-studio-shortcut {
+  opacity: 1;
+}
+/* New chat is the first row of this list, so the nav continues its rhythm. */
 .v2-studio-primary-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 8px;
+  margin-top: 2px;
   flex: none;
 }
 .v2-studio-sidebar
@@ -145,9 +160,9 @@
   padding: 5px 8px;
   background: transparent;
   color: var(--v2-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
   text-decoration: none;
 }
@@ -175,8 +190,8 @@
   min-width: 0;
 }
 .v2-studio-sidebar .v2-sidebar-nav-button strong {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 .v2-studio-sidebar .v2-sidebar-nav-button small {
   display: none;
@@ -258,8 +273,8 @@
   border: 0;
   background: transparent;
   color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 16px;
   cursor: pointer;
 }
@@ -323,8 +338,8 @@
   background: var(--v2-surface);
   color: var(--v2-ink);
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   outline: none;
 }
 .v2-studio-section-empty {
@@ -385,8 +400,8 @@
   background: transparent;
   color: var(--v2-ink);
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.4;
   text-align: start;
   cursor: pointer;
@@ -522,8 +537,8 @@
   gap: 8px;
   background: transparent;
   text-align: left;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.4;
   color: var(--v2-muted);
   border-radius: inherit;
 }
@@ -534,7 +549,7 @@
 }
 .v2-studio-recent-row.is-selected .v2-studio-recent {
   color: var(--v2-ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 .v2-studio-recent > svg,
 .v2-studio-recent > .v2-icon {
@@ -1347,22 +1362,29 @@
     padding-top: calc(8px + env(safe-area-inset-top));
     padding-bottom: max(8px, env(safe-area-inset-bottom));
   }
+  /* The drawer's toggle sits exactly where the header's "Open app menu"
+     button was (13px in, same row), so a second tap closes it. */
   .v2-studio-sidebar.is-mobile .v2-studio-brand-row {
     height: 44px;
-    margin-bottom: 4px;
+    margin: 0 8px 4px 1px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-brand-row .v2-studio-sidebar-toggle {
+    order: -1;
+    margin-left: 0;
   }
   .v2-studio-sidebar.is-mobile .v2-studio-brand {
     min-height: 44px;
   }
+  /* One column, like desktop and like Claude/ChatGPT on phones: four
+     destinations do not fill a two-column grid evenly. */
   .v2-studio-sidebar.is-mobile .v2-studio-primary-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
   .v2-studio-sidebar.is-mobile
     .v2-studio-primary-nav
     :is(.v2-sidebar-nav-button, .v2-studio-nav-search) {
-    gap: 6px;
     min-width: 0;
     padding-inline: 8px;
   }

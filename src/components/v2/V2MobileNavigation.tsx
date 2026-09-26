@@ -41,6 +41,8 @@ export function V2DestinationButton(props: {
   detached?: boolean
   onNavigate?: () => void
   suppressSelection?: boolean
+  /** Icon-only presentation (the collapsed rail) names itself on hover. */
+  tooltip?: boolean
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -81,7 +83,7 @@ export function V2DestinationButton(props: {
       }}
       aria-current={selected() ? "page" : undefined}
       aria-label={t(definition().label)}
-      title={props.compact ? t(definition().label) : undefined}
+      title={props.compact || props.tooltip ? t(definition().label) : undefined}
       onClick={navigate}
     >
       <V2Icon
