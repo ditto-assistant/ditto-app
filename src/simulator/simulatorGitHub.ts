@@ -17,6 +17,12 @@ export function configureSimulatorGitHub(options: {
   repoDelayMs = options.repoDelayMs ?? 0
 }
 
+/** A completed OAuth round trip (true) or a disconnect (false). */
+export function setSimulatorGitHubConnected(next: boolean): void {
+  connected = next
+  reauthorizationRequired = false
+}
+
 export function getSimulatorGitHubStatus(): GitHubStatus {
   return {
     connected,

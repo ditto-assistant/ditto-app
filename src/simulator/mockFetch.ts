@@ -27,6 +27,7 @@ import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
+import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
 
 const BASE_URL =
@@ -147,6 +148,29 @@ const deleteSimulatorDiscordInstall = (id: string) => {
   simulatorDiscordInstalls = simulatorDiscordInstalls.filter(
     (install) => install.id !== id
   )
+}
+
+/** A finished bot-install OAuth round trip (routes/connectionsApps.ts). */
+export const addSimulatorSlackInstall = (
+  install: SimulatorSlackInstall
+): SimulatorSlackInstall => {
+  const existing = simulatorSlackInstalls.find(
+    (candidate) => candidate.teamId === install.teamId
+  )
+  if (existing) return existing
+  simulatorSlackInstalls = [...simulatorSlackInstalls, install]
+  return install
+}
+
+export const addSimulatorDiscordInstall = (
+  install: (typeof simulatorDiscordInstalls)[number]
+): (typeof simulatorDiscordInstalls)[number] => {
+  const existing = simulatorDiscordInstalls.find(
+    (candidate) => candidate.teamId === install.teamId
+  )
+  if (existing) return existing
+  simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
+  return install
 }
 
 /**
@@ -482,6 +506,13 @@ export async function fetchWithDittoHeadersForUser(
   ) {
     return simulatorRawResponse({ error: "not found" }, { status: 404 })
   }
+
+  // Artifact bytes are not JSON, so they bypass the JSON route table.
+  const artifactContent = await simulatorArtifactContentResponse(
+    parsedURL,
+    method
+  )
+  if (artifactContent) return artifactContent
 
   // Routes no legacy handler answers (src/simulator/routes/). Consulted last
   // so the specialised handlers above keep precedence; fetchDittoAPI falls

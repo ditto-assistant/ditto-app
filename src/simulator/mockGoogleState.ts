@@ -1,5 +1,5 @@
 import { isNewUserScenario } from "./simulatorScenario"
-type SimulatorGoogleAccount = {
+export type SimulatorGoogleAccount = {
   id: string
   email: string
   givenName: string
@@ -89,6 +89,48 @@ export const connectSimulatorGoogle = (): SimulatorGoogleStatus => {
     ]
   }
   return cloneGoogleStatus()
+}
+
+/** Link an account the way a finished "add account" OAuth round trip would. */
+export const linkSimulatorGoogleAccount = (
+  account: Omit<SimulatorGoogleAccount, "isPrimary">
+): SimulatorGoogleAccount => {
+  const existing = simulatorGoogleStatus.accounts.find(
+    (candidate) => candidate.email === account.email
+  )
+  simulatorGoogleStatus.isConnected = true
+  if (existing) return { ...existing }
+  const linked = {
+    ...account,
+    isPrimary: simulatorGoogleStatus.accounts.length === 0,
+  }
+  simulatorGoogleStatus.accounts = [...simulatorGoogleStatus.accounts, linked]
+  return { ...linked }
+}
+
+export const renameSimulatorGoogleAccount = (
+  id: string,
+  nickname: string
+): SimulatorGoogleAccount | null => {
+  const account = simulatorGoogleStatus.accounts.find(
+    (candidate) => candidate.id === id
+  )
+  if (!account) return null
+  account.nickname = nickname
+  return { ...account }
+}
+
+/** Unlink an account; the next one becomes primary, none left disconnects. */
+export const removeSimulatorGoogleAccount = (id: string): boolean => {
+  const before = simulatorGoogleStatus.accounts
+  const remaining = before.filter((account) => account.id !== id)
+  if (remaining.length === before.length) return false
+  if (remaining.length > 0 && !remaining.some((account) => account.isPrimary)) {
+    remaining[0] = { ...remaining[0], isPrimary: true }
+  }
+  simulatorGoogleStatus.accounts = remaining
+  simulatorGoogleStatus.isConnected = remaining.length > 0
+  return true
 }
 
 export const updateSimulatorGoogleStatus = (

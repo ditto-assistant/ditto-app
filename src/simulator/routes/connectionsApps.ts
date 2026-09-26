@@ -1,0 +1,202 @@
+/**
+ * Settings → Apps: the GitHub, Slack, Discord and Google connect flows, plus
+ * renaming a Composio account.
+ *
+ * Each connect button opens a popup at the URL `auth-url` returns and waits
+ * for the provider's redirect page to report back with a code. The demo has
+ * no provider, so the popup opens on a blank page and the simulator reports
+ * back itself, on the same channel the real callback page uses (a window
+ * message for Slack, Discord and Google, the callback BroadcastChannel for
+ * GitHub). The hook then closes the popup and posts the code to `/callback`,
+ * which completes the connection in memory, so the visitor never leaves the
+ * page and the status handlers show the new connection.
+ */
+import { DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/discordOAuth"
+import {
+  createGitHubCallbackMessage,
+  GITHUB_CALLBACK_CHANNEL_NAME,
+} from "@/lib/githubOAuth"
+import { GOOGLE_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/googleOAuth"
+import { SLACK_OAUTH_CALLBACK_MESSAGE_TYPE } from "@/lib/slackOAuth"
+import {
+  getSimulatorGoogleStatus,
+  linkSimulatorGoogleAccount,
+  removeSimulatorGoogleAccount,
+  renameSimulatorGoogleAccount,
+} from "../mockGoogleState"
+import {
+  addSimulatorDiscordInstall,
+  addSimulatorSlackInstall,
+} from "../mockFetch"
+import {
+  getSimulatorGitHubStatus,
+  setSimulatorGitHubConnected,
+} from "../simulatorGitHub"
+import { setSimulatorComposioAlias } from "./connectionsAppsState"
+import { failure, noContent, route, type SimulatorRoute } from "./router"
+
+/** Where the connect popup lands while the simulator plays the provider. */
+export const SIMULATOR_OAUTH_POPUP_URL = "about:blank"
+
+/** Long enough for the hook to open its popup and attach its listener. */
+const OAUTH_RETURN_DELAY_MS = 900
+
+const CONNECTED_AT = "2026-09-24T16:30:00.000Z"
+
+let oauthCounter = 0
+
+const issueOAuthRequest = (provider: string) => {
+  oauthCounter += 1
+  return {
+    state: `sim-${provider}-state-${oauthCounter}`,
+    code: `sim-${provider}-code-${oauthCounter}`,
+  }
+}
+
+const scheduleOAuthReturn = (deliver: () => void) => {
+  if (typeof window === "undefined") return
+  window.setTimeout(() => {
+    try {
+      deliver()
+    } catch {
+      // A closed or blocked popup already ended the flow; nothing to report.
+    }
+  }, OAUTH_RETURN_DELAY_MS)
+}
+
+const postCallbackToWindow = (message: Record<string, unknown>) =>
+  scheduleOAuthReturn(() => window.postMessage(message, window.location.origin))
+
+const hasCode = (body: Record<string, unknown>) =>
+  typeof body.code === "string" && body.code.length > 0
+
+const missingCode = () => failure(400, "Missing authorization code")
+
+export const appConnectionRoutes: SimulatorRoute[] = [
+  // --- GitHub ---------------------------------------------------------------
+  route("GET", "/api/v2/users/:userId/github/auth-url", () => {
+    const { state, code } = issueOAuthRequest("github")
+    scheduleOAuthReturn(() => {
+      if (typeof BroadcastChannel === "undefined") return
+      const channel = new BroadcastChannel(GITHUB_CALLBACK_CHANNEL_NAME)
+      channel.postMessage(
+        createGitHubCallbackMessage(`?code=${code}&state=${state}`)
+      )
+      channel.close()
+    })
+    return { url: SIMULATOR_OAUTH_POPUP_URL, state }
+  }),
+  route("POST", "/api/v2/users/:userId/github/callback", ({ body }) => {
+    if (!hasCode(body)) return missingCode()
+    setSimulatorGitHubConnected(true)
+    return getSimulatorGitHubStatus().connection
+  }),
+  route("DELETE", "/api/v2/users/:userId/github", () => {
+    setSimulatorGitHubConnected(false)
+    return noContent()
+  }),
+
+  // --- Slack bot install ------------------------------------------------------
+  route("GET", "/api/v2/users/:userId/slack/auth-url", () => {
+    const { state, code } = issueOAuthRequest("slack")
+    postCallbackToWindow({
+      type: SLACK_OAUTH_CALLBACK_MESSAGE_TYPE,
+      code,
+      state,
+      error: null,
+    })
+    return { url: SIMULATOR_OAUTH_POPUP_URL, state }
+  }),
+  route("POST", "/api/v2/users/:userId/slack/callback", ({ body }) => {
+    if (!hasCode(body)) return missingCode()
+    return addSimulatorSlackInstall({
+      id: "sim-slack-install-northstar",
+      provider: "slack",
+      teamId: "T0NORTHSTAR",
+      teamName: "Northstar Labs",
+      status: "active",
+      defaultKgId: "",
+      settings: { responseMode: "mention", memorySavesEnabled: true },
+      createdAt: CONNECTED_AT,
+    })
+  }),
+
+  // --- Discord bot install ----------------------------------------------------
+  route("GET", "/api/v2/users/:userId/discord/auth-url", () => {
+    const { state, code } = issueOAuthRequest("discord")
+    postCallbackToWindow({
+      type: DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
+      code,
+      state,
+      error: null,
+    })
+    return { url: SIMULATOR_OAUTH_POPUP_URL, state }
+  }),
+  route("POST", "/api/v2/users/:userId/discord/callback", ({ body }) => {
+    if (!hasCode(body)) return missingCode()
+    return addSimulatorDiscordInstall({
+      id: "sim-discord-install-northstar",
+      provider: "discord",
+      teamId: "1184420000000000001",
+      teamName: "Northstar Design Crit",
+      status: "active",
+      createdAt: CONNECTED_AT,
+    })
+  }),
+
+  // --- Google accounts --------------------------------------------------------
+  route("GET", "/api/v4/users/:userId/google/auth-url", () => {
+    const { state, code } = issueOAuthRequest("google")
+    postCallbackToWindow({
+      type: GOOGLE_OAUTH_CALLBACK_MESSAGE_TYPE,
+      code,
+      state,
+      error: null,
+    })
+    return { url: SIMULATOR_OAUTH_POPUP_URL }
+  }),
+  route("POST", "/api/v4/users/:userId/google/callback", ({ body }) => {
+    if (!hasCode(body)) return missingCode()
+    linkSimulatorGoogleAccount({
+      id: "sim-google-northstar",
+      email: "maya@northstarlabs.ai",
+      givenName: "Maya",
+      familyName: "Rivera",
+      nickname: "Northstar",
+      connectedAt: CONNECTED_AT,
+    })
+    return { success: true, status: getSimulatorGoogleStatus() }
+  }),
+  route(
+    "PATCH",
+    "/api/v4/users/:userId/google/accounts/:accountId",
+    ({ params, body }) => {
+      const nickname = typeof body.nickname === "string" ? body.nickname : ""
+      const account = renameSimulatorGoogleAccount(
+        params.accountId,
+        nickname.trim()
+      )
+      return account ?? failure(404, "Google account not found")
+    }
+  ),
+  route(
+    "DELETE",
+    "/api/v4/users/:userId/google/accounts/:accountId",
+    ({ params }) =>
+      removeSimulatorGoogleAccount(params.accountId)
+        ? { success: true }
+        : failure(404, "Google account not found")
+  ),
+
+  // --- Composio ---------------------------------------------------------------
+  route(
+    "PATCH",
+    "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId",
+    ({ params, body }) => {
+      const alias = typeof body.alias === "string" ? body.alias.trim() : ""
+      if (!alias) return failure(400, "Give the account a name")
+      setSimulatorComposioAlias(params.connectionId, alias)
+      return { success: true }
+    }
+  ),
+]
