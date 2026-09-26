@@ -1265,6 +1265,10 @@ vi.mock("@/components/ui/textarea", () => ({
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
     onBlur?: (e: FocusEvent) => void
+    "on:pointerdown"?: JSX.EventHandlerWithOptionsUnion<
+      HTMLTextAreaElement,
+      PointerEvent
+    >
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
@@ -1288,6 +1292,7 @@ vi.mock("@/components/ui/textarea", () => ({
         onInput={props.onInput}
         onFocus={props.onFocus}
         onBlur={props.onBlur}
+        on:pointerdown={props["on:pointerdown"]}
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
@@ -2645,6 +2650,99 @@ describe("SendMessage", () => {
         input: [{ type: "text", content: "Use @app:notion " }],
         contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
       })
+    })
+
+    describe("native iOS composer taps", () => {
+      const pointerDown = () =>
+        Object.assign(
+          new MouseEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+          { isPrimary: true, pointerType: "touch" }
+        )
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+      })
+
+      afterEach(() => {
+        document.body.classList.remove("ios-keyboard-open")
+        vi.useRealTimers()
+      })
+
+      it("focuses during capture without canceling default selection, then leaves visible-keyboard taps alone", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const focus = vi.spyOn(textarea, "focus")
+        const bubbled = vi.fn(() => document.activeElement)
+        container.addEventListener("pointerdown", bubbled)
+        const event = pointerDown()
+        textarea.dispatchEvent(event)
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+        expect(event.defaultPrevented).toBe(false)
+        expect(bubbled).toHaveBeenCalledOnce()
+        expect(bubbled).toHaveLastReturnedWith(textarea)
+        document.body.classList.add("ios-keyboard-open")
+        textarea.dispatchEvent(pointerDown())
+        expect(focus).toHaveBeenCalledOnce()
+        focus.mockRestore()
+      })
+
+      it("refocuses an active composer explicitly tapped after interactive keyboard dismissal", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        textarea.focus()
+        document.body.classList.remove("ios-keyboard-open")
+        const focus = vi.spyOn(textarea, "focus")
+        try {
+          const event = pointerDown()
+          textarea.dispatchEvent(event)
+          expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+          expect(document.activeElement).toBe(textarea)
+          expect(event.defaultPrevented).toBe(false)
+        } finally {
+          focus.mockRestore()
+        }
+      })
+
+      it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
+        "leaves %s focus behavior unchanged",
+        (blockedBy) => {
+          if (blockedBy === "browser") mockIsNativePlatform = false
+          const { container } = renderSendMessage()
+          if (blockedBy !== "outside-footer")
+            container.classList.add("v2-mobile-command-region")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          if (blockedBy === "disabled") textarea.disabled = true
+          const modal = document.createElement("div")
+          if (blockedBy === "modal") {
+            modal.setAttribute("data-modal-root", "true")
+            document.body.append(modal)
+          }
+          const focus = vi.spyOn(textarea, "focus")
+          try {
+            const event = pointerDown()
+            textarea.dispatchEvent(event)
+            expect(focus).not.toHaveBeenCalled()
+            expect(event.defaultPrevented).toBe(false)
+          } finally {
+            focus.mockRestore()
+            modal.remove()
+          }
+        }
+      )
     })
 
     it("does not autofocus installed iOS PWA composers on app launch", () => {
