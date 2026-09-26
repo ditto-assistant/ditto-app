@@ -69,6 +69,7 @@ vi.mock("@/api/friends", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
   mainSurface: () => mocks.surface,
   memoriesTab: () => mocks.memoriesTab,
   setSubjectsFilter: mocks.setSubjectsFilter,
