@@ -318,6 +318,12 @@ jobs:
         run: bunx playwright install --only-shell chromium
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
+
+      - name: Install WebKit and its system dependencies
+        run: bunx playwright install --with-deps webkit
+
+      - name: Run native iOS keyboard WebKit regressions
+        run: bun run test:simulator-ios-keyboard:ci
       - name: Upload simulator stability evidence
         if: always()
         uses: actions/upload-artifact@v4
