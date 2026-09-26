@@ -25,12 +25,15 @@ import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
  * task's run (the existing job transcript until Phase 2 moves it onto
  * ChatFeed, see docs/design/v2-code-mode.md).
  *
- * The task list is `V2CodeSidebarPanel`. Until the icon rail hosts it as the
- * Code context panel, the page renders it itself: beside the main column on
- * desktop, under the composer on narrow screens.
+ * The task list is `V2CodeSidebarPanel`, which the icon rail's context pane
+ * hosts on desktop. On narrow screens the page lists tasks under the composer.
  */
 export function V2CodeSurface(props: {
-  /** Render the task panel inside the page (false once the rail hosts it). */
+  /**
+   * Render the task panel as a desktop pane inside the page. Off by default:
+   * the icon rail's context pane hosts it. Narrow screens always list tasks
+   * under the composer, since the rail is a drawer there.
+   */
   showInlinePanel?: boolean
 }): JSX.Element {
   const t = useT()
@@ -45,7 +48,7 @@ export function V2CodeSurface(props: {
   const job = useCodeTask(selectedId, list.jobs)
   const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const inlinePanel = () => props.showInlinePanel ?? true
+  const inlinePanel = () => props.showInlinePanel ?? false
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let mainScroller: HTMLDivElement | undefined
 
@@ -143,7 +146,7 @@ export function V2CodeSurface(props: {
               </header>
               <V2CodeGateCard gate={gate} />
               <V2CodeStartComposer gateState={gate.state()} pinned={pinned()} />
-              <Show when={!isDesktop() || !inlinePanel()}>
+              <Show when={!isDesktop()}>
                 <div class="v2-code-start-list">
                   <V2CodeSidebarPanel title={t(msg("Your tasks"))} />
                 </div>

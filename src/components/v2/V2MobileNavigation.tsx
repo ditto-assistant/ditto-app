@@ -106,6 +106,8 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
   switch (destination) {
     case "chats":
       return "chats"
+    case "code":
+      return "code-mode"
     case "files":
       return "doc"
     case "ai":
@@ -124,6 +126,8 @@ function destinationDescription(destination: V2PrimaryDestination): string {
   switch (destination) {
     case "chats":
       return msg("Conversations and decisions")
+    case "code":
+      return msg("Code tasks on your repositories")
     case "friends":
       return msg("People and shared context")
     case "files":

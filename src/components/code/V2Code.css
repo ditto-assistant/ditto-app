@@ -301,6 +301,19 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* In the rail: "New task" in the slot the Chats panel gives "New chat", the
+   organize menu beside it. */
+.v2-code-panel-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.v2-code-panel-toolbar > .v2-studio-create {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
 /* The panel's own actions stay visible: they are the mode's entry points. */
 .v2-code-panel-actions {
   opacity: 1;

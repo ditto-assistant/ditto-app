@@ -49,6 +49,12 @@ import {
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
 
+// Short enough for the rail's right-hand column; the dot's accessible name
+// carries the full status.
+const STATUS_SHORT: Partial<Record<AgentJobStatus, string>> = {
+  awaiting_approval: msg("Approval"),
+}
+
 const STATUS_LABEL: Record<AgentJobStatus, string> = {
   awaiting_approval: msg("Awaiting approval"),
   pending: msg("Starting"),
@@ -90,6 +96,8 @@ export function V2CodeSidebarPanel(props: {
   onNavigate?: () => void
   /** Heading; the page's own list under the composer says "Your tasks". */
   title?: string
+  /** In the rail the context pane already names the mode: show only actions. */
+  hideHeading?: boolean
 }): JSX.Element {
   const t = useT()
   const modal = useModal()
@@ -318,7 +326,7 @@ export function V2CodeSidebarPanel(props: {
           </Show>
           <span class="v2-code-task-age" classList={{ "is-active": active() }}>
             {active()
-              ? t(STATUS_LABEL[row.job.status])
+              ? t(STATUS_SHORT[row.job.status] ?? STATUS_LABEL[row.job.status])
               : shortAge(row.job.updatedAt || row.job.createdAt, now())}
           </span>
         </button>
@@ -337,6 +345,13 @@ export function V2CodeSidebarPanel(props: {
       key() === NO_REPO_KEY
         ? t(msg("No repository"))
         : section.group.repo.fullName
+    // The rail is narrow: show the repository name, and the owner too only
+    // when another group shares the name. Accessible names keep owner/repo.
+    const shortLabel = () =>
+      key() === NO_REPO_KEY ||
+      ambiguousNames().has(section.group.repo.name.toLowerCase())
+        ? label()
+        : section.group.repo.name
     const bodyId = () => `v2-code-repo-${key().replace(/[^a-zA-Z0-9_-]/g, "-")}`
     return (
       <section
@@ -356,7 +371,7 @@ export function V2CodeSidebarPanel(props: {
             <Show when={section.group.pinned}>
               <V2Icon name="pin" size={12} />
             </Show>
-            <span>{label()}</span>
+            <span title={label()}>{shortLabel()}</span>
             <Show when={section.group.activeCount > 0}>
               <span
                 class="v2-code-active-count"
@@ -406,6 +421,16 @@ export function V2CodeSidebarPanel(props: {
     )
   }
 
+  const ambiguousNames = createMemo(() => {
+    const seen = new Map<string, number>()
+    for (const group of groups()) {
+      const name = group.repo.name.toLowerCase()
+      if (name) seen.set(name, (seen.get(name) ?? 0) + 1)
+    }
+    return new Set(
+      [...seen].filter(([, count]) => count > 1).map(([name]) => name)
+    )
+  })
   const unpinnedCount = () => groups().filter((group) => !group.pinned).length
   const unpinnedIndex = (group: CodeTaskGroup) =>
     groups()
@@ -414,22 +439,42 @@ export function V2CodeSidebarPanel(props: {
 
   return (
     <nav class="v2-code-panel" aria-label={t(msg("Code tasks"))}>
-      <div class="v2-studio-section-head v2-code-panel-head">
-        <h2 class="v2-code-panel-title">{props.title ?? t(msg("Code"))}</h2>
-        <span class="v2-studio-section-actions v2-code-panel-actions">
-          <button
-            type="button"
-            class="v2-studio-icon-button v2-studio-section-action"
-            aria-label={t(msg("New code task"))}
-            title={t(msg("New code task"))}
-            onClick={() => newTask()}
-            data-testid="code-panel-new-task"
-          >
-            <V2Icon name="plus" />
-          </button>
-          <OrganizeMenu />
-        </span>
-      </div>
+      <Show
+        when={!props.hideHeading}
+        fallback={
+          <div class="v2-code-panel-toolbar">
+            <button
+              type="button"
+              class="v2-studio-create"
+              onClick={() => newTask()}
+              data-testid="code-panel-new-task"
+            >
+              <V2Icon name="plus" />
+              <span>
+                <T>New task</T>
+              </span>
+            </button>
+            <OrganizeMenu />
+          </div>
+        }
+      >
+        <div class="v2-studio-section-head v2-code-panel-head">
+          <h2 class="v2-code-panel-title">{props.title ?? t(msg("Code"))}</h2>
+          <span class="v2-studio-section-actions v2-code-panel-actions">
+            <button
+              type="button"
+              class="v2-studio-icon-button v2-studio-section-action"
+              aria-label={t(msg("New code task"))}
+              title={t(msg("New code task"))}
+              onClick={() => newTask()}
+              data-testid="code-panel-new-task"
+            >
+              <V2Icon name="plus" />
+            </button>
+            <OrganizeMenu />
+          </span>
+        </div>
+      </Show>
       <Switch>
         <Match when={list.isError()}>
           <p class="v2-studio-sidebar-status" role="status">

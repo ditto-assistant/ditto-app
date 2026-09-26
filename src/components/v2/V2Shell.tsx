@@ -1099,9 +1099,10 @@ function V2ShellHeader(props: {
   })
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
+    if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     if (surface !== "chat") {
       return {
-        "agent-tasks": agentTasksView() === "code" ? "Code" : "Tasks",
+        "agent-tasks": "Tasks",
         browser: "Browser",
         files: "Library",
         friends: "Friends",

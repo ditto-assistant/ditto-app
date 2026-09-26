@@ -44,6 +44,7 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 export type PrimarySurfaceDestination =
   | "chats"
+  | "code"
   | "friends"
   | "files"
   | "temporary"
@@ -263,6 +264,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "chats":
         if (activeThreadId()) requestMainAgent()
         else openChatDirectory()
+        break
+      case "code":
+        openCode()
         break
       case "friends":
         openFriends()

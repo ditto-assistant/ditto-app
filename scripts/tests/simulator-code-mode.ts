@@ -32,7 +32,7 @@ async function openCode(query: string): Promise<Page> {
 /** Organize → Group tasks → <choice>. Kobalte submenus re-mount while they
  * animate in, so open by click and retry a transient miss. */
 async function chooseGrouping(page: Page, choice: string): Promise<void> {
-  const panel = page.locator(".v2-code-surface-panel")
+  const panel = page.locator('nav[aria-label="Code tasks"]')
   for (let attempt = 1; ; attempt++) {
     try {
       await panel.getByRole("button", { name: "Organize code tasks" }).click()
@@ -67,7 +67,7 @@ try {
   assert.equal(await page.getByTestId("code-gate-install").count(), 0)
 
   // Panel: tasks grouped by repository, the no-repo bucket last.
-  const panel = page.locator(".v2-code-surface-panel")
+  const panel = page.locator('nav[aria-label="Code tasks"]')
   const repoKeys = await panel
     .locator("[data-repo-key]")
     .evaluateAll((nodes) =>
