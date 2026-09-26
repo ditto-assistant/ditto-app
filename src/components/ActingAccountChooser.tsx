@@ -15,12 +15,12 @@ import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /** Returns to the current page after an added account signs in. */
-export function loginRedirectFor(returnPath: string): string {
+function loginRedirectFor(returnPath: string): string {
   return `/login?redirect=${encodeURIComponent(returnPath)}`
 }
 
-/** One saved account as a full-width row; shared with the login page. */
-export function SavedAccountButton(props: {
+/** One saved account as a full-width row. */
+function SavedAccountButton(props: {
   account: DittoAccountSession
   disabled?: boolean
   pending?: boolean
