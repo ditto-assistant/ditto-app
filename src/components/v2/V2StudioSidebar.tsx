@@ -17,6 +17,7 @@ import {
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { isMCPSession, type Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
+import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
@@ -70,6 +71,7 @@ import {
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
 import { useAuth } from "@/hooks/useAuth"
+import { useChatSections } from "@/hooks/useChatSections"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
@@ -488,6 +490,22 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     setSortSignal(next)
     persistPrefs()
   }
+  const chatSections = useChatSections()
+  const [renamingSection, setRenamingSection] = createSignal<string | null>(
+    null
+  )
+  const inCustomSection = (session: Session) =>
+    !!chatSections.sectionOf(session.id)
+  const newSection = async () => {
+    const created = await chatSections.create(t(msg("New section")))
+    if (!created) return
+    setCollapsedSections((current) => {
+      const next = new Set(current)
+      next.delete(`custom:${created.id}`)
+      return next
+    })
+    setRenamingSection(created.id)
+  }
   const toggleSection = (id: string) => {
     setCollapsedSections((current) => {
       const next = new Set(current)
@@ -531,7 +549,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   // One list means ONE list: Ditto chats and connected conversations share a
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
-    sortRows(rows().filter((session) => !session.pinned))
+    sortRows(
+      rows().filter((session) => !session.pinned && !inCustomSection(session))
+    )
   )
   const appGroups = createMemo(() => {
     const groups = new Map<
@@ -544,7 +564,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         total: number
       }
     >()
-    for (const session of rows().filter((row) => !row.pinned)) {
+    for (const session of rows().filter(
+      (row) => !row.pinned && !inCustomSection(row)
+    )) {
       const provider = normalizeChatSidebarProvider(session.metadata?.provider)
       const id = provider || "ditto"
       const group = groups.get(id) ?? {
@@ -639,7 +661,13 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         >
           <V2Icon name="more" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-organize-menu">
+        <DropdownMenuContent
+          class="v2-floating-menu v2-portal-scope v2-studio-organize-menu"
+          onCloseAutoFocus={(event: Event) => {
+            // "New section" hands focus to the inline name field instead.
+            if (renamingSection()) event.preventDefault()
+          }}
+        >
           <DropdownMenuSub>
             <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
               <span>
@@ -688,6 +716,12 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <Show when={chatSections.available()}>
+            <DropdownMenuItem onSelect={() => void newSection()}>
+              <V2Icon name="plus" size={16} />
+              <T>New section</T>
+            </DropdownMenuItem>
+          </Show>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => {
@@ -715,9 +749,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     label: string
     actions?: JSX.Element
     children: JSX.Element
+    renaming?: boolean
+    onRename?: (name: string | null) => void
   }) => {
     const collapsed = () => collapsedSections().has(section.id)
-    const bodyId = `v2-studio-section-${section.id}`
+    const bodyId = `v2-studio-section-${section.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
     return (
       <section
         class="v2-studio-section"
@@ -725,17 +761,27 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         data-section-id={section.id}
       >
         <div class="v2-studio-section-head">
-          <button
-            type="button"
-            class="v2-studio-section-toggle"
-            aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
-            aria-expanded={!collapsed()}
-            aria-controls={bodyId}
-            onClick={() => toggleSection(section.id)}
+          <Show
+            when={section.renaming}
+            fallback={
+              <button
+                type="button"
+                class="v2-studio-section-toggle"
+                aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+                aria-expanded={!collapsed()}
+                aria-controls={bodyId}
+                onClick={() => toggleSection(section.id)}
+              >
+                <span>{section.label}</span>
+                <V2Icon name="down" size={12} />
+              </button>
+            }
           >
-            <span>{section.label}</span>
-            <V2Icon name="down" size={12} />
-          </button>
+            <SectionNameInput
+              value={section.label}
+              onDone={(name) => section.onRename?.(name)}
+            />
+          </Show>
           <Show when={section.actions}>
             <span class="v2-studio-section-actions">{section.actions}</span>
           </Show>
@@ -744,6 +790,130 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           {section.children}
         </div>
       </section>
+    )
+  }
+  /** Inline rename, committed on Enter or blur and abandoned on Escape. */
+  const SectionNameInput = (input: {
+    value: string
+    onDone: (name: string | null) => void
+  }) => {
+    let done = false
+    const finish = (name: string | null) => {
+      if (done) return
+      done = true
+      input.onDone(name)
+    }
+    return (
+      <input
+        class="v2-studio-section-rename"
+        value={input.value}
+        maxLength={60}
+        aria-label={t(msg("Section name"))}
+        ref={(element) =>
+          // After the menu that asked for the rename has closed and handed
+          // focus back, not before.
+          requestAnimationFrame(() => {
+            element.focus()
+            element.select()
+          })
+        }
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            finish(event.currentTarget.value)
+          } else if (event.key === "Escape") {
+            event.preventDefault()
+            event.stopPropagation()
+            finish(null)
+          }
+        }}
+        onBlur={(event) => {
+          // The menu that asked for the rename is still animating out under
+          // the pointer, and hovering one of its items steals focus. That is
+          // not the user leaving the field: take focus back.
+          const next = event.relatedTarget as HTMLElement | null
+          if (next?.closest('[role="menu"]')) {
+            const field = event.currentTarget
+            requestAnimationFrame(() => field.isConnected && field.focus())
+            return
+          }
+          finish(event.currentTarget.value)
+        }}
+      />
+    )
+  }
+  const SectionOptions = (options: { section: ChatSection }) => (
+    <DropdownMenu modal={false} placement="bottom-end">
+      <DropdownMenuTrigger
+        class="v2-studio-icon-button v2-studio-section-action"
+        aria-label={t(msg("Section options for {{name}}"), {
+          name: options.section.name,
+        })}
+      >
+        <V2Icon name="more" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuItem
+          onSelect={() => setRenamingSection(options.section.id)}
+        >
+          <T>Rename section</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => void chatSections.remove(options.section.id)}
+        >
+          <T>Delete section</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+  /** "Move to section" entries for a chat's own menu. */
+  const MoveToSection = (move: { session: Session }) => {
+    const current = () => chatSections.sectionOf(move.session.id)
+    return (
+      <Show when={chatSections.available()}>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+            <span>
+              <T>Move to section</T>
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+            <For each={chatSections.sections()}>
+              {(section) => (
+                <DropdownMenuItem
+                  disabled={current()?.id === section.id}
+                  onSelect={() =>
+                    void chatSections.file(section.id, move.session.id)
+                  }
+                >
+                  {section.name}
+                </DropdownMenuItem>
+              )}
+            </For>
+            <Show when={chatSections.sections().length > 0}>
+              <DropdownMenuSeparator />
+            </Show>
+            <DropdownMenuItem
+              onSelect={async () => {
+                const created = await chatSections.create(t(msg("New section")))
+                if (!created) return
+                await chatSections.file(created.id, move.session.id)
+                setRenamingSection(created.id)
+              }}
+            >
+              <V2Icon name="plus" size={16} />
+              <T>New section</T>
+            </DropdownMenuItem>
+            <Show when={current()}>
+              <DropdownMenuItem
+                onSelect={() => void chatSections.unfile(move.session.id)}
+              >
+                <T>Remove from section</T>
+              </DropdownMenuItem>
+            </Show>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </Show>
     )
   }
   const ThreadRow = (row: {
@@ -830,7 +1000,11 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             </i>
           </Show>
         </button>
-        <V2ThreadRowMenu session={row.session()} />
+        <V2ThreadRowMenu
+          session={row.session()}
+          extraItems={<MoveToSection session={row.session()} />}
+          keepFocusOnClose={() => renamingSection() !== null}
+        />
       </div>
     )
   }
@@ -1050,7 +1224,9 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     })
     const visibleRows = createMemo(() => {
       if (!group.scoped) return group.rows
-      const rows = dedupeSessions([...group.rows, ...lane.sessions()])
+      const rows = dedupeSessions([...group.rows, ...lane.sessions()]).filter(
+        (session) => !session.pinned && !inCustomSection(session)
+      )
       if (!group.provider) return rows
       // Connector thread shells can refresh independently of messages. Keep
       // the expanded app list in message-activity order when a selected row
@@ -1172,6 +1348,47 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </Show>
         </Section>
       </Show>
+      <For each={chatSections.sections()}>
+        {(section) => {
+          const sectionRows = createMemo(() => {
+            const order = new Map(
+              section.threadIds.map((id, index) => [id, index] as const)
+            )
+            return rows()
+              .filter((session) => !session.pinned && order.has(session.id))
+              .sort(
+                (left, right) =>
+                  (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0)
+              )
+          })
+          return (
+            <Section
+              id={`custom:${section.id}`}
+              label={section.name}
+              actions={<SectionOptions section={section} />}
+              renaming={renamingSection() === section.id}
+              onRename={(name) => {
+                setRenamingSection(null)
+                if (
+                  name !== null &&
+                  name.trim() &&
+                  name.trim() !== section.name
+                )
+                  void chatSections.rename(section.id, name)
+              }}
+            >
+              <Key each={sectionRows()} by="id">
+                {(session) => <ThreadRow session={session} avatarEnabled />}
+              </Key>
+              <Show when={!sectionRows().length}>
+                <p class="v2-studio-section-empty">
+                  <T>Move chats here from their ··· menu.</T>
+                </p>
+              </Show>
+            </Section>
+          )
+        }}
+      </For>
       <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
         <Show when={!rows().length}>
           <p class="v2-studio-sidebar-status" role="status">

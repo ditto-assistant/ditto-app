@@ -1,3 +1,4 @@
+import { handleMockChatSections } from "./mockChatSections"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -2238,6 +2239,8 @@ const handleSimulatorRequest = (
     }
     return { handled: true, status: 200, body: simulatorOnboardingJourney }
   }
+  const chatSections = handleMockChatSections(path, options)
+  if (chatSections) return chatSections
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (
