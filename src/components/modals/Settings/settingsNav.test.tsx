@@ -193,6 +193,20 @@ describe("settingsNavItems", () => {
     )
   })
 
+  // The printed recovery kit sends a locked-out user here; the words they
+  // will search for are "forgot" and "recovery", not "change passphrase".
+  it("makes vault recovery findable from Quick Search", () => {
+    const item = settingsNavItems().find((entry) => entry.id === "secrets")
+    expect(item?.aliases).toEqual(
+      expect.arrayContaining([
+        "forgot passphrase",
+        "reset passphrase",
+        "recovery code",
+        "recovery kit",
+      ])
+    )
+  })
+
   it("keeps the apps, developer, and dev tabs", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")

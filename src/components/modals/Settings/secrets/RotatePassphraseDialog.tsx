@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { normalizeRecoveryCode } from "@/api/secretsErrors"
 import { useRecoverPassphrase, useRotatePassphrase } from "@/hooks/useSecrets"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -84,7 +85,10 @@ export default function RotatePassphraseDialog(
     } else {
       track("secrets", { action: "recover_passphrase" })
       recover.mutate(
-        { recoveryCode: recoveryCode().trim(), newPassphrase: next() },
+        {
+          recoveryCode: normalizeRecoveryCode(recoveryCode()),
+          newPassphrase: next(),
+        },
         done
       )
     }
@@ -144,9 +148,16 @@ export default function RotatePassphraseDialog(
                 <label for="recovery-code" class="text-sm font-medium">
                   <T>Recovery code</T>
                 </label>
+                {/* Typed from a printed kit, often on a phone: no capitalising,
+                    autocorrect or spellcheck (Chrome's enhanced spellcheck
+                    sends field text to Google), and no form history. */}
                 <Input
                   id="recovery-code"
                   class="font-mono"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck={false}
                   placeholder="ditto_rec_…"
                   value={recoveryCode()}
                   onInput={(e) => setRecoveryCode(e.currentTarget.value)}

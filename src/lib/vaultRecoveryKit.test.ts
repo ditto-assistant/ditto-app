@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import jsQR from "jsqr"
 import { PNG } from "pngjs"
 import { PDFDocument } from "pdf-lib"
-import { recoveryPdf, recoveryQr } from "./vaultRecoveryKit"
+import {
+  RECOVERY_KIT_INSTRUCTIONS,
+  recoveryPdf,
+  recoveryQr,
+} from "./vaultRecoveryKit"
 
 const code = `ditto_rec_${"0123456789abcdef".repeat(4)}`
 
@@ -21,5 +25,18 @@ describe("offline recovery kit", () => {
     expect(pdf.getPageCount()).toBe(1)
     expect(pdf.getTitle()).toBe("Ditto recovery kit")
     expect(pdf.getPage(0).getSize().width).toBeCloseTo(595.28)
+  })
+
+  // Read weeks later by someone locked out: it must name a place that exists
+  // (Settings > Secrets, the "Use my recovery code" tab) and say that using
+  // the code does not spend it, because the backend keeps it valid.
+  it("prints directions to the recovery route that exists in the app", () => {
+    const text = RECOVERY_KIT_INSTRUCTIONS.join(" ")
+    expect(text).toMatch(/Settings > Secrets/)
+    expect(text).toMatch(/Use my recovery code/)
+    expect(text).not.toMatch(/vault recovery screen/)
+    expect(text).toMatch(/does not use it up/)
+    // Standard PDF fonts are WinAnsi; anything else corrupts the page.
+    expect(/^[\x20-\x7e]*$/.test(text)).toBe(true)
   })
 })
