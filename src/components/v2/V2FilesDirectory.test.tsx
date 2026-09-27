@@ -107,6 +107,20 @@ const mocks = vi.hoisted(() => ({
   chatAgents: [] as unknown[],
 }))
 
+// The Library's Drive items come from their own query; these tests cover
+// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+vi.mock("@/hooks/useLibraryItems", () => ({
+  useLibraryItems: () => ({
+    items: () => [],
+    sources: () => [],
+    available: () => false,
+    driveSource: () => undefined,
+    setFavorite: async () => {},
+    setHidden: async () => {},
+    setSourceEnabled: async () => {},
+  }),
+}))
+
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
 }))

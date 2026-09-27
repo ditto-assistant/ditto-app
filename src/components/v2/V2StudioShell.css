@@ -381,8 +381,11 @@
   flex: 0 0 auto;
 }
 .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-  display: block;
+  display: flex;
   margin: 0;
+}
+.v2-studio-group-actions {
+  flex: 0 0 auto;
 }
 /* App groups are rows, not headings: same height, inset and type as the
    navigation above them, so the rail reads as one column of controls. */
@@ -508,6 +511,9 @@
 }
 .v2-studio-agent-threads {
   padding-left: 12px;
+}
+.v2-studio-pending-thread-title {
+  font-style: italic;
 }
 .v2-studio-agent-threads[hidden] {
   display: none;
@@ -1597,7 +1603,7 @@
 
 @media (max-width: 1023px) {
   .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
-    display: block;
+    display: flex;
   }
   .v2-studio-app-group-toggle {
     min-height: 44px;
@@ -1605,6 +1611,7 @@
   .v2-studio-sidebar.is-mobile .v2-studio-sidebar-toggle,
   .v2-studio-sidebar.is-mobile .v2-studio-chats-tools .v2-studio-icon-button,
   .v2-studio-group-actions .v2-studio-icon-button,
+  .v2-studio-sidebar.is-mobile .v2-agent-row-menu,
   .v2-studio-sidebar.is-mobile .v2-thread-row-menu {
     width: 44px;
     min-width: 44px;

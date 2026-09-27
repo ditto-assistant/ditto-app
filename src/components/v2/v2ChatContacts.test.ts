@@ -580,6 +580,7 @@ describe("buildV2ChatContacts agent grouping", () => {
     )
 
     const research = contacts[1]
+    expect(research.mainThreadId).toBe("research-main")
     expect(research.threads?.map((chat) => chat.id)).toEqual([
       "research-main",
       "research-chat",

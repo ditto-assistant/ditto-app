@@ -1,4 +1,5 @@
 import { render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { describe, expect, it } from "vitest"
 import {
   AccountSettings,
@@ -31,6 +32,23 @@ import {
 import { V2Icon } from "./V2Brand"
 
 describe("V2Icon", () => {
+  it("updates the collapse class without replacing the chevron", () => {
+    const [expanded, setExpanded] = createSignal(false)
+    render(() => (
+      <V2Icon
+        name="down"
+        label="Expand threads"
+        class={expanded() ? "" : "is-collapsed"}
+      />
+    ))
+    const icon = screen.getByRole("img", { name: "Expand threads" })
+    expect(icon).toHaveClass("is-collapsed")
+    setExpanded(true)
+    expect(icon).not.toHaveClass("is-collapsed")
+    setExpanded(false)
+    expect(icon).toHaveClass("is-collapsed")
+    expect(screen.getByRole("img", { name: "Expand threads" })).toBe(icon)
+  })
   it("renders utility geometry from Hugeicons", () => {
     render(() => <V2Icon name="more" label="More actions" />)
 

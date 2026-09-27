@@ -7433,8 +7433,8 @@ button.v2-search-result {
   padding: 13px;
 }
 
-.v2-file-filter-section.is-source,
-.v2-file-filter-section.is-sort {
+/* Every section after the first gets a rule, whatever the order. */
+.v2-file-filter-section + .v2-file-filter-section {
   border-top: 1px solid var(--v2-line);
 }
 

@@ -2,6 +2,7 @@ import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import { batch, createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   getNavigationSpaceDefaultTab,
   getSettingsTabSpace,
@@ -34,7 +35,7 @@ export interface FilesRouteState {
 }
 export const [filesRouteState, setFilesRouteState] =
   createSignal<FilesRouteState>({
-    category: "docs",
+    category: "recents",
     artifactId: null,
     ownerAgentId: null,
   })
@@ -74,7 +75,11 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
-  return setMainSurfaceSignal(next)
+  return batch(() => {
+    if (mainSurface() === "new-chat" && next !== "new-chat")
+      clearPendingAgentThread()
+    return setMainSurfaceSignal(next)
+  })
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
 // who closes it mid-run means it, so a close suppresses further auto-opens
@@ -88,6 +93,16 @@ const [filesReturnSurface, setFilesReturnSurface] =
   createSignal<FilesReturnSurface>("new-chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
   createSignal<AgentTasksReturnSurface>("new-chat")
+/**
+ * Which page the `agent-tasks` surface shows. `"code"` is Ditto Code mode
+ * (`/code`): repositories, the start-a-task composer and tasks grouped by
+ * repo. `"tasks"` is the older Tasks folder inside Folders (`/files/tasks`),
+ * which every pre-existing entry point still opens until Code mode takes over
+ * the rail. See docs/design/v2-code-mode.md.
+ */
+export type AgentTasksView = "tasks" | "code"
+const [agentTasksView, setAgentTasksView] =
+  createSignal<AgentTasksView>("tasks")
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
@@ -186,14 +201,29 @@ const returnFromSettings = () => {
   })
 }
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
-const requestAgentTasks = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
-    return
+const openAgentTasksView = (view: AgentTasksView) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "agent-tasks") {
     setAgentTasksReturnSurface(currentSurface)
   }
-  setMainSurface("agent-tasks")
+  batch(() => {
+    setAgentTasksView(view)
+    setMainSurface("agent-tasks")
+  })
+}
+const requestAgentTasks = () => {
+  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+    return
+  openAgentTasksView("tasks")
+}
+/** Open Ditto Code mode (`/code`). */
+const requestCode = () => {
+  if (
+    (mainSurface() !== "agent-tasks" || agentTasksView() !== "code") &&
+    deferSurfaceLeave(requestCode)
+  )
+    return
+  openAgentTasksView("code")
 }
 const returnFromAgentTasks = () => {
   if (agentTasksReturnSurface() === "files") {
@@ -483,6 +513,7 @@ const showIngestingSubjects = () => {
 
 export {
   agentTasksReturnSurface,
+  agentTasksView,
   filesReturnSurface,
   filesMemoryView,
   fileSuggestionReviewRequest,
@@ -494,6 +525,7 @@ export {
   requestedFilesNavigation,
   clearRequestedFilesNavigation,
   requestAgentTasks,
+  requestCode,
   requestAI,
   requestArchive,
   requestConnections,

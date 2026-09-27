@@ -1,0 +1,333 @@
+import { FolderGit2, Lock } from "lucide-solid"
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  type JSX,
+  Show,
+} from "solid-js"
+import type { GitHubRepo } from "@/api/github"
+import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { useAuth } from "@/hooks/useAuth"
+import { useGitHubRepos } from "@/hooks/useGitHub"
+import { msg, T, useT } from "@/i18n"
+import { getRecentRepos } from "@/lib/recentRepos"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
+
+export interface RepoOption {
+  key: string
+  fullName: string
+  url: string
+  private?: boolean
+  language?: string
+  section: "pinned" | "recent" | "github" | "typed" | "none"
+}
+
+const EMPTY_REPOS: readonly GitHubRepo[] = []
+
+/**
+ * Build the picker's options: pinned, recent, then the user's GitHub repos,
+ * each repository once, filtered by the query. A query that looks like a repo
+ * but matches nothing is offered as "Use <query>" so any public URL works.
+ */
+export function buildRepoOptions(input: {
+  query: string
+  pinned: readonly { key: string; fullName: string; url: string }[]
+  recent: readonly { fullName: string; url: string; private?: boolean }[]
+  github: readonly GitHubRepo[]
+  limit?: number
+}): RepoOption[] {
+  const query = input.query.trim().toLowerCase()
+  const seen = new Set<string>()
+  const out: RepoOption[] = []
+  const matches = (fullName: string) =>
+    !query || fullName.toLowerCase().includes(query)
+  const push = (option: RepoOption) => {
+    if (seen.has(option.key) || !matches(option.fullName)) return
+    seen.add(option.key)
+    out.push(option)
+  }
+  for (const pin of input.pinned) push({ ...pin, section: "pinned" })
+  for (const recent of input.recent) {
+    const ref = repoRefFromUrl(recent.url)
+    push({
+      key: ref.key,
+      fullName: ref.fullName,
+      url: recent.url,
+      private: recent.private,
+      section: "recent",
+    })
+  }
+  const limit = input.limit ?? 40
+  for (const repo of input.github) {
+    if (out.length >= limit) break
+    push({
+      key: repoRefFromUrl(repo.htmlUrl).key,
+      fullName: repo.fullName,
+      url: repo.htmlUrl,
+      private: repo.private,
+      language: repo.language,
+      section: "github",
+    })
+  }
+  if (query && out.length === 0) {
+    const typed = repoRefFromUrl(input.query)
+    if (typed.key !== NO_REPO_KEY && /[/:]/.test(input.query)) {
+      out.push({
+        key: typed.key,
+        fullName: typed.fullName,
+        url: typed.url,
+        section: "typed",
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * The composer's repository chip. Opens a searchable list — pinned, recent,
+ * then GitHub — with "No repository" and "Use <typed URL>" escape hatches.
+ * Keyboard: type to filter, arrows to move, Enter to pick, Escape to close.
+ */
+export function V2CodeRepoPicker(props: {
+  value: string
+  onChange: (url: string) => void
+  pinned: readonly { key: string; fullName: string; url: string }[]
+  /** GitHub is connected, so the repository list can load. */
+  githubReady: boolean
+  disabled?: boolean
+  triggerRef?: (element: HTMLButtonElement) => void
+}): JSX.Element {
+  const t = useT()
+  const id = createUniqueId()
+  const listboxId = `${id}-listbox`
+  const { user, accountScopedStateVersion } = useAuth()
+  const repos = useGitHubRepos({ enabled: () => props.githubReady })
+  const [open, setOpen] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const [active, setActive] = createSignal(0)
+
+  const githubRepos = createMemo<readonly GitHubRepo[]>(() =>
+    repos.status === "success"
+      ? (untrackedQueryData(repos) ?? EMPTY_REPOS)
+      : EMPTY_REPOS
+  )
+  const recents = createMemo(() => {
+    void open()
+    return getRecentRepos({
+      uid: user()?.uid ?? "",
+      accountVersion: accountScopedStateVersion(),
+    })
+  })
+  const options = createMemo(() =>
+    buildRepoOptions({
+      query: query(),
+      pinned: props.pinned,
+      recent: recents(),
+      github: githubRepos(),
+    })
+  )
+  const selected = () => repoRefFromUrl(props.value)
+  const optionId = (index: number) => `${listboxId}-${index}`
+  // Row 0 is always "No repository"; options follow it.
+  const rowCount = () => options().length + 1
+
+  const pick = (url: string) => {
+    props.onChange(url)
+    setOpen(false)
+    setQuery("")
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      const step = event.key === "ArrowDown" ? 1 : -1
+      setActive((current) => (current + step + rowCount()) % rowCount())
+      return
+    }
+    if (event.key === "Enter") {
+      event.preventDefault()
+      const index = active()
+      if (index === 0) pick("")
+      else {
+        const option = options()[index - 1]
+        if (option) pick(option.url)
+      }
+    }
+  }
+  const sectionLabel = (section: RepoOption["section"]) => {
+    switch (section) {
+      case "pinned":
+        return t(msg("Pinned"))
+      case "recent":
+        return t(msg("Recent"))
+      case "github":
+        return t(msg("Your repositories"))
+      default:
+        return ""
+    }
+  }
+
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) setActive(props.value ? 1 : 0)
+        else setQuery("")
+      }}
+      placement="bottom-start"
+      gutter={6}
+      fitViewport
+    >
+      <PopoverTrigger
+        ref={props.triggerRef}
+        class="v2-code-repo-trigger"
+        disabled={props.disabled}
+        aria-label={
+          props.value
+            ? t(msg("Repository: {{name}}"), { name: selected().fullName })
+            : t(msg("Repository: none"))
+        }
+        data-testid="code-repo-picker"
+      >
+        <FolderGit2 class="h-4 w-4" aria-hidden="true" />
+        <span class="v2-code-repo-trigger-label">
+          {props.value ? selected().fullName : t(msg("No repository"))}
+        </span>
+        <V2Icon name="down" size={12} />
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverContent class="v2-code-repo-popover v2-floating-menu v2-portal-scope">
+          <input
+            class="v2-code-repo-search"
+            type="text"
+            role="combobox"
+            aria-label={t(msg("Search repositories or paste a URL"))}
+            aria-controls={listboxId}
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-activedescendant={optionId(active())}
+            placeholder={t(msg("Search repositories or paste a URL"))}
+            value={query()}
+            autocomplete="off"
+            onInput={(event) => {
+              setQuery(event.currentTarget.value)
+              setActive(event.currentTarget.value ? 1 : 0)
+            }}
+            onKeyDown={onKeyDown}
+          />
+          <div
+            id={listboxId}
+            role="listbox"
+            aria-label={t(msg("Repositories"))}
+            class="v2-code-repo-list"
+          >
+            <button
+              id={optionId(0)}
+              type="button"
+              role="option"
+              tabindex={-1}
+              aria-selected={active() === 0}
+              class="v2-code-repo-option"
+              classList={{ "is-active": active() === 0 }}
+              onMouseEnter={() => setActive(0)}
+              onClick={() => pick("")}
+            >
+              <span class="v2-code-repo-option-name">
+                <T>No repository</T>
+              </span>
+              <span class="v2-code-repo-option-meta">
+                <T>scratch workspace</T>
+              </span>
+            </button>
+            <For each={options()}>
+              {(option, index) => (
+                <>
+                  <Show
+                    when={
+                      option.section !== "typed" &&
+                      options()[index() - 1]?.section !== option.section
+                    }
+                  >
+                    <div class="v2-code-repo-section" aria-hidden="true">
+                      {sectionLabel(option.section)}
+                    </div>
+                  </Show>
+                  <button
+                    id={optionId(index() + 1)}
+                    type="button"
+                    role="option"
+                    tabindex={-1}
+                    aria-selected={active() === index() + 1}
+                    class="v2-code-repo-option"
+                    classList={{
+                      "is-active": active() === index() + 1,
+                      "is-current": option.key === selected().key,
+                    }}
+                    onMouseEnter={() => setActive(index() + 1)}
+                    onClick={() => pick(option.url)}
+                  >
+                    <span class="v2-code-repo-option-name">
+                      <Show
+                        when={option.section === "typed"}
+                        fallback={option.fullName}
+                      >
+                        {t(msg("Use {{name}}"), { name: option.fullName })}
+                      </Show>
+                    </span>
+                    <Show when={option.private}>
+                      <Lock
+                        class="h-3 w-3 shrink-0"
+                        aria-label={t(msg("Private"))}
+                      />
+                    </Show>
+                    <Show when={option.language}>
+                      <span class="v2-code-repo-option-meta">
+                        {option.language}
+                      </span>
+                    </Show>
+                  </button>
+                </>
+              )}
+            </For>
+            <Show
+              when={
+                props.githubReady &&
+                repos.fetchStatus === "fetching" &&
+                githubRepos().length === 0
+              }
+            >
+              <p class="v2-code-repo-note" role="status">
+                <T>Loading repositories…</T>
+              </p>
+            </Show>
+            <Show
+              when={
+                props.githubReady &&
+                repos.status === "error" &&
+                githubRepos().length === 0
+              }
+            >
+              <p class="v2-code-repo-note" role="status">
+                <T>Couldn't load your repositories. Paste a URL instead.</T>
+              </p>
+            </Show>
+            <Show when={!props.githubReady}>
+              <p class="v2-code-repo-note">
+                <T>Connect GitHub to pick from your repositories.</T>
+              </p>
+            </Show>
+          </div>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+}

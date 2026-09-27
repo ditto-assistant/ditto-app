@@ -12,8 +12,17 @@ import {
 } from "@/lib/artifactTypes"
 
 export type V2FilesView = "list" | "create" | "editor"
+/**
+ * What the Files surface lists. The first five are the Library's tabs —
+ * `recents` is Suggested, kept under its historical id so `/files/recents`
+ * links still land there — and docs/projects/audio are folders reached from
+ * the Folders tab.
+ */
 export type V2FileCategory =
   | "recents"
+  | "favorites"
+  | "folders"
+  | "all"
   | "docs"
   | "projects"
   | "images"
@@ -24,13 +33,17 @@ export type V2FileSourceFilter =
   | "generated"
   | "shared-with-ditto"
   | "shared-with-me"
+  | "google-drive"
 export type V2ProjectSummary = AgentProject & { agentId: string }
 
 export const V2_FILE_CATEGORIES: ReadonlyArray<{
   id: V2FileCategory
   label: string
 }> = [
-  { id: "recents", label: "Recents" },
+  { id: "recents", label: "Suggested" },
+  { id: "favorites", label: "Favorites" },
+  { id: "folders", label: "Folders" },
+  { id: "all", label: "All" },
   { id: "docs", label: "Docs" },
   { id: "projects", label: "Projects" },
   { id: "images", label: "Images" },
@@ -42,10 +55,28 @@ export const V2_FILE_SOURCE_FILTERS: ReadonlyArray<{
   label: string
 }> = [
   { id: "all", label: "All files" },
+  // "Shared with Ditto" is what the person uploaded or attached.
+  { id: "shared-with-ditto", label: "Uploaded" },
   { id: "generated", label: "Generated" },
-  { id: "shared-with-ditto", label: "Shared with Ditto" },
+  { id: "google-drive", label: "Google Drive" },
   { id: "shared-with-me", label: "Shared with me" },
 ]
+
+/** Folder drill-ins, which the Library shows under its Folders tab. */
+export const V2_FOLDER_CATEGORIES: ReadonlySet<V2FileCategory> = new Set([
+  "docs",
+  "projects",
+  "audio",
+])
+
+/** The Library tab a category belongs to. */
+export function v2LibraryTabForCategory(
+  category: V2FileCategory
+): "recents" | "favorites" | "folders" | "images" | "all" {
+  if (V2_FOLDER_CATEGORIES.has(category) || category === "folders")
+    return "folders"
+  return category as "recents" | "favorites" | "images" | "all"
+}
 
 export const V2_FILE_SORT_OPTIONS: ReadonlyArray<{
   id: V2FileSort
@@ -214,6 +245,9 @@ export function v2ArtifactFiltersForCategory(
     case "audio":
       return { kind: "audio" }
     case "recents":
+    case "favorites":
+    case "folders":
+    case "all":
     case "docs":
     case "projects":
       return { compact: true }
@@ -230,7 +264,13 @@ export function v2ArtifactMatchesCategory(
   category: V2FileCategory
 ): boolean {
   if (category === "projects") return false
-  if (category === "recents") return !isBookmarkArtifact(artifact)
+  if (
+    category === "recents" ||
+    category === "favorites" ||
+    category === "folders" ||
+    category === "all"
+  )
+    return !isBookmarkArtifact(artifact)
   if (projectDirForArtifact(artifact)) return false
   if (category === "images") return isImageArtifact(artifact)
   if (category === "audio") return isAudioArtifact(artifact)
@@ -260,6 +300,8 @@ export function v2ArtifactMatchesSource(
   currentUserId: string
 ): boolean {
   if (source === "all") return true
+  // Ditto's own files never come from a connected Drive.
+  if (source === "google-drive") return false
 
   const belongsToAnotherUser =
     !!currentUserId && !!artifact.userId && artifact.userId !== currentUserId

@@ -321,18 +321,205 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
   ],
 }
 
-export const simulatorAgentJobList = (): AgentJobListResponse => ({
-  jobs: SIMULATOR_AGENT_JOBS.map((j) => ({ ...j })),
-  total: SIMULATOR_AGENT_JOBS.length,
-})
+// --- Code mode fixtures (opt-in) ---------------------------------------
+//
+// `?simCodeTasks=1` adds code tasks across three repositories plus one with no
+// repository, in every state Code mode renders (running, starting, awaiting
+// approval, failed, completed). They are opt-in because a running job pulls the
+// older Tasks folder into its detail view, which the existing harness
+// scenarios do not expect. Times are relative to boot so ages read naturally.
+
+function codeFixturesEnabled(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    const flag = new URLSearchParams(window.location.search).get("simCodeTasks")
+    if (flag === "1") sessionStorage.setItem("ditto-sim-code-tasks", "1")
+    if (flag === "0") sessionStorage.removeItem("ditto-sim-code-tasks")
+    return sessionStorage.getItem("ditto-sim-code-tasks") === "1"
+  } catch {
+    return false
+  }
+}
+
+const BOOT = Date.now()
+const ago = (minutes: number) => new Date(BOOT - minutes * 60_000).toISOString()
+
+function codeTask(
+  id: string,
+  minutesAgo: number,
+  partial: Partial<AgentJob>
+): AgentJob {
+  return {
+    ...baseJob,
+    id,
+    status: "completed",
+    harness: "",
+    prompt: "",
+    createdAt: ago(minutesAgo + 6),
+    startedAt: ago(minutesAgo + 6),
+    updatedAt: ago(minutesAgo),
+    completedAt: ago(minutesAgo),
+    ...partial,
+  }
+}
+
+const SIMULATOR_CODE_TASKS: AgentJob[] = [
+  codeTask("sim-code-app-1", 2, {
+    status: "running",
+    title: "Add Code mode to the V2 shell",
+    prompt:
+      "Add a Code page to the V2 shell: tasks grouped by repository, a repo picker and a start-a-task composer.",
+    repoUrl: "https://github.com/omniaura/ditto-app",
+    harness: "claude-code",
+    firstEventAt: ago(8),
+    completedAt: null,
+  }),
+  codeTask("sim-code-app-2", 95, {
+    title: "Fix the flaky sidebar drag test",
+    prompt: "The mobile sidebar drag test fails one run in five. Find out why.",
+    repoUrl: "https://github.com/omniaura/ditto-app.git",
+    output:
+      "The drag settled on a stale animation frame. Awaited the transition end in the helper; 50 consecutive runs pass.",
+  }),
+  codeTask("sim-code-app-3", 60 * 26, {
+    status: "cancelled",
+    title: "Try Tailwind v4 container queries",
+    prompt: "Prototype container queries for the files grid.",
+    repoUrl: "https://github.com/omniaura/ditto-app",
+  }),
+  codeTask("sim-code-backend-1", 12, {
+    status: "awaiting_approval",
+    title: "Record the Ditto Code installation",
+    prompt:
+      "Add GET /github/installation that resolves the Ditto Code app installation and stores it.",
+    repoUrl: "https://github.com/omniaura/backend",
+    harness: "codex",
+    startedAt: null,
+    completedAt: null,
+  }),
+  codeTask("sim-code-backend-2", 60 * 5, {
+    title: "Paginate agent jobs past 50",
+    prompt: "The jobs list stops at 50 rows. Add cursor pagination.",
+    repoUrl: "https://github.com/omniaura/backend",
+    output:
+      "Added a created_at/id cursor and a next token; tests cover the boundary rows.",
+  }),
+  codeTask("sim-code-infra-1", 40, {
+    status: "failed",
+    title: "Rotate Caddy certificates on prod-2",
+    prompt: "Rotate the Caddy certificates on prod-2 and validate the config.",
+    repoUrl: "https://github.com/omniaura/infra",
+    errorMessage: "caddy validate failed: unknown directive 'tls_internal'",
+  }),
+  codeTask("sim-code-scratch-1", 60 * 30, {
+    title: "Prototype a terminal spinner",
+    prompt: "Write a tiny dependency-free terminal spinner in TypeScript.",
+    repoUrl: null,
+  }),
+]
+
+const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
+  "sim-code-app-1": [
+    {
+      id: 1,
+      jobId: "sim-code-app-1",
+      eventType: "status_change",
+      payload: { status: "running", message: "Sandbox ready, cloning repo." },
+      createdAt: ago(8),
+    },
+    {
+      id: 2,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Read",
+        content: "src/lib/v2Shell.ts: primary destinations and surface map.",
+      },
+      createdAt: ago(6),
+    },
+    {
+      id: 3,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Edit",
+        content: "src/components/code/codeTasks.ts: group tasks by repository.",
+      },
+      createdAt: ago(4),
+    },
+    {
+      id: 4,
+      jobId: "sim-code-app-1",
+      eventType: "agent_action",
+      payload: {
+        label: "Run",
+        content: "bunx vitest run src/components/code: 29 passed.",
+      },
+      createdAt: ago(2),
+    },
+  ],
+}
+
+// Tasks started from the simulator's own composer, newest first.
+const createdJobs: AgentJob[] = []
+
+function allJobs(): AgentJob[] {
+  return [
+    ...createdJobs,
+    ...(codeFixturesEnabled() ? SIMULATOR_CODE_TASKS : []),
+    ...SIMULATOR_AGENT_JOBS,
+  ]
+}
+
+export const simulatorAgentJobList = (): AgentJobListResponse => {
+  const jobs = allJobs()
+  return { jobs: jobs.map((j) => ({ ...j })), total: jobs.length }
+}
 
 export const simulatorAgentJobById = (id: string): AgentJob | undefined => {
-  const job = SIMULATOR_AGENT_JOBS.find((j) => j.id === id)
+  const job = allJobs().find((j) => j.id === id)
   return job ? { ...job } : undefined
 }
 
 export const simulatorAgentJobEvents = (jobId: string): AgentJobEvent[] =>
-  (SIMULATOR_AGENT_JOB_EVENTS[jobId] ?? []).map((e) => ({ ...e }))
+  (
+    SIMULATOR_AGENT_JOB_EVENTS[jobId] ??
+    SIMULATOR_CODE_TASK_EVENTS[jobId] ??
+    []
+  ).map((e) => ({ ...e }))
+
+/** `POST …/agent/jobs`: a direct run starts as a pending job. */
+export function createSimulatorAgentJob(body: unknown): AgentJob {
+  const input = (body ?? {}) as {
+    prompt?: string
+    repoUrl?: string
+    kgID?: string
+    billingMode?: string
+  }
+  const now = new Date().toISOString()
+  const job: AgentJob = {
+    ...baseJob,
+    id: `sim-created-${createdJobs.length + 1}-${Date.now().toString(36)}`,
+    kgId: input.kgID ?? "",
+    status: "pending",
+    harness: "",
+    prompt: input.prompt ?? "",
+    repoUrl: input.repoUrl ?? null,
+    billingMode: input.billingMode ?? "ditto_tokens",
+    modelCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    estimatedCostMillicents: 0,
+    runtimeSeconds: 0,
+    createdAt: now,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: now,
+  }
+  createdJobs.unshift(job)
+  return { ...job }
+}
 
 // Workflows are empty in the baseline scenario — the standalone jobs above are
 // enough to exercise the list. Tests that need a populated workflow can inject
