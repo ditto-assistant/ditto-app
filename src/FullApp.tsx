@@ -51,6 +51,7 @@ import ViewUrlSync from "@/components/ViewUrlSync"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { markAppBooted } from "@/lib/updateService"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
@@ -84,6 +85,7 @@ const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
+const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
 const OnboardingScreen = lazy(
   () => import("@/components/onboarding/OnboardingScreen")
 )
@@ -272,6 +274,7 @@ const FullApp = () => {
                             <SimulatorSnapshotController />
                             <NativeNotificationsController />
                             <TimezoneSync />
+                            <ReferralClaimSync />
                             <MemoryLinkHandler />
                             <ComposeModal />
                             <Router>
@@ -305,6 +308,17 @@ const FullApp = () => {
                                       <AuthenticatedRoute signedOutPath="/signup">
                                         <OnboardingScreen />
                                       </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                {/* Shared referral links. Stores the code
+                                    and forwards to signup or home; public on
+                                    purpose, so it sits outside the V2 door. */}
+                                <Route
+                                  path="/r/:code"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <ReferralLanding />
                                     </Suspense>
                                   )}
                                 />
