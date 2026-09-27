@@ -37,6 +37,8 @@ import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   clearPendingAgentThread,
   type PendingAgentThread,
+  pendingAgentThread,
+  personalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
@@ -81,6 +83,11 @@ export interface SurfaceCoordinator {
   setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: (agent?: PendingAgentThread) => void
+  /**
+   * The pending draft was opened as Main and that Main has nothing in it yet,
+   * so its first send writes Main itself rather than a child thread.
+   */
+  mainDraftWritesMain: () => boolean
   openChatDirectory: () => void
   openMainAgent: () => void
   openThread: (threadId: string) => void
@@ -139,10 +146,22 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       showV2Chat()
       setActiveThreadId(null)
       startNewAgentThread(
-        agent ?? { agentId: main!.agentId, agentName: main!.name }
+        agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
       )
       requestNewChat()
     })
+  }
+
+  // Decided when read, not when the draft opened: launch opens the draft
+  // before Main's feed has settled. An explicit New Thread never qualifies.
+  const mainDraftWritesMain = (): boolean => {
+    const pending = pendingAgentThread()
+    if (!pending?.main) return false
+    const main = mainIdentity()
+    return (
+      pending.agentId === main.agentId &&
+      (main.virtual || (activeKgID() === "" && personalMainIsEmpty()))
+    )
   }
 
   const openChatDirectory = (): void => {
@@ -159,7 +178,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     closeFriendSearch()
     const main = mainIdentity()
     if (main.virtual) {
-      openNewChat({ agentId: main.agentId, agentName: main.name })
+      // No Main row exists to open yet: its draft writes Main on first send.
+      openNewChat()
       return
     }
     clearPendingAgentThread()
@@ -363,6 +383,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendsSearchQuery,
     openPrimary: guarded(openPrimary),
     openNewChat: guarded(openNewChat),
+    mainDraftWritesMain,
     openChatDirectory: guarded(openChatDirectory),
     openMainAgent: guarded(openMainAgent),
     openThread: guarded(openThread),

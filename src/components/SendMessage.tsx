@@ -142,6 +142,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
   mainSurface,
+  requestMainAgent,
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -150,7 +151,7 @@ import {
   clearPendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { createChatAgentThread } from "@/api/chatAgents"
+import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
 import { generateThreadTitle } from "@/api/threadTitles"
 import {
   markThreadTitlePending,
@@ -4619,7 +4620,40 @@ export default function SendMessage(props: SendMessageProps) {
       // A thread started from an agent's write icon is created only now, on
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
-      if (pendingAgent && !targetThreadId) {
+      // A Main draft whose Main has nothing in it writes Main itself: one
+      // conversation, not a child beside an empty Main.
+      const draftWritesMain =
+        !!pendingAgent &&
+        !targetThreadId &&
+        composerSurfaces.mainDraftWritesMain()
+      if (pendingAgent && draftWritesMain) {
+        if (target.kgID) {
+          const ensured = await ensureSpaceMain(userID, target.kgID)
+          if (ensured.err || !ensured.ok) {
+            notifyError(ensured.err, t, {
+              operation: t(msg("Couldn't start the chat")),
+              where: "Chat composer",
+            })
+            return { status: "blocked", reason: "Couldn't start the chat." }
+          }
+          if (
+            authUser()?.uid !== userID ||
+            !activeGraphTargetMatches(target, activeGraph()) ||
+            pendingAgentThread() !== pendingAgent
+          ) {
+            return {
+              status: "blocked",
+              reason: "The chat target changed before the message was sent.",
+            }
+          }
+          targetThreadId = ensured.ok.id
+          registerThreadMetadata(ensured.ok)
+        }
+        // Personal Main stays the `main` alias; that send creates its row.
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+      } else if (pendingAgent && !targetThreadId) {
         const created = await createChatAgentThread(
           pendingAgent.agentId,
           {},
@@ -4674,6 +4708,22 @@ export default function SendMessage(props: SendMessageProps) {
       const shouldActivateTargetThread =
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
+
+      // The draft is personal Main now, whose feed is on screen. Show Main
+      // before this turn's stream starts: ChatFeed leaves the draft surface
+      // the moment a stream begins on the displayed feed, and a surface change
+      // the draft did not carry reads as the chat having changed under it.
+      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+        const mayTransferDraft = composerRevisions.owns(
+          submissionRevision,
+          observeComposerRevision()
+        )
+        requestMainAgent()
+        if (mayTransferDraft) {
+          submissionRevision = observeComposerRevision()
+          ownedSubmission.revision = submissionRevision
+        }
+      }
 
       if (!commandDrivenSubmit) {
         setIsWaitingForResponse(true)

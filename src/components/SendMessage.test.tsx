@@ -37,13 +37,20 @@ import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
+  pendingAgentThread,
+  setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
-const agentThreads = vi.hoisted(() => ({ create: vi.fn() }))
+const agentThreads = vi.hoisted(() => ({
+  create: vi.fn(),
+  ensureSpaceMain: vi.fn(),
+  kgID: undefined as string | undefined,
+}))
 vi.mock("@/api/chatAgents", () => ({
   createChatAgentThread: agentThreads.create,
+  ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
@@ -836,7 +843,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => agentThreads.kgID ?? "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -1465,6 +1472,9 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 
 beforeEach(() => {
   clearPendingAgentThread()
+  setPersonalMainIsEmpty(false)
+  agentThreads.kgID = undefined
+  agentThreads.ensureSpaceMain.mockReset()
   agentThreads.create.mockReset().mockResolvedValue({
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
@@ -9697,6 +9707,87 @@ describe("local card submission", () => {
       expect(agentThreads.create).toHaveBeenCalledWith("research", {}, "")
     )
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("sends an unused personal Main's draft into Main itself, not a child", async () => {
+    const previousSurface = mainSurface()
+    try {
+      setMainSurface("new-chat")
+      setPersonalMainIsEmpty(true)
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "first words" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      // The draft surface becomes Main's conversation, which now holds the turn.
+      expect(mainSurface()).toBe("chat")
+    } finally {
+      setMainSurface(previousSurface)
+    }
+  })
+
+  it("materializes an unused Space Main and sends into it, not a child", async () => {
+    const kgID = "app_design_test-user-123"
+    const mainID = `main:${kgID}`
+    agentThreads.kgID = kgID
+    Object.assign(mockActiveGraph.state, {
+      alias: "design",
+      kgID,
+      status: "resolved",
+      ready: true,
+    })
+    agentThreads.ensureSpaceMain.mockResolvedValue({
+      ok: { id: mainID, agentId: mainID, kgID, threadKind: "main" },
+    })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "first Space words" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).toHaveBeenCalledExactlyOnceWith(
+      "test-user-123",
+      kgID
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
+      invalidateConversations: false,
+    })
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("keeps an explicit New Thread on an unused Main a child thread", async () => {
+    setPersonalMainIsEmpty(true)
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "a separate thread" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
   })
 
   it("does not send across a Space change while creating the owned chat", async () => {

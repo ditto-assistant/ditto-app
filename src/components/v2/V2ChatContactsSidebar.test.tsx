@@ -1921,16 +1921,14 @@ describe("V2ChatContactsSidebar", () => {
     expect(mocks.openModal).not.toHaveBeenCalled()
   })
 
-  it("starts a child instead of navigating an unmaterialized Space Main", async () => {
+  it("opens an unmaterialized Space Main as its Main draft instead of navigating it", async () => {
     const kgID = "app_design_owner"
     mocks.kgID = () => kgID
     render(() => <V2ChatContactsSidebar />)
     await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
-    expect(mocks.openNewChat).toHaveBeenCalledWith({
-      agentId: "main",
-      agentName: "Main Ditto",
-    })
-    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    // The coordinator opens the Main draft whose first send writes Main.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
