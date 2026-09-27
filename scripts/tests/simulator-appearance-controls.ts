@@ -47,7 +47,11 @@ for (const scenario of [
   { name: "desktop", engine: chromium, width: 1440, height: 900, touch: false },
 ]) {
   phase(`${scenario.name}: launch browser`)
-  const browser = await scenario.engine.launch({ headless: true })
+  const browser = await bounded(
+    currentPhase,
+    scenario.engine.launch({ headless: true }),
+    30_000
+  )
   try {
     for (const theme of ["signal-light", "dark"]) {
       phase(`${scenario.name}/${theme}: create page`)

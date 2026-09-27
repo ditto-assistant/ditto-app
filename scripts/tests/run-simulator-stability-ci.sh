@@ -151,7 +151,8 @@ SERVER_READY_DURATION_MS="$(( $(now_ms) - server_started_ms ))"
 # Exercise real range gestures, keyboard adjustments, presets, and native
 # appearance CSS against this same built simulator, in Chromium and WebKit.
 SIMULATOR_URL="$SIMULATOR_URL" APPEARANCE_QA_OUTPUT="$APPEARANCE_QA_OUTPUT" \
-  bun scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"
+  node --experimental-strip-types scripts/tests/run-browser-test.ts \
+  scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"
 
 harness_started_ms="$(now_ms)"
 if ! SIMULATOR_URL="$SIMULATOR_URL" \
