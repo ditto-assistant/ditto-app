@@ -59,7 +59,7 @@ describe("resolving a workflow approval", () => {
   // screen, because only a success refetched the approvals.
   it("refetches the approvals after an error and shows copy, not the raw error", async () => {
     const error = new DittoBackendError({
-      status: 502,
+      status: 503,
       message: "The approved action couldn't be run right now.",
       code: "workflow_action_not_run",
     })

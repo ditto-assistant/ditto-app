@@ -103,12 +103,12 @@ describe("workflow approval errors", () => {
   it("says the action is still waiting when it could not run", () => {
     const ue = toUserFacingError(
       parseDittoErrorResponse(
-        ...response(502, {
+        ...response(503, {
           message: "The approved action couldn't be run right now.",
           code: "workflow_action_not_run",
           action: "retry",
           ref: "dasi86vrfp5quv5q7rt0",
-          status: 502,
+          status: 503,
         })
       ),
       undefined,
