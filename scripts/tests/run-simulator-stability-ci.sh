@@ -138,17 +138,17 @@ if [[ -z "${SIMULATOR_URL:-}" ]] || ! curl -fsS "$SIMULATOR_URL" >/dev/null; the
 fi
 SERVER_READY_DURATION_MS="$(( $(now_ms) - server_started_ms ))"
 
+# Exercise real range gestures, keyboard adjustments, presets, and native
+# appearance CSS against this same built simulator, in Chromium and WebKit.
+SIMULATOR_URL="$SIMULATOR_URL" APPEARANCE_QA_OUTPUT="$APPEARANCE_QA_OUTPUT" \
+  bun scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"
+
 harness_started_ms="$(now_ms)"
 if ! SIMULATOR_URL="$SIMULATOR_URL" \
-  bun run test:simulator-stability 2>&1 | tee "$HARNESS_REPORT"; then
+  bun run test:simulator-stability 2>&1 | tee -a "$HARNESS_REPORT"; then
   dump_log
   exit 1
 fi
 HARNESS_DURATION_MS="$(( $(now_ms) - harness_started_ms ))"
 
 grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
-
-# Exercise real range gestures, keyboard adjustments, presets, and native
-# appearance CSS against this same built simulator, in Chromium and WebKit.
-SIMULATOR_URL="$SIMULATOR_URL" APPEARANCE_QA_OUTPUT="$APPEARANCE_QA_OUTPUT" \
-  bun scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"
