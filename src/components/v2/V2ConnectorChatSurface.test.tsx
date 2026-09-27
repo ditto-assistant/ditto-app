@@ -1880,6 +1880,31 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
   })
 
+  it("keeps the quick reaction picker selectable through transcript scroll", () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getAllByTestId("action-react")[0])
+    const picker = screen.getByTestId("reaction-picker")
+    // Scroll events are captured from the transcript, not bubbled from a row.
+    document
+      .querySelector(".v2-connector-chat-scroll")!
+      .dispatchEvent(new Event("scroll"))
+    expect(screen.getByTestId("reaction-picker")).toBe(picker)
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+    fireEvent.click(picker.querySelector('[title="Thumbs up"]')!)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+  })
+
+  it("still dismisses the quick reaction picker for outside scrolling", () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(screen.getAllByTestId("action-react")[0])
+    expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+    document.dispatchEvent(new Event("scroll"))
+    expect(screen.queryByTestId("reaction-picker")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
   it("hands off from the context menu to a searchable full reaction picker", async () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
