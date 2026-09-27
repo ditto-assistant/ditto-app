@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   Check,
   Loader2,
   Pencil,
+  Play,
   Repeat,
   Workflow,
   X,
@@ -22,6 +24,7 @@ import {
   InputParamSchema,
   NODE_KINDS,
   NodeControlSchema,
+  PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeWriteSpec,
   StepConditionSchema,
 } from "@/api/recipes"
@@ -37,6 +40,7 @@ import {
   useCreateRecipe,
   useRecipeByKey,
   useRecordChatCardDecision,
+  useRunRecipeNow,
   useUpdateRecipe,
 } from "@/hooks/useRecipes"
 import { formatCron } from "@/components/automations/cronFormat"
@@ -47,6 +51,7 @@ import {
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -205,7 +210,14 @@ function markSuperseded(id: string) {
 type CardDecision = "applying" | "applied" | "dismissed" | "error"
 // stalled marks an "applying" that outlived APPLY_STALL_MS; the card renders
 // its own (translated) message for it.
-type CardProgress = { decision: CardDecision; error: string; stalled?: boolean }
+type CardProgress = {
+  decision: CardDecision
+  error: string
+  stalled?: boolean
+  // What an applied card created, so every copy of it can open or run it.
+  saved?: SavedWorkflow
+}
+type SavedWorkflow = { recipeId: string; automationId?: string }
 const [cardDecisions, setCardDecisions] = createSignal<
   ReadonlyMap<string, CardProgress>
 >(new Map())
@@ -220,12 +232,13 @@ export const APPLY_STALL_MS = 60_000
 function recordCardDecision(
   id: string | undefined,
   decision: CardDecision,
-  error = ""
+  error = "",
+  saved?: SavedWorkflow
 ) {
   if (!id) return
   // Applied is terminal: a stale surface dismissing the card cannot undo it.
   if (cardDecisions().get(id)?.decision === "applied") return
-  const progress: CardProgress = { decision, error }
+  const progress: CardProgress = { decision, error, saved }
   setCardDecisions((prev) => new Map(prev).set(id, progress))
   if (decision !== "applying") return
   setTimeout(() => {
@@ -355,15 +368,72 @@ export const RecipeApprovalCard: Component<{
     if (isSuperseded()) return "superseded"
     return "pending"
   })
-  const setState = (next: "applying" | "applied" | "cancelled" | "error") => {
+  const setState = (
+    next: "applying" | "applied" | "cancelled" | "error",
+    saved?: SavedWorkflow
+  ) => {
     if (progressKey()) {
       recordCardDecision(
         progressKey(),
-        next === "cancelled" ? "dismissed" : next
+        next === "cancelled" ? "dismissed" : next,
+        "",
+        saved
       )
     } else {
       setOverride(next)
     }
+  }
+
+  // The workflow this card created (or updated), so an applied card can offer
+  // the next step instead of a dead-end "Workflow created". Prefer what this
+  // session saved, then what chat history stamped, then the reload lookups.
+  const [localSaved, setLocalSaved] = createSignal<SavedWorkflow | null>(null)
+  const savedWorkflow = (): SavedWorkflow | null => {
+    const fromSession = sessionDecision()?.saved ?? localSaved()
+    if (fromSession) return fromSession
+    const stamped = props.proposal.appliedRecipeId?.trim()
+    if (stamped)
+      return {
+        recipeId: stamped,
+        automationId: props.proposal.appliedAutomationId?.trim() || undefined,
+      }
+    const healedRecipe = savedRecipe()
+    if (healedRecipe)
+      return {
+        recipeId: healedRecipe.id,
+        automationId: savedSchedule()?.id || undefined,
+      }
+    if (isUpdate())
+      return {
+        recipeId: targetRecipeId(),
+        automationId:
+          (props.proposal.scheduleAction ?? "") === "clear"
+            ? undefined
+            : props.proposal.automationId?.trim() || undefined,
+      }
+    return null
+  }
+  // Quiet: opening the live run is the confirmation.
+  const runNow = useRunRecipeNow({ quiet: true })
+  const openSaved = () => {
+    const saved = savedWorkflow()
+    if (saved) openWorkflowTarget(saved)
+  }
+  const runSaved = () => {
+    const saved = savedWorkflow()
+    if (!saved) return
+    // A workflow with declared inputs asks for them on its own page first.
+    if (inputs().length > 0) {
+      openWorkflowTarget({ recipeId: saved.recipeId })
+      return
+    }
+    runNow.mutate(
+      { id: saved.recipeId, kgId: PERSONAL_MAIN_RECIPE_KG_ID },
+      {
+        onSuccess: (run) =>
+          openWorkflowTarget({ recipeId: saved.recipeId, runId: run.id }),
+      }
+    )
   }
 
   const spec = () => props.proposal.spec
@@ -481,20 +551,25 @@ export const RecipeApprovalCard: Component<{
           isUpdate()
             ? t(
                 msg(
-                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
+                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Customize → Workflows."
                 ),
                 { detail }
               )
             : t(
                 msg(
-                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
+                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Customize → Workflows."
                 ),
                 { detail }
               )
         )
         return false
       }
-      setState("applied")
+      const saved = {
+        recipeId: created.id,
+        automationId: automationId || undefined,
+      }
+      setLocalSaved(saved)
+      setState("applied", saved)
       void recordDecision(key, {
         status: "applied",
         recipeId: created.id,
@@ -801,7 +876,7 @@ export const RecipeApprovalCard: Component<{
                 <span>
                   <T>
                     This runs on a schedule, and its steps need your approval,
-                    so each run will pause until you review it in Settings →
+                    so each run will pause until you review it in Customize →
                     Workflows.
                   </T>
                 </span>
@@ -834,20 +909,45 @@ export const RecipeApprovalCard: Component<{
                   state() !== "superseded"
                 }
                 fallback={
-                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} />
-                    {state() === "applied" ? (
-                      isUpdate() ? (
-                        <T>Workflow updated</T>
+                  <>
+                    <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                      <Check size={14} />
+                      {state() === "applied" ? (
+                        isUpdate() ? (
+                          <T>Workflow updated</T>
+                        ) : (
+                          <T>Workflow created</T>
+                        )
+                      ) : state() === "superseded" ? (
+                        <T>Replaced by a newer version below</T>
                       ) : (
-                        <T>Workflow created</T>
-                      )
-                    ) : state() === "superseded" ? (
-                      <T>Replaced by a newer version below</T>
-                    ) : (
-                      <T>Dismissed</T>
-                    )}
-                  </span>
+                        <T>Dismissed</T>
+                      )}
+                    </span>
+                    {/* The next step: run it now and watch, or open its page. */}
+                    <Show when={state() === "applied" && savedWorkflow()}>
+                      <Button
+                        size="sm"
+                        onClick={runSaved}
+                        disabled={runNow.isPending}
+                      >
+                        <Show
+                          when={runNow.isPending}
+                          fallback={
+                            <>
+                              <Play size={14} /> <T>Run now</T>
+                            </>
+                          }
+                        >
+                          <Loader2 size={14} class="animate-spin" />{" "}
+                          <T>Starting…</T>
+                        </Show>
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={openSaved}>
+                        <T>Open</T> <ArrowRight size={14} />
+                      </Button>
+                    </Show>
+                  </>
                 }
               >
                 <Button
