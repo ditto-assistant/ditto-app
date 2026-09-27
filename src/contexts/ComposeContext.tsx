@@ -68,6 +68,13 @@ interface ComposeContextType {
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
   isAnyThreadWaiting: () => boolean
+  /**
+   * Clear every per-thread waiting flag at once. For recovery paths that learn
+   * from an authoritative, user-wide signal that nothing is streaming anymore
+   * (account switch, stream-status poll) — a missed terminal socket event
+   * would otherwise leave a thread labelled "Streaming" forever.
+   */
+  clearAllThreadWaiting: () => void
   registerSubmitCallback: (callback: () => void) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -99,6 +106,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   const isAnyThreadWaiting = () =>
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
+  const clearAllThreadWaiting = () => {
+    for (const id of Object.keys(waitingByAgentId)) {
+      setWaitingByAgentId(id, false)
+    }
+  }
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
@@ -135,9 +147,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setDocuments([])
       setAudios([])
       setIsWaitingForResponse(false)
-      for (const id of Object.keys(waitingByAgentId)) {
-        setWaitingByAgentId(id, false)
-      }
+      clearAllThreadWaiting()
       setIsOpen(false)
     }
     if (previousDraftScope !== null && previousDraftScope !== draftScope) {
@@ -342,6 +352,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setThreadWaiting,
         isThreadWaiting,
         isAnyThreadWaiting,
+        clearAllThreadWaiting,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

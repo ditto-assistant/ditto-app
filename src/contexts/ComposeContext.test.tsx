@@ -211,6 +211,33 @@ describe("ComposeProvider message editing", () => {
   })
 })
 
+describe("ComposeProvider per-thread waiting state", () => {
+  it("clears every per-thread waiting flag at once", () => {
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("main", true)
+    compose().setThreadWaiting("agent-2", true)
+    expect(compose().isThreadWaiting("main")).toBe(true)
+    expect(compose().isThreadWaiting("agent-2")).toBe(true)
+    expect(compose().isAnyThreadWaiting()).toBe(true)
+
+    compose().clearAllThreadWaiting()
+
+    expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().isThreadWaiting("agent-2")).toBe(false)
+    expect(compose().isAnyThreadWaiting()).toBe(false)
+  })
+
+  it("leaves threads that were never waiting untouched", () => {
+    const compose = renderComposeProvider()
+
+    compose().clearAllThreadWaiting()
+
+    expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().isAnyThreadWaiting()).toBe(false)
+  })
+})
+
 describe("ComposeProvider graph-scoped drafts", () => {
   it("seeds a queued starter only when the real thread draft is empty", async () => {
     promptStorageMock.promptData = { prompt: "" }

@@ -1052,6 +1052,7 @@ export default function SendMessage(props: SendMessageProps) {
     cancelMessageEdit,
     finishMessageEdit,
     setThreadWaiting,
+    clearAllThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
   } = useComposeContext()
@@ -2610,6 +2611,13 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
+          // The poll is user-wide (`/users/{id}/prompt/status`), so a false
+          // here means no thread of this user is still streaming. Clear the
+          // per-thread waiting flags too: their only other reset is a terminal
+          // socket event, and this poll runs precisely when the socket is
+          // degraded — a lost terminal event otherwise pins a thread's sidebar
+          // indicator to "Streaming" forever.
+          clearAllThreadWaiting()
           // This branch is a NON-local completion (the stream ran on another
           // device, or a local SSE that never delivered its finalize). The new
           // message is therefore NOT in this device's cache, so we DO need to
