@@ -34,6 +34,7 @@ import {
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
+import { getDittoScenarioSim } from "./scenarioSim"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -373,6 +374,14 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
+       * `routerTurn` to stream a Ditto Router turn on a code task's thread.
+       */
+      runScenarioAction: (
+        name: string,
+        args?: Record<string, unknown>
+      ) => Promise<unknown>
     }
   }
 }
@@ -1429,6 +1438,12 @@ export function installSimulatorControls(
       ])
     },
     emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    runScenarioAction: async (name, args) => {
+      const installed = getDittoScenarioSim()
+      const run = installed?.sim.getRun(installed.runId)
+      if (!run) throw new Error("the scenario engine is not installed")
+      return run.action(name, args)
+    },
     queryStates: () =>
       queryClient
         .getQueryCache()

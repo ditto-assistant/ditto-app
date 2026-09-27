@@ -28,6 +28,7 @@ import {
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
+import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -162,6 +163,10 @@ interface SessionStreamState {
   // mutating the live slot already owned by turn B on the same session.
   remoteStreamID?: string
   remoteTurnID?: string
+  // A Ditto Router turn (a Ditto Code run) that answers this device's queued
+  // message streams under its own ids; this is the queue row's turn id, so the
+  // row's durable completion still finds the slot.
+  queueTurnID?: string
   finalizedPairID?: string
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
@@ -185,6 +190,8 @@ export interface StreamingAssistant {
   generatedImagePartial?: string
   /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
   streamingArgs: Accessor<Map<string, string>>
+  /** Provenance of a remote turn (a Router-recorded turn's inference context). */
+  sourceContext?: string
 }
 
 export interface RemoteStreamIdentity {
@@ -840,6 +847,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const isRemote = slot.pendingMessageId.startsWith("remote-")
     return {
       pendingMessageId: slot.pendingMessageId,
+      sourceContext: slot.sourceContext,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
@@ -1608,8 +1616,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     queryClient.setQueryData(queryKey, ensureCommandMessage, cacheWriteOptions)
     // cancelQueries may asynchronously restore the query's pre-cancel snapshot.
     // Re-assert the server-confirmed command row after cancellation settles so
-    // an in-flight history request cannot erase the just-sent message.
+    // an in-flight history request cannot erase the just-sent message — unless
+    // the row has meanwhile been finalized or replaced by the turn answering it.
     void cancellation.then(() => {
+      const stillPending = pendingCommandMessages
+        .get(commandScopeKey)
+        ?.some((message) => message.id === pendingMessageId)
+      if (!stillPending) return
       queryClient.setQueryData(
         queryKey,
         ensureCommandMessage,
@@ -2567,6 +2580,45 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  // The queued message of this device that a starting Ditto Router turn
+  // answers, as its queue turn id ("" = none). A Router-recorded turn (a Ditto
+  // Code run) streams under its own stream/turn ids and records the harness
+  // prompt, which wraps what the user typed, so neither the ids nor the text
+  // match the optimistic `remote-<turnID>` bubble. It answers the send this
+  // slot was opened for (a started or steered follow-up), or else the one
+  // queued message still waiting in this thread. With several waiting it is
+  // ambiguous; each one then retires on its queue row's durable completion.
+  const commandTurnAnsweredByRouterTurn = (
+    existing: SessionStreamState | undefined,
+    identity: RemoteStreamIdentity,
+    sessionId: string,
+    graphID: string
+  ): string => {
+    if (!parseInferenceContext(identity.sourceContext)) return ""
+    const waiting = (
+      pendingCommandMessages.get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      ) ?? []
+    ).filter(
+      (message) =>
+        message.id.startsWith("remote-") && (message.output?.length ?? 0) === 0
+    )
+    const placeholderTurnID = existing?.remoteTurnID ?? ""
+    if (
+      placeholderTurnID &&
+      !existing?.remoteStreamID &&
+      existing?.pendingMessageId === `remote-${placeholderTurnID}` &&
+      waiting.some((message) => message.id === existing.pendingMessageId)
+    ) {
+      return placeholderTurnID
+    }
+    return waiting.length === 1 ? waiting[0].id.slice("remote-".length) : ""
+  }
+
   // Begin (or preserve) a remote streaming slot for a session.
   const startRemoteStream = (
     sessionId: string,
@@ -2580,8 +2632,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const existingRemote = remoteStreamMatches(existing, identity)
     const stableRemoteID =
       identity.turnID || identity.streamID || `${Date.now()}`
+    const answeredQueueTurnID = existingRemote
+      ? existing.queueTurnID
+      : commandTurnAnsweredByRouterTurn(existing, identity, sessionId, graphID)
     if (!existingRemote) {
-      if (existing) retireRemoteStream(existing, sessionId, graphID)
+      // The recorded turn replaces the optimistic bubble it answers (its
+      // prompt carries the user's message), so drop that bubble instead of
+      // keeping it as a second copy next to the turn.
+      if (answeredQueueTurnID) {
+        discardCommandMessage(sessionId, graphID, answeredQueueTurnID)
+      }
+      if (
+        existing &&
+        existing.pendingMessageId !== `remote-${answeredQueueTurnID}`
+      ) {
+        retireRemoteStream(existing, sessionId, graphID)
+      }
       clearRemoteStreamingArgs(key)
       // A queued or command-scheduled turn never touches addOptimisticMessage,
       // so this is where those turns earn a fresh auto-open. Only on a NEW
@@ -2616,6 +2682,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         identity.streamID || (existingRemote ? existing.remoteStreamID : ""),
       remoteTurnID:
         identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
+      queueTurnID: answeredQueueTurnID || undefined,
       finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
       output: existingRemote ? existing.output : [],
       pendingModerationText: existingRemote
@@ -3174,6 +3241,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const scrollSnapshot = captureChatScrollState()
       const finalizedMessage: Memory = {
         id: pendingID,
+        // The live row renders from the slot's provenance (a Router-recorded
+        // turn is an inference trace, not a chat bubble); dropping it here
+        // re-rendered the finished turn as a plain chat pair until the
+        // refetch brought the recorded pair's sourceContext back.
+        sourceContext: slot.sourceContext,
         input: slot.pendingInput,
         output: terminalOutput,
         timestamp: new Date(),
@@ -3242,18 +3314,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
-    if (!remoteStreamMatches(slot, identity)) return
-
-    if (slot.finalizedPairID) {
-      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, identity)
-      return
-    }
-
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
       graphID,
       getConversationSessionId(sessionId)
     )
+    // A Router turn answering this queue row streams under its own ids.
+    const answersQueueRow =
+      !!identity.turnID &&
+      !!slot?.queueTurnID &&
+      slot.queueTurnID === identity.turnID
+    if (!answersQueueRow && !remoteStreamMatches(slot, identity)) {
+      retireAnsweredCommandMessage(sessionId, graphID, identity.turnID)
+      return
+    }
+    const slotIdentity: RemoteStreamIdentity = answersQueueRow
+      ? { streamID: slot.remoteStreamID, turnID: slot.remoteTurnID }
+      : identity
+
+    if (slot.finalizedPairID) {
+      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, slotIdentity)
+      return
+    }
+
     const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
     const pendingMessageID = slot.pendingMessageId
     const recoveryID = ++durableCompletionRecoverySequence
@@ -3298,6 +3381,70 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           "Failed to hydrate a durably completed chat turn; will retry later",
           error
         )
+      }
+    })()
+  }
+
+  // The queue row of a turn completed, so its durable pair is saved; an
+  // optimistic bubble for it that no stream ever claimed (its answer came from
+  // a Router turn under other ids while several messages were waiting) is now
+  // a second copy of that turn. Drop it once the feed has loaded the saved
+  // pair. A bubble a stream wrote into keeps its own lifecycle.
+  const retireAnsweredCommandMessage = (
+    sessionId: string,
+    graphID: string,
+    turnID: string | undefined
+  ) => {
+    const uid = user()?.uid
+    if (!uid || !turnID) return
+    const pendingMessageId = `remote-${turnID}`
+    const commandScopeKey = pendingCommandScopeKey(
+      uid,
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    if (
+      !pendingCommandMessages
+        .get(commandScopeKey)
+        ?.some(
+          (message) =>
+            message.id === pendingMessageId &&
+            (message.output?.length ?? 0) === 0
+        )
+    ) {
+      return
+    }
+    const queryKey = conversationKeys.list(
+      uid,
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    void (async () => {
+      try {
+        await queryClient.invalidateQueries({
+          queryKey,
+          exact: true,
+          refetchType: "none",
+        })
+        await queryClient.fetchInfiniteQuery({
+          queryKey,
+          queryFn: ({ pageParam }) =>
+            fetchConversationPage(
+              uid,
+              graphID,
+              getConversationSessionId(sessionId),
+              pageParam
+            ),
+          initialPageParam: "",
+          getNextPageParam: (lastPage: ConversationResponse) =>
+            lastPage.nextCursor || undefined,
+          maxPages: 10,
+        })
+        if (user()?.uid !== uid) return
+        discardCommandMessage(sessionId, graphID, turnID)
+      } catch (error) {
+        // Keep the bubble; the next refetch or reload settles it.
+        console.warn("Failed to load a completed chat turn", error)
       }
     })()
   }
