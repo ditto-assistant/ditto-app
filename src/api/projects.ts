@@ -126,3 +126,37 @@ export function setProjectResources(
     { method: "PUT", body: { resources } }
   )
 }
+
+const AgentProjectsSchema = z.object({
+  agentId: z.string(),
+  kgId: z.string().default(""),
+  projects: z
+    .array(ProjectSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type AgentProjects = z.infer<typeof AgentProjectsSchema>
+
+/** The projects attached to a chat agent. */
+export function listAgentProjects(
+  agentId: string,
+  kg?: string
+): Promise<AgentProjects> {
+  return fetchDittoAPIOrThrow(
+    projectsPath(`/api/v5/chat-agents/${seg(agentId)}/projects`, kg),
+    AgentProjectsSchema
+  )
+}
+
+/** Replace the projects attached to a chat agent. */
+export function setAgentProjects(
+  agentId: string,
+  projectIds: readonly string[],
+  kg?: string
+): Promise<AgentProjects> {
+  return fetchDittoAPIOrThrow(
+    projectsPath(`/api/v5/chat-agents/${seg(agentId)}/projects`, kg),
+    AgentProjectsSchema,
+    { method: "PUT", body: { projectIds } }
+  )
+}

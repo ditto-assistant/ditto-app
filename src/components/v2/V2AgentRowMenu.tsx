@@ -13,6 +13,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -32,6 +33,8 @@ export default function V2AgentRowMenu(props: {
   const modal = useModal()
   const surfaces = useSurfaceCoordinator()
   const [loading, setLoading] = createSignal(false)
+  // The dialog owns the projects queries: a row menu per agent must not.
+  const [projectsOpen, setProjectsOpen] = createSignal(false)
   let request: AbortController | undefined
 
   const cancel = () => {
@@ -128,7 +131,21 @@ export default function V2AgentRowMenu(props: {
             <T>Opening…</T>
           </Show>
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => setProjectsOpen(true)}
+          data-testid="agent-projects-menu-item"
+        >
+          <V2Icon name="folder" aria-hidden="true" />
+          <T>Projects…</T>
+        </DropdownMenuItem>
       </DropdownMenuContent>
+      <Show when={projectsOpen()}>
+        <AgentProjectsDialog
+          agentId={props.agentId}
+          agentName={props.agentName}
+          onClose={() => setProjectsOpen(false)}
+        />
+      </Show>
     </DropdownMenu>
   )
 }

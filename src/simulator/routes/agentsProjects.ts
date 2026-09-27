@@ -110,7 +110,29 @@ const strings = (value: unknown): string[] =>
     ? value.filter((entry): entry is string => typeof entry === "string")
     : []
 
+// Which projects each chat agent works with (agent id → project ids).
+const agentLinks = new Map<string, string[]>()
+
+const agentProjects = (agentId: string) => ({
+  agentId,
+  kgId: "",
+  projects: projects().filter((entry) =>
+    (agentLinks.get(agentId) ?? []).includes(entry.id)
+  ),
+})
+
 export const agentProjectRoutes: SimulatorRoute[] = [
+  route("GET", "/api/v5/chat-agents/:agentId/projects", ({ params }) =>
+    agentProjects(params.agentId)
+  ),
+  route("PUT", "/api/v5/chat-agents/:agentId/projects", ({ params, body }) => {
+    const known = new Set(projects().map((entry) => entry.id))
+    agentLinks.set(
+      params.agentId,
+      strings(body.projectIds).filter((id) => known.has(id))
+    )
+    return agentProjects(params.agentId)
+  }),
   route("GET", "/api/v5/projects", () => ({ kgId: "", projects: projects() })),
   route("POST", "/api/v5/projects/resolve", ({ body }) => ({
     project: resolveSimulatorProject(strings(body.repoUrls)),
