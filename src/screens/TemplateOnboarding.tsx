@@ -44,7 +44,33 @@ import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
+/**
+ * `/onboarding` on this branch is the template setup page only. Site-wide
+ * landing CTAs now send every new account to `/onboarding` with attribution
+ * (landing-astro #403) — the v2 app answers that with its unified setup flow,
+ * but here a bare visit would otherwise render the Google Docs → Notion
+ * template to people who never asked for it. Send those to the app instead.
+ */
 export default function TemplateOnboarding() {
+  const [params] = useSearchParams<{
+    journey?: string
+    template?: string
+    view?: string
+  }>()
+  const navigate = useNavigate()
+  const bare = () =>
+    !params.template?.trim() && !params.journey?.trim() && !params.view?.trim()
+  onMount(() => {
+    if (bare()) navigate("/", { replace: true })
+  })
+  return (
+    <Show when={!bare()}>
+      <TemplateOnboardingScreen />
+    </Show>
+  )
+}
+
+function TemplateOnboardingScreen() {
   const [params, setParams] = useSearchParams<{
     journey?: string
     template?: string
