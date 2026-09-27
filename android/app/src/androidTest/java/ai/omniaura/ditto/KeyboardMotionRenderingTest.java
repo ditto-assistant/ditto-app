@@ -19,6 +19,9 @@ import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -59,6 +62,10 @@ public class KeyboardMotionRenderingTest {
             List<List<int[]>> frames = new ArrayList<>();
             for (int i = 0; i < 4; i++) frames.add(new ArrayList<>());
             int[] phase = {0};
+            // progress, requests, successful copies, missing composer, missing
+            // marker, copies completed after animation, failed PixelCopy.
+            int[][] diagnostics = new int[4][7];
+            Bitmap[] firstCopies = new Bitmap[4];
             boolean[] running = {false}, copying = {false};
             scenario.onActivity(activity -> {
                 WebView web = activity.getBridge().getWebView();
@@ -74,6 +81,7 @@ public class KeyboardMotionRenderingTest {
                             List<WindowInsetsAnimationCompat> animations) {
                             running[0] = animations.stream().anyMatch(animation ->
                                 (animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0);
+                            if (running[0]) diagnostics[phase[0]][0]++;
                             int bottom = decor.getHeight() - Math.max(
                                 insets.getInsets(WindowInsetsCompat.Type.ime()).bottom,
                                 insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom);
@@ -89,12 +97,21 @@ public class KeyboardMotionRenderingTest {
                     if (!running[0] || copying[0]) return true;
                     copying[0] = true;
                     int direction = phase[0], center = decor.getWidth() / 2;
+                    diagnostics[direction][1]++;
                     int contentBottom = decor.getHeight() - ViewCompat.getRootWindowInsets(decor)
                         .getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
                     // A narrow strip avoids slowing the renderer with full-screen
                     // readback. Both positions belong to the SAME surface frame.
                     Bitmap bitmap = Bitmap.createBitmap(7, decor.getHeight(), Bitmap.Config.ARGB_8888);
                     PixelCopy.request(activity.getWindow(), new Rect(center - 6, 0, center + 1, decor.getHeight()), bitmap, result -> {
+                        if (result == PixelCopy.SUCCESS) {
+                            diagnostics[direction][2]++;
+                            if (firstCopies[direction] == null) firstCopies[direction] = bitmap.copy(Bitmap.Config.ARGB_8888, false);
+                        } else {
+                            diagnostics[direction][6]++;
+                            android.util.Log.i("KeyboardMotionTest", "PixelCopy result=" + result);
+                        }
+                        if (!running[0]) diagnostics[direction][5]++;
                         if (result == PixelCopy.SUCCESS && running[0]) {
                             int composerBottom = -1, markerBottom = -1;
                             // The real app also colors Android's navigation bar from
@@ -105,6 +122,8 @@ public class KeyboardMotionRenderingTest {
                                 int color = bitmap.getPixel(6, y);
                                 if (Color.red(color) > 220 && Color.blue(color) > 220 && Color.green(color) < 40) composerBottom = y + 1;
                             }
+                            if (composerBottom < 0) diagnostics[direction][3]++;
+                            if (markerBottom < 0) diagnostics[direction][4]++;
                             if (composerBottom >= 0 && markerBottom >= 0) {
                                 frames.get(direction).add(new int[] {composerBottom, markerBottom});
                             }
@@ -136,6 +155,33 @@ public class KeyboardMotionRenderingTest {
                     "document.querySelector('.composer-message-box-row textarea')===window.keyboardProbeInput && " +
                     "window.keyboardProbeInput.value==='Keyboard motion draft'"));
             }
+            File evidence = new File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getExternalFilesDir(null), "native-keyboard");
+            assertTrue("Keyboard evidence directory must exist", evidence.isDirectory() || evidence.mkdirs());
+            for (int direction = 0; direction < 4; direction++) {
+                android.util.Log.i("KeyboardMotionTest", "transition=" + direction + " counts="
+                    + Arrays.toString(diagnostics[direction]) + " validFrames=" + frames.get(direction).size());
+                if (firstCopies[direction] != null) {
+                    try (FileOutputStream output = new FileOutputStream(new File(evidence, "first-copy-" + direction + ".png"))) {
+                        firstCopies[direction].compress(Bitmap.CompressFormat.PNG, 100, output);
+                    }
+                    firstCopies[direction].recycle();
+                }
+            }
+            if (frames.stream().anyMatch(samples -> samples.size() < 8)) {
+                Bitmap screenshot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .getUiAutomation().takeScreenshot();
+                if (screenshot != null) {
+                    try (FileOutputStream output = new FileOutputStream(new File(evidence, "insufficient-frames.png"))) {
+                        screenshot.compress(Bitmap.CompressFormat.PNG, 100, output);
+                    }
+                    screenshot.recycle();
+                }
+            }
+            android.util.Log.i("KeyboardMotionTest", "settledDOM=" + evaluate(scenario,
+                "JSON.stringify({footer:document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().toJSON()," +
+                "background:getComputedStyle(document.querySelector('.v2-mobile-command-region')).backgroundColor," +
+                "viewport:visualViewport.height,innerHeight})"));
             for (int direction = 0; direction < 4; direction++) {
                 List<int[]> samples = frames.get(direction);
                 assertTrue("Actual rendered samples for transition " + direction + ": " + samples.size(), samples.size() >= 8);

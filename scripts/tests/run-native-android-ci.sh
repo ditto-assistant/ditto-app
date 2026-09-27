@@ -8,6 +8,7 @@ capture_evidence() {
   adb logcat -d > artifacts/native-android/logcat.log 2>&1 || true
   adb shell dumpsys window > artifacts/native-android/final-windows.txt 2>&1 || true
   adb exec-out screencap -p > artifacts/native-android/final-screen.png 2>/dev/null || true
+  adb pull /sdcard/Android/data/ai.omniaura.ditto/files/native-keyboard/ artifacts/native-android/ >/dev/null 2>&1 || true
   adb pull /sdcard/Android/data/ai.omniaura.ditto/files/native-navigation/ artifacts/native-android/ >/dev/null 2>&1 || true
 }
 trap capture_evidence EXIT
