@@ -542,7 +542,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     readRequestsInFlight.add(requestKey)
     try {
       const response = await fetchWithDittoHeaders(
-        chatSidebarReadUrl(uid, sessionId, kgID, provider),
+        (userID) => chatSidebarReadUrl(userID, sessionId, kgID, provider),
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

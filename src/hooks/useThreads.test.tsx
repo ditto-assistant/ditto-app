@@ -201,6 +201,15 @@ afterEach(() => {
   queryClient.clear()
 })
 
+function markReadURL(): string | undefined {
+  const call = threadMocks.fetchWithDittoHeaders.mock.calls.find(
+    ([url, init]) =>
+      typeof url === "function" &&
+      (init as RequestInit | undefined)?.method === "POST"
+  )
+  return call ? (call[0] as (userID: string) => string)("user-1") : undefined
+}
+
 describe("ThreadProvider", () => {
   it.each([
     {
@@ -692,8 +701,12 @@ describe("ThreadProvider", () => {
 
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
+    // A URL builder, so fetchWithDittoHeaders prefixes the API origin.
+    expect(markReadURL()).toBe(
+      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack"
+    )
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
+      expect.any(Function),
       expect.objectContaining({
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -756,8 +769,12 @@ describe("ThreadProvider", () => {
 
     await threads().acknowledgeSelectedThreadRead("main")
 
+    // A URL builder, so fetchWithDittoHeaders prefixes the API origin.
+    expect(markReadURL()).toBe(
+      "/api/v3/users/user-1/chat-sidebar/items/main/read"
+    )
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/main/read",
+      expect.any(Function),
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ readToken: "main-read-token" }),
