@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run only on a disposable emulator. Build simulator assets, cap sync android,
+# and assembleDebug/assembleDebugAndroidTest before invoking this runner.
+mkdir -p artifacts/native-android
+trap 'adb logcat -d > artifacts/native-android/logcat.log 2>&1 || true' EXIT
+adb wait-for-device
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put system accelerometer_rotation 0
+# These are motion tests: the emulator action must not disable animations.
+for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$setting" 1
+done
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+run_test() {
+  local test_class="$1" evidence="$2"
+  adb shell am force-stop ai.omniaura.ditto
+  python3 - "$test_class" <<'PY' | tee "$evidence"
+import subprocess
+import sys
+
+try:
+    result = subprocess.run([
+        "adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+        "ai.omniaura.ditto." + sys.argv[1],
+        "ai.omniaura.ditto.test/androidx.test.runner.AndroidJUnitRunner",
+    ], timeout=180)
+except subprocess.TimeoutExpired:
+    sys.exit("Native Android instrumentation exceeded 180 seconds")
+sys.exit(result.returncode)
+PY
+  # `am instrument` can exit zero after an assertion failure or a crash.
+  grep -Eq '^OK \(1 test\)' "$evidence"
+}
+
+for mode in gestural threebutton; do
+  adb shell cmd overlay enable-exclusive --category "com.android.internal.systemui.navbar.$mode"
+  for rotation in 0 1; do
+    adb shell settings put system user_rotation "$rotation"
+    sleep 2
+    run_test NavigationBarInsetsTest "artifacts/native-android/navigation-$mode-$rotation.log"
+  done
+  adb shell settings put system user_rotation 0
+  sleep 2
+  run_test KeyboardMotionRenderingTest "artifacts/native-android/keyboard-$mode.log"
+done
