@@ -21,7 +21,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -43,6 +42,12 @@ public class KeyboardMotionRenderingTest {
         }));
         assertTrue("WebView script completed", done.await(30, TimeUnit.SECONDS));
         return result[0];
+    }
+
+    private static String diagnosticSummary(int[] counts) {
+        return "progress=" + counts[0] + " requests=" + counts[1] + " copied=" + counts[2]
+            + " missingComposer=" + counts[3] + " missingMarker=" + counts[4]
+            + " completedAfterAnimation=" + counts[5] + " copyErrors=" + counts[6];
     }
 
     @Test
@@ -159,8 +164,8 @@ public class KeyboardMotionRenderingTest {
                 .getTargetContext().getExternalFilesDir(null), "native-keyboard");
             assertTrue("Keyboard evidence directory must exist", evidence.isDirectory() || evidence.mkdirs());
             for (int direction = 0; direction < 4; direction++) {
-                android.util.Log.i("KeyboardMotionTest", "transition=" + direction + " counts="
-                    + Arrays.toString(diagnostics[direction]) + " validFrames=" + frames.get(direction).size());
+                android.util.Log.i("KeyboardMotionTest", "transition=" + direction + " "
+                    + diagnosticSummary(diagnostics[direction]) + " validFrames=" + frames.get(direction).size());
                 if (firstCopies[direction] != null) {
                     try (FileOutputStream output = new FileOutputStream(new File(evidence, "first-copy-" + direction + ".png"))) {
                         firstCopies[direction].compress(Bitmap.CompressFormat.PNG, 100, output);
@@ -184,7 +189,7 @@ public class KeyboardMotionRenderingTest {
                 "viewport:visualViewport.height,innerHeight})"));
             for (int direction = 0; direction < 4; direction++) {
                 List<int[]> samples = frames.get(direction);
-                assertTrue("Actual rendered samples for transition " + direction + ": " + samples.size(), samples.size() >= 8);
+                assertTrue("Actual rendered samples for transition " + direction + ": " + samples.size() + " (" + diagnosticSummary(diagnostics[direction]) + ")", samples.size() >= 8);
                 assertTrue("A docked keyboard must traverse the screen",
                     Math.abs(samples.get(0)[1] - samples.get(samples.size() - 1)[1]) > 400);
                 int maxError = 0;
