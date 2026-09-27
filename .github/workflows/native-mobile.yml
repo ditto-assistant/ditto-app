@@ -14,6 +14,7 @@ on:
       - "src/App.tsx"
       - "src/lib/*Keyboard*"
       - "src/lib/systemBars*"
+      - "src/lib/androidNavigationSurface*"
       - "src/components/v2/V2Chat*"
       - "src/components/v2/v2.css"
       - "src/components/SendMessage*"

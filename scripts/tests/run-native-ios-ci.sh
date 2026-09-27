@@ -12,6 +12,13 @@ cleanup() {
   local status="$?"
   if [[ -n "$SIMULATOR_PID" ]]; then
     kill "$SIMULATOR_PID" 2>/dev/null || true
+    for _ in {1..5}; do
+      if ! kill -0 "$SIMULATOR_PID" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    if kill -0 "$SIMULATOR_PID" 2>/dev/null; then
+      kill -KILL "$SIMULATOR_PID" 2>/dev/null || true
+    fi
     wait "$SIMULATOR_PID" 2>/dev/null || true
   fi
   if [[ -n "$CREATED_SIMULATOR" ]]; then
