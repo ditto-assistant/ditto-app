@@ -56,6 +56,7 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
+import ReferralInviteNote from "./ReferralInviteNote"
 
 function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
@@ -255,6 +256,7 @@ const WebBillingTabContent: Component<{
           : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
+      <ReferralInviteNote />
       <CreditTopUpCard showBalance={props.showBalance} />
       <V2SettingsGroup
         title={
@@ -575,17 +577,20 @@ const WebBillingTabContent: Component<{
 
 const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const content = (
-    <Show
-      when={isNativeIOSPlatform()}
-      fallback={
-        <>
-          <CreditTopUpCard />
-          <NativeBillingLink />
-        </>
-      }
-    >
-      <NativeRevenueCatBillingCard embedded />
-    </Show>
+    <>
+      <ReferralInviteNote />
+      <Show
+        when={isNativeIOSPlatform()}
+        fallback={
+          <>
+            <CreditTopUpCard />
+            <NativeBillingLink />
+          </>
+        }
+      >
+        <NativeRevenueCatBillingCard embedded />
+      </Show>
+    </>
   )
 
   if (props.embedded) return content
