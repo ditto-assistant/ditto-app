@@ -15,6 +15,11 @@ export interface SimpleWorkflowTemplate {
     executionMode?: "agentic" | "script"
     goal?: string
     script?: string
+    // Always explicit: an empty allowedTools means EVERY connected tool, which
+    // sends every schema on every turn. A script that calls a gated tool
+    // (read_links) pre-authorizes it here, or the backend refuses to save it.
+    allowedTools: string[]
+    autoApproveTools?: string[]
   }
 }
 export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
@@ -25,15 +30,19 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       description: "Summarize yesterday's memories every morning",
       cronExpr: "0 8 * * *",
       goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
+      allowedTools: ["search_memories", "save_artifact"],
     },
   },
   {
-    label: "Weekly review",
+    // Not "Weekly review": the Personal multi-step template already has that
+    // name, and two identical labels in one gallery read as a duplicate.
+    label: "Weekly recap",
     apply: {
-      name: "Weekly review",
+      name: "Weekly recap",
       description: "A summary of the past week every Monday",
       cronExpr: "0 9 * * 1",
       goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
+      allowedTools: ["search_memories", "save_memory"],
     },
   },
   {
@@ -45,8 +54,12 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       description: "Save a briefing only when enough fresh coverage appears",
       cronExpr: "0 9 * * *",
       executionMode: "script",
-      script: `// Search, dedupe in code, and only save when coverage clears a threshold.
-const results = tools.search_web({ queries: ["<your topic> news today"] })
+      allowedTools: ["search_web", "read_links", "save_artifact"],
+      autoApproveTools: ["read_links"],
+      script: `// Change TOPIC to what you want to watch.
+const TOPIC = "AI agents"
+// Search, dedupe in code, and only save when coverage clears a threshold.
+const results = tools.search_web({ queries: [TOPIC + " news today"] })
 const flat = []
 for (const r of (Array.isArray(results) ? results : [])) {
   if (Array.isArray(r)) flat.push(...r)
@@ -77,6 +90,7 @@ return "Saved " + fresh.length + " items"`,
       description: "A weekly scoreboard of what your memory is filling up with",
       cronExpr: "0 8 * * 1",
       executionMode: "script",
+      allowedTools: ["search_memories", "save_artifact"],
       script: `// Count matches per area and render a scoreboard — all in code.
 const areas = {
   work: ["work notes this week", "meetings this week"],
@@ -135,6 +149,8 @@ function simpleSpec(
     executionMode: apply.executionMode ?? "agentic",
     goal: apply.goal ?? "",
     script: apply.script ?? "",
+    allowedTools: apply.allowedTools,
+    autoApproveTools: apply.autoApproveTools ?? [],
   }
 }
 
