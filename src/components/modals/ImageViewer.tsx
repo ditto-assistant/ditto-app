@@ -20,7 +20,7 @@ import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
 import { type MediaMetadata, useImageViewer } from "@/hooks/useImageViewer"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -28,7 +28,14 @@ import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
 
-type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
+type MediaType =
+  | "image"
+  | "pdf"
+  | "audio"
+  | "video"
+  | "markdown"
+  | "csv"
+  | "file"
 
 interface MediaViewerProps {
   url: string
@@ -57,7 +64,9 @@ export default function ImageViewer() {
     return "image"
   }
 
-  const mediaType = createMemo(() => getMediaType(mediaUrl()))
+  const mediaType = createMemo(
+    () => mediaMetadata().type ?? getMediaType(mediaUrl())
+  )
 
   const filename = createMemo(() => {
     if (mediaMetadata().filename) return mediaMetadata().filename
@@ -391,6 +400,14 @@ function MediaViewer(props: MediaViewerProps) {
 
   const renderMediaContent = () => {
     switch (props.type) {
+      case "file":
+        return (
+          <div class="flex h-full w-full items-center justify-center p-6 text-center text-muted-foreground">
+            <T>
+              Preview unavailable for this file type. Use Download to save it.
+            </T>
+          </div>
+        )
       case "markdown":
       case "csv":
         return <TextAttachmentPreview url={props.url} kind={props.type} />

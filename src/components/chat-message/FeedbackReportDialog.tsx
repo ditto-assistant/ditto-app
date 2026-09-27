@@ -33,6 +33,8 @@ import {
   useSendFeedbackFollowUp,
   useSetFeedbackAttachmentIncluded,
 } from "@/hooks/useFeedbackReports"
+import { type MediaMetadata } from "@/hooks/useImageViewer"
+import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -95,6 +97,26 @@ function attachmentIcon(kind: string) {
   }
 }
 
+function attachmentMediaType(
+  att: FeedbackAttachment
+): NonNullable<MediaMetadata["type"]> {
+  const contentType = att.contentType?.toLowerCase() ?? ""
+  const filename = att.filename.toLowerCase()
+  if (att.kind === "image" || contentType.startsWith("image/")) return "image"
+  if (contentType === "application/pdf" || filename.endsWith(".pdf"))
+    return "pdf"
+  if (contentType.startsWith("audio/")) return "audio"
+  if (contentType.startsWith("video/")) return "video"
+  if (
+    contentType === "text/markdown" ||
+    contentType === "text/x-markdown" ||
+    /\.(md|markdown|mdown)$/.test(filename)
+  )
+    return "markdown"
+  if (contentType === "text/csv" || filename.endsWith(".csv")) return "csv"
+  return "file"
+}
+
 /**
  * The attachment list with the user's include toggles. `editable` is true
  * while the report is a draft: the user decides per file what the team gets.
@@ -103,9 +125,11 @@ export const FeedbackAttachmentList: Component<{
   report: FeedbackReport
   editable: boolean
   compact?: boolean
+  onPreview?: () => void
 }> = (props) => {
   const t = useT()
   const toggle = useSetFeedbackAttachmentIncluded()
+  const { handleImageClick } = useImageViewerHandler()
   return (
     <ul class="space-y-1.5">
       <For each={props.report.attachments}>
@@ -118,23 +142,48 @@ export const FeedbackAttachmentList: Component<{
                 !att.included && "opacity-60"
               )}
             >
-              <Icon size={14} class="shrink-0 text-muted-foreground" />
               <Show
                 when={att.url}
                 fallback={
-                  <span class="min-w-0 flex-1 truncate">
-                    {att.filename || t(msg("Attachment"))}
-                  </span>
+                  <>
+                    <Icon size={14} class="shrink-0 text-muted-foreground" />
+                    <span class="min-w-0 flex-1 truncate">
+                      {att.filename || t(msg("Attachment"))}
+                    </span>
+                  </>
                 }
               >
-                <a
-                  href={att.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  class="min-w-0 flex-1 truncate underline-offset-2 hover:underline"
+                <button
+                  type="button"
+                  class="flex min-w-0 flex-1 items-center gap-2 text-left underline-offset-2 hover:underline"
+                  onClick={() => {
+                    // The report dialog sits above the app's media viewer.
+                    // Close it before opening the shared viewer.
+                    props.onPreview?.()
+                    handleImageClick(att.url!, {
+                      type: attachmentMediaType(att),
+                      filename: att.filename || t(msg("Attachment")),
+                      contentType: att.contentType,
+                    })
+                  }}
                 >
-                  {att.filename || t(msg("Attachment"))}
-                </a>
+                  <Show
+                    when={att.kind === "image"}
+                    fallback={
+                      <Icon size={14} class="shrink-0 text-muted-foreground" />
+                    }
+                  >
+                    <img
+                      src={att.url}
+                      alt=""
+                      loading="lazy"
+                      class="h-12 w-12 shrink-0 rounded object-cover"
+                    />
+                  </Show>
+                  <span class="min-w-0 truncate">
+                    {att.filename || t(msg("Attachment"))}
+                  </span>
+                </button>
               </Show>
               <Show when={att.addedBy === "user"}>
                 <span class="text-xs text-muted-foreground">
@@ -397,6 +446,7 @@ export const FeedbackReportDialog: Component<{
                   <FeedbackAttachmentList
                     report={report()}
                     editable={isDraft()}
+                    onPreview={() => props.onOpenChange(false)}
                   />
                 </div>
               </Show>
