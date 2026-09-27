@@ -206,6 +206,11 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   // thread list instantly, revalidate in the background.
   maxAge: TWENTY_FOUR_HOURS_MS,
   buster: CACHE_BUSTER,
+  // TanStack persists PAUSED (offline) mutations by default, variables and
+  // all — which here means a vault passphrase, recovery code or secret value
+  // written to IndexedDB in plaintext. No mutation defaults are registered, so
+  // a restored mutation has no mutationFn and could never resume anyway.
+  dehydrateOptions: { shouldDehydrateMutation: () => false },
 }
 
 /**
