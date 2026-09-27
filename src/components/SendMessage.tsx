@@ -4913,11 +4913,17 @@ export default function SendMessage(props: SendMessageProps) {
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
 
-      // The draft is personal Main now, whose feed is on screen. Show Main
-      // before this turn's stream starts: ChatFeed leaves the draft surface
-      // the moment a stream begins on the displayed feed, and a surface change
-      // the draft did not carry reads as the chat having changed under it.
-      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+      // This turn goes to Main, whose feed is the one on screen (a Main draft,
+      // or the chats home with no draft). Show Main before the stream starts:
+      // ChatFeed leaves the draft/home surface the moment a stream begins on
+      // the displayed feed, and a surface change the draft did not carry reads
+      // as the chat having changed under it.
+      if (
+        !pinnedTargetThreadID &&
+        !targetThreadId &&
+        !activeThreadId() &&
+        mainSurface() !== "chat"
+      ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,
           observeComposerRevision()
