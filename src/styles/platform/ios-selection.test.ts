@@ -66,10 +66,8 @@ describe("native iOS selection policy", () => {
         "../../components/v2/V2ConnectorChatSurface.tsx",
         ['class="connector-bubble"'],
       ],
-      [
-        "../../components/agent-tasks/AgentJobDetail.tsx",
-        ["<MarkdownRenderer"],
-      ],
+      // Task runs render through the chat's own ChatMessage (JobTranscript).
+      ["../../components/agent-tasks/JobTranscript.tsx", ["<ChatMessage"]],
       ["../../components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
       [
         "../../components/v2/V2FilesSurface.tsx",

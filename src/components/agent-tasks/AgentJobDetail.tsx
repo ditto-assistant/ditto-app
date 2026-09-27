@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Briefcase,
   Check,
-  ChevronRight,
   Clock,
   Coins,
   Compass,
@@ -16,9 +15,7 @@ import {
   Send,
   StopCircle,
   Trash2,
-  X,
 } from "lucide-solid"
-import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -27,13 +24,6 @@ import {
   resumeAgentJob,
   sendAgentJobMessage,
 } from "@/api/agentJobs"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { msg, T, useT, Var } from "@/i18n"
@@ -44,9 +34,8 @@ import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
-import { AgentEventLog } from "./AgentEventLog"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
-import { JobQAPanel } from "./JobQAPanel"
+import { JobTranscript } from "./JobTranscript"
 import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
@@ -130,13 +119,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const [message, setMessage] = createSignal("")
   const [askMode, setAskMode] = createSignal(false)
   const [sending, setSending] = createSignal(false)
-  const [showTask, setShowTask] = createSignal(false)
-  // Title chip text: the flash-lite title, falling back to the prompt's first
-  // line while the title is still empty / generating.
-  const taskTitle = () =>
-    props.job.title?.trim() ||
-    props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
-    t(msg("Task"))
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"
@@ -390,47 +372,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
-      <Dialog open={showTask()} onOpenChange={setShowTask}>
-        {/* Task chip — the task lives here now (not a separate card); click to
-            read the full prompt rendered as markdown. */}
-        <DialogTrigger
-          class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={t(msg("View full task"))}
-        >
-          <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <Show when={isLive()}>
-            <span class="text-muted-foreground">
-              <T>Working on</T>
-            </span>
-          </Show>
-          <span class="font-medium text-foreground/90">{taskTitle()}</span>
-          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        </DialogTrigger>
-
-        <DialogContent
-          hideCloseButton
-          class="max-h-[80vh] max-w-2xl gap-0 overflow-hidden rounded-2xl border-border bg-card p-0"
-        >
-          <div class="flex items-center justify-between border-b border-border px-4 py-1.5">
-            <DialogTitle class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
-              <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span class="truncate">{taskTitle()}</span>
-            </DialogTitle>
-            <DialogClose
-              aria-label={t(msg("Close {{name}} details"), {
-                name: t(msg("Task")),
-              })}
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X class="h-4 w-4" />
-            </DialogClose>
-          </div>
-          <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
-            <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       {/* View in Files */}
       <Show when={props.job.status === "completed" && isDocx()}>
         <button
@@ -477,15 +418,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         />
       </Show>
 
-      {/* Q&A — your /ask questions paired with the agent's answers */}
-      <JobQAPanel events={eventsQuery.events()} />
-
-      {/* Event Log */}
-      <AgentEventLog
+      {/* The run as a conversation — the chat's own message components.
+          Until the agent's first work event, the startup stepper. */}
+      <JobTranscript
+        jobId={props.job.id}
+        prompt={props.job.prompt}
+        createdAt={props.job.createdAt}
+        output={props.job.output}
         events={eventsQuery.events()}
         isRunning={isRunning()}
-        jobId={props.job.id}
-        jobCreatedAt={props.job.createdAt}
         cloudRunStatus={props.job.cloudRunStatus}
         firstEventAt={props.job.firstEventAt}
         executionKind={props.job.executionKind}

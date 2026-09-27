@@ -464,14 +464,11 @@ try {
   // in-page (Playwright's request events never see it), so assert what the
   // launch carried through what the task shows: both repositories reach the
   // runner, via the prompt line older backends read.
+  // The run reads as a conversation: the prompt is the first message.
   const taskView = page.locator(".v2-code-task-view")
-  await taskView
-    .getByText(/Working on/)
-    .first()
-    .click({ timeout: 10_000 })
+  await taskView.getByTestId("job-transcript").waitFor({ timeout: 10_000 })
   for (const repo of ["omniaura/infra", "omniaura/backend"]) {
-    // The prompt opens in a sheet over the task, outside its container.
-    await page
+    await taskView
       .locator(`a[href="https://github.com/${repo}"]`)
       .first()
       .waitFor({ timeout: 10_000 })
@@ -481,7 +478,6 @@ try {
     .waitFor({ state: "detached", timeout: 10_000 })
 
   // Pick a project: its repositories come with it and the chip names it.
-  await page.keyboard.press("Escape") // the prompt sheet opened above
   await page.getByRole("button", { name: "Back to tasks", exact: true }).click()
   await composer.waitFor()
   await picker.click()

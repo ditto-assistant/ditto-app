@@ -113,7 +113,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
-import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
+import { JobTranscript } from "@/components/agent-tasks/JobTranscript"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -1910,11 +1910,12 @@ const ArtifactAssistantPanel: Component<{
   <div class="w-full overflow-auto p-1">
     <Show when={props.docxJobId}>
       <div class="mb-3">
-        <AgentEventLog
+        <JobTranscript
+          jobId={props.docxJobId!}
+          prompt=""
+          createdAt={props.docxJobCreatedAt ?? ""}
           events={props.docxEvents}
           isRunning={props.docxJobRunning}
-          jobId={props.docxJobId}
-          jobCreatedAt={props.docxJobCreatedAt}
           executionKind="docx"
         />
       </div>
