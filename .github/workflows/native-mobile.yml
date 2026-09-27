@@ -66,6 +66,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
+          # The default 6GB userdata partition exceeds the hosted runner's
+          # remaining disk after the SDK and app build. One test app fits in 2GB.
+          disk-size: 2048M
+          emulator-boot-timeout: 300
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash scripts/tests/run-native-android-ci.sh
