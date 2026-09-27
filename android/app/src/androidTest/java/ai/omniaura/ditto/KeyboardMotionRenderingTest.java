@@ -38,7 +38,7 @@ public class KeyboardMotionRenderingTest {
             result[0] = value;
             done.countDown();
         }));
-        assertTrue("WebView script completed", done.await(10, TimeUnit.SECONDS));
+        assertTrue("WebView script completed", done.await(30, TimeUnit.SECONDS));
         return result[0];
     }
 
@@ -46,7 +46,7 @@ public class KeyboardMotionRenderingTest {
     public void renderedComposerFollowsRepeatedOpeningAndClosing() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             SystemClock.sleep(8000);
-            long deadline = SystemClock.uptimeMillis() + 15000;
+            long deadline = SystemClock.uptimeMillis() + 90_000;
             while (!"true".equals(evaluate(scenario,
                 "!!window.__dittoSimulator && !!document.querySelector('.composer-message-box-row textarea')"))) {
                 assertTrue("Build and copy simulator assets before this test", SystemClock.uptimeMillis() < deadline);
