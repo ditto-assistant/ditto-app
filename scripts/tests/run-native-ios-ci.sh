@@ -57,7 +57,7 @@ fi
 
 SIMULATOR_BUILD_MODE=production SIMULATOR_PORT=0 \
   SIMULATOR_READY_FILE="$NATIVE_TEMP/ready" \
-  bun scripts/tests/start-simulator-preview.ts > artifacts/native-ios/server.log 2>&1 &
+  node --experimental-strip-types scripts/tests/start-simulator-preview.ts > artifacts/native-ios/server.log 2>&1 &
 SIMULATOR_PID="$!"
 for _ in {1..60}; do
   if [[ -s "$NATIVE_TEMP/ready" ]]; then break; fi
