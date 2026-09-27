@@ -115,13 +115,72 @@ export async function markAllFileNotificationsRead() {
 }
 
 /**
+ * Server notification kind for "a queued turn finished". Unlike a file share,
+ * this one is a COME-BACK-TO-THIS reminder, so it is only worth surfacing when
+ * the user isn't already looking at the conversation it belongs to.
+ */
+const TURN_COMPLETED = "turn_completed"
+
+/**
+ * Is the user currently watching the thread this notification is about?
+ *
+ * The backend deliberately does NOT answer this (see
+ * `notifyAgentChatTurnFinished` in the backend's agent_chat_queue_worker.go):
+ * its subscriber registry is per-replica, so a server-side presence check would
+ * be wrong, and wrong inconsistently. It always writes the durable row and
+ * leaves the presence call to the client, which is the only side that knows
+ * which thread is on screen.
+ *
+ * `agentId` on the payload is the notification's session id (backend
+ * `AgentID: msg.SessionID`), which is what `activeSessionId` is compared
+ * against. A hidden tab does NOT count as watching — a turn that finished while
+ * the app was backgrounded is genuinely unattended work and must still notify.
+ */
+function isWatchingNotifiedThread(
+  notification: FileNotification,
+  activeSessionId: string | null | undefined
+) {
+  if (!activeSessionId) return false
+  if (notification.agentId !== activeSessionId) return false
+  return (
+    typeof document === "undefined" || document.visibilityState !== "hidden"
+  )
+}
+
+/**
+ * Insert a notification into the store, skipping redelivered frames.
+ *
+ * The `user:<uid>` topic replays frames on reconnect/resync, so the same
+ * notification can arrive more than once. Solid runs the updater synchronously,
+ * so `isNew` is settled by the time we return it.
+ */
+function storeNotification(notification: FileNotification, read: boolean) {
+  let isNew = false
+  setFileNotifications((prev) => {
+    if (prev.some((n) => n.notificationId === notification.notificationId)) {
+      return prev
+    }
+    isNew = true
+    return [{ ...notification, read }, ...prev]
+  })
+  return isNew
+}
+
+/**
  * Handle a realtime `type: "notification"` frame from the `user:<uid>` topic:
  * push it into the store, bump the unread badge instantly, and raise a toast
  * whose action opens + highlights the shared file. Called from
  * ChatSocketProvider; kept here so the socket wiring stays thin and this logic
  * is unit-testable in isolation.
+ *
+ * `activeSessionId` is the thread the user is looking at right now (the
+ * provider passes `activeThreadId() ?? MAIN_SESSION_ID`). It is optional so
+ * callers without that context still behave as before — nothing is suppressed.
  */
-export function handleNotificationEvent(event: ChatSocketEvent) {
+export function handleNotificationEvent(
+  event: ChatSocketEvent,
+  activeSessionId?: string | null
+) {
   const parsed = NotificationSchema.safeParse(event.data)
   if (!parsed.success) {
     if (import.meta.env.DEV) {
@@ -146,20 +205,22 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
     return
   }
 
-  // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
-  // same notification can be redelivered. Track whether THIS frame is new inside
-  // the store updater (Solid runs the updater synchronously, so `isNew` is set
-  // before we read it below). A replayed frame must NOT re-bump the count or
-  // re-fire a stale toast — only the list de-dupe should run.
-  let isNew = false
-  setFileNotifications((prev) => {
-    if (prev.some((n) => n.notificationId === notification.notificationId)) {
-      return prev
-    }
-    isNew = true
-    return [notification, ...prev]
-  })
-  if (!isNew) return
+  // A turn that finished in the conversation the user is watching is not news:
+  // they just saw the reply stream in. Keep the row so the inbox stays a
+  // complete history, but land it READ — no unread badge, no toast — and tell
+  // the server, which counted it as unread when it wrote the row.
+  const watching =
+    notification.type === TURN_COMPLETED &&
+    isWatchingNotifiedThread(notification, activeSessionId)
+
+  // A replayed frame must NOT re-bump the count or re-fire a stale toast — only
+  // the list de-dupe should run.
+  if (!storeNotification(notification, watching)) return
+
+  if (watching) {
+    void markFileNotificationRead(notification.notificationId)
+    return
+  }
 
   bumpUnreadCount(1)
   refreshUnreadCount()
