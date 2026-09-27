@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-solid"
+import { useNavigate } from "@solidjs/router"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   formatTeleportBytes,
@@ -17,9 +18,11 @@ import {
   TELEPORT_CLI_SNIPPETS,
   TELEPORT_TIER,
   type TeleportCapsule,
+  type TeleportCloudSession,
   type TeleportHarness,
   type TeleportMirror,
   teleportMirrorLabel,
+  teleportSessionGraphAlias,
 } from "@/api/teleport"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -34,6 +37,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import { V2SettingsPage } from "@/components/v2/V2SettingsPrimitives"
+import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -257,6 +261,7 @@ const TeleportTabContent: Component = () => {
   const launchMutation = useLaunchTeleportCloudSession()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { setActiveThreadId } = useThreads()
+  const navigate = useNavigate()
   const modal = useModal()
   const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
 
@@ -309,11 +314,22 @@ const TeleportTabContent: Component = () => {
     setCloudCapsule(capsule)
   }
 
-  const openThread = (threadId: string) => {
+  const openThread = (session: TeleportCloudSession) => {
     if (modal.getModalState(ModalId.settings)) closeSettingsModal()
+    const graph = teleportSessionGraphAlias(session)
+    if (graph && !graphAliasMatches(activeGraphAlias(), graph)) {
+      // The thread is only readable in the graph that holds it. Navigating to
+      // its URL switches graph, surface and thread in one transaction; setting
+      // the thread under the current graph asks that graph for a thread it
+      // does not have ("You don't have access to that conversation").
+      navigate(
+        `/chat/${encodeURIComponent(session.threadId)}${graph === "main" ? "" : `?graph=${encodeURIComponent(graph)}`}`
+      )
+      return
+    }
     if (mainSurface() === "settings") returnFromSettings()
     setMainSurface("chat")
-    setActiveThreadId(threadId)
+    setActiveThreadId(session.threadId)
   }
 
   const launch = async () => {
@@ -329,7 +345,7 @@ const TeleportTabContent: Component = () => {
         },
       })
       setCloudCapsule(null)
-      if (session.threadId) openThread(session.threadId)
+      if (session.threadId) openThread(session)
     } catch {
       // The mutation already toasted the error.
     }
