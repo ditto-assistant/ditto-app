@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
+import ForgotPassphraseLink from "./ForgotPassphraseLink"
 
 interface PassphraseDialogProps {
   open: boolean
@@ -86,6 +87,7 @@ export default function PassphraseDialog(props: PassphraseDialogProps) {
             onInput={(e) => setPassphrase(e.currentTarget.value)}
             disabled={props.pending}
           />
+          <ForgotPassphraseLink context="passphrase_dialog" />
           <DialogFooter class="gap-2">
             <Button
               type="button"

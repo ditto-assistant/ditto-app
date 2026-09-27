@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
-import { RefreshCw, Trash2 } from "@/components/v2/V2AppIcons"
+import { KeyRound, RefreshCw, Trash2 } from "@/components/v2/V2AppIcons"
 import {
   V2SettingsGroup,
   V2SettingsIntro,
@@ -24,6 +24,7 @@ import AccessLogSection from "./secrets/AccessLogSection"
 import BrowserLoginsSection from "./secrets/BrowserLoginsSection"
 import GrantsSection from "./secrets/GrantsSection"
 import PassphraseDialog from "./secrets/PassphraseDialog"
+import ReissueRecoveryKitDialog from "./secrets/ReissueRecoveryKitDialog"
 import RotatePassphraseDialog from "./secrets/RotatePassphraseDialog"
 import SecretFormDialog from "./secrets/SecretFormDialog"
 import SecretsList from "./secrets/SecretsList"
@@ -48,6 +49,7 @@ const SecretsTabContent: Component = () => {
   const [formOpen, setFormOpen] = createSignal(false)
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
+  const [reissueOpen, setReissueOpen] = createSignal(false)
   const [pendingDelete, setPendingDelete] = createSignal<SecretMetadata | null>(
     null
   )
@@ -220,6 +222,31 @@ const SecretsTabContent: Component = () => {
             </div>
             <div class="v2-settings-row">
               <span class="v2-settings-row-icon">
+                <KeyRound class="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span class="v2-settings-row-copy">
+                <span class="v2-settings-row-title">
+                  <T>Recovery kit</T>
+                </span>
+                <span class="v2-settings-row-description">
+                  <T>
+                    Lost it, or think someone else has seen it? Get a new one
+                    with your passphrase. The old kit stops working.
+                  </T>
+                </span>
+              </span>
+              <span class="v2-settings-row-action">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReissueOpen(true)}
+                >
+                  <T>Replace</T>
+                </Button>
+              </span>
+            </div>
+            <div class="v2-settings-row">
+              <span class="v2-settings-row-icon">
                 <Trash2 class="h-4 w-4" />
               </span>
               <span class="v2-settings-row-copy">
@@ -255,6 +282,11 @@ const SecretsTabContent: Component = () => {
       <RotatePassphraseDialog
         open={rotateOpen()}
         onClose={() => setRotateOpen(false)}
+      />
+
+      <ReissueRecoveryKitDialog
+        open={reissueOpen()}
+        onClose={() => setReissueOpen(false)}
       />
 
       <PassphraseDialog

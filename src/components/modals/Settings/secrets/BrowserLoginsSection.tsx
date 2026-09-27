@@ -19,6 +19,7 @@ import { useBrowserLogins, usePutBrowserLogin } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { parseList } from "./secretsFormat"
+import ForgotPassphraseLink from "./ForgotPassphraseLink"
 
 /**
  * Website logins the agent can use in a browser.
@@ -256,6 +257,7 @@ export default function BrowserLoginsSection() {
                 onInput={(e) => setPassphrase(e.currentTarget.value)}
                 required
               />
+              <ForgotPassphraseLink context="browser_login" />
             </div>
             <DialogFooter class="gap-2">
               <Button

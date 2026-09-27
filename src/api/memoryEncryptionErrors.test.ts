@@ -127,3 +127,24 @@ describe("enrolBlockedMessage", () => {
     )
   })
 })
+
+describe("memoryEncryptionErrorMessage for a locked vault", () => {
+  // Enrolment behind a lockout used to come back as a generic 500 ("couldn't
+  // change this graph's encryption"), which a locked-out user cannot act on.
+  it("says to wait or use the recovery kit, with the wait", () => {
+    const err = new ProblemDetailError({
+      type: "https://heyditto.ai/problems/memory-encryption/vault_locked",
+      title: "Vault locked for now",
+      status: 429,
+      detail: "Too many wrong passphrases. Try again in 2 minutes.",
+      code: "vault_locked",
+      retryAfterMs: 2 * 60_000,
+    })
+    const ti = (key: string, params?: Record<string, string | number>) =>
+      params ? key.replace("{{minutes}}", String(params.minutes)) : key
+    const copy = memoryEncryptionErrorMessage(err, ti)
+    expect(copy).toMatch(/Try again in 2 minutes/)
+    expect(copy).toMatch(/recovery kit/)
+    expect(copy).not.toMatch(/busy/)
+  })
+})

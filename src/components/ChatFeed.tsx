@@ -219,6 +219,7 @@ import {
   createChatFeedFailedPrompts,
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
+import { recoveryCodeOnScreen } from "@/lib/recoveryCodeOnScreen"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -1957,6 +1958,9 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
       if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
         return
       }
+      // Leaving Settings unmounts a vault recovery code that exists nowhere
+      // else. The card showing it has its own "Continue".
+      if (recoveryCodeOnScreen()) return
       event.preventDefault()
       closeSettingsSurface("keyboard_escape")
     },
