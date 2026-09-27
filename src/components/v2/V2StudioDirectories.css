@@ -583,61 +583,7 @@
   font-size: 11px;
   font-weight: 500;
 }
-.v2-studio-shell
-  .v2-studio-catalog[data-view="browse"]
-  .v2-studio-catalog-results {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  overflow: visible;
-}
-.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-connection-row {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  min-height: 228px;
-  gap: 14px;
-  padding: 22px;
-  border: 1px solid var(--v2-line);
-  border-radius: 12px;
-  background: var(--v2-surface);
-}
-.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-copy {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-}
-.v2-studio-shell
-  .v2-studio-catalog[data-view="browse"]
-  .v2-settings-row-description {
-  display: block;
-  margin-top: 7px;
-}
-.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-meta {
-  width: 100%;
-  margin: 0;
-  justify-content: space-between;
-}
-.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-title {
-  font-size: 15px;
-}
-.v2-studio-shell
-  .v2-studio-catalog[data-view="browse"]
-  .v2-settings-row-trailing {
-  margin-left: auto;
-}
-.v2-studio-shell
-  .v2-studio-catalog[data-view="browse"]
-  .v2-settings-row-trailing
-  > svg:last-child {
-  width: 14px;
-  height: 14px;
-}
+
 /* Friends use the same directory rhythm, with real account identities. */
 .v2-studio-shell .v2-friends-layout {
   display: grid;
@@ -752,11 +698,6 @@
   .v2-studio-shell .v2-agent-directory-actions button:hover {
     color: var(--v2-ink);
   }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-connection-row:hover {
-    border-color: var(--v2-muted);
-  }
 }
 @media (max-width: 1199px) {
   .v2-studio-shell .v2-studio-agent-columns {
@@ -765,11 +706,6 @@
   }
   .v2-studio-shell .v2-studio-agent-detail {
     padding: 21px;
-  }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-studio-catalog-results {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 900px) {
@@ -847,44 +783,12 @@
     padding: 18px 16px;
     gap: 13px;
   }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-studio-catalog-results {
-    gap: 12px;
-  }
-  .v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-connection-row {
-    padding: 17px;
-    gap: 12px;
-    min-height: 230px;
-  }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-settings-row-description {
-    font-size: 11px;
-  }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-settings-row-meta {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-settings-row-trailing {
-    margin-left: 0;
-  }
+
   .v2-studio-shell .v2-friends-surface:not(.is-sidebar-directory) {
     padding: 24px 18px;
   }
   .v2-studio-shell .v2-friends-header-title p {
     font-size: 12px;
-  }
-}
-@media (max-width: 370px) {
-  .v2-studio-shell
-    .v2-studio-catalog[data-view="browse"]
-    .v2-studio-catalog-results {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {

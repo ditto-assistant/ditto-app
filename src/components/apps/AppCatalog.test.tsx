@@ -696,12 +696,24 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
-    const filters = within(screen.getByRole("group", { name: "App category" }))
+    // ~90 categories live behind one picker instead of a chip ribbon.
     expect(
-      filters.getAllByRole("button", { name: /^communication$/i })
+      screen.queryByRole("group", { name: "App category" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "App category" }))
+    const filters = within(
+      await screen.findByRole("listbox", { name: "App category" })
+    )
+    expect(
+      filters.getAllByRole("option", { name: /^communication$/i })
     ).toHaveLength(1)
+    await fireEvent.input(
+      screen.getByRole("combobox", { name: "Filter categories" }),
+      { target: { value: "comm" } }
+    )
+    expect(filters.queryByRole("option", { name: "Productivity" })).toBeNull()
     await fireEvent.click(
-      filters.getByRole("button", { name: "Communication" })
+      filters.getByRole("option", { name: "Communication" })
     )
     expect(mocks.options?.()).toMatchObject({ category: "Communication" })
     expect(screen.getByText("Telegram", { exact: true })).toBeVisible()
@@ -755,9 +767,11 @@ describe("AppCatalog", () => {
         .getByRole("button", { name: "Reconnect GitHub" })
         .closest(".v2-connection-row")
     ).toHaveTextContent("Code access expired")
-    expect(
-      screen.queryByRole("radio", { name: "Card view" })
-    ).not.toBeInTheDocument()
+    // Connected defaults to rows; the legacy catalog preference does not leak.
+    expect(screen.getByRole("radio", { name: "List view" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
     fireEvent.click(screen.getByRole("button", { name: "Open Telegram" }))
     expect(manage).toHaveBeenCalledOnce()
     expect(mocks.options?.()).toMatchObject({ status: "connected" })
@@ -1056,11 +1070,11 @@ describe("AppCatalog", () => {
       screen.getByRole("button", { name: "Needs attention (28)" })
     ).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole("button", { name: "App category" }))
     fireEvent.click(
-      within(screen.getByRole("group", { name: "App category" })).getByRole(
-        "button",
-        { name: "Productivity" }
-      )
+      within(
+        await screen.findByRole("listbox", { name: "App category" })
+      ).getByRole("option", { name: "Productivity" })
     )
     await waitFor(() =>
       expect(mocks.options?.()).toMatchObject({ category: "Productivity" })
@@ -1239,23 +1253,78 @@ describe("AppCatalog", () => {
     [false, true],
     [false, false],
   ])(
-    "loads only remaining Connected pages (healthy %s, issues %s)",
+    "fills a short Connected page from only the remaining pages (healthy %s, issues %s)",
     (healthyMore, issuesMore) => {
       mocks.catalogHasNextPage = healthyMore
       mocks.issuesHaveNextPage = issuesMore
       mocks.catalogApps = [...apps, issueApp()]
       render(() => <AppCatalog connectionDirectory />)
-      if (!healthyMore && !issuesMore) {
-        expect(
-          screen.queryByRole("button", { name: "Load more" })
-        ).not.toBeInTheDocument()
-        return
-      }
-      fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+      expect(
+        screen.queryByRole("button", { name: "Load more" })
+      ).not.toBeInTheDocument()
       expect(mocks.fetchNextPage).toHaveBeenCalledTimes(healthyMore ? 1 : 0)
       expect(mocks.fetchNextAttentionPage).toHaveBeenCalledTimes(
         issuesMore ? 1 : 0
       )
+      if (!healthyMore && !issuesMore) {
+        expect(
+          screen.queryByRole("navigation", { name: "Pagination" })
+        ).not.toBeInTheDocument()
+      }
     }
   )
+
+  it("pages the Browse directory in fixed pages and resets on a new filter", async () => {
+    mocks.catalogHasNextPage = false
+    mocks.catalogApps = Array.from({ length: 30 }, (_, index) => ({
+      ...apps[2],
+      slug: `app_${index}`,
+      name: `App ${String(index).padStart(2, "0")}`,
+    }))
+    mocks.catalogTotal = 30
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    const pagination = await screen.findByRole("navigation", {
+      name: "Pagination",
+    })
+    expect(pagination).toHaveTextContent("1–24 of 30")
+    expect(screen.getByText("App 00", { exact: true })).toBeInTheDocument()
+    expect(screen.queryByText("App 24", { exact: true })).toBeNull()
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }))
+    expect(pagination).toHaveTextContent("25–30 of 30")
+    expect(screen.getByText("App 24", { exact: true })).toBeInTheDocument()
+    expect(screen.queryByText("App 00", { exact: true })).toBeNull()
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled()
+
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "App" } }
+    )
+    await waitFor(() =>
+      expect(screen.getByText("App 00", { exact: true })).toBeInTheDocument()
+    )
+  })
+
+  it("remembers the chosen layout per directory view", () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    expect(screen.getByRole("radio", { name: "Grid view" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("radio", { name: "List view" }))
+    expect(
+      document.querySelector(".v2-studio-catalog")?.getAttribute("data-layout")
+    ).toBe("list")
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    expect(screen.getByRole("radio", { name: "List view" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(
+      JSON.parse(localStorage.getItem("apps:directory-layout") ?? "{}")
+    ).toMatchObject({ browse: "list" })
+  })
 })

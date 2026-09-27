@@ -466,6 +466,14 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <V2SettingsIntro
         headingLevel={1}
         title={props.showTitle === false ? undefined : <T>Apps & services</T>}
+        description={
+          props.showTitle === false ? undefined : (
+            <T>
+              Connect the tools you use so Ditto can search, read, and act
+              across them.
+            </T>
+          )
+        }
         class="v2-directory-intro"
       />
 

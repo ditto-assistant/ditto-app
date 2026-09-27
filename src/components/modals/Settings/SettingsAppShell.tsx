@@ -47,8 +47,9 @@ export const SettingsAppStatusPill: Component<{
   }
   return (
     <span
+      data-status={props.status}
       class={cn(
-        "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap",
+        "v2-app-status-pill inline-flex shrink-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap",
         !props.compact && "rounded-full border px-2 py-0.5",
         props.class
       )}

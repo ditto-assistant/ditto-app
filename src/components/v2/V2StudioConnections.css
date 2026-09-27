@@ -3,36 +3,506 @@
   width: 100%;
   max-width: 100%;
 }
-.v2-connection-category-chips {
+/* One toolbar row: search grows, the rest are fixed-size controls. The
+   category list lives in a popover so ~90 categories never become a ribbon. */
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-filters {
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  padding: 3px 2px 9px;
-  scrollbar-width: thin;
+  gap: 8px;
 }
-.v2-connection-category-chips button {
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-filters
+  .v2-directory-search {
+  flex: 1 1 auto;
+  max-width: none;
+  min-width: 0;
+}
+.v2-directory-control,
+.v2-studio-shell .v2-connection-filters > .v2-directory-control,
+.v2-studio-shell
+  .v2-connection-filters
+  .v2-directory-category
+  > .v2-directory-control {
+  display: inline-flex;
   flex: 0 0 auto;
-  min-height: 36px;
-  padding: 6px 12px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 12px;
   border: 1px solid var(--v2-line);
-  border-radius: 999px;
-  color: var(--v2-muted);
+  border-radius: 9px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   transition:
     background-color 150ms ease,
-    color 150ms ease;
+    border-color 150ms ease;
 }
-.v2-connection-category-chips button[aria-pressed="true"] {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-  border-color: var(--v2-muted);
+.v2-directory-control:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
-.v2-connection-category-chips button:focus-visible {
+.v2-directory-control:focus-visible,
+.v2-directory-layout-toggle > button:focus-visible,
+.v2-directory-category-clear:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
+}
+.v2-directory-control[data-active="true"] {
+  border-color: var(--v2-muted);
+  background: var(--v2-raised);
+}
+.v2-directory-control-label {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v2-studio-shell .v2-connection-filters > .v2-directory-sort {
+  width: auto;
+  min-width: 132px;
+  justify-content: space-between;
+}
+.v2-directory-category {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+.v2-directory-category-clear {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+.v2-directory-category-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 6px;
+}
+.v2-directory-category-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+.v2-directory-category-search:focus-within {
+  border-color: var(--v2-muted);
+}
+.v2-directory-category-search input,
+.v2-portal-scope .v2-directory-category-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  /* The field frame is the label; the shared input chrome would double it. */
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  outline: none !important;
+  appearance: none;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.v2-directory-category-list {
+  max-height: min(340px, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.v2-directory-category-option,
+.v2-portal-scope .v2-directory-category-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+  text-align: left;
+}
+.v2-directory-category-option > svg:first-child {
+  color: var(--v2-muted);
+}
+.v2-directory-category-option.is-active {
+  background: var(--v2-raised);
+}
+.v2-directory-category-empty {
+  padding: 14px 8px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.v2-directory-layout-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  height: 42px;
+  padding: 3px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-directory-layout-toggle > button,
+.v2-directory-layout-toggle > button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 100%;
+  /* The Settings panel gives every radio a 44px floor; the toolbar row
+     already meets the target size, so the segments fill it instead. */
+  min-height: 0 !important;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-directory-layout-toggle > button[aria-checked="true"],
+.v2-directory-layout-toggle > button[aria-checked="true"] {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+.v2-connection-view-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(
+    in oklch,
+    var(--v2-danger, var(--status-danger)) 14%,
+    transparent
+  );
+  color: var(--v2-danger, var(--status-danger));
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.v2-directory-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+.v2-directory-pagination-range,
+.v2-directory-pagination-page {
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.v2-directory-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.v2-directory-pagination-controls .v2-directory-control {
+  height: 36px;
+  min-height: 36px;
+  gap: 4px;
+}
+
+/* Grid: compact directory cards. Logo beside the name, the description
+   under it, and one status line at the bottom — "Connect" for an available
+   app, otherwise its pill. Available is the default, so it carries no pill. */
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-studio-catalog-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.v2-studio-shell .v2-studio-catalog[data-layout="grid"] .v2-connection-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas:
+    "icon title"
+    "icon desc"
+    "icon meta";
+  align-items: start;
+  min-height: 140px;
+  gap: 2px 12px;
+  padding: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  background: var(--v2-surface);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  > .v2-settings-row-icon {
+  grid-area: icon;
+  width: 36px;
+  height: 36px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  > .v2-settings-row-icon
+  > * {
+  max-width: 36px;
+  max-height: 36px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  .v2-settings-row-copy {
+  display: contents;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  .v2-settings-row-title {
+  grid-area: title;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  .v2-settings-row-description {
+  grid-area: desc;
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  > .v2-settings-row-meta {
+  grid-area: meta;
+  align-self: end;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-row
+  .v2-settings-row-trailing
+  > svg:last-child,
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-app-status-pill[data-status="available"],
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-settings-row-meta:has(.v2-app-status-pill:not([data-status="available"]))
+  .v2-settings-row-action {
+  display: none;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="grid"]
+  .v2-connection-action-label {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  color: var(--v2-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+/* Action words are decorative; the whole row is the button. */
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-settings-row-action {
+  pointer-events: none;
+}
+
+/* List: dense rows inside one bordered container. */
+.v2-studio-shell .v2-studio-catalog[data-layout="list"] .v2-connection-row {
+  min-height: 68px;
+  gap: 14px;
+  padding: 12px 18px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="list"]
+  .v2-connection-row
+  .v2-settings-row-icon {
+  width: 36px;
+  height: 36px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="list"]
+  .v2-connection-row
+  .v2-settings-row-icon
+  > * {
+  max-width: 36px;
+  max-height: 36px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="list"]
+  .v2-connection-row
+  .v2-settings-row-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-layout="list"]
+  .v2-app-status-pill[data-status="available"] {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .v2-directory-control:not(:disabled):hover,
+  .v2-directory-layout-toggle > button:hover {
+    background: var(--v2-raised);
+  }
+  .v2-directory-category-clear:hover {
+    color: var(--v2-ink);
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-layout="grid"]
+    .v2-connection-row:hover {
+    border-color: var(--v2-muted);
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-layout="list"]
+    .v2-connection-row:hover {
+    background: var(--v2-raised);
+  }
+}
+@media (max-width: 1199px) {
+  .v2-studio-shell
+    .v2-studio-catalog[data-layout="grid"]
+    .v2-studio-catalog-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-filters {
+    flex-wrap: wrap;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-directory]
+    .v2-connection-filters
+    .v2-directory-search {
+    flex-basis: 100%;
+  }
+  .v2-studio-shell .v2-connection-filters > .v2-directory-category {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .v2-studio-shell
+    .v2-connection-filters
+    .v2-directory-category
+    > .v2-directory-control {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .v2-studio-shell .v2-connection-filters > .v2-directory-sort {
+    min-width: 0;
+  }
+  .v2-studio-shell
+    .v2-connection-filters
+    :is(
+      .v2-directory-control > svg:first-child,
+      .v2-directory-sort span > svg
+    ) {
+    display: none;
+  }
+  .v2-directory-control-label {
+    max-width: none;
+  }
+  .v2-studio-shell .v2-studio-catalog[data-layout="grid"] .v2-connection-row {
+    min-height: 0;
+  }
+  .v2-directory-control {
+    height: 44px;
+    min-height: 44px;
+  }
+  /* Settings keeps a 44px floor on every mobile button, so the toggle wraps
+     its segments instead of insetting them. */
+  .v2-directory-layout-toggle {
+    height: auto;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+  .v2-studio-shell .v2-directory-layout-toggle > button,
+  .v2-directory-layout-toggle > button {
+    width: 42px;
+    border-radius: 0;
+  }
+  .v2-directory-pagination-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .v2-directory-pagination-controls .v2-directory-control {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+}
+@media (max-width: 639px) {
+  .v2-studio-shell
+    .v2-studio-catalog[data-layout="grid"]
+    .v2-studio-catalog-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2-directory-pagination-range {
+    display: none;
+  }
+  .v2-directory-pagination {
+    justify-content: center;
+  }
 }
 .v2-connection-capability-preview {
   padding: 20px;
@@ -95,9 +565,6 @@
   padding-block: 10px;
 }
 @media (max-width: 767px) {
-  .v2-connection-category-chips button {
-    min-height: 44px;
-  }
   .v2-connection-capability-preview {
     padding: 16px;
   }
@@ -106,14 +573,14 @@
   /* Connection marks are larger than the generic Settings glyph. Let the
      mark size its column, and give the copy a full line beside it. */
   .v2-studio-shell
-    .v2-studio-catalog:not([data-view="browse"])
+    .v2-studio-catalog[data-layout="list"]
     .v2-connection-row[data-has-icon="true"] {
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: start;
     gap: 8px 12px;
   }
   .v2-studio-shell
-    .v2-studio-catalog:not([data-view="browse"])
+    .v2-studio-catalog[data-layout="list"]
     .v2-connection-row[data-has-icon="true"]
     > .v2-settings-row-meta {
     grid-column: 2;
@@ -123,7 +590,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .v2-connection-category-chips button {
+  .v2-directory-control,
+  .v2-studio-shell .v2-studio-catalog[data-layout="grid"] .v2-connection-row {
     transition: none;
   }
 }
