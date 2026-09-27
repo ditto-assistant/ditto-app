@@ -12,12 +12,14 @@ import {
   getAutomationByKey,
   listAutomations,
   pauseAutomation,
+  type ProposedAction,
   rejectAutomationAction,
   resumeAutomation,
   runAutomationNow,
   updateAutomation,
 } from "@/api/automations"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -274,7 +276,7 @@ export function useResolveAutomationAction() {
   const queryClient = useQueryClient()
   const t = useT()
   return useMutation<
-    unknown,
+    ProposedAction,
     Error,
     { actionId: string; apply: boolean; runId?: string }
   >(() => ({
@@ -284,22 +286,45 @@ export function useResolveAutomationAction() {
           ? applyAutomationAction(user()!.uid, actionId)
           : rejectAutomationAction(user()!.uid, actionId))
       ),
-    onSuccess: (_r, vars) => {
+    onSuccess: (action, vars) => {
+      track("automations", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
+      // The tool ran and refused the call; the backend closed the action as
+      // failed. Not a failed request, but not "applied" either.
+      if (action.status === "failed") {
+        toast.warning(
+          t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
+          {
+            description: t(
+              msg("The app reported an error, so nothing was changed.")
+            ),
+          }
+        )
+        return
+      }
+      toast.success(
+        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+      )
+    },
+    onError: (e, vars) => {
+      notifyError(e, t, {
+        operation: vars.apply
+          ? t(msg("Couldn't apply this action"))
+          : t(msg("Couldn't reject this action")),
+        where: "Automations › approval",
+      })
+    },
+    // Refetch after an error too: a failed Apply can still have changed the
+    // action, and a stale list kept the card inviting the same click.
+    onSettled: (_r, _e, vars) => {
       if (vars.runId)
         queryClient.invalidateQueries({
           queryKey: ["automation-run", vars.runId],
         })
       // Refresh the list so pendingActionsCount reflects the resolution.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
-      track("automations", {
-        action: vars.apply ? "apply_action" : "reject_action",
-        context: vars.runId ?? "",
-      })
-      toast.success(
-        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
-      )
     },
-    onError: (e) =>
-      toast.error(e.message || t(msg("Failed to resolve action"))),
   }))
 }

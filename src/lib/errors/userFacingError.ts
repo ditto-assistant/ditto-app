@@ -260,6 +260,46 @@ function classify(
       reportable: true,
     }
   }
+  // Workflow approvals. Each says what happened to the action, because the
+  // next thing the person needs to know is whether it is still waiting.
+  if (code === "workflow_action_not_run") {
+    return {
+      title: t(msg("The action didn't run")),
+      message: t(
+        msg(
+          "It's still waiting for your approval. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "workflow_run_ended") {
+    return {
+      title: t(msg("This workflow run already ended")),
+      message: t(
+        msg(
+          "Its action can't be applied anymore. Reject it to clear it, or start a new run."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "workflow_action_resolve_failed") {
+    return {
+      title: t(msg("Your decision may not have been saved")),
+      message: t(
+        msg(
+          "Refresh to see whether it went through before trying again. If it keeps happening, send feedback."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   if (code === "workspace_access_revoked" || status === 403) {
     return {
       title: t(msg("You don't have access to this")),

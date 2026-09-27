@@ -97,6 +97,45 @@ describe("toUserFacingError", () => {
   })
 })
 
+// Every Apply on a parked workflow action used to toast "HTTP 500: failed to
+// run recipe" (prod, 2026-09-27) and say nothing about the action.
+describe("workflow approval errors", () => {
+  it("says the action is still waiting when it could not run", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(503, {
+          message: "The approved action couldn't be run right now.",
+          code: "workflow_action_not_run",
+          action: "retry",
+          ref: "dasi86vrfp5quv5q7rt0",
+          status: 503,
+        })
+      ),
+      undefined,
+      { operation: "Couldn't apply this action" }
+    )
+    expect(ue.title).toBe("Couldn't apply this action")
+    expect(ue.message).toContain("still waiting for your approval")
+    expect(ue.action).toBe("retry")
+    expect(ue.referenceId).toBe("dasi86vrfp5quv5q7rt0")
+  })
+
+  it("tells the user a run that ended cannot take the action", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message: "This workflow run has already ended.",
+          code: "workflow_run_ended",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This workflow run already ended")
+    expect(ue.message).toContain("Reject it to clear it")
+    expect(ue.reportable).toBe(false)
+  })
+})
+
 describe("error references", () => {
   it("reads the ref from the body", () => {
     const err = parseDittoErrorResponse(
