@@ -1401,6 +1401,13 @@ import SendMessage, {
 } from "./SendMessage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
+import {
+  codeTaskDraft,
+  registerCodeTaskStarter,
+  setCodeTaskDraft,
+} from "@/components/code/codeComposer"
+import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
+import { requestCode } from "@/hooks/useHomeScreen"
 
 // ============================================================================
 // Test Utilities
@@ -9740,6 +9747,103 @@ describe("Temporary Chats composer text lifecycle", () => {
 
     expect(focusSpy).toHaveBeenCalled()
     focusSpy.mockRestore()
+  })
+})
+
+describe("Code mode new-task composer", () => {
+  afterEach(() => {
+    setCodeTaskDraft("")
+    clearCodeTask("test-user-123", "")
+    useSurfaceCoordinator().openNewChat()
+  })
+
+  it("writes a code task with the chat composer, keeping the chat draft apart", async () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openNewChat()
+    mockMessage[1]("private chat draft")
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("private chat draft")
+
+    requestCode()
+    expect(textarea.value).toBe("")
+    expect(textarea).toHaveAttribute(
+      "placeholder",
+      "What should Ditto Code do?"
+    )
+    // The workspace chip takes the model picker's slot; chat-only controls
+    // step aside.
+    expect(screen.getByTestId("code-workspace-picker")).toBeInTheDocument()
+    expect(screen.queryByTestId("model-button-slot")).toBeNull()
+    expect(screen.queryByTestId("composer-temporary-chat")).toBeNull()
+
+    fireEvent.input(textarea, { target: { value: "Fix the flaky test" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    expect(starter).toHaveBeenCalledWith({
+      prompt: "Fix the flaky test",
+      displayPrompt: "Fix the flaky test",
+      contextMentions: [],
+    })
+    await waitFor(() => expect(textarea.value).toBe(""))
+    // The chat machinery never saw it, and the chat draft is untouched.
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("private chat draft")
+
+    surfaces.openNewChat()
+    expect(textarea.value).toBe("private chat draft")
+    unregister()
+  })
+
+  it("clears the new-task draft once the started task has opened", async () => {
+    // The real starter opens the task before resolving, so the composer is no
+    // longer on the start view when the draft is cleared.
+    const starter = vi.fn(async () => {
+      selectCodeTask({ uid: "test-user-123", kgID: "", jobId: "job-9" })
+      return { status: "started" as const, jobId: "job-9" }
+    })
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(codeTaskDraft()).toBe(""))
+
+    // Back on the start view, the box is empty — not the sent prompt.
+    clearCodeTask("test-user-123", "")
+    await waitFor(() => expect(textarea.value).toBe(""))
+    unregister()
+  })
+
+  it("keeps the draft when the task does not start", async () => {
+    const starter = vi.fn(async () => ({
+      status: "failed" as const,
+      reason: "The task could not start.",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Upgrade the SDK" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    expect(textarea.value).toBe("Upgrade the SDK")
+    unregister()
   })
 })
 

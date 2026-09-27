@@ -1,21 +1,50 @@
 import "./V2Code.css"
-import { createEffect, createMemo, type JSX, on, Show } from "solid-js"
+import { createEffect, type JSX, on, onCleanup, onMount, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import type { AgentJob } from "@/api/agentJobs"
+import { type AgentJob, createAgentJob } from "@/api/agentJobs"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { useAgentJobActions } from "@/hooks/useAgentJobs"
+import {
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
+import {
+  invalidateAgentJobScope,
+  useAgentJobActions,
+} from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { addRecentRepo } from "@/lib/recentRepos"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
-import { clearCodeTask, codeTaskPrefs, selectedCodeTask } from "./codeModeState"
+import { codeGateAllowsStart } from "./codeGate"
+import {
+  type CodeTaskStartInput,
+  type CodeTaskStartResult,
+  registerCodeTaskStarter,
+  setCodeGithubReady,
+} from "./codeComposer"
+import {
+  clearCodeTask,
+  codeComposerFocusRequest,
+  codeWorkspace,
+  selectCodeTask,
+  selectedCodeTask,
+} from "./codeModeState"
+import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
 import { useCodeGate, V2CodeGateCard } from "./V2CodeGate"
 import { V2CodeSidebarPanel } from "./V2CodeSidebarPanel"
-import { V2CodeStartComposer } from "./V2CodeStartComposer"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
+
+/** The chat composer's textarea, which Code mode borrows for new tasks. */
+const focusComposer = () =>
+  document
+    .querySelector<HTMLTextAreaElement>(
+      "[data-testid='chat-composer-textarea']"
+    )
+    ?.focus({ preventScroll: true })
 
 /**
  * Ditto Code mode — the `/code` page.
@@ -37,7 +66,7 @@ export function V2CodeSurface(props: {
   showInlinePanel?: boolean
 }): JSX.Element {
   const t = useT()
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -104,12 +133,77 @@ export function V2CodeSurface(props: {
     })
   }
 
-  const pinned = createMemo(() =>
-    codeTaskPrefs(uid()).pinned.map((key) => {
-      const ref = repoRefFromUrl(key)
-      return { key: ref.key, fullName: ref.fullName, url: ref.url }
+  // The picker in the composer lists repositories only once GitHub can.
+  createEffect(() => {
+    const state = gate.state()
+    setCodeGithubReady(state === "ready" || state === "unverified")
+  })
+  onCleanup(() => setCodeGithubReady(false))
+
+  // "New task" from the panel (or the rail) focuses the composer.
+  createEffect(
+    on(codeComposerFocusRequest, (request) => {
+      if (request) queueMicrotask(focusComposer)
     })
   )
+  onMount(() => {
+    if (codeComposerFocusRequest() && isDesktop()) focusComposer()
+  })
+
+  /**
+   * Start a task from the composer: in the picked workspace, with the
+   * prompt's mentions. The composer keeps its draft unless this resolves
+   * "started".
+   */
+  const startTask = async (
+    input: CodeTaskStartInput
+  ): Promise<CodeTaskStartResult> => {
+    const account = user()
+    const target = writableActiveGraphTarget(graph())
+    if (!account?.uid) {
+      return { status: "blocked", reason: t(msg("Sign in to start a task.")) }
+    }
+    if (!target) {
+      return {
+        status: "blocked",
+        reason: t(msg("Choose a writable workspace to start a task.")),
+      }
+    }
+    const workspace = codeWorkspace(account.uid).repos
+    const repos = codeTaskRepos(workspace, input.contextMentions)
+    // Only repositories need GitHub; a scratch task can always start.
+    if (repos.length > 0 && !codeGateAllowsStart(gate.state())) {
+      toast.info(t(msg("Connect GitHub to work in a repository.")))
+      return {
+        status: "blocked",
+        reason: "Connect GitHub to work in a repository.",
+      }
+    }
+    try {
+      const created = await createAgentJob(
+        account.uid,
+        buildCodeTaskPayload({
+          prompt: input.prompt,
+          contextMentions: input.contextMentions,
+          workspace,
+          kgID: target.kgID,
+        })
+      )
+      for (const url of repos) {
+        addRecentRepo(
+          { uid: account.uid, accountVersion: accountScopedStateVersion() },
+          { fullName: repoRefFromUrl(url).fullName, url }
+        )
+      }
+      invalidateAgentJobScope(account.uid, target.kgID, created.id)
+      selectCodeTask({ uid: account.uid, kgID: target.kgID, jobId: created.id })
+      return { status: "started", jobId: created.id }
+    } catch (err) {
+      notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
+      return { status: "failed", reason: "The task could not start." }
+    }
+  }
+  onCleanup(registerCodeTaskStarter(startTask))
 
   return (
     <section
@@ -139,13 +233,14 @@ export function V2CodeSurface(props: {
                 </h1>
                 <p>
                   <T>
-                    Pick a repository and describe the change. Ditto Code works
-                    in its own sandbox and opens a pull request when it's done.
+                    Pick where to work — one repository, several, or none — and
+                    describe the change. Mention apps and files with @. Ditto
+                    Code works in its own sandbox and opens a pull request when
+                    it's done.
                   </T>
                 </p>
               </header>
               <V2CodeGateCard gate={gate} />
-              <V2CodeStartComposer gateState={gate.state()} pinned={pinned()} />
               <Show when={!isDesktop()}>
                 <div class="v2-code-start-list">
                   <V2CodeSidebarPanel title={t(msg("Your tasks"))} />

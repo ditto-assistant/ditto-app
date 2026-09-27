@@ -63,6 +63,7 @@ import {
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
+import { codeStartViewActive } from "@/components/code/codeModeState"
 import { V2CodeSurface } from "@/components/code/V2CodeSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
@@ -379,7 +380,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       mainSurface(),
       filesDirectory.view(),
       isDesktop(),
-      !!pendingAgentThread()
+      !!pendingAgentThread(),
+      codeStartViewActive(authUser()?.uid ?? "", activeGraph().kgID)
     ) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.

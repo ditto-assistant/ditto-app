@@ -163,8 +163,12 @@ export function shouldShowV2Composer(
   surface: MainSurface,
   _filesView: "list" | "create" | "editor" = "list",
   isDesktop = true,
-  hasPendingChat = false
+  hasPendingChat = false,
+  // Code mode's start view (no task open) writes new tasks with the chat
+  // composer; every other agent-tasks view keeps it hidden.
+  codeStartView = false
 ): boolean {
+  if (surface === "agent-tasks" && codeStartView) return true
   switch (surface) {
     case "new-chat":
       return isDesktop || hasPendingChat

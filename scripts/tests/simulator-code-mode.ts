@@ -5,7 +5,8 @@
  *   SIMULATOR_URL=<url> bun scripts/tests/simulator-code-mode.ts
  *
  * Covers the onboarding gate's states, repo grouping in the task panel, the
- * organize menu's one-list mode, and starting a task in a picked repository.
+ * organize menu's one-list mode, and starting a task from the chat composer in
+ * a multi-repository workspace ("Where am I working?").
  */
 import { strict as assert } from "node:assert"
 import { chromium, type Page } from "playwright"
@@ -54,16 +55,25 @@ try {
   // Gate: disconnected → Connect; uninstalled → Install; ready → no card.
   const disconnected = await openCode("simGitHub=disconnected&simCodeTasks=1")
   await disconnected.getByTestId("code-gate-connect").waitFor()
-  assert(
-    await disconnected.getByTestId("code-composer-start").isDisabled(),
-    "Start must be disabled before GitHub is connected"
-  )
+  // The chat composer is the new-task composer, even before GitHub: a
+  // scratch task needs no repository.
+  await disconnected.getByTestId("code-workspace-picker").waitFor()
   await disconnected.context().close()
   const uninstalled = await openCode("simGitHub=uninstalled&simCodeTasks=1")
   await uninstalled.getByTestId("code-gate-install").waitFor()
   await uninstalled.context().close()
   const page = await openCode("simGitHub=ready&simCodeTasks=1")
-  await page.getByTestId("code-composer-input").waitFor()
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.waitFor()
+  assert.equal(
+    await composer.getAttribute("placeholder"),
+    "What should Ditto Code do?"
+  )
+  assert.equal(
+    await page.getByTestId("model-button-slot").count(),
+    0,
+    "the workspace chip replaces the model picker in Code"
+  )
   assert.equal(await page.getByTestId("code-gate-install").count(), 0)
 
   // Panel: tasks grouped by repository, the no-repo bucket last.
@@ -99,26 +109,59 @@ try {
   await appRows.first().click()
   await page.getByText("Add Code mode to the V2 shell").first().waitFor()
   await page.getByRole("button", { name: "Back to tasks", exact: true }).click()
-  await page.getByTestId("code-composer-input").waitFor()
+  await composer.waitFor()
 
-  // Start a task in a picked repository; it opens and lands in that group.
-  await page.getByTestId("code-repo-picker").click()
-  await page.getByRole("option", { name: /omniaura\/infra/ }).click()
+  // Where am I working? Pick two repositories; each row toggles, so the
+  // popover stays open for the second pick.
+  const picker = page.getByTestId("code-workspace-picker")
+  await picker.click()
+  await page.getByTestId("code-workspace-none").click()
+  await picker.click()
   await page
-    .getByTestId("code-composer-input")
-    .fill("Add a smoke test for Caddy")
-  await page.getByTestId("code-composer-start").click()
+    .locator(
+      '[data-testid="code-workspace-option"][data-repo="omniaura/infra"]'
+    )
+    .click()
+  await page
+    .locator(
+      '[data-testid="code-workspace-option"][data-repo="omniaura/backend"]'
+    )
+    .click()
+  await page.keyboard.press("Escape")
+  assert.equal(await picker.getAttribute("data-repo-count"), "2")
+  assert.match((await picker.textContent()) ?? "", /infra \+ 1 more/)
+
+  // Start from the chat composer: Enter sends, the task opens and lands in
+  // its first repository's group, and the request names both repositories.
+  await composer.fill("Add a smoke test for Caddy")
+  await composer.press("Enter")
   await panel
     .locator(
       '[data-repo-key="omniaura/infra"] [data-code-task-id^="sim-created-"]'
     )
     .waitFor({ timeout: 30_000 })
-  assert.equal(
-    await page.getByTestId("code-composer-input").count(),
-    0,
-    "the started task replaces the start view"
+  // The task opens in place of the start view. The simulator answers fetch
+  // in-page (Playwright's request events never see it), so assert what the
+  // launch carried through what the task shows: both repositories reach the
+  // runner, via the prompt line older backends read.
+  const taskView = page.locator(".v2-code-task-view")
+  await taskView
+    .getByText(/Working on/)
+    .first()
+    .click({ timeout: 10_000 })
+  for (const repo of ["omniaura/infra", "omniaura/backend"]) {
+    // The prompt opens in a sheet over the task, outside its container.
+    await page
+      .locator(`a[href="https://github.com/${repo}"]`)
+      .first()
+      .waitFor({ timeout: 10_000 })
+  }
+  await page
+    .getByTestId("chat-composer-textarea")
+    .waitFor({ state: "detached", timeout: 10_000 })
+  console.log(
+    "PASS code mode: gate, grouping, organize, open, multi-repo start from the chat composer"
   )
-  console.log("PASS code mode: gate, grouping, organize, open, start")
 } finally {
   await browser.close()
 }

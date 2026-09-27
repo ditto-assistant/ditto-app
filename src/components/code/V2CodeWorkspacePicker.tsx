@@ -1,4 +1,4 @@
-import { FolderGit2, Lock } from "lucide-solid"
+import { Check, FolderGit2, Lock } from "@/components/v2/V2AppIcons"
 import {
   createMemo,
   createSignal,
@@ -28,7 +28,7 @@ export interface RepoOption {
   url: string
   private?: boolean
   language?: string
-  section: "pinned" | "recent" | "github" | "typed" | "none"
+  section: "selected" | "pinned" | "recent" | "github" | "typed" | "none"
 }
 
 const EMPTY_REPOS: readonly GitHubRepo[] = []
@@ -92,26 +92,47 @@ export function buildRepoOptions(input: {
   return out
 }
 
+/** The trigger label for a set of repositories. */
+function workspaceLabel(
+  repos: readonly string[],
+  noneLabel: string,
+  moreLabel: (first: string, more: number) => string
+): string {
+  if (repos.length === 0) return noneLabel
+  const first =
+    repoRefFromUrl(repos[0]).name || repoRefFromUrl(repos[0]).fullName
+  if (repos.length === 1) return repoRefFromUrl(repos[0]).fullName
+  return moreLabel(first, repos.length - 1)
+}
+
 /**
- * The composer's repository chip. Opens a searchable list — pinned, recent,
- * then GitHub — with "No repository" and "Use <typed URL>" escape hatches.
- * Keyboard: type to filter, arrows to move, Enter to pick, Escape to close.
+ * "Where am I working?" — the composer's workspace chip in Code mode.
+ *
+ * A task works in zero or more repositories. The list is pinned, recent, then
+ * the user's GitHub repositories; each row toggles membership, so picking
+ * several repositories is as quick as picking one, and "No repository" clears
+ * the set for a scratch task. A pasted URL is offered as "Use <url>".
+ * Keyboard: type to filter, arrows to move, Enter or Space to toggle, Escape
+ * to close.
  */
-export function V2CodeRepoPicker(props: {
-  value: string
-  onChange: (url: string) => void
+export function V2CodeWorkspacePicker(props: {
+  value: readonly string[]
+  onChange: (repos: string[]) => void
   pinned: readonly { key: string; fullName: string; url: string }[]
   /** GitHub is connected, so the repository list can load. */
   githubReady: boolean
   disabled?: boolean
-  triggerRef?: (element: HTMLButtonElement) => void
+  /** The trigger's class; the chat composer passes its context-chip class. */
+  triggerClass?: string
 }): JSX.Element {
   const t = useT()
   const id = createUniqueId()
   const listboxId = `${id}-listbox`
   const { user, accountScopedStateVersion } = useAuth()
-  const repos = useGitHubRepos({ enabled: () => props.githubReady })
   const [open, setOpen] = createSignal(false)
+  const repos = useGitHubRepos({
+    enabled: () => props.githubReady && open(),
+  })
   const [query, setQuery] = createSignal("")
   const [active, setActive] = createSignal(0)
 
@@ -127,23 +148,56 @@ export function V2CodeRepoPicker(props: {
       accountVersion: accountScopedStateVersion(),
     })
   })
-  const options = createMemo(() =>
-    buildRepoOptions({
+  const selectedKeys = createMemo(
+    () => new Set(props.value.map((repo) => repoRefFromUrl(repo).key))
+  )
+  // Selected repositories lead the list so a multi-repo workspace can be
+  // reviewed and trimmed without searching for each member.
+  const options = createMemo(() => {
+    const built = buildRepoOptions({
       query: query(),
       pinned: props.pinned,
       recent: recents(),
       github: githubRepos(),
     })
-  )
-  const selected = () => repoRefFromUrl(props.value)
+    if (query().trim()) return built
+    const selected: RepoOption[] = props.value
+      .map((url) => {
+        const ref = repoRefFromUrl(url)
+        return {
+          key: ref.key,
+          fullName: ref.fullName,
+          url,
+          section: "selected" as const,
+        }
+      })
+      .filter((option) => option.key !== NO_REPO_KEY)
+    const rest = built.filter((option) => !selectedKeys().has(option.key))
+    return [...selected, ...rest]
+  })
   const optionId = (index: number) => `${listboxId}-${index}`
   // Row 0 is always "No repository"; options follow it.
   const rowCount = () => options().length + 1
 
-  const pick = (url: string) => {
-    props.onChange(url)
+  const toggle = (option: RepoOption) => {
+    if (selectedKeys().has(option.key)) {
+      props.onChange(
+        props.value.filter((url) => repoRefFromUrl(url).key !== option.key)
+      )
+    } else {
+      props.onChange([...props.value, option.url])
+    }
+    if (option.section === "typed") setQuery("")
+  }
+  const clear = () => {
+    props.onChange([])
     setOpen(false)
     setQuery("")
+  }
+  const activate = (index: number) => {
+    if (index === 0) return clear()
+    const option = options()[index - 1]
+    if (option) toggle(option)
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -154,16 +208,13 @@ export function V2CodeRepoPicker(props: {
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      const index = active()
-      if (index === 0) pick("")
-      else {
-        const option = options()[index - 1]
-        if (option) pick(option.url)
-      }
+      activate(active())
     }
   }
   const sectionLabel = (section: RepoOption["section"]) => {
     switch (section) {
+      case "selected":
+        return t(msg("In this task"))
       case "pinned":
         return t(msg("Pinned"))
       case "recent":
@@ -174,38 +225,42 @@ export function V2CodeRepoPicker(props: {
         return ""
     }
   }
+  const label = () =>
+    workspaceLabel(props.value, t(msg("No repository")), (first, more) =>
+      t(msg("{{first}} + {{count}} more"), { first, count: more })
+    )
 
   return (
     <Popover
       open={open()}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) setActive(props.value ? 1 : 0)
+        if (next) setActive(props.value.length ? 1 : 0)
         else setQuery("")
       }}
-      placement="bottom-start"
+      placement="top-start"
       gutter={6}
       fitViewport
     >
       <PopoverTrigger
-        ref={props.triggerRef}
-        class="v2-code-repo-trigger"
+        class={props.triggerClass ?? "v2-code-repo-trigger"}
         disabled={props.disabled}
-        aria-label={
-          props.value
-            ? t(msg("Repository: {{name}}"), { name: selected().fullName })
-            : t(msg("Repository: none"))
-        }
-        data-testid="code-repo-picker"
+        aria-label={t(msg("Where am I working? {{workspace}}"), {
+          workspace: label(),
+        })}
+        title={t(msg("Where am I working?"))}
+        data-testid="code-workspace-picker"
+        data-repo-count={props.value.length}
       >
         <FolderGit2 class="h-4 w-4" aria-hidden="true" />
-        <span class="v2-code-repo-trigger-label">
-          {props.value ? selected().fullName : t(msg("No repository"))}
-        </span>
+        <span class="v2-code-repo-trigger-label">{label()}</span>
         <V2Icon name="down" size={12} />
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-code-repo-popover v2-floating-menu v2-portal-scope">
+          <p class="v2-code-repo-heading">
+            <T>Where am I working?</T>
+          </p>
           <input
             class="v2-code-repo-search"
             type="text"
@@ -227,6 +282,7 @@ export function V2CodeRepoPicker(props: {
           <div
             id={listboxId}
             role="listbox"
+            aria-multiselectable="true"
             aria-label={t(msg("Repositories"))}
             class="v2-code-repo-list"
           >
@@ -235,12 +291,21 @@ export function V2CodeRepoPicker(props: {
               type="button"
               role="option"
               tabindex={-1}
-              aria-selected={active() === 0}
+              aria-selected={props.value.length === 0}
               class="v2-code-repo-option"
-              classList={{ "is-active": active() === 0 }}
+              classList={{
+                "is-active": active() === 0,
+                "is-current": props.value.length === 0,
+              }}
+              data-testid="code-workspace-none"
               onMouseEnter={() => setActive(0)}
-              onClick={() => pick("")}
+              onClick={clear}
             >
+              <span class="v2-code-repo-check" aria-hidden="true">
+                <Show when={props.value.length === 0}>
+                  <Check class="h-3.5 w-3.5" />
+                </Show>
+              </span>
               <span class="v2-code-repo-option-name">
                 <T>No repository</T>
               </span>
@@ -266,15 +331,22 @@ export function V2CodeRepoPicker(props: {
                     type="button"
                     role="option"
                     tabindex={-1}
-                    aria-selected={active() === index() + 1}
+                    aria-selected={selectedKeys().has(option.key)}
                     class="v2-code-repo-option"
                     classList={{
                       "is-active": active() === index() + 1,
-                      "is-current": option.key === selected().key,
+                      "is-current": selectedKeys().has(option.key),
                     }}
+                    data-testid="code-workspace-option"
+                    data-repo={option.fullName}
                     onMouseEnter={() => setActive(index() + 1)}
-                    onClick={() => pick(option.url)}
+                    onClick={() => toggle(option)}
                   >
+                    <span class="v2-code-repo-check" aria-hidden="true">
+                      <Show when={selectedKeys().has(option.key)}>
+                        <Check class="h-3.5 w-3.5" />
+                      </Show>
+                    </span>
                     <span class="v2-code-repo-option-name">
                       <Show
                         when={option.section === "typed"}

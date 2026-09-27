@@ -130,63 +130,15 @@
   }
 }
 
-/* Composer */
-.v2-code-composer {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--v2-line);
-  border-radius: 16px;
-  background: var(--v2-surface);
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--v2-ink) 6%, transparent);
-}
-.v2-code-composer:focus-within {
-  border-color: color-mix(in oklch, var(--v2-ink) 32%, var(--v2-line));
-}
-.v2-code-composer-input {
-  width: 100%;
-  min-height: 112px;
-  resize: vertical;
-  padding: 14px 16px 6px;
-  border: 0;
-  border-radius: 16px 16px 0 0;
-  background: transparent;
-  color: var(--v2-ink);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.5;
-  outline: none;
-}
-.v2-code-composer-input::placeholder {
-  color: var(--v2-muted);
-}
-.v2-code-composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px 10px;
-}
-.v2-code-composer-start {
-  flex: none;
-  min-height: 36px;
-  gap: 6px;
-}
-.v2-code-composer-error {
-  margin: 0;
-  padding: 0 16px 12px;
-  color: var(--v2-danger);
-  font-size: 12px;
-}
-
-/* Repository picker */
+/* Workspace picker ("Where am I working?"), in the composer's action row */
 .v2-code-repo-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: min(360px, 70%);
-  min-height: 36px;
-  padding: 0 10px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--v2-line);
   border-radius: 999px;
   background: var(--v2-raised);
@@ -212,6 +164,27 @@
 .v2-code-repo-popover {
   width: min(380px, calc(100vw - 32px));
   padding: 6px;
+}
+.v2-code-repo-heading {
+  margin: 0;
+  padding: 4px 8px 8px;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-code-repo-check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: 4px;
+  color: var(--v2-ink);
+}
+.v2-code-repo-option.is-current .v2-code-repo-check {
+  border-color: var(--v2-ink);
 }
 .v2-code-repo-search {
   width: 100%;
@@ -280,8 +253,7 @@
 }
 @media (pointer: coarse) {
   .v2-code-repo-option,
-  .v2-code-repo-trigger,
-  .v2-code-composer-start {
+  .v2-code-repo-trigger {
     min-height: 44px;
   }
 }
@@ -391,4 +363,17 @@
   max-width: 920px;
   margin: 0 auto;
   padding: 16px;
+}
+
+/* The workspace chip on the chat composer's context deck (Code mode). The
+   deck's chip class supplies the shape; this only bounds the label. */
+.v2-code-workspace-chip {
+  max-width: min(420px, 100%);
+  gap: 6px;
+}
+.v2-code-workspace-chip .v2-code-repo-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
