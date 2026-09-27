@@ -472,6 +472,7 @@ function TextScaleControls(props: {
         centerY: number
         left: number
         scroll: HTMLElement
+        freezeHorizontal: boolean
       }
     | undefined
   let originalScrollBehavior = ""
@@ -497,7 +498,7 @@ function TextScaleControls(props: {
     frame = 0
     if (!anchor) return
     const rect = anchor.element.getBoundingClientRect()
-    if (anchor.element === input) {
+    if (anchor.freezeHorizontal) {
       offsetX += anchor.left - rect.left
       input.style.translate = `${offsetX}px 0`
     }
@@ -513,7 +514,13 @@ function TextScaleControls(props: {
   }
 
   const captureAnchor = (element: HTMLElement = input) => {
-    if (anchor && anchor.element !== element) release()
+    const freezeHorizontal = element === input && dragging
+    if (
+      anchor &&
+      (anchor.element !== element ||
+        anchor.freezeHorizontal !== freezeHorizontal)
+    )
+      release()
     settleFrames = 3
     settleDeadline = performance.now() + 500
     if (!anchor) {
@@ -531,12 +538,13 @@ function TextScaleControls(props: {
         centerY: rect.top + rect.height / 2,
         left: rect.left,
         scroll,
+        freezeHorizontal,
       }
       originalScrollBehavior = scroll.style.scrollBehavior
       originalOverflowAnchor = scroll.style.overflowAnchor
       scroll.style.scrollBehavior = "auto"
       scroll.style.overflowAnchor = "none"
-      if (element === input) {
+      if (freezeHorizontal) {
         input.style.width = `${rect.width}px`
         input.style.maxWidth = "none"
       }
