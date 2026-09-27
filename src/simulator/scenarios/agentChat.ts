@@ -15,7 +15,12 @@ import {
   type SimSocket,
   ws,
 } from "@omniaura/scenario-sim"
+import {
+  addSimulatorPartsConversation,
+  simulatorSessions,
+} from "@/simulator/mockChatState"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
+import type { ContentV2 } from "@/types/memory"
 
 export const AGENT_CHAT_WS_PATH = "/api/v5/agents/chat/ws"
 
@@ -356,6 +361,12 @@ function agentChatStreams(timing: Timing) {
               createdAt: ctx.clock.iso(),
             }
             const published = ctx.streams.publish(topic, message)
+            // A Ditto Code task's follow-up starts a continuation job, whose
+            // turn streams from Ditto Router rather than the chat queue
+            // worker; while a run is going it waits in the queue.
+            const routerThread = isRouterCodeThread(threadID)
+            const routerStarts =
+              routerThread && !routerRunsByThread.has(threadID)
             socket.send({
               type: "command.ack",
               commandID,
@@ -364,12 +375,24 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: "queued",
+                disposition: routerStarts ? "starting" : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
               },
             })
+            if (routerThread) {
+              routerTurn(ctx, {
+                threadID,
+                prompt: String(payload.content ?? ""),
+                queueMessageID: messageID,
+                // A continuation job takes a while to reach its first model
+                // request (tens of seconds on a real VM).
+                startMs: Math.max(timing.startMs, 1500),
+                chunkMs: timing.chunkMs,
+              })
+              return
+            }
             const turn: SimTurn = {
               topic,
               threadID,
@@ -648,7 +671,211 @@ function cancelTurn(
   )
 }
 
+/** A Ditto Code task's thread (`?simCodeRouter=1`): its turns come from Ditto Router. */
+function isRouterCodeThread(threadID: string): boolean {
+  const metadata = simulatorSessions.find(
+    (session) => session.id === threadID
+  )?.metadata
+  const inference = metadata?.inference as Record<string, unknown> | undefined
+  return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+/** Router runs going (or waiting) per code task thread, oldest first. */
+const routerRunsByThread = new Map<string, Array<() => void>>()
+
+interface RouterTurnOptions {
+  threadID: string
+  /** What the user asked; the harness wraps it in its own prompt. */
+  prompt: string
+  /** The chat-queue row this turn answers (a follow-up); completed at the end. */
+  queueMessageID?: string
+  tools?: number
+  startMs?: number
+  chunkMs?: number
+}
+
+/**
+ * One user turn of a harness running through Ditto Router, as the gateway's
+ * live stream publishes it (backend pkg/services/inference/live.go): one
+ * stream whose streamID is also its turn and message id, no graph (Personal
+ * Main), the harness prompt as the turn's text, the recording's provenance in
+ * `data.sourceContext`, the harness's tool calls, and `stream.done` naming the
+ * recorded pair. The recorded pair lands in the thread before `stream.done`,
+ * as the gateway persists it first. A follow-up's queue row completes after.
+ */
+function routerTurn(
+  ctx: {
+    rng: { id(p: string): string }
+    clock: {
+      after(ms: number, fn: () => void, label?: string): unknown
+      iso(): string
+    }
+    streams: { publish(topic: string, data: Record<string, unknown>): unknown }
+  },
+  options: RouterTurnOptions
+): { streamID: string; pairID: string } {
+  const { threadID } = options
+  const topic = threadTopic(SIMULATOR_USER_ID, threadID)
+  const streamID = ctx.rng.id("router-stream")
+  const pairID = ctx.rng.id("router-pair")
+  // One run at a time per task: a later one starts when the current ends.
+  const runs = routerRunsByThread.get(threadID) ?? []
+  routerRunsByThread.set(threadID, runs)
+  const finishRun = () => {
+    runs.shift()
+    if (runs.length === 0) routerRunsByThread.delete(threadID)
+    else runs[0]()
+  }
+  const chunkMs = options.chunkMs ?? 40
+  const tools = Math.max(0, options.tools ?? 12)
+  const session = simulatorSessions.find((s) => s.id === threadID)
+  const inference = session?.metadata?.inference as
+    | Record<string, unknown>
+    | undefined
+  const sourceContext = JSON.stringify({
+    v: 1,
+    kind: "chat",
+    requestedModel: "ditto-code",
+    model: "Simulator Code Model",
+    provider: "simulator",
+    api: "openai",
+    sessionId: String(inference?.session ?? ""),
+  })
+  const harnessPrompt = `You are working in the task's repository.\n\nTASK\n${options.prompt}\n\nWhen you are done, say what you changed.`
+  const frame = (type: string, seq: number, extra: Record<string, unknown>) =>
+    ctx.streams.publish(topic, {
+      type,
+      streamID,
+      turnID: streamID,
+      messageID: streamID,
+      threadID,
+      agentID: threadID,
+      graphID: "",
+      seq,
+      ...extra,
+    })
+  const output: ContentV2[] = []
+  const steps: Array<() => void> = []
+  let seq = 1
+  const say = (text: string) => {
+    output.push({ type: "text", content: text })
+    const s = ++seq
+    steps.push(() => frame("chat.content", s, { content: text }))
+  }
+  for (let i = 0; i < tools; i++) {
+    const id = `${streamID}-call-${i + 1}`
+    const args = JSON.stringify({ command: `sed -n '1,40p' src/module${i}.ts` })
+    const result = Array.from(
+      { length: 6 },
+      (_, line) =>
+        `src/module${i}.ts:${line + 1}: export const value${line} = ${line}`
+    ).join("\n")
+    say(`Step ${i + 1}: reading module ${i}.\n\n`)
+    output.push(
+      { type: "tool_call", content: "", toolCall: { id, name: "bash", args } },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id, output: result },
+      }
+    )
+    const progress = ++seq
+    const completed = ++seq
+    const toolResult = ++seq
+    steps.push(() =>
+      frame("tool.call.progress", progress, {
+        data: { id, name: "bash", arguments: args },
+      })
+    )
+    steps.push(() =>
+      frame("tool.call.completed", completed, { data: { id, name: "bash" } })
+    )
+    steps.push(() =>
+      frame("tool.result", toolResult, { data: { id, output: result } })
+    )
+  }
+  for (let p = 1; p <= 4; p++) {
+    say(
+      `Summary paragraph ${p}: the harness finished this part of the task and recorded what it changed, so the thread keeps the whole run after the stream ends.\n\n`
+    )
+  }
+  const queueMessage = (status: string) => ({
+    type: "message",
+    id: options.queueMessageID,
+    messageID: options.queueMessageID,
+    turnID: options.queueMessageID,
+    threadID,
+    graphID: "",
+    role: "user",
+    status,
+    content: options.prompt,
+    authorUID: SIMULATOR_USER_ID,
+    createdAt: ctx.clock.iso(),
+  })
+  const run = () => {
+    // The queue row runs once its job starts; the job's first model request,
+    // and so the stream, comes later.
+    if (options.queueMessageID)
+      ctx.streams.publish(topic, queueMessage("running"))
+    ctx.clock.after(
+      options.startMs ?? 120,
+      () => {
+        frame("stream.start", 1, {
+          content: harnessPrompt,
+          data: {
+            turnKey: `turn_${streamID}`,
+            requestKind: "chat",
+            sourceContext,
+          },
+        })
+        steps.forEach((step, index) =>
+          ctx.clock.after(
+            chunkMs * (index + 1),
+            step,
+            `router step ${index + 1}`
+          )
+        )
+        ctx.clock.after(
+          chunkMs * (steps.length + 1),
+          () => {
+            const memory = addSimulatorPartsConversation(
+              threadID,
+              [{ type: "text", content: harnessPrompt }],
+              output,
+              pairID
+            )
+            memory.sourceContext = sourceContext
+            frame("stream.done", ++seq, { data: { pairID } })
+            if (options.queueMessageID)
+              ctx.streams.publish(topic, queueMessage("completed"))
+            finishRun()
+          },
+          "router stream.done"
+        )
+      },
+      "router stream.start"
+    )
+  }
+  runs.push(run)
+  if (runs.length === 1) run()
+  return { streamID, pairID }
+}
+
 const actions: ScenarioDefinition["actions"] = {
+  /**
+   * Play one Ditto Router turn on a code task's thread (a task's run, no
+   * queue row): `{ threadID, prompt, tools?, startMs?, chunkMs? }`.
+   */
+  routerTurn: (ctx) =>
+    routerTurn(ctx, {
+      threadID: String(ctx.args.threadID ?? ""),
+      prompt: String(ctx.args.prompt ?? "Run the task"),
+      tools: typeof ctx.args.tools === "number" ? ctx.args.tools : undefined,
+      startMs:
+        typeof ctx.args.startMs === "number" ? ctx.args.startMs : undefined,
+      chunkMs:
+        typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
+    }),
   /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
   dropSocket: ({ streams }) => ({
     dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),
