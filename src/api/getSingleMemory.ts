@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { ContentV2Schema } from "@/api/memories"
+import { ContentV2Schema, TokenUsageSchema } from "@/api/memories"
 
 // Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
 const SingleMemorySchema = z.object({
@@ -13,6 +13,7 @@ const SingleMemorySchema = z.object({
   agentSaved: z.boolean().optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
+  tokenUsage: TokenUsageSchema,
   seedMemories: z
     .array(
       z.object({

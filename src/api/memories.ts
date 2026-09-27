@@ -64,6 +64,76 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
 // V3 Memories API
 // ============================================================================
 
+export const TokenUsageSchema = z
+  .object({
+    pairID: z.string().optional(),
+    model: z.string(),
+    agentTurns: z.number(),
+    inputTokens: z.number(),
+    cachedInputTokens: z.number().optional(),
+    outputTokens: z.number(),
+    reasoningTokens: z.number().optional(),
+    embeddingCharacters: z.number().optional(),
+    costCredits: z.number(),
+    coveredCostCredits: z.number().optional(),
+    billed: z.boolean(),
+    costAvailable: z.boolean(),
+    coveredByDitto: z.boolean().optional(),
+    byok: z.boolean().optional(),
+    execution: z
+      .object({
+        requestID: z.string().optional(),
+        requestedModel: z.string(),
+        finalModel: z.string().optional(),
+        finalProvider: z.string().optional(),
+        receiptID: z.string().optional(),
+        receiptCost: z.number().optional(),
+        totalAttempts: z.number(),
+        // A failed turn (totalAttempts: 0, e.g. a BYOK provider credit error)
+        // serializes `attempts` as null, which a bare z.array() rejects — and
+        // one unparseable pair fails the WHOLE conversations page, blanking the
+        // thread. Coerce null/undefined to [] so a failed turn can't blank it.
+        attempts: z.preprocess(
+          (v) => v ?? [],
+          z.array(
+            z.object({
+              ordinal: z.number(),
+              routeKind: z.string(),
+              requestedModel: z.string(),
+              canonicalModel: z.string(),
+              providerModel: z.string().optional(),
+              provider: z.string(),
+              apiSurface: z.string().optional(),
+              reasoningEffort: z.string().optional(),
+              toolCapable: z.boolean().optional(),
+              toolUsed: z.boolean().optional(),
+              startedAt: z.string().optional(),
+              endedAt: z.string().optional(),
+              durationMs: z.number().optional(),
+              outcome: z.string(),
+              errorCategory: z.string().optional(),
+              errorCode: z.string().optional(),
+              errorStatus: z.number().optional(),
+              errorSummary: z.string().optional(),
+              fallbackReason: z.string().optional(),
+              preFirstToken: z.boolean().optional(),
+              finalBilled: z.boolean().optional(),
+              byok: z.boolean().optional(),
+            })
+          )
+        ),
+      })
+      .optional(),
+    estimatedInputBreakdown: z
+      .object({
+        systemPromptTokens: z.number(),
+        toolSchemaTokens: z.number(),
+        historyTokens: z.number(),
+      })
+      .optional(),
+  })
+  .optional()
+
 export const MemorySchema: z.ZodType<Memory> = z.object({
   id: z.string(),
   score: z.number().optional().default(0),
@@ -138,75 +208,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       lexicalHits: z.number().optional(),
     })
     .optional(),
-  tokenUsage: z
-    .object({
-      pairID: z.string().optional(),
-      model: z.string(),
-      agentTurns: z.number(),
-      inputTokens: z.number(),
-      cachedInputTokens: z.number().optional(),
-      outputTokens: z.number(),
-      reasoningTokens: z.number().optional(),
-      embeddingCharacters: z.number().optional(),
-      costCredits: z.number(),
-      coveredCostCredits: z.number().optional(),
-      billed: z.boolean(),
-      costAvailable: z.boolean(),
-      coveredByDitto: z.boolean().optional(),
-      byok: z.boolean().optional(),
-      execution: z
-        .object({
-          requestID: z.string().optional(),
-          requestedModel: z.string(),
-          finalModel: z.string().optional(),
-          finalProvider: z.string().optional(),
-          receiptID: z.string().optional(),
-          receiptCost: z.number().optional(),
-          totalAttempts: z.number(),
-          // A failed turn (totalAttempts: 0, e.g. a BYOK provider credit error)
-          // serializes `attempts` as null, which a bare z.array() rejects — and
-          // one unparseable pair fails the WHOLE conversations page, blanking the
-          // thread. Coerce null/undefined to [] so a failed turn can't blank it.
-          attempts: z.preprocess(
-            (v) => v ?? [],
-            z.array(
-              z.object({
-                ordinal: z.number(),
-                routeKind: z.string(),
-                requestedModel: z.string(),
-                canonicalModel: z.string(),
-                providerModel: z.string().optional(),
-                provider: z.string(),
-                apiSurface: z.string().optional(),
-                reasoningEffort: z.string().optional(),
-                toolCapable: z.boolean().optional(),
-                toolUsed: z.boolean().optional(),
-                startedAt: z.string().optional(),
-                endedAt: z.string().optional(),
-                durationMs: z.number().optional(),
-                outcome: z.string(),
-                errorCategory: z.string().optional(),
-                errorCode: z.string().optional(),
-                errorStatus: z.number().optional(),
-                errorSummary: z.string().optional(),
-                fallbackReason: z.string().optional(),
-                preFirstToken: z.boolean().optional(),
-                finalBilled: z.boolean().optional(),
-                byok: z.boolean().optional(),
-              })
-            )
-          ),
-        })
-        .optional(),
-      estimatedInputBreakdown: z
-        .object({
-          systemPromptTokens: z.number(),
-          toolSchemaTokens: z.number(),
-          historyTokens: z.number(),
-        })
-        .optional(),
-    })
-    .optional(),
+  tokenUsage: TokenUsageSchema,
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),
