@@ -2,7 +2,17 @@
 /** Real shell + native geometry signals. Native timing is covered separately
  * by KeyboardMotionRenderingTest and the iOS simulator probe. */
 import assert from "node:assert/strict"
-import { chromium, devices, webkit } from "playwright"
+import { type Browser, chromium, devices, webkit } from "playwright"
+
+// page.evaluate and browser.close do not inherit Playwright action timeouts.
+// A stalled renderer must fail this probe instead of consuming the CI job.
+let activeBrowser: Browser | undefined
+const deadline = setTimeout(() => {
+  console.error("Native keyboard probe exceeded its 180 second deadline")
+  setTimeout(() => process.exit(1), 5000)
+  void activeBrowser?.close().finally(() => process.exit(1))
+}, 180_000)
+deadline.unref()
 
 const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const selector = ".composer-message-box-row textarea"
@@ -13,6 +23,7 @@ for (const platform of ["android", "ios"] as const) {
   )
     continue
   const browser = await (platform === "ios" ? webkit : chromium).launch()
+  activeBrowser = browser
   try {
     for (const mode of ["empty", "bottom", "reader"] as const) {
       const page = await browser.newPage({
@@ -105,7 +116,7 @@ for (const platform of ["android", "ios"] as const) {
         [844, 508],
         [508, 844],
       ]) {
-        const frames = await page.evaluate(
+        const { frames, timeline } = await page.evaluate(
           async ({ from, to, selector, initial, platform }) => {
             const input = document.querySelector(selector)
             const footer = document.querySelector<HTMLElement>(
@@ -119,14 +130,40 @@ for (const platform of ["android", "ios"] as const) {
             const fromHeight = footer.getBoundingClientRect().height
             Object.assign(window, { keyboardProbeHeight: to })
             window.visualViewport!.dispatchEvent(new Event("resize"))
+            const duration = 600
             window.__dittoKeyboardMotion = {
               width: 390,
               height: 844,
               heights: [from, to],
-              duration: 240,
+              duration,
               startedAt: Date.now(),
             }
             window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
+            // Assert the committed browser timeline directly. Counting sampled
+            // frames in a short window measures runner load, not synchronization.
+            const layout = shell.getAnimations()[0]
+            const moving = footer
+              .getAnimations()
+              .find((animation) =>
+                (animation.effect as KeyframeEffect)
+                  .getKeyframes()
+                  .some((frame) => frame.transform !== undefined)
+              )
+            const timeline = {
+              duration,
+              layoutDuration: layout?.effect?.getTiming().duration,
+              movingDuration: moving?.effect?.getTiming().duration,
+              startDelta:
+                layout && moving
+                  ? Number(moving.startTime) - Number(layout.startTime)
+                  : null,
+              layoutHeights: (layout?.effect as KeyframeEffect | undefined)
+                ?.getKeyframes()
+                .map((frame) => frame.height),
+              transforms: (moving?.effect as KeyframeEffect | undefined)
+                ?.getKeyframes()
+                .map((frame) => frame.transform),
+            }
             const frames: {
               bottom: number
               heightError: number
@@ -161,19 +198,45 @@ for (const platform of ["android", "ios"] as const) {
                       feed.getBoundingClientRect().top
                     : 0,
                 })
-                if (performance.now() - started < 400)
+                if (performance.now() - started < duration + 200)
                   requestAnimationFrame(() => setTimeout(tick, 0))
                 else resolve()
               }
               requestAnimationFrame(() => setTimeout(tick, 0))
             })
-            return frames
+            return { frames, timeline }
           },
           { from, to, selector, initial, platform }
         )
-        assert.ok(
-          frames.filter((f) => f.bottom > 510 && f.bottom < 842).length >= 3,
-          `${platform}/${mode}: real intermediate frames`
+        assert.equal(
+          timeline.layoutDuration,
+          timeline.duration,
+          "Shell follows native duration"
+        )
+        assert.equal(
+          timeline.movingDuration,
+          timeline.duration,
+          "Composer follows native duration"
+        )
+        assert.equal(
+          timeline.startDelta,
+          0,
+          "Shell and composer share the native start time"
+        )
+        assert.deepEqual(
+          timeline.layoutHeights,
+          [`${from}px`, `${to}px`],
+          "Shell animates native endpoints"
+        )
+        assert.equal(
+          timeline.transforms?.length,
+          2,
+          "Composer animates both endpoints"
+        )
+        assert.notEqual(
+          timeline.transforms?.[0],
+          timeline.transforms?.[1],
+          "Composer has actual motion"
         )
         for (const [index, frame] of frames.entries()) {
           if (platform === "ios")
@@ -292,5 +355,8 @@ for (const platform of ["android", "ios"] as const) {
     }
   } finally {
     await browser.close()
+    activeBrowser = undefined
   }
 }
+
+clearTimeout(deadline)

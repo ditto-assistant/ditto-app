@@ -68,12 +68,7 @@ body.platform-ios.ios-keyboard-open .v2-product-shell {
 body.platform-native.platform-ios .v2-product-shell {
   top: var(--ios-visual-viewport-offset-top, 0px);
   bottom: auto;
-  /* WKWebView reports the final visual viewport before UIKit finishes opening.
-     The native opening animator supplies the displayed height until it settles. */
-  height: var(
-    --ios-keyboard-opening-height,
-    var(--ios-visual-viewport-height, 100dvh)
-  );
+  height: var(--ios-visual-viewport-height, 100dvh);
 }
 
 /* The native animation owns geometry in both directions. WebView viewport

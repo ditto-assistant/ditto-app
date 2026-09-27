@@ -39,6 +39,7 @@ SIMULATOR_PID=""
 # Keep live reports outside that tree; publish artifacts only after shutdown.
 HARNESS_REPORT="$(mktemp "${TEMP_DIR}/ditto-stability-report.XXXXXX")"
 TIMING_REPORT="$(mktemp "${TEMP_DIR}/ditto-stability-timing.XXXXXX")"
+APPEARANCE_QA_OUTPUT="$(mktemp -d "${TEMP_DIR}/ditto-appearance.XXXXXX")"
 REMOVE_SIMULATOR_LOG=false
 
 if [[ -z "${SIMULATOR_LOG_FILE:-}" ]]; then
@@ -82,6 +83,9 @@ cleanup() {
   cp "$HARNESS_REPORT" artifacts/simulator-stability-report.txt
   cp "$SIMULATOR_LOG_FILE" artifacts/simulator-stability-server.txt
   cp "$TIMING_REPORT" artifacts/simulator-stability-timing.txt
+  mkdir -p artifacts/appearance
+  cp -R "$APPEARANCE_QA_OUTPUT/." artifacts/appearance/
+  rm -rf "$APPEARANCE_QA_OUTPUT"
   rm -f "$HARNESS_REPORT" "$TIMING_REPORT" "$SIMULATOR_READY_FILE"
   if [[ "$REMOVE_SIMULATOR_LOG" == true ]]; then
     rm -f "$SIMULATOR_LOG_FILE"
@@ -143,3 +147,8 @@ fi
 HARNESS_DURATION_MS="$(( $(now_ms) - harness_started_ms ))"
 
 grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
+
+# Exercise real range gestures, keyboard adjustments, presets, and native
+# appearance CSS against this same built simulator, in Chromium and WebKit.
+SIMULATOR_URL="$SIMULATOR_URL" APPEARANCE_QA_OUTPUT="$APPEARANCE_QA_OUTPUT" \
+  bun scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"

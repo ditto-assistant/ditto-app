@@ -21,6 +21,7 @@ for (const scenario of [
         viewport: { width: scenario.width, height: scenario.height },
         hasTouch: scenario.touch,
       })
+      page.setDefaultTimeout(15_000)
       try {
         await page.addInitScript((theme) => {
           localStorage.setItem("ditto-ui-theme", theme)
@@ -184,6 +185,15 @@ for (const scenario of [
         for (const key of ["End", "Home", "ArrowRight"]) {
           const before = (await slider.boundingBox())!
           await slider.press(key)
+          assert.deepEqual(
+            await slider.evaluate((node) => [
+              node.style.width,
+              node.style.maxWidth,
+              node.style.translate,
+            ]),
+            ["", "", ""],
+            `${key} must not freeze pointer-only horizontal geometry`
+          )
           await page.waitForTimeout(600)
           assert(
             Math.abs((await slider.boundingBox())!.y - before.y) <= 2,

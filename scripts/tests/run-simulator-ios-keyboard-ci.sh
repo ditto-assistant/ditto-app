@@ -10,6 +10,13 @@ cleanup() {
   local status="$?"
   if [[ -n "$SIMULATOR_PID" ]]; then
     kill "$SIMULATOR_PID" 2>/dev/null || true
+    # Vite may wait indefinitely for open module/HMR requests during close.
+    # Bound teardown on both success and failure so the original result wins.
+    for _ in {1..50}; do
+      if ! kill -0 "$SIMULATOR_PID" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    kill -KILL "$SIMULATOR_PID" 2>/dev/null || true
     wait "$SIMULATOR_PID" 2>/dev/null || true
   fi
   mkdir -p artifacts
@@ -18,6 +25,8 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true \
   SIMULATOR_BUILD_MODE=development SIMULATOR_PORT=0 \
