@@ -7,7 +7,7 @@ mkdir -p artifacts/native-android
 capture_evidence() {
   adb logcat -d > artifacts/native-android/logcat.log 2>&1 || true
   # Keep the frame/copy/marker evidence visible in CI logs as well as artifacts.
-  grep -F 'KeyboardMotionTest:' artifacts/native-android/logcat.log || true
+  grep -E 'KeyboardMotionTest:|NativeTestGeometry:' artifacts/native-android/logcat.log || true
   adb shell dumpsys window > artifacts/native-android/final-windows.txt 2>&1 || true
   adb exec-out screencap -p > artifacts/native-android/final-screen.png 2>/dev/null || true
   adb pull /sdcard/Android/data/ai.omniaura.ditto/files/native-keyboard/ artifacts/native-android/ >/dev/null 2>&1 || true
@@ -15,6 +15,14 @@ capture_evidence() {
 }
 trap capture_evidence EXIT
 adb wait-for-device
+# Keep the Pixel 5's logical viewport while reducing software-GPU pixel work.
+# This changes only the disposable emulator; system animation timing is intact.
+adb shell wm size 720x1560
+adb shell wm density 293
+adb shell wm size | tee artifacts/native-android/display-size.txt
+adb shell wm density | tee artifacts/native-android/display-density.txt
+grep -q 'Override size: 720x1560' artifacts/native-android/display-size.txt
+grep -q 'Override density: 293' artifacts/native-android/display-density.txt
 python3 scripts/tests/prepare-native-android-emulator.py
 # The AOSP image must supply real platform rendering and a software keyboard.
 # Fail during setup with provider evidence if a future SDK image omits either.
@@ -32,9 +40,9 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 run_test() {
-  local test_class="$1" evidence="$2"
+  local test_class="$1" evidence="$2" rotation="$3"
   adb shell am force-stop ai.omniaura.ditto
-  python3 - "$test_class" <<'PY' | tee "$evidence"
+  python3 - "$test_class" "$rotation" <<'PY' | tee "$evidence"
 import subprocess
 import sys
 
@@ -42,6 +50,7 @@ try:
     result = subprocess.run([
         "adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
         "ai.omniaura.ditto." + sys.argv[1],
+        "-e", "expectedRotation", sys.argv[2],
         "ai.omniaura.ditto.test/androidx.test.runner.AndroidJUnitRunner",
     ], timeout=180)
 except subprocess.TimeoutExpired:
@@ -55,11 +64,7 @@ PY
 for mode in gestural threebutton; do
   adb shell cmd overlay enable-exclusive --category "com.android.internal.systemui.navbar.$mode"
   for rotation in 0 1; do
-    adb shell settings put system user_rotation "$rotation"
-    sleep 2
-    run_test NavigationBarInsetsTest "artifacts/native-android/navigation-$mode-$rotation.log"
+    run_test NavigationBarInsetsTest "artifacts/native-android/navigation-$mode-$rotation.log" "$rotation"
   done
-  adb shell settings put system user_rotation 0
-  sleep 2
-  run_test KeyboardMotionRenderingTest "artifacts/native-android/keyboard-$mode.log"
+  run_test KeyboardMotionRenderingTest "artifacts/native-android/keyboard-$mode.log" 0
 done
