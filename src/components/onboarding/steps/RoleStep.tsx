@@ -85,6 +85,12 @@ export default function RoleStep(props: {
           !selected() || (selected() === "other" && !detail().trim().length),
         busy: props.saving,
         testId: "onboarding-role-continue",
+        hint:
+          selected() === "other" ? (
+            <T>Tell us in a few words to continue.</T>
+          ) : (
+            <T>Pick one to continue, or skip for now.</T>
+          ),
       }}
       tertiary={{ label: <T>Skip for now</T>, onClick: props.onSkip }}
     >

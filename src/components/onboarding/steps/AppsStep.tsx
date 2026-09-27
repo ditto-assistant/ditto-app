@@ -275,7 +275,7 @@ export default function AppsStep(props: {
               </span>
             </Show>
           </span>
-          <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+          <span class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
             {t(msg(tileProps.app.blurb))}
           </span>
         </span>
@@ -332,19 +332,25 @@ export default function AppsStep(props: {
           )}
         </Show>
       }
-      primary={{
-        label: <T>Continue</T>,
-        onClick: () => props.onContinue(connectedCount()),
-        testId: "onboarding-apps-continue",
-      }}
-      tertiary={
+      // "Continue" only once something is connected. Before that, moving on
+      // is skipping, and saying so avoids two buttons that do the same thing.
+      primary={
         connectedCount() > 0
-          ? undefined
-          : { label: <T>I'll connect apps later</T>, onClick: props.onSkip }
+          ? {
+              label: <T>Continue</T>,
+              onClick: () => props.onContinue(connectedCount()),
+              testId: "onboarding-apps-continue",
+            }
+          : {
+              label: <T>Skip for now</T>,
+              onClick: props.onSkip,
+              variant: "outline",
+              testId: "onboarding-apps-skip",
+            }
       }
     >
       <Show when={remainingReward() > 0}>
-        <div class="mb-6 flex items-start gap-3 rounded-xl border border-border bg-muted/25 p-4">
+        <div class="mb-6 flex items-start gap-3 rounded-xl border border-border bg-muted/25 p-3 sm:p-4">
           <Coins class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold">
@@ -352,14 +358,16 @@ export default function AppsStep(props: {
                 amount: formatTokens(remainingReward()),
               })}
             </p>
-            <p class="mt-1 text-sm leading-6 text-muted-foreground">
+            {/* Each tile carries its own reward chip, so on a phone the
+                explanation is left out to keep the first apps above the fold. */}
+            <p class="mt-1 hidden text-sm leading-6 text-muted-foreground sm:block">
               <T>
                 Each app you connect now adds 1B tokens; GitHub and Google
                 Workspace add 2B each.
               </T>
             </p>
             <div
-              class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
+              class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted sm:mt-3"
               role="progressbar"
               aria-label={t(msg("Free tokens earned"))}
               aria-valuemin={0}

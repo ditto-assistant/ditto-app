@@ -48,6 +48,22 @@ async function step(page: Page): Promise<string> {
   )
 }
 
+/** The step label ("Step 2 of 4", "Optional") above the heading. */
+async function stepLabel(page: Page): Promise<string> {
+  return (
+    (await page
+      .locator(".onboarding-step header p")
+      .first()
+      .innerText()
+      .catch(() => "")) ?? ""
+  )
+}
+
+/** The total in "Step N of M", which must not change mid-flow. */
+async function stepTotal(page: Page): Promise<string> {
+  return /of (\d+)/.exec(await stepLabel(page))?.[1] ?? ""
+}
+
 async function waitForStep(page: Page, id: string) {
   await page.waitForFunction(
     (expected) =>
@@ -136,12 +152,21 @@ async function runGenericFlow(
 
   await waitForStep(page, "role")
   await assertNoModal(page, "role")
+  const total = await stepTotal(page)
+  assert(total, "the role step has no step count")
+  // Nothing picked yet: the button is outlined and says what unlocks it.
+  assert(
+    await page.getByTestId("onboarding-role-continue").isDisabled(),
+    "Continue is enabled before a role is picked"
+  )
+  await page.locator("[data-onboarding-hint]").waitFor()
   await shot(page, `${label}-02-role`)
   await page.locator('[data-role="developer"]').click()
   await page.getByTestId("onboarding-role-continue").click()
 
   await waitForStep(page, "handle")
   await assertNoModal(page, "handle")
+  assert.equal(await stepTotal(page), total, "the step total changed")
   const handle = page.locator("#onboarding-handle")
   assert.equal(
     await handle.getAttribute("autocomplete"),
@@ -154,6 +179,14 @@ async function runGenericFlow(
 
   await waitForStep(page, "apps")
   await assertNoModal(page, "apps")
+  assert.equal(await stepTotal(page), total, "the step total changed")
+  // Nothing connected: moving on is skipping, and there is one button for it.
+  assert.equal(
+    await page.getByTestId("onboarding-apps-continue").count(),
+    0,
+    "Continue offered with nothing connected"
+  )
+  await page.getByTestId("onboarding-apps-skip").waitFor()
   const google = page.locator('[data-onboarding-app="google_workspace"]')
   const github = page.locator('[data-onboarding-app="github"]')
   await github.waitFor()
@@ -212,6 +245,19 @@ async function runGenericFlow(
 
   // Developers get the coding-agent step. An empty account has none yet.
   await waitForStep(page, "agent")
+  const agentLabel = await stepLabel(page)
+  assert(
+    /Optional/.test(agentLabel) && !/of \d/.test(agentLabel),
+    `the coding-agent step is numbered (${agentLabel}); it only applies to some roles`
+  )
+  // The whole command is visible: it wraps on a phone rather than clipping.
+  assert(
+    await page
+      .locator("code")
+      .first()
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    "the setup command is clipped"
+  )
   const codex = page.getByRole("radio", { name: "Codex" })
   await codex.click()
   assert.equal(await codex.getAttribute("aria-checked"), "true")

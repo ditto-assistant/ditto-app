@@ -1,10 +1,11 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { ArrowLeft, Check, Coins, Minus, Sparkles } from "lucide-solid"
+import { ArrowLeft, Check, Coins, Minus, Sparkles, X } from "lucide-solid"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   on,
   Show,
@@ -246,21 +247,62 @@ export default function OnboardingScreen() {
   })
 
   const index = () => steps().findIndex((step) => step.id === current())
-  const progressSteps = () => steps().filter((step) => step.id !== "done")
-  const progressIndex = () =>
-    Math.max(
+  // Optional extras (the coding agent, notifications) are left out of the
+  // count: which ones apply is only known after the role answer, and a total
+  // that grows mid-flow ("2 of 4", then "3 of 5") reads as broken.
+  const isOptionalStep = (id: OnboardingStepID) =>
+    id === "agent" || id === "notifications"
+  const progressSteps = () =>
+    steps().filter((step) => step.id !== "done" && !isOptionalStep(step.id))
+  const progressIndex = () => {
+    const id = current()
+    // Optional extras come after every numbered step.
+    if (id && isOptionalStep(id)) return progressSteps().length - 1
+    return Math.max(
       0,
       Math.min(
         progressSteps().length - 1,
-        progressSteps().findIndex((step) => step.id === current())
+        progressSteps().findIndex((step) => step.id === id)
       )
     )
-  const eyebrow = () => {
-    if (current() === "done" || mode() === "terms-only") return undefined
+  }
+  const stepLabel = () => {
+    const id = current()
+    if (!id || id === "done" || mode() === "terms-only") return undefined
+    if (isOptionalStep(id)) return t(msg("Optional"))
     return t(msg("Step {{step}} of {{total}}"), {
       step: progressIndex() + 1,
       total: progressSteps().length,
     })
+  }
+  const canGoBack = () =>
+    index() > 0 && mode() === "full" && current() !== "done" && !savedView()
+  // Back shares the step label's row instead of taking one of its own, which
+  // on a small phone was a whole line of chrome above every heading.
+  const eyebrow = (): JSX.Element => {
+    const label = stepLabel()
+    if (!label && !canGoBack()) return undefined
+    return (
+      <span class="flex items-center gap-3">
+        <Show when={canGoBack()}>
+          <button
+            type="button"
+            class="-ml-1 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={goBack}
+            data-testid="onboarding-back"
+          >
+            <ArrowLeft class="h-4 w-4" aria-hidden="true" />
+            <T>Back</T>
+          </button>
+          <Show when={label}>
+            <span class="text-muted-foreground/50" aria-hidden="true">
+              ·
+            </span>
+          </Show>
+        </Show>
+        <span>{label}</span>
+      </span>
+    )
   }
 
   let mainRef: HTMLElement | undefined
@@ -496,12 +538,19 @@ export default function OnboardingScreen() {
           >
             <button
               type="button"
-              class="min-h-10 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              // On a phone every step already has "Skip for now" in its action
+              // bar, so leaving setup altogether is a close (×) here rather
+              // than a second, differently worded skip.
+              class="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:px-3"
               onClick={skipSetup}
               disabled={finishing()}
+              aria-label={t(msg("Skip setup"))}
               data-testid="onboarding-skip-setup"
             >
-              <T>Skip setup</T>
+              <X class="h-5 w-5 lg:hidden" aria-hidden="true" />
+              <span class="hidden lg:inline" aria-hidden="true">
+                <T>Skip setup</T>
+              </span>
             </button>
           </Show>
         </div>
@@ -547,7 +596,7 @@ export default function OnboardingScreen() {
                         "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm disabled:cursor-default disabled:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         current() === step.id
                           ? "font-semibold text-foreground"
-                          : isResolved(step.id)
+                          : isDone(step.id)
                             ? "text-foreground/80"
                             : "text-muted-foreground",
                         canRevisit(step.id) && "hover:bg-muted/40"
@@ -560,7 +609,14 @@ export default function OnboardingScreen() {
                       onClick={() => setCurrent(step.id)}
                     >
                       <StepState id={step.id} />
-                      {t(msg(step.label))}
+                      <span class="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+                        <span>{t(msg(step.label))}</span>
+                        <Show when={isOptionalStep(step.id)}>
+                          <span class="text-xs font-normal text-muted-foreground">
+                            <T>Optional</T>
+                          </span>
+                        </Show>
+                      </span>
                     </button>
                   </li>
                 )}
@@ -591,23 +647,6 @@ export default function OnboardingScreen() {
           data-onboarding-scroll
         >
           <div class="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-8 sm:px-10 sm:pt-14">
-            <Show
-              when={
-                index() > 0 &&
-                mode() === "full" &&
-                current() !== "done" &&
-                !savedView()
-              }
-            >
-              <button
-                type="button"
-                class="mb-6 inline-flex min-h-10 items-center gap-1.5 self-start rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={goBack}
-              >
-                <ArrowLeft class="h-4 w-4" aria-hidden="true" />
-                <T>Back</T>
-              </button>
-            </Show>
             <Suspense fallback={<StepSkeleton />}>
               <Show
                 when={!savedView()}

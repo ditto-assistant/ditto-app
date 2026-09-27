@@ -1,5 +1,5 @@
-import { Check, Copy, Terminal } from "lucide-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
+import { Check, Copy, Laptop, Terminal } from "lucide-solid"
+import { createSignal, For, type JSX, onCleanup, Show } from "solid-js"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
 import { msg, T, useT } from "@/i18n"
@@ -36,6 +36,18 @@ export default function AgentStep(props: {
   const [choice, setChoice] = createSignal<AgentChoice>("claude")
   const [status, setStatus] = createSignal("")
   const [copied, setCopied] = createSignal(false)
+  // On a phone there is no terminal to run the command in, so skipping is the
+  // real way forward and the check becomes the secondary action.
+  const narrowQuery =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 639px)")
+      : undefined
+  const [narrow, setNarrow] = createSignal(narrowQuery?.matches ?? false)
+  if (narrowQuery) {
+    const update = (event: MediaQueryListEvent) => setNarrow(event.matches)
+    narrowQuery.addEventListener?.("change", update)
+    onCleanup(() => narrowQuery.removeEventListener?.("change", update))
+  }
 
   const connected = () =>
     !agents.isPending &&
@@ -80,24 +92,32 @@ export default function AgentStep(props: {
       title={<T>Give your coding agent Ditto's memory</T>}
       lede={
         <T>
-          One command connects Claude Code or Codex to Ditto over MCP, so it
-          remembers your projects and decisions between sessions.
+          One command connects Claude Code or Codex to Ditto, so it remembers
+          your projects and decisions between sessions.
         </T>
       }
       primary={
         connected()
           ? { label: <T>Continue</T>, onClick: () => props.onDone(true) }
-          : {
-              label: <T>Check connection</T>,
-              onClick: () => void check(),
-              busy: agents.isFetching,
-              testId: "onboarding-agent-check",
-            }
+          : narrow()
+            ? { label: <T>Skip for now</T>, onClick: props.onSkip }
+            : {
+                label: <T>Check connection</T>,
+                onClick: () => void check(),
+                busy: agents.isFetching,
+                testId: "onboarding-agent-check",
+              }
       }
       tertiary={
         connected()
           ? undefined
-          : { label: <T>Skip for now</T>, onClick: props.onSkip }
+          : narrow()
+            ? {
+                label: <T>Check connection</T>,
+                onClick: () => void check(),
+                testId: "onboarding-agent-check",
+              }
+            : { label: <T>Skip for now</T>, onClick: props.onSkip }
       }
     >
       <Show
@@ -109,6 +129,15 @@ export default function AgentStep(props: {
           </p>
         }
       >
+        <Show when={narrow()}>
+          <p class="mb-5 flex items-start gap-3 rounded-xl border border-border bg-muted/25 p-3 text-sm leading-6">
+            <Laptop class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <T>
+              Run this on the computer you code on. You can skip it now and find
+              it later in Settings.
+            </T>
+          </p>
+        </Show>
         <div
           role="radiogroup"
           aria-label={t(msg("Choose your coding agent"))}
@@ -142,7 +171,8 @@ export default function AgentStep(props: {
             class="ml-4 mt-4 h-4 w-4 shrink-0 text-muted-foreground"
             aria-hidden="true"
           />
-          <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap px-3 py-3.5 font-mono text-sm">
+          {/* Wraps on a phone instead of hiding most of the command. */}
+          <code class="min-w-0 flex-1 whitespace-pre-wrap break-all px-3 py-3.5 font-mono text-sm sm:overflow-x-auto sm:whitespace-nowrap sm:break-normal">
             {agentSetupCommand(choice())}
           </code>
           <button

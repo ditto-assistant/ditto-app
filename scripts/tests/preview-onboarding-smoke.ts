@@ -161,7 +161,7 @@ async function freshAccount() {
   // App icons load lazily; let them settle before the evidence screenshot.
   await page.waitForTimeout(2_000)
   await page.screenshot({ path: `${OUT}/free-02-apps.png` })
-  await page.getByRole("button", { name: "I'll connect apps later" }).click()
+  await page.getByTestId("onboarding-apps-skip").click()
 
   await waitForStep(page, "agent")
   await page.getByRole("button", { name: "Skip for now" }).click()

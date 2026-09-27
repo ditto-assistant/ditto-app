@@ -11,6 +11,8 @@ export type StepAction = {
   busy?: boolean
   variant?: "default" | "ghost" | "outline" | "destructive"
   testId?: string
+  /** Shown beside the action while it is disabled: what unlocks it. */
+  hint?: JSX.Element
 }
 
 /**
@@ -70,7 +72,7 @@ export default function StepFrame(props: {
   return (
     <section
       ref={section}
-      class={cn("onboarding-step flex min-h-full flex-col", props.class)}
+      class={cn("onboarding-step flex flex-1 flex-col", props.class)}
       aria-labelledby="onboarding-step-title"
     >
       <header class="mb-8">
@@ -125,6 +127,14 @@ export default function StepFrame(props: {
           <Show when={props.actionsLead}>
             <div class="mb-3">{props.actionsLead}</div>
           </Show>
+          <Show when={props.primary?.disabled && props.primary.hint}>
+            <p
+              class="mb-3 text-sm text-muted-foreground sm:text-right"
+              data-onboarding-hint
+            >
+              {props.primary?.hint}
+            </p>
+          </Show>
           <div class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
             <Show when={props.tertiary}>
               {(action) => (
@@ -160,10 +170,24 @@ export default function StepFrame(props: {
                   <Button
                     type="button"
                     size="lg"
-                    variant={action().variant ?? "default"}
+                    // A disabled primary is drawn outlined, not as a dimmer
+                    // shade of the filled button: the two read alike on the
+                    // dark theme.
+                    variant={
+                      action().variant ??
+                      (action().disabled && !action().busy
+                        ? "outline"
+                        : "default")
+                    }
                     class={cn(
                       "min-h-11 w-full sm:w-auto sm:min-w-40",
-                      action().variant === "outline" &&
+                      action().disabled &&
+                        !action().busy &&
+                        "disabled:opacity-60",
+                      (action().variant === "outline" ||
+                        (!action().variant &&
+                          action().disabled &&
+                          !action().busy)) &&
                         "border-2 border-foreground/40 dark:border-foreground/40"
                     )}
                     onClick={() => action().onClick()}

@@ -68,7 +68,7 @@ export default function HandleStep(props: {
       title={<T>Claim your @handle</T>}
       lede={
         <T>
-          It's how friends find you and how anything you share is signed. Pick
+          It's your name on anything you share, and how friends find you. Pick
           something you'd be happy to see on a shared doc.
         </T>
       }

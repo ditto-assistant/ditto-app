@@ -35,7 +35,7 @@ export default function DoneStep(props: {
       return t(msg("{{name}} is ready"), { name: props.template.agentName })
     }
     if (allDone()) return t(msg("You're all set"))
-    if (doneCount() > 1) return t(msg("Good start"))
+    if (doneCount() > 1) return t(msg("You're in"))
     return t(msg("Ready when you are"))
   }
 
