@@ -4,9 +4,13 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.Window;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.Collections;
@@ -20,6 +24,9 @@ public class MainActivity extends BridgeActivity {
 
     private Integer dittoSystemBarBackgroundColor;
     private boolean dittoSystemBarDarkIcons;
+    private Integer dittoNavigationSurfaceColor;
+    private boolean dittoNavigationSurfaceDarkIcons;
+    private boolean dittoGestureNavigation;
     private View dittoSidebarGestureExclusionView;
     private final View.OnLayoutChangeListener dittoSidebarGestureExclusionLayoutListener =
         (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -31,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
+        installDittoNavigationBarInsets();
         installDittoSidebarGestureExclusion();
     }
 
@@ -46,6 +54,12 @@ public class MainActivity extends BridgeActivity {
         applyStoredDittoSystemBarTheme();
     }
 
+    public void applyDittoNavigationSurface(int backgroundColor, boolean darkIcons) {
+        dittoNavigationSurfaceColor = backgroundColor | 0xff000000;
+        dittoNavigationSurfaceDarkIcons = darkIcons;
+        applyStoredDittoNavigationSurface();
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -56,6 +70,28 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applyStoredDittoSystemBarTheme();
+    }
+
+    private void installDittoNavigationBarInsets() {
+        // This is outside the WebView's parent, where Capacitor owns its inset
+        // listener. Reserve the real navigation area before it reaches either
+        // Capacitor or CSS; status-bar/cutout handling stays with Capacitor.
+        View content = findViewById(android.R.id.content);
+        TypedValue background = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
+        content.setBackgroundColor(background.data | 0xff000000);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            Insets tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
+            dittoGestureNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && navigation.bottom > 0 && tappable.bottom == 0;
+            view.setPadding(navigation.left, 0, navigation.right, navigation.bottom);
+            applyStoredDittoNavigationSurface();
+            // Also subtract this area from IME insets. Capacitor then reserves
+            // only the remaining keyboard height, rather than adding both.
+            return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
+        });
+        ViewCompat.requestApplyInsets(content);
     }
 
     private void installDittoSidebarGestureExclusion() {
@@ -127,6 +163,7 @@ public class MainActivity extends BridgeActivity {
         dittoSidebarGestureExclusionView = null;
     }
 
+    @SuppressWarnings("deprecation")
     private void applyStoredDittoSystemBarTheme() {
         if (dittoSystemBarBackgroundColor == null) {
             return;
@@ -149,6 +186,26 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsControllerCompat controller =
             WindowCompat.getInsetsController(window, decorView);
         controller.setAppearanceLightStatusBars(dittoSystemBarDarkIcons);
-        controller.setAppearanceLightNavigationBars(dittoSystemBarDarkIcons);
+        applyStoredDittoNavigationSurface();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyStoredDittoNavigationSurface() {
+        if (dittoSystemBarBackgroundColor == null) return;
+        boolean useSurface = dittoGestureNavigation && dittoNavigationSurfaceColor != null;
+        int color = useSurface ? dittoNavigationSurfaceColor : dittoSystemBarBackgroundColor;
+        boolean darkIcons = useSurface ? dittoNavigationSurfaceDarkIcons : dittoSystemBarDarkIcons;
+        Window window = getWindow();
+        // Keep the WebView/status background independent of the bottom surface.
+        findViewById(android.R.id.content).setBackgroundColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.setNavigationBarDividerColor(color);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setNavigationBarContrastEnforced(false);
+        }
+        WindowCompat.getInsetsController(window, window.getDecorView())
+            .setAppearanceLightNavigationBars(darkIcons);
     }
 }

@@ -264,6 +264,10 @@ jobs:
         with:
           bun-version: 1.3.14
 
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -303,6 +307,10 @@ jobs:
         with:
           bun-version: 1.3.14
 
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -327,14 +335,13 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # both jobs reuse the shared host-level Playwright browser cache.
+  # WebKit system libraries require a runner with package-install access.
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.browser == 'true' }}
-    # Same host setup as simulator-scroll: Chromium + system libs are
-    # provisioned once on the self-hosted runners and shared via the
-    # persistent PLAYWRIGHT_BROWSERS_PATH below.
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    # The self-hosted fallback cannot sudo to install WebKit's system libraries.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -342,7 +349,7 @@ jobs:
         # nondeterministic; use direct runs for HMR investigations.
         simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
 
     steps:
@@ -358,20 +365,23 @@ jobs:
         with:
           bun-version: 1.3.14
 
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
-      # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed
         run: bunx playwright install chromium
 
-      - name: Run shell stability regression harness
-        run: bun run test:simulator-stability:ci
-
       - name: Install WebKit and its system dependencies
         run: bunx playwright install --with-deps webkit
+
+      - name: Run shell stability regression harness
+        run: bun run test:simulator-stability:ci
 
       - name: Run native iOS keyboard WebKit regressions
         run: bun run test:simulator-ios-keyboard:ci

@@ -1076,39 +1076,44 @@ body.platform-native
 .v2-studio-shell .v2-settings-section-trigger[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
-.v2-studio-shell .v2-studio-motion-switch {
+.v2-studio-shell .v2-settings-panel-system button.v2-studio-motion-switch {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 42px;
-  height: 26px;
-  margin-block: 9px;
-  border: 1px solid var(--v2-line);
-  border-radius: 30px;
-  background: var(--v2-raised);
-  padding: 3px;
+  flex: none;
+  width: 52px;
+  height: 44px;
+  border: 0;
+  /* The shared checked-switch rule must not paint the rectangular hit area. */
+  background: transparent !important;
+  padding: 4px;
   cursor: pointer;
 }
 .v2-studio-shell .v2-studio-motion-switch::before {
   content: "";
   position: absolute;
-  inset: -9px -3px;
+  inset: 6px 0;
+  border: 1px solid var(--v2-muted);
+  border-radius: 999px;
+  background: var(--v2-raised);
 }
 .v2-studio-shell .v2-studio-motion-switch span {
-  width: 18px;
-  height: 18px;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  flex: none;
   border-radius: 50%;
   background: var(--v2-muted);
   transform: translateX(0);
   transition: transform 140ms ease-out;
 }
-.v2-studio-shell .v2-studio-motion-switch[aria-checked="true"] {
-  background: var(--v2-studio-accent, var(--v2-ink));
+.v2-studio-shell .v2-studio-motion-switch[aria-checked="true"]::before {
+  background: var(--v2-ink);
   border-color: transparent;
 }
 .v2-studio-shell .v2-studio-motion-switch[aria-checked="true"] span {
   background: var(--v2-canvas);
-  transform: translateX(16px);
+  transform: translateX(20px);
 }
 .v2-studio-shell .v2-studio-motion-switch:disabled {
   cursor: not-allowed;
@@ -1779,4 +1784,108 @@ html
       line-height: 2.25rem;
     }
   }
+}
+
+/* Put the native scrollbar at the viewport edge. The content gutter belongs
+   inside the scrolling panel, not around it. Profile has its own scroll owner. */
+@media (max-width: 1023px) {
+  body.platform-native
+    .v2-product-shell.v2-studio-shell
+    .v2-studio-settings-layout[data-space="settings"] {
+    & .v2-studio-settings-content:has(.settings-surface-scroll) {
+      padding-inline: 0;
+    }
+
+    & .settings-surface-scroll {
+      /* Responsive rows still measure the padded content width. */
+      container: settings-pane / inline-size;
+      padding-inline: clamp(20px, 4vw, 28px);
+    }
+  }
+}
+
+/* Empty live announcements must not reserve a second row in the intro. */
+.v2-personalization-save-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-studio-settings-layout[data-space="settings"]
+  .v2-personalization-intro {
+  margin-block-end: 16px;
+  padding-block-end: 0;
+}
+
+.v2-personalization-text-scale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-block-start: 12px;
+}
+
+.v2-personalization-text-scale-range {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.v2-personalization-text-scale-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--v2-ink) 0 var(--text-scale-progress),
+    var(--v2-muted) var(--text-scale-progress) 100%
+  );
+}
+
+.v2-personalization-text-scale-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--v2-muted);
+}
+
+.v2-personalization-text-scale-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--v2-ink);
+}
+
+.v2-personalization-text-scale-range::-webkit-slider-thumb {
+  margin-top: -10px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--v2-ink);
+  background: var(--v2-surface);
+  box-shadow: none;
+  transition: none;
+}
+
+.v2-personalization-text-scale-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--v2-ink);
+  background: var(--v2-surface);
+  box-shadow: none;
+  transition: none;
+}
+
+.v2-personalization-text-scale-range:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

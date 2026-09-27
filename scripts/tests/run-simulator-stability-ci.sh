@@ -39,6 +39,7 @@ SIMULATOR_PID=""
 # Keep live reports outside that tree; publish artifacts only after shutdown.
 HARNESS_REPORT="$(mktemp "${TEMP_DIR}/ditto-stability-report.XXXXXX")"
 TIMING_REPORT="$(mktemp "${TEMP_DIR}/ditto-stability-timing.XXXXXX")"
+APPEARANCE_QA_OUTPUT="$(mktemp -d "${TEMP_DIR}/ditto-appearance.XXXXXX")"
 REMOVE_SIMULATOR_LOG=false
 
 if [[ -z "${SIMULATOR_LOG_FILE:-}" ]]; then
@@ -76,16 +77,27 @@ cleanup() {
 
   if [[ -n "$SIMULATOR_PID" ]] && kill -0 "$SIMULATOR_PID" 2>/dev/null; then
     kill "$SIMULATOR_PID" 2>/dev/null || true
+    # Vite can keep waiting for open requests after a failed browser probe.
+    # Preserve the test result and artifacts instead of hanging in teardown.
+    for _ in {1..50}; do
+      if ! kill -0 "$SIMULATOR_PID" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    kill -KILL "$SIMULATOR_PID" 2>/dev/null || true
     wait "$SIMULATOR_PID" 2>/dev/null || true
   fi
   mkdir -p artifacts
   cp "$HARNESS_REPORT" artifacts/simulator-stability-report.txt
   cp "$SIMULATOR_LOG_FILE" artifacts/simulator-stability-server.txt
   cp "$TIMING_REPORT" artifacts/simulator-stability-timing.txt
+  mkdir -p artifacts/appearance
+  cp -R "$APPEARANCE_QA_OUTPUT/." artifacts/appearance/
+  rm -rf "$APPEARANCE_QA_OUTPUT"
   rm -f "$HARNESS_REPORT" "$TIMING_REPORT" "$SIMULATOR_READY_FILE"
   if [[ "$REMOVE_SIMULATOR_LOG" == true ]]; then
     rm -f "$SIMULATOR_LOG_FILE"
   fi
+  exit "$exit_code"
 }
 
 dump_log() {
@@ -95,6 +107,8 @@ dump_log() {
 }
 
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ "$SIMULATOR_BUILD_MODE" == "development" ]]; then
   export VITE_SIMULATOR=true
@@ -110,7 +124,7 @@ server_started_ms="$(now_ms)"
 SIMULATOR_HOST="$SIMULATOR_HOST" \
   SIMULATOR_PORT="$SIMULATOR_PORT" \
   SIMULATOR_READY_FILE="$SIMULATOR_READY_FILE" \
-  bun scripts/tests/start-simulator-preview.ts \
+  node --experimental-strip-types scripts/tests/start-simulator-preview.ts \
   >"$SIMULATOR_LOG_FILE" 2>&1 &
 SIMULATOR_PID="$!"
 
@@ -134,9 +148,15 @@ if [[ -z "${SIMULATOR_URL:-}" ]] || ! curl -fsS "$SIMULATOR_URL" >/dev/null; the
 fi
 SERVER_READY_DURATION_MS="$(( $(now_ms) - server_started_ms ))"
 
+# Exercise real range gestures, keyboard adjustments, presets, and native
+# appearance CSS against this same built simulator, in Chromium and WebKit.
+SIMULATOR_URL="$SIMULATOR_URL" APPEARANCE_QA_OUTPUT="$APPEARANCE_QA_OUTPUT" \
+  node --experimental-strip-types scripts/tests/run-browser-test.ts \
+  scripts/tests/simulator-appearance-controls.ts 2>&1 | tee -a "$HARNESS_REPORT"
+
 harness_started_ms="$(now_ms)"
 if ! SIMULATOR_URL="$SIMULATOR_URL" \
-  bun run test:simulator-stability 2>&1 | tee "$HARNESS_REPORT"; then
+  bun run test:simulator-stability 2>&1 | tee -a "$HARNESS_REPORT"; then
   dump_log
   exit 1
 fi

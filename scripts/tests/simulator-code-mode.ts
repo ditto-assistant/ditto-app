@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Ditto Code mode (`/code`) against the simulator:
- *   bun run build:simulator && bun scripts/tests/start-simulator-preview.ts
+ *   bun run build:simulator && node --experimental-strip-types scripts/tests/start-simulator-preview.ts
  *   SIMULATOR_URL=<url> bun scripts/tests/simulator-code-mode.ts
  *
  * Covers the onboarding gate's states, project grouping in the task panel,

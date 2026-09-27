@@ -1,0 +1,163 @@
+package ai.omniaura.ditto;
+
+import static org.junit.Assert.*;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.os.SystemClock;
+import android.view.View;
+import android.webkit.WebView;
+import android.view.inputmethod.InputMethodManager;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+/** Run on an emulator in gesture and three-button modes, portrait and landscape. */
+@RunWith(AndroidJUnit4.class)
+public class NavigationBarInsetsTest {
+    @Test
+    public void navigationAreaIsOutsideWebViewAndOpaque() throws Exception {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            // Capacitor first detects viewport-fit=cover after the document loads.
+            // Measuring before that would falsely pass its initial fitted layout.
+            boolean ready = false;
+            for (int attempt = 0; attempt < 100 && !ready; attempt++) {
+                CountDownLatch latch = new CountDownLatch(1);
+                boolean[] loaded = {false};
+                scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
+                    "document.readyState === 'complete' && !!document.querySelector('meta[name=viewport]')",
+                    value -> { loaded[0] = "true".equals(value); latch.countDown(); }
+                ));
+                assertTrue(latch.await(2, TimeUnit.SECONDS));
+                ready = loaded[0];
+                if (!ready) SystemClock.sleep(100);
+            }
+            assertTrue("Web document must load before testing insets", ready);
+            SystemClock.sleep(1000);
+
+            int color = Color.rgb(27, 54, 81);
+            int[] sample = new int[2];
+            scenario.onActivity(activity -> {
+                activity.applyDittoSystemBarTheme(color, false);
+                activity.applyDittoNavigationSurface(color, false);
+                View decor = activity.getWindow().getDecorView();
+                Insets nav = ViewCompat.getRootWindowInsets(decor).getInsets(WindowInsetsCompat.Type.navigationBars());
+                WebView webView = activity.getBridge().getWebView();
+                int[] location = new int[2];
+                webView.getLocationOnScreen(location);
+                assertTrue("Emulator must expose a navigation bar", nav.bottom + nav.left + nav.right > 0);
+                assertEquals("WebView ends exactly above navigation, with no double inset",
+                    decor.getHeight() - nav.bottom, location[1] + webView.getHeight());
+                assertTrue("WebView must avoid left navigation", location[0] >= nav.left);
+                assertTrue("WebView must avoid right navigation", location[0] + webView.getWidth() <= decor.getWidth() - nav.right);
+                sample[0] = nav.right > 0 ? decor.getWidth() - nav.right / 2 : (nav.left > 0 ? nav.left / 2 : 10);
+                sample[1] = nav.bottom > 0 ? decor.getHeight() - nav.bottom / 2 : 10;
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            SystemClock.sleep(200);
+            Bitmap screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            assertNotNull(screenshot);
+            assertEquals("Navigation protection is opaque and matches the selected theme", color, screenshot.getPixel(sample[0], sample[1]));
+            screenshot.recycle();
+
+            // A contrasting bottom surface must affect gestures only, and must
+            // survive a later theme sync without recoloring the status bar.
+            int surfaceColor = Color.rgb(232, 245, 237);
+            boolean[] gesture = {false};
+            scenario.onActivity(activity -> {
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView());
+                gesture[0] = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom > 0
+                    && insets.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom == 0;
+                activity.applyDittoNavigationSurface(surfaceColor, true);
+                activity.applyDittoSystemBarTheme(color, false);
+                assertFalse("Bottom surface must not change status icons",
+                    WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                        .isAppearanceLightStatusBars());
+                assertEquals("Navigation icons follow their own background", gesture[0],
+                    WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                        .isAppearanceLightNavigationBars());
+            });
+            SystemClock.sleep(200);
+            screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+            assertNotNull(screenshot);
+            assertEquals("Gesture navigation follows the surface; buttons retain the page color",
+                gesture[0] ? surfaceColor : color, screenshot.getPixel(sample[0], sample[1]));
+            screenshot.recycle();
+
+            CountDownLatch safeArea = new CountDownLatch(1);
+            String[] bottom = {null};
+            scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
+                "(() => { const probe = document.createElement('div'); probe.style.paddingBottom = 'env(safe-area-inset-bottom)'; document.body.append(probe); const bottom = getComputedStyle(probe).paddingBottom; probe.remove(); return bottom; })()",
+                value -> { bottom[0] = value; safeArea.countDown(); }
+            ));
+            assertTrue(safeArea.await(2, TimeUnit.SECONDS));
+            assertEquals("CSS must not reserve the navigation inset again", "\"0px\"", bottom[0]);
+
+            scenario.onActivity(activity -> {
+                WebView webView = activity.getBridge().getWebView();
+                webView.requestFocus();
+                webView.evaluateJavascript("(() => { const input = document.createElement('input'); input.id = 'native-inset-test'; input.style.cssText = 'position:fixed;bottom:0;left:0;width:100%;font-size:16px;z-index:999999'; document.body.append(input); input.focus(); })()", null);
+            });
+            SystemClock.sleep(200);
+            scenario.onActivity(activity -> ((InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+                .showSoftInput(activity.getBridge().getWebView(), InputMethodManager.SHOW_IMPLICIT));
+            waitForKeyboard(scenario, true);
+            assertKeyboardBounds(scenario);
+            scenario.onActivity(activity -> WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                .hide(WindowInsetsCompat.Type.ime()));
+            waitForKeyboard(scenario, false);
+            assertKeyboardBounds(scenario);
+            // If Android reports no visible navigation area, reclaim the space.
+            scenario.onActivity(activity -> WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                .hide(WindowInsetsCompat.Type.navigationBars()));
+            SystemClock.sleep(500);
+            assertNavigationVisible(scenario, false);
+            assertKeyboardBounds(scenario);
+            scenario.onActivity(activity -> WindowCompat.getInsetsController(activity.getWindow(), activity.getWindow().getDecorView())
+                .show(WindowInsetsCompat.Type.navigationBars()));
+            SystemClock.sleep(500);
+            assertNavigationVisible(scenario, true);
+            assertKeyboardBounds(scenario);
+        }
+    }
+    private static void assertNavigationVisible(ActivityScenario<MainActivity> scenario, boolean expected) {
+        scenario.onActivity(activity -> assertEquals("Navigation visibility", expected,
+            ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView())
+                .isVisible(WindowInsetsCompat.Type.navigationBars())));
+    }
+
+    private static void waitForKeyboard(ActivityScenario<MainActivity> scenario, boolean visible) {
+        boolean[] matches = {false};
+        for (int attempt = 0; attempt < 100 && !matches[0]; attempt++) {
+            scenario.onActivity(activity -> matches[0] = ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView())
+                .isVisible(WindowInsetsCompat.Type.ime()) == visible);
+            if (!matches[0]) SystemClock.sleep(100);
+        }
+        assertTrue("Keyboard visibility must become " + visible, matches[0]);
+        SystemClock.sleep(300);
+    }
+
+    private static void assertKeyboardBounds(ActivityScenario<MainActivity> scenario) {
+        scenario.onActivity(activity -> {
+            View decor = activity.getWindow().getDecorView();
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+            Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
+            Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            WebView webView = activity.getBridge().getWebView();
+            int[] position = new int[2];
+            webView.getLocationOnScreen(position);
+            assertEquals("Keyboard and navigation protection must not stack",
+                decor.getHeight() - Math.max(keyboard.bottom, navigation.bottom), position[1] + webView.getHeight());
+        });
+    }
+
+}

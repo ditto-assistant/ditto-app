@@ -28,6 +28,7 @@ import {
   writeStoredAppearanceMeta,
 } from "@/lib/appearance"
 import { syncNativeSystemBars } from "@/lib/systemBars"
+import { observeAndroidNavigationSurface } from "@/lib/androidNavigationSurface"
 
 interface AppearanceContextValue {
   appearance: () => Appearance
@@ -220,6 +221,8 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
       writeStoredAppearance(merged)
     }
   })
+
+  onMount(() => onCleanup(observeAndroidNavigationSurface()))
 
   // Apply to the DOM whenever appearance or the OS color scheme changes
   // (the latter matters for theme === "system").
