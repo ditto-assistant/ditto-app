@@ -60,7 +60,6 @@
   "Sign in again to change this graph's encryption.": "Sign in again to change this graph's encryption.",
   "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion.": "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion.",
   "Technical details": "Technical details",
-  "That isn't your vault passphrase. Check it and try again.": "That isn't your vault passphrase. Check it and try again.",
   "This can't be turned off from the app once it's on.": "This can't be turned off from the app once it's on.",
   "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form.": "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form.",
   "This graph has {0} memories, more than the {1} that extra-private search supports. Continuing would turn search by meaning off for this graph entirely, so it isn't offered.": "This graph has {0} memories, more than the {1} that extra-private search supports. Continuing would turn search by meaning off for this graph entirely, so it isn't offered.",
@@ -5545,5 +5544,19 @@
   "Zoom in": "Zoom in",
   "Zoom In": "Zoom In",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Ditto couldn't create your vault. Try again in a moment.": "Ditto couldn't create your vault. Try again in a moment.",
+  "That isn't your current passphrase. If you've forgotten it, choose \"Use my recovery code\" instead.": "That isn't your current passphrase. If you've forgotten it, choose \"Use my recovery code\" instead.",
+  "That recovery code didn't work. Enter the whole code from your recovery kit, starting with ditto_rec_.": "That recovery code didn't work. Enter the whole code from your recovery kit, starting with ditto_rec_.",
+  "Ditto couldn't change your passphrase. Try again in a moment.": "Ditto couldn't change your passphrase. Try again in a moment.",
+  "Ditto couldn't reset your passphrase. Try again in a moment.": "Ditto couldn't reset your passphrase. Try again in a moment.",
+  "Ditto couldn't accept that passphrase. Use at least 12 characters and try again.": "Ditto couldn't accept that passphrase. Use at least 12 characters and try again.",
+  "Sign in again, then try again.": "Sign in again, then try again.",
+  "You already have a secrets vault. Reload Ditto to see it.": "You already have a secrets vault. Reload Ditto to see it.",
+  "You don't have a secrets vault yet.": "You don't have a secrets vault yet.",
+  "Too many attempts. Wait a minute and try again.": "Too many attempts. Wait a minute and try again.",
+  "Too many wrong passphrases. Wait a few minutes, or use your recovery code instead.": "Too many wrong passphrases. Wait a few minutes, or use your recovery code instead.",
+  "Passphrase reset. Your recovery kit still works, so keep it somewhere safe.": "Passphrase reset. Your recovery kit still works, so keep it somewhere safe.",
+  "Forgot it? Reset it here with your recovery code. Your secrets stay as they are; every active unlock is revoked.": "Forgot it? Reset it here with your recovery code. Your secrets stay as they are; every active unlock is revoked.",
+  "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit.": "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit."
 }

@@ -29,7 +29,7 @@ const CODE_COPY: Record<string, string> = {
     "Set up your secrets vault first. Its passphrase is what unlocks this graph's key."
   ),
   bad_passphrase: msg(
-    "That isn't your vault passphrase. Check it and try again."
+    "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit."
   ),
   not_owner: msg("Only this graph's owner can change how it is stored."),
   company_graph: msg(
