@@ -78,6 +78,20 @@ describe("visibleSettingsNavItems", () => {
     ).toBe(true)
   })
 
+  it("shows Referrals only when its feature is enabled", () => {
+    const has = (features: Record<string, boolean>): boolean =>
+      visibleSettingsNavItems(featureOn(features)).some(
+        (item) => item.id === "referrals"
+      )
+    expect(has({})).toBe(false)
+    expect(has({ referrals: true })).toBe(true)
+    expect(
+      visibleNavigationSpaceItems("settings", featureOn({ referrals: true }))
+        .map((item) => item.id)
+        .includes("referrals")
+    ).toBe(true)
+  })
+
   it("keeps core memory settings available while other flags are unresolved", () => {
     // Fail-closed is now the CALLER's contract: whoever builds the predicate
     // decides what "unresolved" means. `useFeature` returns false while the
@@ -93,6 +107,7 @@ describe("visibleSettingsNavItems", () => {
     expect(ids).not.toContain("companies")
     expect(ids).toContain("groups")
     expect(ids).not.toContain("notifications")
+    expect(ids).not.toContain("referrals")
     expect(ids).toContain("preferences")
   })
 
@@ -108,7 +123,7 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "companies"],
+      Account: ["general", "friends", "usage", "referrals", "companies"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
       "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
       Connections: [
@@ -141,8 +156,8 @@ describe("settingsNavItems", () => {
       "Support",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(28)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
+    expect(items.map((item) => item.id)).toHaveLength(29)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 29)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

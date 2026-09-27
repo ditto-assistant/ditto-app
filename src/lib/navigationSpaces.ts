@@ -12,6 +12,7 @@ export const NAVIGATION_SPACE_TABS = {
     "voice",
     "notifications",
     "usage",
+    "referrals",
     "import",
     "passport",
     "danger",
