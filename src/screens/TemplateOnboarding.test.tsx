@@ -404,4 +404,24 @@ describe("TemplateOnboarding", () => {
     await Promise.resolve()
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
+
+  it("sends a bare /onboarding visit to the app instead of a template", () => {
+    mocks.params.journey = undefined as unknown as string
+    mocks.params.template = undefined
+    render(() => <TemplateOnboarding />)
+    expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(
+      screen.queryByRole("button", { name: /Create agent/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("still renders the template when one is requested", () => {
+    mocks.params.journey = undefined as unknown as string
+    mocks.params.template = "google-docs-notion"
+    render(() => <TemplateOnboarding />)
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/", { replace: true })
+    expect(
+      screen.getByRole("heading", { name: "Google Docs to Notion" })
+    ).toBeInTheDocument()
+  })
 })
