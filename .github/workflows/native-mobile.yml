@@ -1,6 +1,7 @@
 name: Native mobile regressions
 
-# These tests require real platform runtimes; Depot's browser jobs cannot run them.
+# iOS runs on GitHub macOS. Android runs automatically on Depot's larger KVM
+# sandbox; this smaller GitHub Android runner is available for manual diagnostics.
 on:
   workflow_dispatch:
   pull_request:
@@ -30,6 +31,7 @@ concurrency:
 
 jobs:
   android-native:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
