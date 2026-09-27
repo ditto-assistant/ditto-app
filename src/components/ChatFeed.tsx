@@ -206,15 +206,6 @@ import {
   matchGenerativeCard,
   renderGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
-import {
-  activateV2Onboarding,
-  getV2OnboardingMemories,
-  hasUnresolvedV2OnboardingCards,
-  isV2OnboardingActive,
-  isV2OnboardingPersonalMain,
-  shouldActivateV2Onboarding,
-  v2OnboardingStateRevision,
-} from "@/components/v2/v2OnboardingState"
 import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   createChatFeedFailedPrompts,
@@ -1067,59 +1058,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
   const hasContent = () => feedReadyLatch() || hasContentRaw()
-  const isPersonalMainConversation = () =>
-    isV2OnboardingPersonalMain(
-      activeThreadId(),
-      activeKgID(),
-      !!pendingAgentThread()
-    )
-
-  // Existing Main history is authoritative. The frontend activates its local
-  // onboarding projection only after that history has definitively loaded
-  // empty; an established non-empty Main is never retrofitted.
-  createEffect(() => {
-    const uid = authUser()?.uid ?? ""
-    if (
-      !shouldActivateV2Onboarding({
-        uid,
-        isPersonalMain: isPersonalMainConversation(),
-        surface: mainSurface(),
-        authPending: isAuthLoading(),
-        historyPending: conversationHistory.isLoading(),
-        historyError: conversationHistory.isError(),
-        messageCount: messages().length,
-      })
-    )
-      return
-
-    activateV2Onboarding(uid)
-    if (mainSurface() === "new-chat") setMainSurface("chat")
-  })
-
-  const onboardingMemories = createMemo<readonly Memory[]>(() => {
-    v2OnboardingStateRevision()
-    const uid = authUser()?.uid ?? ""
-    if (
-      !uid ||
-      mainSurface() !== "chat" ||
-      !isPersonalMainConversation() ||
-      !isV2OnboardingActive(uid) ||
-      !hasUnresolvedV2OnboardingCards(uid)
-    ) {
-      return []
-    }
-    return getV2OnboardingMemories(uid)
-  })
-
-  // Synthetic onboarding rows enter through the same immutable assistant
-  // message path as server history. Their stable IDs preserve keyed DOM and
-  // scroll anchors while real turns are appended after them.
-  const chatDisplayMessages = createMemo<Memory[]>(() => {
-    const onboarding = onboardingMemories()
-    return onboarding.length > 0
-      ? [...onboarding, ...displayMessages()]
-      : displayMessages()
-  })
+  // First-run setup lives on its own route (/onboarding) now; the feed only
+  // ever renders real history.
+  const chatDisplayMessages = displayMessages
   const collectedAttentionCards = createMemo<{
     cards: V2AttentionCard[]
     freshCardIDs: string[]

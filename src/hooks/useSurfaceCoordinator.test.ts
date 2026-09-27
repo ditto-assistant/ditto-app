@@ -6,6 +6,7 @@ import { SessionSchema } from "@/api/sessions"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
+  setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
@@ -121,6 +122,7 @@ describe("useSurfaceCoordinator", () => {
       dispose()
     })
     clearPendingAgentThread()
+    setPersonalMainIsEmpty(false)
     vi.clearAllMocks()
     mocks.activeThreadID = null
     mocks.sessions = []
@@ -150,6 +152,7 @@ describe("useSurfaceCoordinator", () => {
         expect(pendingAgentThread()).toEqual({
           agentId: "main",
           agentName: expected,
+          main: true,
         })
         surfaces.openNewChat({
           agentId: "research",
@@ -198,12 +201,15 @@ describe("useSurfaceCoordinator", () => {
       expect(pendingAgentThread()).toEqual({
         agentId: id,
         agentName: "Design assistant",
+        main: true,
       })
+      // A persisted Main may have history, so its draft stays a child.
+      expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
   })
 
-  it("starts a pending canonical child for a virtual Space Main rather than opening its nonexistent thread", () => {
+  it("starts a Main draft for a virtual Space Main rather than opening its nonexistent thread", () => {
     const kgID = "app_design_owner"
     const id = `main:${kgID}`
     mocks.kgID = kgID
@@ -227,7 +233,12 @@ describe("useSurfaceCoordinator", () => {
       expect(pendingAgentThread()).toEqual({
         agentId: id,
         agentName: "Design assistant",
+        main: true,
       })
+      // The first send writes this Main instead of creating a child beside it.
+      expect(surfaces.mainDraftWritesMain()).toBe(true)
+      surfaces.openNewChat({ agentId: id, agentName: "Design assistant" })
+      expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
   })
@@ -240,8 +251,37 @@ describe("useSurfaceCoordinator", () => {
       expect(pendingAgentThread()).toEqual({
         agentId: "main",
         agentName: "Main Ditto",
+        main: true,
       })
       expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(surfaces.mainDraftWritesMain()).toBe(true)
+      dispose()
+    })
+  })
+
+  it("writes personal Main from its draft only once Main's feed settled empty", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openNewChat()
+      // Unknown history keeps the child-thread draft of an established Main.
+      expect(surfaces.mainDraftWritesMain()).toBe(false)
+      setPersonalMainIsEmpty(true)
+      expect(surfaces.mainDraftWritesMain()).toBe(true)
+      // An explicit New Thread on Main Ditto always creates a child.
+      surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      expect(surfaces.mainDraftWritesMain()).toBe(false)
+      // Personal emptiness never speaks for a Space's Main.
+      surfaces.openNewChat()
+      mocks.kgID = "app_design_owner"
+      mocks.agents = [
+        ChatAgentSchema.parse({
+          id: "main",
+          mainThreadId: "main",
+          kgId: "app_design_owner",
+          name: "Main Ditto",
+        }),
+      ]
+      expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
   })

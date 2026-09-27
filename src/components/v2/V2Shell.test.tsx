@@ -492,6 +492,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
+    mainDraftWritesMain: () => false,
     openChatDirectory: mocks.openNewChat,
     openFiles: mocks.openFiles,
     openAgentTasks: mocks.openAgentTasks,
@@ -854,9 +855,11 @@ describe("V2Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
     expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
+    // The default view always lists the Ditto directory, so it never claims
+    // the account has no conversations above it.
     expect(
-      within(sidebar).getByText("Your conversations will appear here.")
-    ).toBeVisible()
+      within(sidebar).queryByText("Your conversations will appear here.")
+    ).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Chat navigation options" })
     ).toBeVisible()

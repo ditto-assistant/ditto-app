@@ -3,6 +3,7 @@ import type {
   GitHubRepo,
   GitHubStatus,
 } from "@/api/github"
+import { isEmptyAccountScenario } from "./simulatorScenario"
 
 let connected = true
 // Seeded needing re-auth so the "app needs attention" notification path has a
@@ -87,6 +88,7 @@ function applyBootFlag(): void {
   } catch {
     flag = null
   }
+  if (!flag && isEmptyAccountScenario()) flag = "disconnected"
   switch (flag) {
     case "ready":
       configureSimulatorGitHub({

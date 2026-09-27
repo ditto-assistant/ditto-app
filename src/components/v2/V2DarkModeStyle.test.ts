@@ -63,22 +63,6 @@ describe("V2 dark mode style contract", () => {
     expect(lightnessOf(SEPIA, "--v2-chat-card-surface")).toBeGreaterThan(90)
   })
 
-  it("gives the onboarding deck the transcript material", () => {
-    // This used to assert the opposite. The deck was its own full-bleed
-    // surface then, so paper was right; it now renders inline in the chat
-    // feed, between message bubbles, which makes it an object in the
-    // transcript — and a white slab on a dark canvas reads as a hole in the
-    // page, exactly what the chat-card tokens exist to prevent.
-    expect(styles).toContain(
-      "--v2-onboarding-surface: var(--v2-chat-card-surface)"
-    )
-    expect(styles).not.toMatch(/--v2-onboarding-[\w-]+: var\(--v2-paper-/)
-    // Text on the accent fill has to follow the card, not assume paper.
-    expect(styles).toContain(
-      "--v2-onboarding-on-accent: var(--v2-chat-card-action-ink)"
-    )
-  })
-
   it("uses flat dark chrome with distinct panel hairlines", () => {
     expect(tokens).toContain("--v2-selected-shadow: none")
     expect(tokens).toContain("--v2-panel-surface: var(--v2-surface)")

@@ -7,13 +7,28 @@
  * makes the first-run experience unreachable — onboarding only activates on an
  * empty personal Main.
  *
- * `?scenario=new-user` swaps the mocked account for a genuinely fresh one so
- * the onboarding deck can be driven end to end (locally and in CI). The choice
- * is persisted in sessionStorage so reloads and OAuth-style redirects inside
- * the tab keep the scenario.
+ * `?scenario=new-user` swaps the mocked account for a fresh one: no chats, no
+ * handle, no Slack install, legacy Google disconnected. It has still accepted
+ * the Terms and AI consent, and keeps some seeded connections and memories, so
+ * the existing agent-chat harnesses can run on it.
+ *
+ * `?scenario=empty` is a COMPLETELY empty account, the state a real signup is
+ * in one second after creating its login: Terms and AI consent not accepted,
+ * no handle, no chats or threads, no memories, no connected apps (Composio,
+ * GitHub, chat connectors), no onboarding record, no template journeys. It is
+ * the scenario for first-run onboarding, and the one the team most often
+ * forgets to test because every real account we use has data.
+ *
+ * The choice is persisted in sessionStorage so reloads and OAuth-style
+ * redirects inside the tab keep the scenario.
  */
 
-export type SimulatorScenario = "default" | "new-user"
+export type SimulatorScenario = "default" | "new-user" | "empty"
+
+const SCENARIOS: readonly SimulatorScenario[] = ["default", "new-user", "empty"]
+
+const isScenario = (value: string | null): value is SimulatorScenario =>
+  !!value && (SCENARIOS as readonly string[]).includes(value)
 
 const STORAGE_KEY = "ditto.simulator.scenario"
 
@@ -21,7 +36,7 @@ function readScenario(): SimulatorScenario {
   if (typeof window === "undefined") return "default"
 
   const fromQuery = new URLSearchParams(window.location.search).get("scenario")
-  if (fromQuery === "new-user" || fromQuery === "default") {
+  if (isScenario(fromQuery)) {
     try {
       window.sessionStorage.setItem(STORAGE_KEY, fromQuery)
     } catch {
@@ -31,9 +46,8 @@ function readScenario(): SimulatorScenario {
   }
 
   try {
-    return window.sessionStorage.getItem(STORAGE_KEY) === "new-user"
-      ? "new-user"
-      : "default"
+    const stored = window.sessionStorage.getItem(STORAGE_KEY)
+    return isScenario(stored) ? stored : "default"
   } catch {
     return "default"
   }
@@ -46,8 +60,15 @@ export function simulatorScenario(): SimulatorScenario {
   return cached
 }
 
+/** A fresh account: `new-user`, or the completely `empty` one. */
 export function isNewUserScenario(): boolean {
-  return simulatorScenario() === "new-user"
+  const scenario = simulatorScenario()
+  return scenario === "new-user" || scenario === "empty"
+}
+
+/** Nothing accepted, connected or stored at all. */
+export function isEmptyAccountScenario(): boolean {
+  return simulatorScenario() === "empty"
 }
 
 /** Test-only: re-read the scenario after mutating location/sessionStorage. */

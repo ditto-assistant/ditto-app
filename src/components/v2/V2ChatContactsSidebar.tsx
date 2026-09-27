@@ -785,7 +785,10 @@ export default function V2ChatContactsSidebar(props: {
       (contact) => contact.virtualMain && contact.conversations[0]?.id === id
     )
     if (virtualMain) {
-      startScopedChat(virtualMain)
+      // No Main row exists to open; its Main draft writes Main on first send.
+      shellNavigation.setContactContext?.(null)
+      surfaces.openMainAgent()
+      props.onNavigate?.()
       return
     }
     if (id !== null) {
