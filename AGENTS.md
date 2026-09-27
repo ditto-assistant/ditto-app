@@ -670,7 +670,7 @@ Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property o
 
 An `isSuccess`/`isPending` guard is **not sufficient** for a hook whose tracked
 `.data` read sits between the app-wide `<Suspense>` and the shell — today that
-is `useV2Access` (V2AccessGate) and `useRegionStatus` (RegionGate). After a boot
+is `useRegionStatus` (RegionGate). After a boot
 with a **persisted query cache**, `data` is hydrated before the solid-query
 resource behind the `.data` proxy resolves its first promise, so the guard
 passes and the first-render read goes `resource.latest` → `read()`, permanently
@@ -691,7 +691,9 @@ return untrack(() => q.data)?.features?.[FLAG] === true
 
 Regression coverage: the stability-harness scenario
 `v2-persisted-reload-features-refetch-keeps-main-content` reproduces the flash
-deterministically (persisted reload + `__dittoSimulator.refetchFeatures()`).
+deterministically (persisted reload + `__dittoSimulator.refetchFeatures()`);
+it was written against the since-removed V2 access gate, which read the
+features query, and now guards against any new gate doing the same.
 This applies only to reads whose nearest boundary contains `#main-content`;
 surface-level consumers under their own inner `<Suspense>` keep using the
 normal `isPending`/`isSuccess` guards above.
@@ -726,11 +728,11 @@ return () => {
 }
 ```
 
-`useV2Access` (`src/hooks/useV2Waitlist.ts`) does this. Regression coverage:
-the stability-harness scenario
+The since-removed V2 access gate latched this way; any new gate above the
+shell must too. Regression coverage: the stability-harness scenario
 `settings-ditto-code-reset-preserves-draft-focus-scroll` (which resets `user`,
-`keyStorage` and `features` under an open settings panel with a dirty draft),
-plus unit cases in `src/hooks/useV2Waitlist.test.ts`. When you see the
+`keyStorage` and `features` under an open settings panel with a dirty draft).
+When you see the
 `[REGRESSION] #main-content remounted` log, check the gates before hunting for
 an unguarded `.data` read: the pending query keys in that report name the query
 that reset, not necessarily anything that suspended.

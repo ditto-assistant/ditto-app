@@ -139,7 +139,6 @@ describe("Google redirect auth", () => {
   })
 
   it("bridges the redirect credential into the active auth instance", async () => {
-    window.localStorage.setItem("ditto.v2.doorEmail", "ozanji345@gmail.com")
     mocks.signInWithRedirect.mockResolvedValue(undefined)
     await beginGoogleRedirectSignIn({} as never, "/", PREVIEW_HOST)
 
@@ -161,9 +160,6 @@ describe("Google redirect auth", () => {
     )
     expect(mocks.redirectAuth.signOut).toHaveBeenCalledOnce()
     expect(hasPendingGoogleRedirect()).toBe(false)
-    expect(window.localStorage.getItem("ditto.v2.doorEmail")).toBe(
-      "ozanji345@gmail.com"
-    )
   })
 
   it("keeps redirect transaction state scoped to the initiating tab", async () => {

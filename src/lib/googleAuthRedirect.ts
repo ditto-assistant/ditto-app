@@ -64,8 +64,7 @@ function markPendingGoogleRedirect(): void {
     )
   } catch {
     // Firebase will surface a storage-specific error if this browser cannot
-    // persist the redirect transaction either. The V2 door remains open in its
-    // in-memory signal for the current page.
+    // persist the redirect transaction either.
   }
 }
 

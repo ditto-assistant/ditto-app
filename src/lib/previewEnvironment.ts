@@ -28,7 +28,7 @@ export function previewServiceURL(
 
 /** Firebase's raw PR channel is not a trusted session origin after the backend
  * is linked to its first-party app host. Send links for this exact pinned PR to
- * that host before the app makes its unauthenticated V2 door request. */
+ * that host before the app makes any unauthenticated request. */
 export function canonicalPreviewAppURL(
   current: URL,
   pinnedAPIBase: string | null
