@@ -280,7 +280,12 @@ export const UpgradeHandleResultSchema = z.object({
 export type UpgradeHandleResult = z.infer<typeof UpgradeHandleResultSchema>
 
 export function upgradeHandleToCompany(input: {
-  newHandle: string
+  // Rename mode: the personal handle becomes the company handle and the user is
+  // re-handled. Omit/empty only when companyHandle is set.
+  newHandle?: string
+  // Keep mode: the user keeps their personal handle; the company is minted under
+  // this handle (slugified server-side).
+  companyHandle?: string
   kgOption: "adopt" | "empty"
 }) {
   return fetchDittoAPI(

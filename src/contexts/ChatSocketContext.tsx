@@ -24,7 +24,12 @@
  * mounting this provider in SimulatorEntry is inert.
  */
 
-import { type InfiniteData, useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  type QueryClient,
+  type QueryKey,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
@@ -40,14 +45,17 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  publishChatSocketCapabilities,
   publishChatSocketConnected,
   publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
 import type { ChatSidebarList } from "@/api/chatSidebar"
+import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
+import { notifyError, toUserFacingError } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
@@ -65,6 +73,10 @@ import {
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  connectorEventInvalidations,
+  connectorMessageEventUpdates,
+  connectorTypingEventNotices,
+  createQueryInvalidationQueue,
   finalizedEventScope,
   isPairFinalizedEvent,
   MAIN_SESSION_ID,
@@ -73,7 +85,11 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
+import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
+import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -111,24 +127,106 @@ interface ChatSocketProviderProps {
   children: JSX.Element
 }
 
+/**
+ * Apply connector projection frames before the generic chat-event routing.
+ *
+ * Connector reaction/edit/delete events may be refresh-only (the durable row
+ * is already committed) or may carry canonical message rows. Keeping this
+ * path in one callable unit prevents an early connector-event return from
+ * bypassing both cache writes and REST recovery invalidations.
+ */
+export function applyConnectorRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<
+    QueryClient,
+    "getQueryData" | "getQueryState" | "setQueryData"
+  >,
+  invalidations: Pick<
+    ReturnType<typeof createQueryInvalidationQueue>,
+    "enqueue"
+  >
+): boolean {
+  recordConnectorTyping(connectorTypingEventNotices(event, uid))
+
+  const pushedConnectorMessages = connectorMessageEventUpdates(event, uid)
+  const pendingMessageKeys: QueryKey[] = []
+  const messagesBySession = new Map<
+    string,
+    (typeof pushedConnectorMessages)[number]["message"][]
+  >()
+  for (const { sessionID, message } of pushedConnectorMessages) {
+    const messages = messagesBySession.get(sessionID) ?? []
+    messages.push(message)
+    messagesBySession.set(sessionID, messages)
+  }
+  for (const [sessionID, messages] of messagesBySession) {
+    const key = ["connector-messages", uid, sessionID] as const
+    const cached =
+      queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+    if (cached) {
+      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+        key,
+        (current) =>
+          current
+            ? mergeConnectorMessagePages(
+                current,
+                messages.flatMap((message) => {
+                  const reconciled = reconcileConnectorReactionMessage(
+                    { uid, sessionID, messageID: message.messageId },
+                    message,
+                    "socket"
+                  )
+                  return reconciled ? [reconciled] : []
+                })
+              )
+            : current
+      )
+    }
+    // A response already in flight could overwrite this write (or could have
+    // started before an empty cache existed). Refresh once after it settles so
+    // that race cannot drop a pushed row.
+    if (queryClient.getQueryState(key)?.fetchStatus === "fetching") {
+      pendingMessageKeys.push(key)
+    }
+  }
+  invalidations.enqueue([
+    ...connectorEventInvalidations(event, uid),
+    ...pendingMessageKeys,
+  ])
+
+  if (
+    event.type !== "connector.messages.updated" &&
+    event.type !== "connector.threads.updated"
+  ) {
+    return false
+  }
+  publishConnectorProjectionUpdated()
+  return true
+}
+
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, refreshSelectedThreadMetadata } = useThreads()
   const conversation = useConversationHistory()
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+  const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
+    queryClient.invalidateQueries({ queryKey })
+  )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
   // not track its own writes (reading client() there would re-trigger it).
   let currentClient: ChatSocketClient | null = null
   let currentUid = ""
   let currentThreadTopic = ""
+  let connectorUserTopicHydrated = false
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
@@ -212,10 +310,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         queryClient.invalidateQueries({
           queryKey: unreadSessionsKey(kg, queuedUid),
         })
+        // One metadata item per selected row, coalesced with the burst: the
+        // open chat's read token moves, and nothing else is refetched.
         for (const selectedId of sessionIds) {
-          queryClient.invalidateQueries({
-            queryKey: selectedSessionKey(kg, queuedUid, selectedId),
-          })
+          void refreshSelectedThreadMetadata(selectedId, kg, queuedUid).catch(
+            () => {
+              queryClient.invalidateQueries({
+                queryKey: selectedSessionKey(kg, queuedUid, selectedId),
+              })
+            }
+          )
         }
       }
     }, 1500)
@@ -282,18 +386,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
-  // Surface a server `error` frame. Prefer the human-readable `error` string,
-  // falling back to a payload message, then a generic line.
+  // Surface a server `error` frame. The copy comes from the frame's code and
+  // status via the shared classifier, never its `error` text, which older
+  // backends filled with raw database and provider errors.
   function surfaceChatError(event: ChatSocketEvent) {
-    const fromData =
-      event.data && typeof event.data === "object" && !Array.isArray(event.data)
-        ? (event.data as Record<string, unknown>).message
-        : undefined
-    const message =
-      event.error ||
-      (typeof fromData === "string" ? fromData : "") ||
-      t(msg("Something went wrong with the chat connection."))
-    toast.error(message)
+    notifyError({ code: event.code, ref: event.ref }, t, {
+      operation: t(msg("Something went wrong with the chat connection.")),
+      where: "Chat connection",
+    })
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
@@ -301,14 +401,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const messageID = event.messageID || event.id || event.clientMessageID
     if (!messageID || failedMessageToasts.has(messageID)) return
     failedMessageToasts.add(messageID)
+    const failure = toUserFacingError(
+      { code: event.code ?? "generation_failed", ref: event.ref },
+      t
+    )
     toast.error(t(msg("Message not sent")), {
-      description:
-        event.error ||
-        t(
-          msg(
-            "Ditto couldn't generate a response. Your message is saved below and can be retried."
-          )
-        ),
+      description: failure.message,
       duration: 10_000,
     })
   }
@@ -322,8 +420,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeCapabilities?.()
     disposeCapabilities = null
     setCapabilities([])
+    publishChatSocketCapabilities([])
     failedMessageToasts.clear()
     currentThreadTopic = ""
+    connectorUserTopicHydrated = false
     const closing = currentClient
     currentClient = null
     setClient(null)
@@ -348,6 +448,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
+      if (nextStatus !== "open") connectorUserTopicHydrated = false
       // Mirror open/closed health to the module-level signal so background
       // pollers can back off while the socket delivers realtime updates.
       publishChatSocketConnected(nextStatus === "open")
@@ -362,21 +463,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
 
-      if (
-        event.type === "connector.messages.updated" ||
-        event.type === "connector.threads.updated"
-      ) {
-        if (auth.user()?.uid !== uid) return
-        publishConnectorProjectionUpdated()
-        const kgID = event.graphID ?? ""
-        scheduleSessionsInvalidation(kgID, uid)
-        const selectedId = activeThreadId()
-        if (selectedId && kgID === activeKgID()) {
-          scheduleLightweightMetadataRefresh(kgID, uid, selectedId)
-        }
-        return
-      }
-
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
       // listener (which rejects its pending promise); this toast covers the
@@ -385,12 +471,18 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         surfaceChatError(event)
         return
       }
-      // Internal notifications (file shares, …) ride the user:<uid> topic.
-      // Push into the notifications store, bump the RED Files badge, and toast
-      // with a click-through to the shared file. The persistent "you got a
-      // file" chat bubble arrives separately as a normal message frame below.
+      // Internal notifications (file shares, turn-completed reminders, …) ride
+      // the user:<uid> topic. Push into the notifications store, bump the RED
+      // Files badge, and toast with a click-through to the shared file. The
+      // persistent "you got a file" chat bubble arrives separately as a normal
+      // message frame below.
+      //
+      // The active session id goes along for presence: a turn-completed
+      // notification for the conversation already on screen is landed read
+      // instead of surfaced (the server can't decide this — see
+      // `handleNotificationEvent`).
       if (event.type === "notification") {
-        handleNotificationEvent(event)
+        handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
         return
       }
       // Background thread compaction progress (pending → running → completed |
@@ -401,6 +493,42 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         handleCompactionStatusEvent(event, uid)
         return
       }
+
+      // Normal connector events carry committed canonical rows; merge them
+      // directly into already-hydrated message caches so live traffic needs no
+      // REST GET. Initial history, an old-server event, an oversized payload,
+      // or a replay gap still rehydrates through REST.
+      // The server re-acknowledges every already-subscribed topic whenever the
+      // active thread expands the desired set. Rehydrate once per socket open,
+      // not again on every thread switch; reconnect status resets this guard.
+      const ownUserSubscriptionReady =
+        event.type === "subscribed" && event.topic === userTopic(uid)
+      if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
+      if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
+
+      // Connector events have their own serialized invalidation queue. Do not
+      // route their sessions refresh through the 1.5s queued-turn debounce:
+      // delaying an initial socket rehydrate can land during unrelated composer
+      // interaction and remount the shell well after connection setup.
+      // Typing is ephemeral; connector projections either patch canonical
+      // rows directly or invalidate the exact durable REST projection.
+      if (
+        applyConnectorRealtimeEvent(
+          event,
+          uid,
+          queryClient,
+          connectorInvalidations
+        )
+      ) {
+        const kgID = event.graphID ?? ""
+        scheduleSessionsInvalidation(kgID, uid)
+        const selectedId = activeThreadId()
+        if (selectedId && kgID === activeKgID()) {
+          scheduleLightweightMetadataRefresh(kgID, uid, selectedId)
+        }
+        return
+      }
+
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {
           streamID: event.streamID || undefined,
@@ -455,6 +583,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         isLocalEcho: (sessionId, clientMessageID, graphID) =>
           conversation.isLocalEcho(sessionId, clientMessageID, graphID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
+        wasStopRequested: wasTurnStopRequested,
       })
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
         return
@@ -481,13 +610,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.appendRemoteReasoning(
             streamPlan.sessionId,
             streamPlan.content,
-            streamPlan.graphId,
-            streamPlan.identity
-          )
-        } else if (streamPlan.phase === "compaction") {
-          conversation.addRemoteCompaction(
-            streamPlan.sessionId,
-            streamPlan.data,
             streamPlan.graphId,
             streamPlan.identity
           )
@@ -578,7 +700,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           streamPlan.sessionId,
           streamPlan.pairId,
           streamPlan.graphId,
-          streamPlan.identity
+          streamPlan.identity,
+          streamPlan.errorMessage
         )
         // Refresh thread-list ordering (a completed stream bumps updatedAt):
         // bump the cached row in place, refetching only if the thread is unknown.
@@ -614,7 +737,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
     })
-    disposeCapabilities = next.onCapabilities(setCapabilities)
+    disposeCapabilities = next.onCapabilities((nextCapabilities) => {
+      setCapabilities(nextCapabilities)
+      publishChatSocketCapabilities(nextCapabilities)
+    })
     next.subscribe(userTopic(uid))
     next.connect()
     currentClient = next
@@ -644,6 +770,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    connectorInvalidations.dispose()
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null

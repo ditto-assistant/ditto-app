@@ -26,12 +26,16 @@ const EMPTY_ACKNOWLEDGEMENTS: UserAcknowledgementsResponse = {
 export const MODEL_CURATION_QUERY_KEY = "modelCuration"
 export const USER_ACKNOWLEDGEMENTS_QUERY_KEY = "userAcknowledgements"
 
-export function useModelCuration() {
+export function useModelCuration(options: { fallbackOnError?: boolean } = {}) {
   return useDittoQuery({
-    queryKey: MODEL_CURATION_QUERY_KEY,
+    queryKey:
+      options.fallbackOnError === false
+        ? [MODEL_CURATION_QUERY_KEY, "collections"]
+        : MODEL_CURATION_QUERY_KEY,
     url: "/api/v5/models/preferences",
     schema: ModelCurationResponseSchema,
-    fallback: EMPTY_MODEL_CURATION,
+    fallback:
+      options.fallbackOnError === false ? undefined : EMPTY_MODEL_CURATION,
     staleTime: 30 * 1000,
     retry: 2,
   })

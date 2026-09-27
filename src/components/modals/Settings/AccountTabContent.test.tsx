@@ -6,10 +6,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
-import AccountTabContent from "./AccountTabContent"
+import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
 
 const mocks = vi.hoisted(() => ({
   authUser: {
@@ -208,6 +209,37 @@ describe("AccountTabContent", () => {
     ))
   }
 
+  it("opens the profile form directly with visible labels and first-name focus", async () => {
+    const onClose = vi.fn()
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor onClose={onClose} />
+      </QueryClientProvider>
+    ))
+    const firstName = screen.getByRole("textbox", {
+      name: "First name",
+    }) as HTMLInputElement
+    const lastName = screen.getByRole("textbox", {
+      name: "Last name",
+    }) as HTMLInputElement
+    expect(firstName).toHaveValue("Test")
+    expect(lastName).toHaveValue("User")
+    expect(firstName.labels).toHaveLength(1)
+    expect(lastName.labels).toHaveLength(1)
+    expect(firstName.labels?.[0]).toBeVisible()
+    expect(lastName.labels?.[0]).toBeVisible()
+    await waitFor(() => expect(firstName).toHaveFocus())
+    expect(
+      screen.queryByRole("button", { name: "Edit profile" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("AI data sharing")).not.toBeInTheDocument()
+    fireEvent.input(firstName, { target: { value: "Unsaved draft" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+  })
+
   it("keeps profile controls read-only until display-name edit mode is active", () => {
     renderAccount()
 
@@ -267,6 +299,48 @@ describe("AccountTabContent", () => {
     )
   })
 
+  it("separates account controls into flat settings groups", async () => {
+    mocks.accountSessions = [
+      ...mocks.accountSessions,
+      {
+        id: "backup",
+        uid: "user-456",
+        email: "backup@example.com",
+        displayName: "Backup User",
+        photoURL: null,
+        lastActiveAt: 0,
+      },
+    ]
+
+    const { container } = renderAccount()
+
+    expect(
+      screen.getByRole("heading", { name: "Identity and sign-in" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Signed-in accounts" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Public profile" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "AI data sharing" })
+    ).toBeInTheDocument()
+    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(4)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Switch to Backup User" })
+    )
+    await waitFor(() =>
+      expect(mocks.switchAccount).toHaveBeenCalledWith("backup")
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Backup User" }))
+    await waitFor(() =>
+      expect(mocks.removeAccount).toHaveBeenCalledWith("backup")
+    )
+  })
+
   it("does not render profile links with unsafe URL schemes", () => {
     mocks.userQuery.data = makeUser({
       profileLinks: [
@@ -290,10 +364,14 @@ describe("AccountTabContent", () => {
     expect(mocks.persistentAvatarSource?.()).toBe(
       "https://example.com/profile-avatar.png"
     )
-    expect(screen.getByAltText("User avatar")).toHaveAttribute(
-      "src",
-      "blob:account-avatar"
-    )
+    const identity = screen.getByRole("region", {
+      name: "Identity and sign-in",
+    })
+    const avatar = within(identity).getByAltText("")
+    expect(avatar).toHaveAttribute("src", "blob:account-avatar")
+    fireEvent.error(avatar)
+    expect(avatar).not.toBeInTheDocument()
+    expect(within(identity).getByText("T")).toBeInTheDocument()
   })
 
   it("puts the privacy policy link on a separate legal links row", () => {
@@ -375,11 +453,9 @@ describe("AccountTabContent", () => {
     })
     const { container } = renderAccount()
 
-    const description = Array.from(container.querySelectorAll("p")).find(
-      (element) => element.textContent === "First line\nSecond line"
-    )
+    const description = container.querySelector("[data-profile-description]")
 
-    expect(description).toBeDefined()
+    expect(description?.textContent).toBe("First line\nSecond line")
     expect(description).toHaveClass("whitespace-pre-wrap")
     expect(description).toHaveClass("break-words")
   })
@@ -428,4 +504,119 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
   })
+  it("keeps successful name changes and retries only the remaining profile fields", async () => {
+    mocks.setDittoHandle.mockRejectedValueOnce(new Error("Handle is taken"))
+    renderAccount()
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Updated" },
+    })
+    fireEvent.input(screen.getByLabelText("Ditto handle"), {
+      target: { value: "updated_user" },
+    })
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Updated description." },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+      firstName: "Updated",
+      handle: "test_user",
+      profileDescription: "Building useful tools.",
+    })
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "Updated description."
+    )
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
+    )
+    expect(mocks.updateUserName).toHaveBeenCalledOnce()
+    expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2)
+    expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+      firstName: "Updated",
+      handle: "updated_user",
+      profileDescription: "Updated description.",
+    })
+  })
+
+  it("uses the saved profile as the next baseline without remounting an embedded editor", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const firstName = screen.getByLabelText("First name")
+    fireEvent.input(firstName, { target: { value: "Updated" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(screen.getByLabelText("First name")).toBe(firstName)
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Profile" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.updateUserName).toHaveBeenCalledOnce()
+    expect(mocks.setDittoHandle).not.toHaveBeenCalled()
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])(
+    "defers account switching and its success toast until leaving is allowed (%s)",
+    async (allowed) => {
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      const { toast } = await import("sonner-solid")
+      mocks.accountSessions = [
+        ...mocks.accountSessions,
+        {
+          id: "backup",
+          uid: "other",
+          email: "backup@example.com",
+          displayName: "Backup User",
+          photoURL: null,
+          lastActiveAt: 0,
+        },
+      ]
+      mocks.switchAccount.mockClear()
+      vi.mocked(toast.success).mockClear()
+      renderAccount()
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      try {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Switch to Backup User" })
+        )
+        expect(mocks.switchAccount).not.toHaveBeenCalled()
+        expect(toast.success).not.toHaveBeenCalled()
+        resolve(allowed)
+        await pending
+        await Promise.resolve()
+        expect(mocks.switchAccount).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        expect(toast.success).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      } finally {
+        unregister()
+      }
+    }
+  )
 })

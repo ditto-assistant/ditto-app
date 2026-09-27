@@ -46,8 +46,8 @@ Additional high-priority concerns include a race condition in the update reload 
 
 ### From Beacon (PWA Configuration)
 
-1. **🔴 CRITICAL: Missing icon file** - `icons/square/ditto-icon-square.png` referenced in manifest doesn't exist. Located at `public/assets/originals/ditto-icon-square.png` instead.
-   - **Fix**: Copy to `public/icons/square/ditto-icon-square.png`
+1. **Resolved: Missing icon file** - the current generator creates the square
+   icon from the canonical V2 glyph and the manifest uses that glyph directly.
 
 2. **🟠 HIGH: Theme color mismatch** - index.html has `#000000`, manifest has `#121212`
    - **Fix**: Align to `#121212` in both
@@ -82,7 +82,7 @@ Additional high-priority concerns include a race condition in the update reload 
 
 ### Immediate Actions (Critical)
 
-1. [ ] Copy `public/assets/originals/ditto-icon-square.png` → `public/icons/square/ditto-icon-square.png` - _via Beacon_
+1. [x] Generate the square icon from the canonical V2 glyph - _via Beacon_
 2. [ ] Replace `onRegistered` with `onRegisteredSW` in updateService.ts - _via Sentinel_
 
 ### Short-Term (High)

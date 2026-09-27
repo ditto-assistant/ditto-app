@@ -355,7 +355,7 @@ export async function getPassportVerificationKey(
 ): Promise<Result<PassportVerificationKey>> {
   try {
     const url = `${getAPIBaseURL()}/api/v5/passport/verification-key/${encodeURIComponent(kid)}`
-    const response = await fetch(url)
+    const response = await fetchWithDittoHeaders(url)
     const text = await response.text()
     if (!response.ok) {
       return { err: parseDittoErrorResponse(response, text) }

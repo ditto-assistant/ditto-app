@@ -189,8 +189,15 @@ describe("CreditTopUpCard", () => {
     mocks.userQuery.data = { balance: 2_500_000_000 }
     mocks.startTokenCheckout.mockResolvedValue(undefined)
 
-    render(() => <CreditTopUpCard />)
+    const { container } = render(() => <CreditTopUpCard />)
 
+    expect(
+      screen.getByRole("region", { name: "Top up credits" })
+    ).toBeInTheDocument()
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(
+      screen.getByText("Current balance").closest(".v2-settings-row")
+    ).not.toBeNull()
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
     expect(screen.getByLabelText("Amount")).toHaveValue(5)
@@ -206,6 +213,14 @@ describe("CreditTopUpCard", () => {
     await waitFor(() => {
       expect(mocks.startTokenCheckout).toHaveBeenCalledWith(25)
     })
+  })
+
+  it("keeps checkout available when the page owns the balance display", () => {
+    render(() => <CreditTopUpCard showBalance={false} />)
+
+    expect(screen.queryByText("Current balance")).toBeNull()
+    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
   })
 
   it("blocks web checkout below the minimum top-up amount", () => {

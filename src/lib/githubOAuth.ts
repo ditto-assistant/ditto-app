@@ -14,6 +14,9 @@ export const GITHUB_NATIVE_CALLBACK_PATH = "/callback"
 const GITHUB_HOSTED_WEB_ORIGINS = new Set([
   GITHUB_NATIVE_HTTPS_CALLBACK_ORIGIN,
   "https://staging-assistant.heyditto.ai",
+  // V2 is the production shell at app.heyditto.ai; v2.heyditto.ai stays as
+  // the alias it launched on.
+  "https://app.heyditto.ai",
   "https://v2.heyditto.ai",
 ])
 

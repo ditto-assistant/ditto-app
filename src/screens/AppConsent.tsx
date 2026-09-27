@@ -22,6 +22,7 @@ import {
   ConsentRequestResponseSchema,
   declineConsentRequest,
 } from "@/api/appGrants"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -179,10 +180,11 @@ export default function AppConsent() {
             {/* Loading */}
             <Match when={consentQuery.isLoading || consentQuery.isPending}>
               <div class="flex flex-col items-center gap-3 py-6 text-center">
-                <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-                <p class="text-sm text-muted-foreground">
-                  <T>Loading the request…</T>
-                </p>
+                <DittoLoader
+                  size={48}
+                  label={t(msg("Loading the request…"))}
+                  delayedLabel
+                />
               </div>
             </Match>
 

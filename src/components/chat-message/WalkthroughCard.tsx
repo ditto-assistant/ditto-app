@@ -1,4 +1,10 @@
-import { ArrowRight, Compass, ExternalLink, Info, Lock } from "lucide-solid"
+import {
+  ArrowRight,
+  Compass,
+  ExternalLink,
+  Info,
+  Lock,
+} from "@/components/v2/V2AppIcons"
 import { type Component, createSignal, For, Show } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { z } from "zod"
@@ -56,13 +62,6 @@ export const CapabilityWalkthroughSchema = z.object({
 })
 
 export type CapabilityWalkthrough = z.infer<typeof CapabilityWalkthroughSchema>
-
-export function parseCapabilityWalkthrough(
-  value: unknown
-): CapabilityWalkthrough | null {
-  const result = CapabilityWalkthroughSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 /** Resolve a capability deep link to a Settings tab the app can open, if any. */
 function settingsTabFor(deepLink: string): SettingsSurfaceTab | null {
@@ -186,7 +185,7 @@ export const WalkthroughCard: Component<{
                   tabindex={selected() === index() ? 0 : -1}
                   onClick={() => setSelected(index())}
                   class={cn(
-                    "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    "rounded-full border px-2.5 py-1 text-xs",
                     selected() === index()
                       ? "border-[var(--construction-purple)]/40 bg-[var(--construction-purple-light)] font-medium text-[var(--construction-purple-text)]"
                       : "border-border bg-card text-muted-foreground hover:bg-muted"

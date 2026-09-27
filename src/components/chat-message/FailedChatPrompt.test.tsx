@@ -52,6 +52,42 @@ function failedMessage(): ChatSocketEvent {
 }
 
 describe("FailedChatPrompt", () => {
+  it("distinguishes a saved generation failure from an unsent message", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Response failed")).toBeInTheDocument()
+    expect(screen.queryByText("Not sent")).not.toBeInTheDocument()
+  })
+
+  it("offers a provider-key recovery for 401 without rendering the raw provider payload", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          error:
+            "OpenRouter HTTP 401 unauthorized Authorization: Bearer secret-example-token",
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/OpenRouter rejected the API key/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Manage API keys" })
+    ).toBeEnabled()
+    expect(screen.queryByText(/secret-example-token/)).not.toBeInTheDocument()
+    expect(screen.getByText("Error details")).toBeInTheDocument()
+  })
+
   it("explains provider credit failures and offers key management", () => {
     render(() => (
       <FailedChatPrompt
@@ -83,11 +119,19 @@ describe("FailedChatPrompt", () => {
     ))
 
     expect(screen.getByText("keep this exact prompt")).toBeInTheDocument()
+    // Copy comes from the failure code; the stored error text (raw provider
+    // output on rows written before the backend sanitized it) never renders.
     expect(
       screen.getByText(
-        "AI provider credits are unavailable. Your message is saved."
+        "Your message is saved. Try again, or send feedback if it keeps happening."
       )
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "AI provider credits are unavailable. Your message is saved."
+      )
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Send feedback" })).toBeEnabled()
     expect(screen.getByText("brief.pdf")).toBeInTheDocument()
 
     await fireEvent.click(
@@ -163,7 +207,14 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("nope"))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't dismiss this message.",
+        expect.objectContaining({
+          description: expect.not.stringContaining("nope"),
+        })
+      )
+    )
     expect(
       screen.getByRole("button", { name: "Dismiss failed message" })
     ).toBeEnabled()

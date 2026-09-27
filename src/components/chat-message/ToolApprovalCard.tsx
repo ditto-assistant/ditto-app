@@ -15,7 +15,7 @@ import {
   approveToolApproval,
   rejectToolApproval,
   type ToolApproval,
-} from "@/api/toolApprovals"
+} from "@/api/chatToolApprovals"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import {

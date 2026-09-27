@@ -1,0 +1,252 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { ErrorBoundary, Show } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useChatApps } from "./useChatApps"
+
+const mocks = vi.hoisted(() => ({
+  connectProvider: vi.fn(),
+  invalidateQueries: vi.fn(),
+  listConnectors: vi.fn(),
+  listConnections: vi.fn(),
+}))
+
+vi.mock("@/api/connectors", () => ({
+  listConnectors: mocks.listConnectors,
+  listConnections: mocks.listConnections,
+  connectProvider: mocks.connectProvider,
+  disconnectConnection: vi.fn(),
+  syncConnection: vi.fn(),
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordStatus: () => ({
+    isLoading: false,
+    isPending: false,
+    data: undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useSlack", () => ({
+  useSlackStatus: () => ({
+    isLoading: false,
+    isPending: false,
+    data: undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
+
+vi.mock("@/lib/connectorOAuth", () => ({
+  savePendingConnectorOAuth: vi.fn(),
+}))
+
+/**
+ * Regression: the chat-app list fetchers throw into their createResources to
+ * mark them errored, and the tab then READ those resources while rendering.
+ * Reading an errored Solid resource re-throws, and with no boundary short of
+ * the chat-level one the whole settings surface was replaced with the
+ * "Something went wrong — Reload Chat" screen (Safari report: Settings → Apps
+ * flashes, then dies, on every reload). The hook must expose the failure as
+ * state (error + retry) instead of ever letting an errored resource read throw.
+ */
+describe("useChatApps error handling", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    const err = { err: new Error("list failed") }
+    mocks.listConnectors.mockResolvedValue(err)
+    mocks.listConnections.mockResolvedValue(err)
+  })
+
+  it("reports failed list loads as a retryable error without throwing", async () => {
+    let boundaryError: unknown = null
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+
+    const Probe = () => {
+      chatApps = useChatApps()
+      return (
+        <Show when={chatApps?.error()} fallback={<p>no error yet</p>}>
+          <button type="button" onClick={() => chatApps?.retryLists()}>
+            retry lists
+          </button>
+        </Show>
+      )
+    }
+
+    render(() => (
+      <ErrorBoundary
+        fallback={(error) => {
+          boundaryError = error
+          return <p>boundary caught</p>
+        }}
+      >
+        <Probe />
+      </ErrorBoundary>
+    ))
+
+    // The failed load is surfaced as hook state, never as a render throw.
+    await waitFor(() => expect(screen.getByText("retry lists")).toBeTruthy())
+    expect(boundaryError).toBeNull()
+    expect(chatApps?.error()?.message).toBe("list failed")
+    expect(chatApps?.loading()).toBe(false)
+
+    // Retry re-runs both failed list fetches.
+    fireEvent.click(screen.getByText("retry lists"))
+    await waitFor(() => expect(mocks.listConnectors).toHaveBeenCalledTimes(2))
+    expect(mocks.listConnections).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps apps renderable (empty) after a failed load", async () => {
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>apps: {chatApps.apps().length}</p>
+    }
+
+    render(() => (
+      <ErrorBoundary fallback={() => <p>boundary caught</p>}>
+        <Probe />
+      </ErrorBoundary>
+    ))
+
+    await waitFor(() => expect(chatApps?.loading()).toBe(false))
+    expect(screen.getByText("apps: 0")).toBeTruthy()
+  })
+})
+
+describe("useChatApps diagnostics refresh", () => {
+  it("retains the live connection after a refresh error and permits recovery", async () => {
+    vi.clearAllMocks()
+    mocks.listConnectors.mockResolvedValue({
+      ok: [
+        {
+          id: "telegram",
+          name: "Telegram",
+          authKind: "phone",
+          logoKey: "telegram",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+      ],
+    })
+    const connection = {
+      id: "connection-1",
+      provider: "telegram",
+      status: "active",
+      messageCount: 12,
+      isCatchingUp: true,
+    }
+    mocks.listConnections
+      .mockResolvedValueOnce({ ok: [connection] })
+      .mockResolvedValueOnce({ err: new Error("refresh failed") })
+      .mockResolvedValueOnce({
+        ok: [{ ...connection, isCatchingUp: false, messageCount: 13 }],
+      })
+
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    const Probe = () => {
+      chatApps = useChatApps()
+      return (
+        <>
+          <p>
+            status: {chatApps.apps()[0]?.connection?.status ?? "not connected"}
+          </p>
+          <p>messages: {chatApps.apps()[0]?.connection?.messageCount ?? 0}</p>
+          <p>error: {chatApps.error()?.message ?? "none"}</p>
+        </>
+      )
+    }
+    render(() => <Probe />)
+
+    await waitFor(() => expect(screen.getByText("status: active")).toBeTruthy())
+    expect(screen.getByText("messages: 12")).toBeTruthy()
+    chatApps?.refreshConnections()
+    await waitFor(() => expect(mocks.listConnections).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.getByText("error: refresh failed")).toBeTruthy()
+    )
+
+    expect(screen.getByText("status: active")).toBeTruthy()
+    expect(screen.getByText("messages: 12")).toBeTruthy()
+
+    chatApps?.refreshConnections()
+    await waitFor(() => expect(mocks.listConnections).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.getByText("messages: 13")).toBeTruthy())
+    expect(screen.getByText("status: active")).toBeTruthy()
+    expect(screen.getByText("error: none")).toBeTruthy()
+  })
+})
+
+describe("useChatApps connector thread refresh", () => {
+  const connection = {
+    id: "googlemessages-connection",
+    provider: "googlemessages",
+    name: "Google Messages",
+    displayName: "Pixel",
+    status: "active" as const,
+    graphId: "",
+    agentId: "",
+    messageCount: 108,
+    lastSyncedAt: "2026-09-01T22:00:00.000Z",
+    lastError: "",
+    logoKey: "googlemessages",
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.invalidateQueries.mockResolvedValue(undefined)
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+
+  it("invalidates chat sessions when a connector finishes connecting", async () => {
+    mocks.connectProvider.mockResolvedValue({ ok: { connection } })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+
+    render(() => <Probe />)
+    await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
+
+    await chatApps?.handleConnect("googlemessages", {})
+
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["sessions"],
+    })
+  })
+
+  it("refreshes sessions for an already-paired connection on Apps load", async () => {
+    mocks.listConnections.mockResolvedValue({ ok: [connection] })
+
+    const Probe = () => {
+      const chatApps = useChatApps()
+      return <p>{chatApps.loading() ? "loading" : "ready"}</p>
+    }
+
+    render(() => <Probe />)
+    await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
+    await waitFor(() =>
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["sessions"],
+      })
+    )
+  })
+})

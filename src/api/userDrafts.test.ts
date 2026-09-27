@@ -27,6 +27,17 @@ describe("agentDraftPath", () => {
       "/api/v5/agents/a%2Fb%20c/draft?kg=app%2Fa%20b"
     )
   })
+
+  it("omits the workspace entirely for a server-derived thread", () => {
+    // NOT the same as `?kg=`. An explicit kg must match the thread's own
+    // persisted workspace or the server answers 409, and a connected-chat
+    // session belongs to its connection's graph rather than whatever graph the
+    // app has active — so it must not be sent at all.
+    expect(agentDraftPath("external:telegram-sim-1", null)).toBe(
+      "/api/v5/agents/external%3Atelegram-sim-1/draft"
+    )
+    expect(agentDraftPath("main", "")).toContain("?kg=")
+  })
 })
 
 // ============================================================================
@@ -73,14 +84,67 @@ describe("saveAgentDraft", () => {
     )
   })
 
-  it("passes z.void() as the validation schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("keeps the metadata and timestamp the backend echoes back", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { prompt: "test" } })
 
     await saveAgentDraft("main", "", "test")
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    expect(schema).toBeDefined()
-    expect(schema.parse(undefined)).toBeUndefined()
+    // `updatedAt` and `metadata` used to be parsed and thrown away. They are
+    // load-bearing now: the timestamp is how a late GET is compared against
+    // the device's local mirror, and the metadata carries the reply context
+    // and attachment references that make a restored draft usable.
+    expect(
+      schema.parse({
+        agentID: "main",
+        prompt: "test",
+        metadata: { replyTo: { messageId: "m-1", preview: "which build?" } },
+        updatedAt: "2026-07-22T21:38:44Z",
+      })
+    ).toEqual({
+      agentID: "main",
+      kgID: "",
+      prompt: "test",
+      metadata: { replyTo: { messageId: "m-1", preview: "which build?" } },
+      updatedAt: Date.parse("2026-07-22T21:38:44Z"),
+    })
+  })
+
+  it("reports an unknown age rather than a wrong one for an older backend", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { prompt: "test" } })
+    await saveAgentDraft("main", "", "test")
+    const [, schema] = mockFetchDittoAPI.mock.calls[0]
+    // 0, not "now": a draft of unknown age must LOSE to any local edit, and
+    // defaulting to the current time would make it win every comparison.
+    expect(schema.parse({ prompt: "test" })).toMatchObject({ updatedAt: 0 })
+    expect(
+      schema.parse({ prompt: "test", updatedAt: "not a date" })
+    ).toMatchObject({ updatedAt: 0 })
+  })
+
+  it("passes draft metadata through to the backend", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await saveAgentDraft("external:telegram-1", null, "caption", {
+      attachments: [{ name: "shot.png", size: 12, type: "image/png" }],
+      composerMode: "thread",
+    })
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body).toEqual({
+      prompt: "caption",
+      metadata: {
+        attachments: [{ name: "shot.png", size: 12, type: "image/png" }],
+        composerMode: "thread",
+      },
+    })
+  })
+
+  it("survives the page being discarded mid-write", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await saveAgentDraft("main", "", "typed just before unload")
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    // Without keepalive the browser cancels the unload flush and the server
+    // copy of the user's unsent text stays stale.
+    expect(options.keepalive).toBe(true)
   })
 
   it("uses PATCH method", async () => {

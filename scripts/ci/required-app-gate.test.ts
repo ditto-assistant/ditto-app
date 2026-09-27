@@ -14,6 +14,10 @@ test("requires every app validation to succeed", () => {
   assert.equal(requiredAppGate(complete), true)
   for (const value of ["failure", "cancelled", "skipped", undefined] as const)
     assert.equal(requiredAppGate({ ...complete, TEST: value }), false)
+  assert.equal(
+    requiredAppGate({ ...complete, FRIEND_SEARCH_LAYOUT: undefined }),
+    false
+  )
   assert.equal(requiredAppGate({ ...complete, SCROLL: undefined }), false)
   const toolingOnly = {
     ...complete,

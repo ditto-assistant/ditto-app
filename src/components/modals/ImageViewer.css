@@ -12,6 +12,47 @@
   user-select: none; /* Prevent text selection during drag */
 }
 
+.media-gallery-navigation {
+  position: absolute;
+  inset: auto 50% 5.5rem auto;
+  transform: translateX(50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  z-index: 11;
+}
+
+.media-gallery-navigation .media-control-button {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+}
+
+.media-gallery-navigation .media-control-button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.media-gallery-count {
+  min-width: 2.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.media-gallery-loading {
+  color: white;
+}
+button.media-gallery-loading {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+
 /* Documents need ordinary selection and touch scrolling, without image gestures. */
 .media-viewer-container.markdown,
 .media-viewer-container.csv {
@@ -56,7 +97,7 @@
   border-radius: 12px; /* Larger radius for modern look */
   transition: all 0.2s ease;
   z-index: 10;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 .image-control-button {
@@ -149,6 +190,47 @@
   object-fit: contain;
   will-change: transform;
   transform-origin: center;
+}
+
+/* Keep one intrinsic image box through every zoom level; scale is measured
+   against real pixels, rather than swapping fit constraints while zooming. */
+.media-viewer-container.image .image-viewer-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  max-height: none;
+}
+
+.media-viewer-container.image .media-viewer-controls {
+  gap: 4px;
+  padding: 6px;
+  max-width: calc(100% - 24px);
+}
+
+.media-viewer-container.image .media-control-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.media-view-mode,
+.media-zoom-level {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-zoom-level {
+  align-self: center;
+  min-width: 40px;
+  text-align: center;
+  color: var(--overlay-foreground);
+}
+
+.media-view-mode[aria-pressed="true"] {
+  background: color-mix(in oklch, var(--overlay-foreground) 30%, transparent);
 }
 
 /* ===== PDF VIEWER ===== */
@@ -486,4 +568,315 @@
     padding: 1rem;
     gap: 1rem;
   }
+}
+
+/* Image-only immersive presentation. Other media keep the standard modal. */
+[data-modal-root]:has(.image-viewer-header) {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding: 0 !important;
+  border: 0;
+  border-radius: 0;
+  transform: none !important;
+  background: #111315;
+  color: #f3f4f5;
+}
+
+.image-viewer-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: calc(8px + env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right)) 8px
+    max(16px, env(safe-area-inset-left));
+  background: #17191c;
+  color: #f3f4f5;
+}
+
+.image-viewer-heading {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  min-width: 0;
+  gap: 16px;
+}
+
+.image-viewer-heading h2 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.image-viewer-count {
+  flex-shrink: 0;
+  color: #b9bdc4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.image-viewer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  color: #f3f4f5;
+  background: transparent;
+  cursor: pointer;
+}
+
+.image-viewer-icon:hover,
+.image-viewer-icon[aria-expanded="true"] {
+  background: #ffffff14;
+}
+
+.image-viewer-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.image-viewer-header button:focus-visible,
+.image-viewer-shell button:focus-visible,
+.image-viewer-shell [tabindex]:focus-visible {
+  outline: 2px solid #a9c7ff;
+  outline-offset: -3px;
+}
+
+.media-viewer-shell {
+  width: 100%;
+  height: 100%;
+}
+
+.image-viewer-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #111315;
+  color: #f3f4f5;
+}
+
+.image-viewer-shell .media-viewer-container.image {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+}
+
+.image-viewer-shell .media-viewer-controls {
+  border: 1px solid #ffffff14;
+  border-radius: 28px;
+  background: #24272bed;
+  box-shadow: none;
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.image-viewer-shell .media-control-button {
+  border-radius: 50%;
+  background: transparent;
+  color: #f3f4f5;
+}
+
+.image-viewer-shell .media-control-button:hover,
+.image-viewer-shell .media-control-button[aria-pressed="true"] {
+  background: #ffffff1f;
+  transform: none;
+}
+
+.image-viewer-shell .media-control-button:disabled {
+  opacity: 0.35;
+}
+
+.image-viewer-shell .media-zoom-level {
+  color: #d5d8dd;
+}
+
+.image-viewer-previous,
+.image-viewer-next {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  background: #24272bc9;
+}
+
+.image-viewer-previous {
+  left: 16px;
+}
+.image-viewer-next {
+  right: 16px;
+}
+
+.image-viewer-filmstrip {
+  grid-area: 2 / 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 10px max(16px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: #17191c;
+  scrollbar-width: thin;
+}
+
+.image-viewer-thumbnail {
+  flex: 0 0 64px;
+  height: 52px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.image-viewer-thumbnail:first-child {
+  margin-left: auto;
+}
+.image-viewer-thumbnail:last-child {
+  margin-right: auto;
+}
+.image-viewer-thumbnail:hover {
+  opacity: 1;
+}
+.image-viewer-thumbnail[aria-current="true"] {
+  border-color: #dce7ff;
+  opacity: 1;
+}
+.image-viewer-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
+.image-viewer-info {
+  grid-area: 1 / 2 / 3 / 3;
+  width: 320px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px;
+  border-left: 1px solid #ffffff14;
+  background: #1c1f22;
+  color: #f3f4f5;
+}
+
+.image-viewer-info-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.image-viewer-info h3 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.image-viewer-info dl {
+  display: grid;
+  gap: 24px;
+  margin: 0;
+}
+.image-viewer-info dt {
+  margin-bottom: 6px;
+  color: #aeb4bd;
+  font-size: 13px;
+  line-height: 20px;
+}
+.image-viewer-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.image-viewer-status {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 320px;
+  padding: 24px;
+  color: #b9bdc4;
+  text-align: center;
+  font-size: 14px;
+  line-height: 22px;
+}
+.image-viewer-status strong {
+  color: #f3f4f5;
+  font-weight: 600;
+}
+.image-viewer-recovery {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid #ffffff30;
+  border-radius: 24px;
+  color: #f3f4f5;
+  background: transparent;
+}
+
+@media (max-width: 640px) {
+  .image-viewer-header {
+    gap: 4px;
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+  .image-viewer-heading {
+    display: block;
+    padding-inline: 4px;
+  }
+  .image-viewer-heading h2 {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .image-viewer-count {
+    font-size: 12px;
+  }
+  .image-viewer-previous {
+    left: 8px;
+  }
+  .image-viewer-next {
+    right: 8px;
+  }
+  .image-viewer-info {
+    grid-area: auto;
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    width: 100%;
+    border: 0;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .image-viewer-shell:has(.image-viewer-info) > .media-viewer-container,
+  .image-viewer-shell:has(.image-viewer-info) > .media-viewer-container *,
+  .image-viewer-shell:has(.image-viewer-info) > .image-viewer-filmstrip,
+  .image-viewer-shell:has(.image-viewer-info) > .image-viewer-filmstrip * {
+    visibility: hidden !important;
+  }
+}
+
+.image-viewer-control-divider {
+  width: 1px;
+  height: 20px;
+  align-self: center;
+  margin-inline: 4px;
+  background: #ffffff26;
 }

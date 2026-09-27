@@ -1,14 +1,37 @@
 // Early Firebase initialization - must be first to ensure auth state is ready ASAP
 import "./lib/firebase"
 
+// Dev/simulator devtools (solid-pulse panel + bridge, Solid Query adapter,
+// scenario simulator, `ditto.*` command mirror). Awaited so Solid's dev hooks
+// see the very first mounts. Both conditions are build-time constants, so
+// production builds drop this branch and never emit the chunk.
+if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true") {
+  await import("./devtools/initDevtools")
+}
+
 import { render } from "solid-js/web"
 import "./styles/global.css"
 import App from "./App"
+import { getBuildAPIBaseURL } from "./lib/apiBase"
+import { canonicalPreviewAppURL } from "./lib/previewEnvironment"
+import { clearLegacyAppShellPreference } from "./lib/v2Shell"
 
-const root = document.getElementById("root")
+const canonicalPreviewURL = canonicalPreviewAppURL(
+  new URL(window.location.href),
+  getBuildAPIBaseURL()
+)
 
-if (!root) {
-  throw new Error("Root element not found")
+if (canonicalPreviewURL) {
+  window.location.replace(canonicalPreviewURL)
+} else {
+  // One-time housekeeping for anyone still carrying the retired `?shell=` pin.
+  clearLegacyAppShellPreference()
+
+  const root = document.getElementById("root")
+
+  if (!root) {
+    throw new Error("Root element not found")
+  }
+
+  render(() => <App />, root)
 }
-
-render(() => <App />, root)

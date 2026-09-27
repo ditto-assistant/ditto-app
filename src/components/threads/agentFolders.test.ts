@@ -180,7 +180,7 @@ describe("agentFolders", () => {
     )
   })
 
-  it("keeps connector and router sessions inside their owning Dittos", () => {
+  it("keeps connector agents grouped by provider and endpoints external", () => {
     const model = buildAgentSidebarModel(
       [
         session({
@@ -212,17 +212,14 @@ describe("agentFolders", () => {
       ],
       undefined
     )
-    expect(model.chatFolders).toHaveLength(3)
-    expect(
-      model.chatFolders.find((folder) => folder.agentId === "tg-1")?.agentKind
-    ).toBe("connector")
-    expect(
-      model.chatFolders.find((folder) => folder.agentId === "tg-2")?.agentKind
-    ).toBe("connector")
-    const router = model.chatFolders.find((folder) => folder.agentId === "ep")
-    expect(router?.agentKind).toBe("inference_endpoint")
-    expect(router?.mainThread.id).toBe("ep")
-    expect(router?.threads.map((s) => s.id)).toEqual(["ep-s1"])
+    expect(model.connectorFolders).toHaveLength(1)
+    expect(model.connectorFolders[0].label).toBe("Telegram")
+    expect(model.connectorFolders[0].sessions).toHaveLength(2)
+    expect(model.externalFolders).toHaveLength(1)
+    expect(model.externalFolders[0].agentKind).toBe("inference_endpoint")
+    expect(model.externalFolders[0].mainThread.id).toBe("ep")
+    expect(model.externalFolders[0].threads.map((s) => s.id)).toEqual(["ep-s1"])
+    expect(model.chatFolders).toHaveLength(0)
   })
 
   it("sorts pinned agents first, then by most recent activity across threads", () => {

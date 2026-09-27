@@ -6,7 +6,7 @@ import {
   Play,
   Search,
   Trash2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,
@@ -50,7 +50,7 @@ import {
   useSetAgentThreads,
   useUpdateAgentAccount,
 } from "@/hooks/useAgentAccounts"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreadSearch } from "@/hooks/useThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -84,24 +84,11 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
 
 type SessionOption = { id: string; title: string }
 
-/** Lightweight read-only fetch of the user's threads for the picker. */
-function useSessionOptions() {
-  const { sessions, isPending } = useThreads()
-  return {
-    isPending,
-    sessions: () =>
-      sessions().map((s) => ({
-        id: s.id,
-        title: s.title,
-      })),
-  }
-}
-
 // Exported for tests (see AgentAccountsManager.test.tsx); rendered only by
 // AgentRow below.
 export const ReadableThreadsPicker: Component<{
   agent: AgentAccount
-  sessions: SessionOption[]
+  sessions?: SessionOption[]
   disabled: boolean
 }> = (props) => {
   const t = useT()
@@ -111,6 +98,10 @@ export const ReadableThreadsPicker: Component<{
   const setThreads = useSetAgentThreads()
   const [open, setOpen] = createSignal(false)
   const [filter, setFilter] = createSignal("")
+  const threadOptions = useThreadSearch(filter, {
+    enabled: open,
+    includeEmpty: true,
+  })
 
   const [retainedThreadIds, setRetainedThreadIds] = createStore<string[]>([])
   const [hasRetainedThreads, setHasRetainedThreads] = createSignal(false)
@@ -141,15 +132,22 @@ export const ReadableThreadsPicker: Component<{
 
   const selectedSet = createMemo(() => new Set(selectedIds()))
 
-  // The picker lists the top-50 active sessions. Threads granted earlier but
-  // missing from that list must stay visible so they can be deselected;
+  // This picker's bounded, server-searched lane is independent of Recents.
+  // Threads granted earlier but missing from the loaded pages stay visible;
   // fall back to the raw thread id as the label.
   const allOptions = createMemo<SessionOption[]>(() => {
-    const listed = new Set(props.sessions.map((s) => s.id))
+    const sessions = [
+      ...new Map(
+        [...(props.sessions ?? []), ...threadOptions.sessions()].map(
+          (session) => [session.id, session]
+        )
+      ).values(),
+    ]
+    const listed = new Set(sessions.map((s) => s.id))
     const extras = selectedIds()
       .filter((id) => !listed.has(id))
       .map((id) => ({ id, title: id }))
-    return [...extras, ...props.sessions]
+    return [...extras, ...sessions]
   })
 
   const filteredSessions = createMemo(() => {
@@ -254,9 +252,16 @@ export const ReadableThreadsPicker: Component<{
                 <Show
                   when={filteredSessions().length > 0}
                   fallback={
-                    <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                      <T>No threads found.</T>
-                    </p>
+                    <Show when={!threadOptions.isError()}>
+                      <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                        <Show
+                          when={!threadOptions.isFetching()}
+                          fallback={<T>Loading threads...</T>}
+                        >
+                          <T>No threads found.</T>
+                        </Show>
+                      </p>
+                    </Show>
                   }
                 >
                   <For each={filteredSessions()}>
@@ -281,6 +286,28 @@ export const ReadableThreadsPicker: Component<{
                       )
                     }}
                   </For>
+                </Show>
+                <Show when={threadOptions.isError()}>
+                  <p class="px-2 pt-2 text-xs text-muted-foreground">
+                    <T>Couldn&apos;t load threads.</T>
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => threadOptions.refetch()}
+                  >
+                    <T>Retry thread search</T>
+                  </Button>
+                </Show>
+                <Show when={threadOptions.hasNextPage()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={threadOptions.isFetching()}
+                    onClick={() => threadOptions.fetchNextPage()}
+                  >
+                    <T>Load more threads</T>
+                  </Button>
                 </Show>
               </div>
             }
@@ -325,7 +352,6 @@ export const ReadableThreadsPicker: Component<{
 
 const AgentRow: Component<{
   agent: AgentAccount
-  sessions: SessionOption[]
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -461,7 +487,6 @@ const AgentRow: Component<{
             <span class="text-xs text-muted-foreground">Readable threads</span>
             <ReadableThreadsPicker
               agent={props.agent}
-              sessions={props.sessions}
               disabled={updateMutation.isPending}
             />
           </div>
@@ -474,19 +499,14 @@ const AgentRow: Component<{
 const AgentAccountsManager: Component = () => {
   const { user } = useAuth()
   const agentsQuery = useAgentAccountsList()
-  const sessionsQuery = useSessionOptions()
 
   const [agents, setAgents] = createStore<AgentAccount[]>([])
-  const [retainedSessions, setRetainedSessions] = createStore<SessionOption[]>(
-    []
-  )
   let retainedUserID = user()?.uid
   createEffect(() => {
     const userID = user()?.uid
     if (retainedUserID !== userID || !userID) {
       retainedUserID = userID
       setAgents(reconcile([], { key: "id" }))
-      setRetainedSessions(reconcile([], { key: "id" }))
     }
   })
   createEffect(() => {
@@ -497,12 +517,6 @@ const AgentAccountsManager: Component = () => {
       setAgents(reconcile([], { key: "id" }))
     else if (agentsQuery.isSuccess && agentsQuery.data)
       setAgents(reconcile(agentsQuery.data.agents, { key: "id" }))
-  })
-
-  const sessions = () => retainedSessions
-  createEffect(() => {
-    if (!sessionsQuery.isPending())
-      setRetainedSessions(reconcile(sessionsQuery.sessions(), { key: "id" }))
   })
 
   return (
@@ -519,9 +533,7 @@ const AgentAccountsManager: Component = () => {
         <MatchSwitch
           fallback={
             <div class="space-y-3">
-              <For each={agents}>
-                {(agent) => <AgentRow agent={agent} sessions={sessions()} />}
-              </For>
+              <For each={agents}>{(agent) => <AgentRow agent={agent} />}</For>
             </div>
           }
         >

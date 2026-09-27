@@ -11,10 +11,14 @@ import {
   derivePassword,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  missingRequiredFeatures,
   parseRoster,
   prScope,
+  publicProvisionFailure,
   renderComment,
+  requiredPreviewFeatures,
   resolveRoster,
+  reusablePreviewOutcomes,
   rosterFromPRBody,
 } from "../../scripts/preview-test-accounts"
 
@@ -82,6 +86,32 @@ describe("preview test account roster", () => {
   })
 })
 
+describe("preview account feature access", () => {
+  it("accepts only explicitly enabled required features", () => {
+    expect(missingRequiredFeatures({ features: { v2: true } })).toEqual([])
+    expect(
+      missingRequiredFeatures({ features: { v2: true, telegram: false } }, [
+        "v2",
+        "telegram",
+      ])
+    ).toEqual(["telegram"])
+  })
+
+  it("fails closed for disabled or malformed feature responses", () => {
+    expect(missingRequiredFeatures({ features: { v2: false } })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: {} })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: [] })).toEqual(["v2"])
+    expect(missingRequiredFeatures(null)).toEqual(["v2"])
+  })
+
+  it("requires V2 for app surfaces but not Backroom-only previews", () => {
+    expect(requiredPreviewFeatures("pr2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("be2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("local-peyton")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("br2699")).toEqual([])
+  })
+})
+
 describe("derived credentials", () => {
   it("are deterministic per PR and differ across PRs", () => {
     const a = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
@@ -122,6 +152,7 @@ describe("sticky comment", () => {
       apiURL: "https://pr-7-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr-7-abc.web.app",
       backendBranch: "feat/thing",
+      backendSHA: "abcdef1234567890",
       password: "Pv-secret",
       outcomes: [
         {
@@ -144,16 +175,25 @@ describe("sticky comment", () => {
       ],
     })
     expect(body.startsWith("<!-- preview-test-accounts -->")).toBe(true)
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 7,
       scope: "pr7",
+      backendBranch: "feat/thing",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://pr-7-api.heyditto.ai",
       uids: ["preview-pr7-hero", "preview-pr7-free"],
+      outcomes: [{ handle: "hero", status: "ready" }],
     })
     expect(body).toContain("Pv-secret")
     expect(body).toContain("50B")
     expect(body).toContain("48 new / 0 existing")
     expect(body).toContain("backend lacks endpoint")
     expect(decodeCommentState("unrelated")).toBeNull()
+    expect(
+      decodeCommentState(
+        body.replace('"balance":50000000000', '"balance":"corrupt"')
+      )?.outcomes
+    ).toEqual([])
     // A per-PR backend is nobody else's; only shared lanes get the caveat.
     expect(body).not.toContain("shared compatibility lane")
   })
@@ -179,6 +219,101 @@ describe("sticky comment", () => {
     expect(body).toContain("shared compatibility lane")
     expect(body).toContain("retrigger the preview")
     expect(body).toContain("staging-1 @ 11e52eb")
+  })
+
+  it("reuses only matching ready personas on the exact backend SHA", () => {
+    const accounts = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
+    const hero = accounts.find((account) => account.handle === "hero")!
+    const free = accounts.find((account) => account.handle === "free")!
+    const state = {
+      pr: 42,
+      scope: "pr42",
+      backendBranch: "qa",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://staging-api.heyditto.ai",
+      uids: [hero.uid, free.uid],
+      outcomes: [
+        {
+          handle: hero.handle,
+          email: hero.email,
+          uid: hero.uid,
+          planTier: hero.planTier,
+          status: "ready" as const,
+        },
+        {
+          handle: free.handle,
+          email: free.email,
+          uid: free.uid,
+          planTier: free.planTier,
+          status: "unsupported" as const,
+        },
+      ],
+    }
+    const expected = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://staging-api.heyditto.ai",
+      accounts,
+    }
+    expect([...reusablePreviewOutcomes(state, expected).keys()]).toEqual([
+      "hero",
+    ])
+    expect(
+      reusablePreviewOutcomes(state, { ...expected, backendSHA: "another-sha" })
+        .size
+    ).toBe(0)
+    expect(
+      reusablePreviewOutcomes(state, { ...expected, backendSHA: "" }).size
+    ).toBe(0)
+    expect(
+      reusablePreviewOutcomes(
+        {
+          ...state,
+          outcomes: [{ ...state.outcomes[0], uid: "forged-uid" }],
+        },
+        expected
+      ).size
+    ).toBe(0)
+  })
+
+  it("redacts response bodies while naming the failed operation and category", () => {
+    const raw = "provision failed: 503 secret-token and private backend body"
+    const summary = publicProvisionFailure(raw)
+    expect(summary).toBe("Backend provisioning: server error (HTTP 503)")
+    expect(publicProvisionFailure("Firebase user setup timed out")).toBe(
+      "Firebase user setup: timeout"
+    )
+    expect(
+      publicProvisionFailure(
+        "sign-in failed for private@example.com: 429 access-token"
+      )
+    ).toBe("Firebase sign-in: rate limited (HTTP 429)")
+    const body = renderComment({
+      pr: 42,
+      scope: "pr42",
+      apiURL: "https://staging-api.heyditto.ai",
+      previewURL: "https://ditto-v2--pr42.web.app",
+      backendBranch: "qa",
+      backendSHA: "abcdef1234567890",
+      password: "Pv-test",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "pr42-hero@preview-test.heyditto.ai",
+          uid: "preview-pr42-hero",
+          planTier: "hero",
+          status: "failed",
+          error: raw,
+        },
+      ],
+    })
+    expect(body).toContain(
+      "failed: Backend provisioning: server error (HTTP 503)"
+    )
+    expect(body).not.toContain("secret-token")
+    expect(body).not.toContain("private backend body")
+    expect(decodeCommentState(body)?.outcomes).toEqual([])
   })
 })
 
@@ -228,10 +363,13 @@ describe("backend-only preview scope", () => {
     )
     expect(body).toContain("must be present on the first load")
     expect(body).not.toContain("shared compatibility lane")
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 2443,
       scope: "be2443",
+      backendBranch: "feat/backend-only-previews",
+      apiURL: "https://be-2443-api.heyditto.ai",
       uids: ["preview-be2443-free"],
+      outcomes: [{ handle: "free", status: "ready" }],
     })
   })
 })

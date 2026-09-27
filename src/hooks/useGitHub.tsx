@@ -11,6 +11,7 @@ import { toast } from "sonner-solid"
 import {
   disconnectGitHub,
   exchangeGitHubCode,
+  getDittoCodeInstallation,
   getGitHubAuthURL,
   getGitHubStatus,
   GitHubReauthorizationRequiredError,
@@ -28,6 +29,7 @@ import {
   parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
   enabled?: boolean | Accessor<boolean>
@@ -93,10 +95,42 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       !status.isLoading &&
       !status.isPending &&
       status.status === "success" &&
-      !!status.data?.connected,
+      // This options computation is owned by whichever Suspense boundary
+      // mounted the hook. A tracked `.data` read here registered the whole
+      // composer with the GitHub-status resource; reset-then-enable during an
+      // @ mention could therefore replace SendMessage and drop the focused
+      // textarea. Track the result metadata, but read the payload without
+      // subscribing that ancestor boundary.
+      !!untrackedQueryData(status)?.connected,
+    // The composer mounts this query with enabled=false until an @ mention is
+    // active. Keep the idle-pending key data-safe without treating the seed as
+    // fresh when mention search later enables the real request.
+    initialData: [],
+    initialDataUpdatedAt: 0,
     staleTime: 60_000,
     retry: (failureCount, err) =>
       !(err instanceof GitHubReauthorizationRequiredError) && failureCount < 3,
+  }))
+}
+
+/**
+ * Whether the Ditto Code GitHub App is installed. Seeded with `null`
+ * ("unknown") so no consumer can suspend on it; `null` also stands for a
+ * backend that cannot answer, which Code mode treats as "unverified" rather
+ * than "not installed".
+ */
+export function useDittoCodeInstallation(
+  options: { enabled?: boolean | Accessor<boolean> } = {}
+) {
+  const { user } = useAuth()
+  return createQuery(() => ({
+    queryKey: ["github-installation", user()?.uid],
+    queryFn: () => getDittoCodeInstallation(user()!.uid),
+    enabled: resolveEnabled(options.enabled) && !!user()?.uid,
+    initialData: null,
+    initialDataUpdatedAt: 0,
+    staleTime: 60_000,
+    retry: 1,
   }))
 }
 
@@ -125,6 +159,9 @@ export function useGitHubOAuth() {
     })
     queryClient.invalidateQueries({
       queryKey: ["github-repos", uid],
+    })
+    queryClient.invalidateQueries({
+      queryKey: ["github-installation", uid],
     })
   }
 
@@ -419,9 +456,22 @@ export function useGitHubOAuth() {
       isChecking = true
 
       try {
+        // The installation check also records the installation server-side,
+        // so ask it first; an older backend answers null and the stored
+        // installation id on the status stays the only signal.
+        let installation: Awaited<ReturnType<typeof getDittoCodeInstallation>> =
+          null
+        try {
+          installation = await getDittoCodeInstallation(uid)
+        } catch {
+          installation = null
+        }
+        if (installation) {
+          queryClient.setQueryData(["github-installation", uid], installation)
+        }
         const status = await getGitHubStatus(uid)
         queryClient.setQueryData(["github-status", uid], status)
-        if (status.connection?.installationId) {
+        if (status.connection?.installationId || installation?.installed) {
           confirmInstallation()
         } else {
           isSettled = true

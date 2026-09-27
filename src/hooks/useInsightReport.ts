@@ -1,6 +1,7 @@
 import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
+import { notify } from "@/lib/notify"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
@@ -161,24 +162,38 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       })
 
       const final = await pollUntilSettled(pending.id)
+      // Generation runs for minutes. By the time it settles the user has
+      // usually moved on, so these outcomes go to the inbox as well as the
+      // toast — "both", not "toast": if they ARE still watching, the toast is
+      // still the fastest way to tell them.
       if (!final) {
-        toast.error(
-          t(
-            msg(
-              "Insights are taking longer than expected — check back shortly."
-            )
-          )
-        )
+        notify({
+          id: `insight:${pending.id}:slow`,
+          kind: "memory",
+          surface: "both",
+          severity: "warning",
+          title: t(msg("Insights are taking longer than expected")),
+          body: t(msg("Check back shortly.")),
+        })
         return pending
       }
       if (final.status === "failed") {
-        toast.error(
-          final.error
-            ? t(msg("Couldn't generate insights: {{error}}."), {
-                error: final.error,
-              })
-            : t(msg("Couldn't generate insights. Try again."))
-        )
+        notify({
+          id: `insight:${final.id}:failed`,
+          kind: "memory",
+          surface: "both",
+          severity: "critical",
+          title: t(msg("Couldn't generate insights")),
+          body: final.error ?? t(msg("Try again.")),
+        })
+      } else {
+        notify({
+          id: `insight:${final.id}:ready`,
+          kind: "memory",
+          surface: "both",
+          title: t(msg("Your insight report is ready")),
+          body: t(msg("Open Memories to read it.")),
+        })
       }
       queryClient.setQueryData(insightQueryKey(uid, kg), final)
       queryClient.invalidateQueries({

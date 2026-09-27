@@ -1,13 +1,23 @@
 import { z } from "zod"
 
+export const SearchCardMetadataSchema = z.object({
+  version: z.literal(1),
+  state: z
+    .enum(["active", "completed", "dismissed"])
+    .optional()
+    .default("active"),
+})
+
 export const SessionMetadataSchema = z
   .object({
     thought_train_id: z.number().optional(),
     allowed_tools: z.array(z.string()).optional(),
     // Connector-backed external threads (chatconnect) carry their origin so the
     // sidebar can render the service's brand mark instead of the generic external
-    // glyph. Keep compact display metadata from the bounded sidebar API too.
+    // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
     provider: z.string().optional(),
+    connectionId: z.string().optional(),
+    connectionID: z.string().optional(),
     logoKey: z.string().optional(),
     connector: z.string().optional(),
     source: z.string().optional(),
@@ -16,6 +26,22 @@ export const SessionMetadataSchema = z
     contactHandle: z.string().optional(),
     connectorThreadKind: z.string().optional(),
     latestSenderName: z.string().optional(),
+    // Identity of the conversation on the connector's own side. Two threads can
+    // legitimately carry the same title (a group and a supergroup both named
+    // "Ditto Board"), and an unnamed DM falls back to a literal placeholder, so
+    // these are what let the sidebar tell such rows apart. Zod strips undeclared
+    // keys, so omitting them here would silently drop them from every session.
+    threadKind: z.string().optional(),
+    threadId: z.string().optional(),
+    // Newer agent-backed sessions can identify the account that owns their
+    // resources. Keep both spellings while older backends roll forward; absent
+    // ids deliberately remain absent rather than being inferred from titles.
+    agentId: z.string().optional(),
+    agentUserID: z.string().optional(),
+    // Search cards use the existing session as their stable chat target. Keeping
+    // the marker in backend-owned session metadata lets the Cards surface
+    // rehydrate without inventing a second message or persistence API.
+    searchCard: SearchCardMetadataSchema.optional(),
     // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.
@@ -35,7 +61,9 @@ export const SessionMetadataSchema = z
         parentThreadId: z.string().optional(),
         // The inference_sessions row backing this thread (traces live there).
         sessionId: z.string().optional(),
-        // Working-state capsule for Remote Control cloud continuation.
+        // Set by the gateway on teleported sessions: the capsule the thread's
+        // working state lives in. Remote Control uses it to continue a session
+        // in the cloud when its device goes offline.
         teleport: z
           .object({
             capsuleId: z.string().optional(),
@@ -61,6 +89,16 @@ export function inferenceHarnessLabel(harness: string | undefined): string {
   }
 }
 
+/**
+ * True for a thread the inference gateway owns: an endpoint's main thread or
+ * one of the coding-agent sessions nested under it. Keyed off metadata, never
+ * off the "inference:<slug>" default title, which is only a display name.
+ */
+export const isInferenceSession = (session: Session): boolean =>
+  session.metadata?.kind === "inference_endpoint" ||
+  !!session.metadata?.inference ||
+  (session.metadata?.source ?? "").startsWith("inference:")
+
 // Backend normalizes to "chat" | "external" (sessioncache/thread_types.go).
 // Default to "chat" for defensiveness against older cached payloads.
 const SessionTypeSchema = z
@@ -71,7 +109,10 @@ const SessionTypeSchema = z
 /**
  * Where a thread sits inside its agent: the agent's `main` thread (today's
  * "agent" row), a `normal` thread the user or a session opened under it, or a
- * `subagent` thread. Older payloads omit it; treat those as main threads.
+ * `subagent` thread, an `mcp_session` data thread created by a time-windowed
+ * MCP connection, or a `router_session` thread a coding harness (or a Ditto
+ * Code task) records through Ditto Router. Older payloads omit it; treat those
+ * as main threads.
  */
 export const ThreadKindSchema = z.enum([
   "main",
@@ -81,6 +122,10 @@ export const ThreadKindSchema = z.enum([
   "router_session",
 ])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
+
+/** MCP sessions belong to an agent but are data history, not human chats. */
+export const isMCPSession = (session: Pick<Session, "threadKind">): boolean =>
+  session.threadKind === "mcp_session"
 
 const SessionBaseSchema = z.object({
   id: z.string(),
@@ -95,9 +140,20 @@ const SessionBaseSchema = z.object({
   // First-class agents: every thread belongs to one. Absent on payloads from a
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
-  threadKind: ThreadKindSchema.optional(),
+  // A kind this build does not know yet must not fail the whole list: it
+  // reads as absent (a main thread) instead.
+  threadKind: ThreadKindSchema.optional().catch(undefined),
+  // Canonical v3 metadata carries the resolved Space for alias validation.
+  kgID: z.string().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
+  // Compact sidebar metadata. These fields are optional on legacy /sessions
+  // responses but authoritative when returned by /chat-sidebar.
+  lastActivityAt: z
+    .string()
+    .datetime({ offset: true })
+    .or(z.string())
+    .optional(),
 })
 
 /**
@@ -136,6 +192,26 @@ export const SessionSchema = SessionBaseSchema.transform((session) => ({
   title: inferenceSessionDisplayTitle(session),
 }))
 export type Session = z.infer<typeof SessionSchema>
+/**
+ * Names the surface that composed a chat turn, so the backend can shape the
+ * turn for it. Mirrors `conversationSurfaceContext` in the backend
+ * (pkg/api/v2/chatv2-surface-context.go).
+ *
+ * `temporary_chat`: the turn belongs to a Temporary Chat. The backend reads
+ * memories for it exactly as for any other turn but writes NOTHING — no memory
+ * pair, no thread, no sync job — and skips the main thread's short-term
+ * window, since the client carries this chat's own transcript in the input.
+ */
+export type ConversationSurfaceContext = {
+  kind: "temporary_chat"
+  version: 1
+}
+
+export const TEMPORARY_CHAT_SURFACE_CONTEXT: ConversationSurfaceContext =
+  Object.freeze({
+    kind: "temporary_chat",
+    version: 1,
+  })
 
 export const SessionListSchema = z.object({
   items: z.array(SessionSchema),
@@ -152,6 +228,15 @@ export type ThoughtTrainSeedItem = {
 export type CreateSessionParams = {
   title?: string
   thoughtTrainItems?: ThoughtTrainSeedItem[]
+  /**
+   * Session metadata belongs in the create request so a Search card has its
+   * durable identity before the composer can target it. Older backends may
+   * ignore this field; callers can detect that from the parsed response and
+   * use the existing PATCH as a compatibility fallback.
+   */
+  metadata?: Record<string, unknown>
+  /** Client-generated idempotency key for double-click/retry-safe creation. */
+  clientRequestID?: string
   allowedTools?: string[]
 }
 
@@ -162,3 +247,6 @@ export type UpdateSessionParams = {
   metadata?: Record<string, unknown>
   allowedTools?: string[]
 }
+
+export const isSearchCardSession = (session: Session): boolean =>
+  session.metadata?.searchCard?.version === 1

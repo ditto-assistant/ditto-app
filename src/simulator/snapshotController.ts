@@ -1,7 +1,4 @@
-import {
-  requestArtifactViewer,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   normalizeMemoriesTab,
   normalizeSettingsSurfaceTab,
@@ -35,8 +32,6 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
   if (!snapshot) return
 
   try {
-    setRightSidebarOpen(false)
-
     if (snapshot === "files" || snapshot === "mobile-files") {
       threads.setActiveThreadId(null, { invalidateConversations: false })
       requestFiles()

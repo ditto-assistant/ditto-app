@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   stopLiveMode: vi.fn(),
 }))
 
-vi.mock("@/components/AudioWaveVisualizer", () => ({ default: () => null }))
+vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
 vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
@@ -33,6 +33,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     approvalResolution: () => mocks.approvalResolution,
     respondToApproval: mocks.respondToApproval,
     amplitude: () => 0,
+    speechAmplitude: () => 0,
     isMuted: () => false,
     toggleMute: vi.fn(),
     cameraOn: () => false,

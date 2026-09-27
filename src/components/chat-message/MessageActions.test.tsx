@@ -1,19 +1,56 @@
 /**
  * MessageActions Component Tests
  *
- * Focused on the conditional Edit action: it must only render for user
- * messages when the caller marks the pair editable (canEdit) and the active
- * knowledge graph is writable, and clicking it must trigger haptic feedback,
- * analytics tracking, and the caller's onEdit callback.
+ * Covers edit permissions, copy behavior, and the menu-to-report-dialog flow.
+ * Keep the real menu and report dialog mounted to exercise keyboard focus.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import MessageActions from "./MessageActions"
+import MessageActions, { renderedMarkdownToPlainText } from "./MessageActions"
 
-const { triggerHapticMock, trackMock, isWritableMock } = vi.hoisted(() => ({
+const {
+  copyTextToClipboardMock,
+  triggerHapticMock,
+  trackMock,
+  isWritableMock,
+  isFeedbackSubmittingMock,
+  submitFlagMock,
+  saveResponseMock,
+  openResponseDocumentMock,
+} = vi.hoisted(() => ({
+  copyTextToClipboardMock: vi.fn(async () => true),
   triggerHapticMock: vi.fn(),
   trackMock: vi.fn(),
   isWritableMock: vi.fn(() => true),
+  isFeedbackSubmittingMock: vi.fn(() => false),
+  submitFlagMock: vi.fn(async () => true),
+  saveResponseMock: vi.fn(),
+  openResponseDocumentMock: vi.fn(),
+}))
+
+vi.mock("./useResponseDocument", () => ({
+  useResponseDocument: (
+    source: () => { markdown?: string; isOptimistic?: boolean }
+  ) => ({
+    canSave: () => !!source().markdown && !source().isOptimistic,
+    pending: () => false,
+    saved: () => null,
+    error: () => false,
+    save: saveResponseMock,
+    open: openResponseDocumentMock,
+  }),
+}))
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copyTextToClipboardMock,
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -42,10 +79,10 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 vi.mock("@/hooks/usePairFeedback", () => ({
   usePairFeedback: () => ({
     feedbackType: () => null,
-    isSubmitting: () => false,
+    isSubmitting: isFeedbackSubmittingMock,
     submitFeedback: vi.fn(),
     addComment: vi.fn(),
-    submitFlag: vi.fn(async () => true),
+    submitFlag: submitFlagMock,
     removeFeedback: vi.fn(),
     toggleFeedback: vi.fn(),
   }),
@@ -74,10 +111,6 @@ vi.mock("./FeedbackCommentModalHost", () => ({
   openFeedbackCommentDialog: vi.fn(),
 }))
 
-vi.mock("./FeedbackFlagDialog", () => ({
-  default: () => null,
-}))
-
 const baseProps = {
   isUser: true,
   pairID: "pair-1",
@@ -85,6 +118,168 @@ const baseProps = {
   onCopy: vi.fn(async () => true),
   onDelete: vi.fn(),
 }
+
+describe("MessageActions - Report menu", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    isWritableMock.mockReturnValue(true)
+    isFeedbackSubmittingMock.mockReturnValue(false)
+    submitFlagMock.mockResolvedValue(true)
+  })
+
+  const openMoreMenu = async () => {
+    const trigger = screen.getByRole("button", { name: "More actions" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    return await screen.findByRole("menu")
+  }
+
+  it("keeps the message date available in More without replacing any action", async () => {
+    render(() => (
+      <MessageActions {...baseProps} timestampLabel="Sep 20 10:30 AM" />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Copy message" })
+    ).toBeInTheDocument()
+    const menu = await openMoreMenu()
+    expect(within(menu).getByText("Sep 20 10:30 AM")).toBeInTheDocument()
+    await fireEvent.keyDown(menu, { key: "Escape" })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus()
+    )
+  })
+
+  it("keeps primary actions inline and moves keyboard focus from Report into its dialog", async () => {
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    for (const name of ["Copy message", "Like response", "Dislike response"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument()
+    }
+    expect(
+      screen.queryByRole("button", { name: "Report response" })
+    ).not.toBeInTheDocument()
+
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Report response",
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    })
+    // Menu focus restoration runs after selection; it must not reclaim focus.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(triggerHapticMock).toHaveBeenCalledWith("light")
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Harmful" }))
+    fireEvent.input(within(dialog).getByPlaceholderText("Optional details"), {
+      target: { value: "This reply gives unsafe instructions." },
+    })
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Submit report" })
+    )
+    await waitFor(() =>
+      expect(submitFlagMock).toHaveBeenCalledWith(
+        "harmful",
+        "This reply gives unsafe instructions."
+      )
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus()
+    )
+  })
+
+  it("returns focus to More actions after cancelling Report and after dismissing the menu", async () => {
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+    const dialog = await screen.findByRole("dialog", {
+      name: "Report response",
+    })
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus()
+    )
+    expect(submitFlagMock).not.toHaveBeenCalled()
+
+    const reopenedMenu = await openMoreMenu()
+    fireEvent.keyDown(reopenedMenu, { key: "Escape" })
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus()
+    })
+  })
+
+  it.each([
+    { name: "user messages", isUser: true, hidden: false, writable: true },
+    { name: "hidden feedback", isUser: false, hidden: true, writable: true },
+    { name: "read-only graphs", isUser: false, hidden: false, writable: false },
+  ])(
+    "does not offer Report for $name",
+    async ({ isUser, hidden, writable }) => {
+      isWritableMock.mockReturnValue(writable)
+      render(() => (
+        <MessageActions
+          {...baseProps}
+          isUser={isUser}
+          hideActions={{ feedback: hidden }}
+        />
+      ))
+      const menu = await openMoreMenu()
+      expect(
+        within(menu).queryByRole("menuitem", { name: "Report response" })
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it("disables Report during another feedback submission", async () => {
+    isFeedbackSubmittingMock.mockReturnValue(true)
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    expect(report).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(report)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(submitFlagMock).not.toHaveBeenCalled()
+  })
+
+  it("disables Report if a visible row becomes optimistic", async () => {
+    const [optimistic, setOptimistic] = createSignal(false)
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        isOptimistic={optimistic()}
+      />
+    ))
+    const menu = await openMoreMenu()
+    setOptimistic(true)
+    expect(screen.getByRole("button", { name: "More actions" })).toBeDisabled()
+    expect(
+      within(menu).getByRole("menuitem", { name: "Report response" })
+    ).toHaveAttribute("aria-disabled", "true")
+  })
+})
 
 describe("MessageActions - Edit button", () => {
   afterEach(() => {
@@ -161,7 +356,8 @@ describe("MessageActions - Edit button", () => {
     ))
     const editButton = screen.getByRole("button", { name: "Edit message" })
     expect(editButton).toBeInTheDocument()
-    expect(editButton).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-8")
+    expect(editButton).toHaveClass("h-11", "w-11")
+    expect(editButton).not.toHaveClass("sm:h-8", "sm:w-8")
   })
 
   it("disables Edit while the message is optimistic", () => {
@@ -187,5 +383,419 @@ describe("MessageActions - Edit button", () => {
     expect(triggerHapticMock).toHaveBeenCalledWith("light")
     expect(trackMock).toHaveBeenCalledWith("conversation", { action: "edit" })
     expect(onEdit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MessageActions - Copy confirmation", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("animates the copied confirmation after a successful copy", async () => {
+    render(() => <MessageActions {...baseProps} />)
+
+    const copyButton = screen.getByRole("button", { name: "Copy message" })
+    fireEvent.click(copyButton)
+
+    expect(await screen.findByRole("button", { name: "Copied!" })).toHaveClass(
+      "motion-safe:active:scale-95"
+    )
+    expect(copyButton.querySelector("svg")).toHaveClass(
+      "motion-safe:animate-in",
+      "motion-safe:fade-in",
+      "motion-safe:zoom-in-75",
+      "motion-safe:duration-200"
+    )
+  })
+})
+
+describe("MessageActions - plain-text copy", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("copies rendered assistant Markdown as readable unformatted text", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble">
+          <div class="markdown-content">
+            <h2>
+              Launch <em>plan</em>
+            </h2>
+            <p>
+              Review the <a href="https://example.com/brief">brief</a> today.
+            </p>
+            <ul>
+              <li>Confirm scope</li>
+              <li>
+                Send <strong>email</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="chat-message-meta">
+          <MessageActions {...baseProps} isUser={false} canCopyUnformatted />
+        </div>
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(
+        [
+          "Launch plan",
+          "",
+          "Review the brief (https://example.com/brief) today.",
+          "",
+          "Confirm scope",
+          "Send email",
+        ].join("\n")
+      )
+    })
+    expect(trackMock).toHaveBeenCalledWith("conversation", {
+      action: "copy_unformatted",
+    })
+  })
+
+  it("copies canonical Markdown when the rendered summary is collapsed", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble" />
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          canCopyUnformatted
+          copyUnformattedSource={"## Final answer\n\nReady to ship."}
+        />
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith(
+        "Final answer\n\nReady to ship."
+      )
+    })
+  })
+
+  it("keeps Ditto link labels and table cell boundaries", () => {
+    const rendered = document.createElement("div")
+    rendered.innerHTML = `
+      <p>Open <button data-ditto-kind="artifact"><svg aria-hidden="true"></svg>Shared roadmap</button></p>
+      <table><tr><th>Name</th><th>Age</th></tr><tr><td>Ada</td><td>37</td></tr></table>
+    `
+
+    expect(renderedMarkdownToPlainText(rendered)).toBe(
+      "Open Shared roadmap\n\nName\tAge\nAda\t37"
+    )
+  })
+
+  it("excludes hidden activity Markdown from the DOM fallback", async () => {
+    render(() => (
+      <div class="chat-message-row">
+        <div class="chat-message-bubble">
+          <div class="chat-activity-group">
+            <div class="markdown-content">Private reasoning</div>
+          </div>
+          <div class="markdown-content">Final answer</div>
+        </div>
+        <MessageActions {...baseProps} isUser={false} canCopyUnformatted />
+      </div>
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const copyPlainItem = await screen.findByRole("menuitem", {
+      name: "Copy unformatted",
+    })
+    fireEvent.pointerDown(copyPlainItem, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(copyPlainItem, { button: 0, pointerType: "mouse" })
+    fireEvent.click(copyPlainItem)
+
+    await waitFor(() => {
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith("Final answer")
+    })
+  })
+
+  it("does not offer plain-text copy for user-authored messages", () => {
+    render(() => <MessageActions {...baseProps} />)
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+
+    expect(screen.queryByText("Copy unformatted")).not.toBeInTheDocument()
+  })
+
+  it("does not offer plain-text copy for assistant rows without rendered Markdown", () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        canCopyUnformatted={false}
+      />
+    ))
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+
+    expect(screen.queryByText("Copy unformatted")).not.toBeInTheDocument()
+    expect(copyTextToClipboardMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("compact assistant actions", () => {
+  afterEach(cleanup)
+
+  it("keeps Copy and More visible and moves ratings into More", async () => {
+    render(() => <MessageActions {...baseProps} isUser={false} compact />)
+    expect(
+      screen.getByRole("button", { name: "Copy message" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Like response" })
+    ).not.toBeInTheDocument()
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menu")
+    expect(
+      screen.getByRole("menuitem", { name: "Helpful response" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Unhelpful response" })
+    ).toBeInTheDocument()
+  })
+
+  it("retains recovery/report access without copy or ratings for an unknown response", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        canCopy={false}
+        canEvaluate={false}
+      />
+    ))
+    expect(
+      screen.queryByRole("button", { name: "Copy message" })
+    ).not.toBeInTheDocument()
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menu")
+    expect(
+      screen.queryByRole("menuitem", { name: "Helpful response" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: /report/i })
+    ).toBeInTheDocument()
+  })
+})
+
+describe("response document menu", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+  it("keeps ordinary long replies to Copy and More while Save remains keyboard reachable", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        menuOnlyDocumentAction
+        saveResponseSource={
+          "# Detailed response\n\n" + "Useful prose. ".repeat(60)
+        }
+        kgID=""
+      />
+    ))
+    expect(
+      screen
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Copy message", "More actions"])
+    const trigger = screen.getByRole("button", { name: "More actions" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    const save = await screen.findByRole("menuitem", {
+      name: "Save as document",
+    })
+    save.focus()
+    fireEvent.keyDown(save, { key: "Enter" })
+    expect(saveResponseMock).toHaveBeenCalledOnce()
+  })
+
+  it("offers an explicit Save as document action for an answer", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        saveResponseSource="# Actual answer\n\nUseful prose."
+        kgID=""
+      />
+    ))
+    const trigger = screen.getByRole("button", { name: "More actions" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    const save = await screen.findByRole("menuitem", {
+      name: "Save as document",
+    })
+    save.focus()
+    fireEvent.keyDown(save, { key: "Enter" })
+    expect(saveResponseMock).toHaveBeenCalledOnce()
+  })
+})
+
+describe("compact prompt actions", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    isWritableMock.mockReturnValue(true)
+  })
+
+  const openMenu = async () => {
+    const trigger = screen.getByRole("button", { name: "More actions" })
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    return screen.findByRole("menu")
+  }
+
+  it("uses one inline More target and keeps keyboard Copy and Edit in its menu", async () => {
+    const onCopy = vi.fn(async () => true)
+    render(() => (
+      <MessageActions {...baseProps} compactUser canEdit onCopy={onCopy} />
+    ))
+    expect(screen.getAllByRole("button")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "More actions" })).toHaveClass(
+      "h-11",
+      "w-11"
+    )
+    const menu = await openMenu()
+    expect(
+      within(menu).getByRole("menuitem", { name: "Edit message" })
+    ).toBeInTheDocument()
+    const copy = within(menu).getByRole("menuitem", { name: "Copy message" })
+    copy.focus()
+    fireEvent.keyDown(copy, { key: "Enter" })
+    await waitFor(() => expect(onCopy).toHaveBeenCalledOnce())
+    expect(await screen.findByRole("status")).toHaveTextContent("Copied!")
+  })
+
+  it("preserves focus handed to the composer by Edit", async () => {
+    render(() => (
+      <>
+        <textarea aria-label="Composer" />
+        <MessageActions
+          {...baseProps}
+          compactUser
+          canEdit
+          onEdit={() =>
+            screen.getByRole("textbox", { name: "Composer" }).focus()
+          }
+        />
+      </>
+    ))
+    const menu = await openMenu()
+    const edit = within(menu).getByRole("menuitem", { name: "Edit message" })
+    edit.focus()
+    fireEvent.keyDown(edit, { key: "Enter" })
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Composer" })).toHaveFocus()
+    )
+  })
+
+  it("preserves copy access but not edit while a prompt is pending", async () => {
+    render(() => (
+      <MessageActions {...baseProps} compactUser canEdit isOptimistic />
+    ))
+    expect(
+      screen.getByRole("button", { name: "More actions" })
+    ).not.toBeDisabled()
+    const menu = await openMenu()
+    expect(
+      within(menu).getByRole("menuitem", { name: "Copy message" })
+    ).not.toHaveAttribute("aria-disabled", "true")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Edit message" })
+    ).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("does not expose unavailable Copy or read-only Edit in the menu", async () => {
+    isWritableMock.mockReturnValue(false)
+    render(() => (
+      <MessageActions {...baseProps} compactUser canEdit canCopy={false} />
+    ))
+    const menu = await openMenu()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Copy message" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Edit message" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Delete" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps exact model and time in assistant More, with Copy still inline", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        modelLabel="moonshotai/kimi-k2.6"
+        timestampLabel="Sep 21 7:00 AM"
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Copy message" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/moonshotai/)).not.toBeInTheDocument()
+    const menu = await openMenu()
+    expect(within(menu).getByText("Sep 21 7:00 AM")).toBeInTheDocument()
+    expect(
+      within(menu).getByText(/Model: moonshotai\/kimi-k2\.6/)
+    ).toBeInTheDocument()
   })
 })

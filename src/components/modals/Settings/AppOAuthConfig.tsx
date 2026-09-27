@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Copy } from "lucide-solid"
+import { ChevronDown, ChevronRight, Copy } from "@/components/v2/V2AppIcons"
 import { type Component, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AppResponse } from "@/api/appStore"

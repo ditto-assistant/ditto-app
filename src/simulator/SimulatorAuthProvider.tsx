@@ -18,6 +18,20 @@ const simulatorEmail = () => {
   return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
 }
 
+// `?signedOut=1` drives the simulator as an anonymous visitor, so the login
+// and signup screens can be exercised in the harness.
+//
+// Captured ONCE at module load: the router rewrites the URL during startup, so
+// a lazy read of the query string finds it already gone.
+const SIMULATOR_SIGNED_OUT = (() => {
+  if (typeof window === "undefined") return false
+  try {
+    return new URLSearchParams(window.location.search).get("signedOut") === "1"
+  } catch {
+    return false
+  }
+})()
+
 // Minimal fake user object matching Firebase User interface
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
@@ -88,7 +102,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   ]
 
   const value: AuthContextType = {
-    user: () => fakeUser,
+    user: () => (SIMULATOR_SIGNED_OUT ? null : fakeUser),
     isLoading: () => false,
     error: () => null,
     accountSessions: () => accountSessions,

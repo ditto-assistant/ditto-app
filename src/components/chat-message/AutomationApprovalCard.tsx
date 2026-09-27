@@ -5,7 +5,7 @@ import {
   Loader2,
   Pencil,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,
@@ -96,13 +96,6 @@ export const AutomationApprovalProposalSchema = z.object({
 export type AutomationApprovalProposal = z.infer<
   typeof AutomationApprovalProposalSchema
 >
-
-export function parseAutomationApprovalProposal(
-  value: unknown
-): AutomationApprovalProposal | null {
-  const result = AutomationApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/committed status means the user already created this automation, so on

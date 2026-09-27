@@ -1,0 +1,143 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  updateThread: vi.fn(async () => {}),
+  setActiveThreadId: vi.fn(),
+  activeThreadId: () => "thread-1",
+  setEditingSession: vi.fn(),
+  openNewThreadModal: vi.fn(),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: mocks.activeThreadId,
+    setActiveThreadId: mocks.setActiveThreadId,
+    updateThread: mocks.updateThread,
+    setEditingSession: mocks.setEditingSession,
+  }),
+}))
+// Rename hands the session to NewThreadModal through the modal registry.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({ createOpenHandler: () => mocks.openNewThreadModal }),
+}))
+vi.mock("sonner-solid", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
+import V2ThreadRowMenu from "./V2ThreadRowMenu"
+
+const session = {
+  id: "thread-1",
+  type: "chat" as const,
+  title: "Quarterly plan",
+  status: "active",
+  pinned: true,
+  createdAt: "",
+  updatedAt: "",
+}
+
+afterEach(() => vi.clearAllMocks())
+
+describe("V2ThreadRowMenu", () => {
+  // Kobalte menus open on pointerdown, not click.
+  const openMenu = async () => {
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
+    return screen.findByRole("menuitem", { name: "Archive" })
+  }
+
+  // Retiring the legacy shell (#2178) deleted TopBar and MenuPanelContent and
+  // left ThreadSidebarContent unrendered, which quietly took rename and pin
+  // with it: `updateThread(..., { title })` lost every caller, and nothing
+  // could set `pinned` even though the sidebar still sorts by it. This menu is
+  // now the only per-chat menu in the app, so assert the actions exist here.
+  it("offers rename and pin alongside archive", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
+  })
+
+  it("hands the session to the editor when renaming", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+
+    expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalled()
+  })
+
+  it("toggles pinning against the session's current state", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+
+    expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+      pinned: false,
+    })
+  })
+
+  it("offers Pin for a chat that is not pinned", async () => {
+    render(() => <V2ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument()
+  })
+
+  // Archiving removes a chat from the sidebar and the trigger sits under the
+  // pointer while scrolling, so it must not fire straight from the menu.
+  it("does not archive until the dialog is confirmed", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+
+    await screen.findByText("Archive this chat?")
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it("names the chat it is about to archive", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+
+    expect(await screen.findByText(/Quarterly plan/)).toBeInTheDocument()
+  })
+
+  it("archives and clears pinning once confirmed", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+    await screen.findByText("Archive this chat?")
+
+    const buttons = screen.getAllByRole("button", { name: "Archive" })
+    fireEvent.click(buttons[buttons.length - 1])
+
+    await waitFor(() =>
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+    // Staying on an archived chat would strand the user on a conversation
+    // that is no longer in the list.
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+  })
+
+  it("cancels without touching the thread", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+    await screen.findByText("Archive this chat?")
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() =>
+      expect(screen.queryByText("Archive this chat?")).toBeNull()
+    )
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+})

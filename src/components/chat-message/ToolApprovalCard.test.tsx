@@ -8,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ToolApproval } from "@/api/toolApprovals"
+import type { ToolApproval } from "@/api/chatToolApprovals"
 import { DittoHTTPError } from "@/types/errors"
 import {
   parseToolApprovalProposal,
@@ -29,8 +29,9 @@ vi.mock("@/lib/fetchDittoAPI", async (importOriginal) => {
   return { ...actual, fetchDittoAPIOrThrow: api.get }
 })
 
-vi.mock("@/api/toolApprovals", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/toolApprovals")>()
+vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/api/chatToolApprovals")>()
   return {
     ...actual,
     approveToolApproval: api.approve,

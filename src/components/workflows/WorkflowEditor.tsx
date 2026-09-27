@@ -14,10 +14,12 @@ import {
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
+import { simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
@@ -32,6 +34,10 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import {
+  registerSurfaceLeaveGuard,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import {
   useCreateAutomation,
   useDeleteAutomation,
   useUpdateAutomation,
@@ -43,7 +49,6 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
-import { toRecipeSteps } from "./workflowSteps"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -57,15 +62,16 @@ interface WFStep {
   // this editor does not expose. Without backendId a save replaces the step,
   // which mints a new id and breaks any run suspended on it; without
   // autoApproveTools a save silently disarms the pre-authorization that keeps a
-  // scheduled workflow from parking on its first gated tool call.
+  // scheduled workflow from parking on its first gated tool call; without model
+  // a save quietly moves a step the author pinned to a model back onto the
+  // default one; without outputKey a save renames the variable later steps read
+  // this step's result by; without inputMapping the step forgets which earlier
+  // results it reads.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
-  // outputKey names this step's result for later steps; inputMapping says which
-  // earlier results this step reads. Neither is editable here, so both are
-  // carried through verbatim — rewriting or dropping them breaks every workflow
-  // that threads data between steps.
+  model?: string
   outputKey?: string
   inputMapping?: unknown
 }
@@ -120,6 +126,7 @@ export const WorkflowEditor: Component<{
     name?: string
     autoApproveTools?: string[]
     allowedTools?: string[]
+    model?: string
     outputKey?: string
     inputMapping?: unknown
   }[]
@@ -154,6 +161,7 @@ export const WorkflowEditor: Component<{
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
+        model: s.model,
         outputKey: s.outputKey,
         inputMapping: s.inputMapping,
       }))
@@ -170,6 +178,14 @@ export const WorkflowEditor: Component<{
 
   const isEdit = () => !!props.existing
   const { user } = useAuth()
+  const editorUserID = user()?.uid
+  const [leaving, setLeaving] = createSignal(false)
+  const [submitting, setSubmitting] = createSignal(false)
+  let disposed = false
+  let submitted = false
+  onCleanup(() => {
+    disposed = true
+  })
   const queryClient = useQueryClient()
   const createRecipe = useCreateRecipe()
   const updateRecipe = useUpdateRecipe()
@@ -208,6 +224,8 @@ export const WorkflowEditor: Component<{
   })
 
   const saving = () =>
+    leaving() ||
+    submitting() ||
     createRecipe.isPending ||
     updateRecipe.isPending ||
     createAutomation.isPending ||
@@ -231,6 +249,8 @@ export const WorkflowEditor: Component<{
     setGenError("")
     try {
       const res = await synthesizeRecipe(uid, desc)
+      if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
+        return
       if (res.err || !res.ok) {
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
@@ -292,11 +312,13 @@ export const WorkflowEditor: Component<{
         "steps",
         d.steps.map((s) => ({
           id: nextStepId++,
-          type: s.kind === "script" ? "script" : ("agentic" as const),
+          type: s.kind === "script" ? "script" : "agentic",
           goal: s.goal ?? "",
           script: s.script ?? "",
-          // A drafted flow can thread data between steps; keep the keys it chose.
-          outputKey: s.outputKey || undefined,
+          // A drafted linear flow threads data through these, so keep them.
+          name: s.name,
+          allowedTools: s.allowedTools,
+          outputKey: s.outputKey,
           inputMapping: s.inputMapping ?? undefined,
         }))
       )
@@ -331,7 +353,11 @@ export const WorkflowEditor: Component<{
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
     status: "active",
-    steps: toRecipeSteps(f.steps),
+    // Identity and the settings this editor does not expose are carried
+    // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
+    // strip its pre-authorized tools, reset its pinned model, or rename its
+    // outputKey or drop its inputMapping.
+    steps: simpleStepsToSpec(f.steps),
     edges: [],
     inputSchema: [],
   })
@@ -381,22 +407,69 @@ export const WorkflowEditor: Component<{
       on(
         () => recipeSpec(),
         (spec) => {
-          if (spec) draft.autosave(spec)
+          if (spec && user()?.uid === editorUserID) draft.autosave(spec)
         },
         { defer: true }
       )
     )
   }
 
+  const saveDraftBeforeLeave = async (): Promise<boolean> => {
+    if (submitting()) return false
+    if (disposed || user()?.uid !== editorUserID) return false
+    if (isEdit() || !draft.pending()) return true
+    setLeaving(true)
+    try {
+      // A failed write has no pending debounce left. Retry the current form,
+      // while retaining the same draft id from any successful earlier create.
+      if (draft.lastError()) {
+        const spec = recipeSpec()
+        if (spec) draft.autosave(spec)
+      }
+      await draft.flush()
+      return (
+        !disposed &&
+        user()?.uid === editorUserID &&
+        !draft.lastError() &&
+        !draft.pending()
+      )
+    } finally {
+      if (!disposed) setLeaving(false)
+    }
+  }
+  const unregisterLeaveGuard = registerSurfaceLeaveGuard({
+    shouldBlock: () =>
+      !submitted && (submitting() || (!isEdit() && draft.pending())),
+    beforeLeave: saveDraftBeforeLeave,
+  })
+  onCleanup(unregisterLeaveGuard)
+  createEffect(
+    on(
+      () => user()?.uid,
+      (uid) => {
+        if (uid !== editorUserID) unregisterLeaveGuard()
+      }
+    )
+  )
+  const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
+
   const save = async (e: Event) => {
     e.preventDefault()
-    if (validationError()) return
+    if (
+      submitting() ||
+      leaving() ||
+      validationError() ||
+      user()?.uid !== editorUserID
+    )
+      return
     const base = recipeSpec()
     if (!base) return
+    setSubmitting(true)
     try {
       // 1. The steps always live in a recipe. Reuse the autosaved draft row (or
       // the existing recipe) and promote/update it; otherwise create fresh.
       const existingId = props.existing?.recipeId ?? (await draft.stop())
+      if (disposed || user()?.uid !== editorUserID) return
       const spec: RecipeWriteSpec = {
         ...base,
         name: f.name.trim(),
@@ -409,6 +482,7 @@ export const WorkflowEditor: Component<{
         recipeId = (await createRecipe.mutateAsync(spec)).id
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
+      if (disposed || user()?.uid !== editorUserID) return
       const plan = planWorkflowSave(
         props.existing ?? {},
         f.runMode !== "manual"
@@ -427,12 +501,16 @@ export const WorkflowEditor: Component<{
           await deleteAutomation.mutateAsync(props.existing!.automationId!)
           break
       }
+      if (disposed || user()?.uid !== editorUserID) return
+      submitted = true
       props.onSaved?.()
       props.onDone()
     } catch {
       // Mutation onError surfaces a toast; keep the editor open and re-enable
       // autosave so the user can retry.
       draft.resume()
+    } finally {
+      if (!disposed) setSubmitting(false)
     }
   }
 
@@ -488,285 +566,305 @@ export const WorkflowEditor: Component<{
 
   return (
     <form onSubmit={save} class="flex flex-col gap-5">
-      <button
-        type="button"
-        class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
-        onClick={props.onDone}
-      >
-        <ArrowLeft size={14} /> <T>Cancel</T>
-      </button>
-
-      <div class="flex items-start justify-between gap-3">
-        <div>
-          <h3 class="text-lg font-semibold">
-            {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
-          </h3>
-          <p class="mt-0.5 text-sm text-muted-foreground">
-            <T>
-              One or more steps Ditto runs for you. Each step is an AI goal or a
-              bit of code; results flow from one step to the next.
-            </T>
-          </p>
-        </div>
-        <Show when={isEdit() && props.onViewRuns}>
-          <button
-            type="button"
-            class="shrink-0 text-sm text-primary hover:underline"
-            onClick={() => props.onViewRuns?.()}
-          >
-            <T>View runs</T>
-          </button>
-        </Show>
-      </div>
-
-      {/* Draft autosave notice + failure warning (create only). */}
-      <Show when={!isEdit()}>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Your progress autosaves as a draft. Leave anytime and pick it back
-            up from the list.
-          </T>
-        </p>
-      </Show>
-      <Show when={!isEdit() && draft.lastError()}>
-        <div
-          role="alert"
-          class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+      <fieldset disabled={leaving() || submitting()} class="contents">
+        <button
+          type="button"
+          class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
+          onClick={requestClose}
         >
-          <T>
-            Couldn't save your draft. Your recent changes aren't stored yet.
-            Check your connection; they'll save on the next successful change.
-          </T>
-        </div>
-      </Show>
+          <ArrowLeft size={14} /> <T>Cancel</T>
+        </button>
 
-      {/* Describe it, Ditto drafts the steps. Always available — for a new or
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-semibold">
+              {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
+            </h3>
+            <p class="mt-0.5 text-sm text-muted-foreground">
+              <T>
+                One or more steps Ditto runs for you. Each step is an AI goal or
+                a bit of code; results flow from one step to the next.
+              </T>
+            </p>
+          </div>
+          <Show when={isEdit() && props.onViewRuns}>
+            <button
+              type="button"
+              class="shrink-0 text-sm text-primary hover:underline"
+              onClick={() => props.onViewRuns?.()}
+            >
+              <T>View runs</T>
+            </button>
+          </Show>
+        </div>
+
+        {/* Draft autosave notice + failure warning (create only). */}
+        <Show when={!isEdit()}>
+          <p
+            class="text-xs text-muted-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            {draft.pending() && !draft.lastError() ? (
+              <T>Saving draft…</T>
+            ) : draft.draftId() && !draft.lastError() ? (
+              <T>Name and steps saved as a draft.</T>
+            ) : (
+              <T>Your name and steps autosave as a draft.</T>
+            )}{" "}
+            <T>Use Create workflow to save the schedule.</T>
+          </p>
+        </Show>
+        <Show when={!isEdit() && draft.lastError()}>
+          <div
+            role="alert"
+            class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-[var(--v2-danger,var(--destructive))]"
+          >
+            <p>
+              <T>
+                Couldn't save your draft. Your recent changes aren't stored yet.
+                Stay here and retry before leaving.
+              </T>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void saveDraftBeforeLeave()}
+            >
+              <T>Retry saving draft</T>
+            </Button>
+          </div>
+        </Show>
+
+        {/* Describe it, Ditto drafts the steps. Always available — for a new or
           existing workflow, in the simple list or the graph editor. Rich goals
           ("until X", "at the same time", "if Y then Z") become branches, bounded
           loops, and parallel steps in the graph editor. */}
-      <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
-        <div class="flex items-center gap-1.5 text-sm font-medium">
-          <Sparkles size={14} class="text-primary" />
-          {isEdit() ? (
-            <T>Describe changes, and Ditto redrafts the steps</T>
-          ) : (
-            <T>Describe it, and Ditto drafts the steps</T>
-          )}
-        </div>
-        <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-          <Textarea
-            value={prompt()}
-            onInput={(e) => setPrompt(e.currentTarget.value)}
-            rows={2}
-            placeholder={
-              isEdit()
-                ? t(
-                    msg(
-                      "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <div class="flex items-center gap-1.5 text-sm font-medium">
+            <Sparkles size={14} class="text-primary" />
+            {isEdit() ? (
+              <T>Describe changes, and Ditto redrafts the steps</T>
+            ) : (
+              <T>Describe it, and Ditto drafts the steps</T>
+            )}
+          </div>
+          <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+            <Textarea
+              value={prompt()}
+              onInput={(e) => setPrompt(e.currentTarget.value)}
+              rows={2}
+              placeholder={
+                isEdit()
+                  ? t(
+                      msg(
+                        "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                      )
                     )
-                  )
-                : t(
-                    msg(
-                      "e.g. Every Monday, gather my open PRs and email me a summary"
+                  : t(
+                      msg(
+                        "e.g. Every Monday, gather my open PRs and email me a summary"
+                      )
                     )
-                  )
-            }
-            class="flex-1"
-          />
-          <Button
-            type="button"
-            class="shrink-0 self-start"
-            onClick={generate}
-            disabled={generating() || !prompt().trim()}
-          >
-            <Show
-              when={generating()}
-              fallback={
-                <>
-                  <Sparkles size={14} />{" "}
-                  {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
-                </>
               }
+              class="flex-1"
+            />
+            <Button
+              type="button"
+              class="shrink-0 self-start"
+              onClick={generate}
+              disabled={generating() || !prompt().trim()}
             >
-              <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
-            </Show>
-          </Button>
-        </div>
-        <Show when={genError()}>
-          <p class="mt-1 text-xs text-destructive">{genError()}</p>
-        </Show>
-      </div>
-
-      <label class="flex flex-col gap-1.5">
-        <span class="text-sm font-medium">
-          <T>Name</T>
-        </span>
-        <Input
-          value={f.name}
-          onInput={(e) => set("name", e.currentTarget.value)}
-          placeholder={t(msg("e.g. Weekly research digest"))}
-        />
-      </label>
-
-      {/* Simple step list. Stays mounted (hidden) under the graph editor so
-          switching back never loses the linear steps. */}
-      <div class="flex flex-col gap-3" classList={{ hidden: advanced() }}>
-        <span class="text-sm font-medium">
-          <T>Steps</T>
-        </span>
-        <For each={f.steps}>
-          {(step, i) => (
-            <div class="rounded-lg border border-border p-3">
-              <div class="mb-2 flex items-center justify-between gap-2">
-                <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  <T>
-                    Step <Var>{i() + 1}</Var>
-                  </T>
-                </span>
-                <div class="flex items-center gap-2">
-                  {/* AI goal vs code — a two-way toggle, the only choice a step
-                    offers. */}
-                  <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
-                    <button
-                      type="button"
-                      class="flex items-center gap-1 px-2 py-1 transition-colors"
-                      classList={{
-                        "bg-primary text-primary-foreground":
-                          step.type === "agentic",
-                        "text-muted-foreground hover:bg-muted/50":
-                          step.type !== "agentic",
-                      }}
-                      onClick={() => setStep(step.id, { type: "agentic" })}
-                    >
-                      <Sparkles size={12} /> <T>AI goal</T>
-                    </button>
-                    <button
-                      type="button"
-                      class="flex items-center gap-1 px-2 py-1 transition-colors"
-                      classList={{
-                        "bg-primary text-primary-foreground":
-                          step.type === "script",
-                        "text-muted-foreground hover:bg-muted/50":
-                          step.type !== "script",
-                      }}
-                      onClick={() => setStep(step.id, { type: "script" })}
-                    >
-                      <Code2 size={12} /> <T>Code</T>
-                    </button>
-                  </div>
-                  <Show when={f.steps.length > 1}>
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-destructive"
-                      aria-label={t(msg("Remove step {{n}}"), { n: i() + 1 })}
-                      onClick={() => removeStep(step.id)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </Show>
-                </div>
-              </div>
               <Show
-                when={step.type === "agentic"}
+                when={generating()}
                 fallback={
+                  <>
+                    <Sparkles size={14} />{" "}
+                    {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
+                  </>
+                }
+              >
+                <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
+              </Show>
+            </Button>
+          </div>
+          <Show when={genError()}>
+            <p class="mt-1 text-xs text-destructive">{genError()}</p>
+          </Show>
+        </div>
+
+        <label class="flex flex-col gap-1.5">
+          <span class="text-sm font-medium">
+            <T>Name</T>
+          </span>
+          <Input
+            value={f.name}
+            onInput={(e) => set("name", e.currentTarget.value)}
+            placeholder={t(msg("e.g. Weekly research digest"))}
+          />
+        </label>
+
+        {/* Simple step list. Stays mounted (hidden) under the graph editor so
+          switching back never loses the linear steps. */}
+        <div class="flex flex-col gap-3" classList={{ hidden: advanced() }}>
+          <span class="text-sm font-medium">
+            <T>Steps</T>
+          </span>
+          <For each={f.steps}>
+            {(step, i) => (
+              <div class="rounded-lg border border-border p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <T>
+                      Step <Var>{i() + 1}</Var>
+                    </T>
+                  </span>
+                  <div class="flex items-center gap-2">
+                    {/* AI goal vs code — a two-way toggle, the only choice a step
+                    offers. */}
+                    <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
+                      <button
+                        type="button"
+                        class="flex items-center gap-1 px-2 py-1 transition-colors"
+                        classList={{
+                          "bg-primary text-primary-foreground":
+                            step.type === "agentic",
+                          "text-muted-foreground hover:bg-muted/50":
+                            step.type !== "agentic",
+                        }}
+                        onClick={() => setStep(step.id, { type: "agentic" })}
+                      >
+                        <Sparkles size={12} /> <T>AI goal</T>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex items-center gap-1 px-2 py-1 transition-colors"
+                        classList={{
+                          "bg-primary text-primary-foreground":
+                            step.type === "script",
+                          "text-muted-foreground hover:bg-muted/50":
+                            step.type !== "script",
+                        }}
+                        onClick={() => setStep(step.id, { type: "script" })}
+                      >
+                        <Code2 size={12} /> <T>Code</T>
+                      </button>
+                    </div>
+                    <Show when={f.steps.length > 1}>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-destructive"
+                        aria-label={t(msg("Remove step {{n}}"), { n: i() + 1 })}
+                        onClick={() => removeStep(step.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+                <Show
+                  when={step.type === "agentic"}
+                  fallback={
+                    <Textarea
+                      value={step.script}
+                      onInput={(e) =>
+                        setStep(step.id, { script: e.currentTarget.value })
+                      }
+                      rows={4}
+                      class="font-mono text-xs"
+                      placeholder={t(
+                        msg(
+                          'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                        )
+                      )}
+                    />
+                  }
+                >
                   <Textarea
-                    value={step.script}
+                    value={step.goal}
                     onInput={(e) =>
-                      setStep(step.id, { script: e.currentTarget.value })
+                      setStep(step.id, { goal: e.currentTarget.value })
                     }
-                    rows={4}
-                    class="font-mono text-xs"
+                    rows={2}
                     placeholder={t(
                       msg(
-                        'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                        "What should this step do? e.g. Search my memories from the past week and summarize the themes."
                       )
                     )}
                   />
-                }
-              >
-                <Textarea
-                  value={step.goal}
-                  onInput={(e) =>
-                    setStep(step.id, { goal: e.currentTarget.value })
-                  }
-                  rows={2}
-                  placeholder={t(
-                    msg(
-                      "What should this step do? e.g. Search my memories from the past week and summarize the themes."
-                    )
-                  )}
-                />
-              </Show>
-            </div>
-          )}
-        </For>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-            onClick={addStep}
-          >
-            <Plus size={15} /> <T>Add step</T>
-          </button>
-          {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-          <button
-            type="button"
-            class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => goAdvanced()}
-          >
-            <Network size={13} />{" "}
-            <T>Need branches or loops? Open the graph editor</T>
-          </button>
-        </div>
-      </div>
-
-      {/* Graph editor: an in-place expansion of this same page. Mounted once
-          opened and toggled with the simple list via `hidden` so no work is lost. */}
-      <Show when={advEntered()}>
-        <div class="flex flex-col gap-3" classList={{ hidden: !advanced() }}>
-          <div class="flex items-center justify-between gap-2">
+                </Show>
+              </div>
+            )}
+          </For>
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-              onClick={() => setAdvanced(false)}
+              class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+              onClick={addStep}
             >
-              <ArrowLeft size={14} /> <T>Back to simple steps</T>
+              <Plus size={15} /> <T>Add step</T>
             </button>
-            <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Network size={13} /> <T>Graph editor</T>
-            </span>
-          </div>
-          <div class="rounded-lg border border-border bg-muted/10 p-3">
-            <RecipeForm
-              embedded
-              initialSpec={advSpec() ?? undefined}
-              onReady={setAdvHandle}
-              onDone={props.onDone}
-            />
+            {/* Branches/loops/parallel — the same page, inline, no navigation. */}
+            <button
+              type="button"
+              class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
+              onClick={() => goAdvanced()}
+            >
+              <Network size={13} />{" "}
+              <T>Need branches or loops? Open the graph editor</T>
+            </button>
           </div>
         </div>
-      </Show>
 
-      {scheduleFieldset()}
+        {/* Graph editor: an in-place expansion of this same page. Mounted once
+          opened and toggled with the simple list via `hidden` so no work is lost. */}
+        <Show when={advEntered()}>
+          <div class="flex flex-col gap-3" classList={{ hidden: !advanced() }}>
+            <div class="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+                onClick={() => setAdvanced(false)}
+              >
+                <ArrowLeft size={14} /> <T>Back to simple steps</T>
+              </button>
+              <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Network size={13} /> <T>Graph editor</T>
+              </span>
+            </div>
+            <div class="rounded-lg border border-border bg-muted/10 p-3">
+              <RecipeForm
+                embedded
+                initialSpec={advSpec() ?? undefined}
+                onReady={setAdvHandle}
+                onDone={requestClose}
+              />
+            </div>
+          </div>
+        </Show>
 
-      <Show when={validationError()}>
-        <p class="text-sm text-destructive">{validationError()}</p>
-      </Show>
+        {scheduleFieldset()}
 
-      <div class="flex items-center gap-2">
-        <Button type="submit" disabled={saving() || !!validationError()}>
-          {saving() ? (
-            <T>Saving…</T>
-          ) : isEdit() ? (
-            <T>Save workflow</T>
-          ) : (
-            <T>Create workflow</T>
-          )}
-        </Button>
-        <Button type="button" variant="outline" onClick={props.onDone}>
-          <T>Cancel</T>
-        </Button>
-      </div>
+        <Show when={validationError()}>
+          <p class="text-sm text-destructive">{validationError()}</p>
+        </Show>
+
+        <div class="flex items-center gap-2">
+          <Button type="submit" disabled={saving() || !!validationError()}>
+            {saving() ? (
+              <T>Saving…</T>
+            ) : isEdit() ? (
+              <T>Save workflow</T>
+            ) : (
+              <T>Create workflow</T>
+            )}
+          </Button>
+          <Button type="button" variant="outline" onClick={requestClose}>
+            <T>Cancel</T>
+          </Button>
+        </div>
+      </fieldset>
     </form>
   )
 }

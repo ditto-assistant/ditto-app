@@ -190,6 +190,52 @@ export const isHtmlArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+/**
+ * Only hand the browser a URL it can actually navigate to. Artifact metadata
+ * is server-supplied, so a `javascript:` or `data:` value must never reach an
+ * `href`, `src` or `window.open`.
+ */
+export const safeBrowserURL = (value: string | undefined): string => {
+  if (!value) return ""
+  try {
+    const base =
+      typeof window === "undefined"
+        ? "https://localhost/"
+        : window.location.href
+    const url = new URL(value, base)
+    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * The best URL for showing or downloading a file, preferring a render-ready
+ * preview over the raw original.
+ */
+export const artifactOpenURL = (
+  artifact?: {
+    previewURL?: string
+    fileURL?: string
+    downloadURL?: string
+  } | null,
+  attachment?: {
+    previewURL?: string
+    fileURL?: string
+    url?: string
+  } | null
+): string => {
+  if (!artifact) return ""
+  return safeBrowserURL(
+    artifact.previewURL ||
+      attachment?.previewURL ||
+      artifact.fileURL ||
+      attachment?.fileURL ||
+      artifact.downloadURL ||
+      attachment?.url
+  )
+}
+
 export const hasArtifactOpenURL = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null
@@ -342,4 +388,26 @@ export const artifactCapabilities = (
     ...artifactViewerCapabilities(artifact, options),
     ...artifactActionCapabilities(artifact, options),
   }
+}
+
+/**
+ * Human label for an artifact's kind, shared by the production artifacts modal
+ * and the V2 file details dialog so both name a file the same way.
+ */
+export const getArtifactKindLabel = (artifact: AgentArtifact): string => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return "Bookmark"
+  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isImageArtifact(artifact)) return "Image"
+  if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
+  if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
+  if (artifact.artifactType === "attachment") {
+    return artifact.fileType === "markdown"
+      ? "Markdown attachment"
+      : "Attachment"
+  }
+  if (artifact.fileType === "markdown") return "Markdown"
+  return artifact.fileType || "File"
 }

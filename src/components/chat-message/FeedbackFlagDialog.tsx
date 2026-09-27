@@ -1,4 +1,4 @@
-import { Flag } from "lucide-solid"
+import { Flag } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, For } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +17,8 @@ interface FeedbackFlagDialogProps {
   open: boolean
   onSubmit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
   onClose: () => void
+  /** Stable return target when opened from a menu item that unmounts. */
+  returnFocus?: () => HTMLElement | undefined
 }
 
 const FLAG_REASON_OPTIONS: { value: FeedbackFlagReason; label: string }[] = [
@@ -56,7 +58,16 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="max-w-sm sm:max-w-md">
+      <DialogContent
+        class="v2-message-dialog max-w-sm sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          const target = props.returnFocus?.()
+          if (target?.isConnected) {
+            event.preventDefault()
+            target.focus({ preventScroll: true })
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Flag class="h-5 w-5 text-amber-500" />

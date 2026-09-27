@@ -56,8 +56,21 @@ export function buildChatTimeline(
   failedMessages: ChatSocketEvent[],
   compactions: ThreadCompactionEntry[] = []
 ): ChatTimelineEntry[] {
+  // A failed command turn has two representations: the live `remote-<turnID>`
+  // row that streamed (and ended with the error text), and the durable failed
+  // queue row with Retry. Show the actionable one only, or the prompt appears
+  // twice and the visible error row offers no way to recover.
+  const failedLiveRowIDs = new Set(
+    failedMessages.flatMap((message) => {
+      const turnID = message.messageID || message.id
+      return turnID ? [`remote-${turnID}`] : []
+    })
+  )
+  const visibleMessages = failedLiveRowIDs.size
+    ? messages.filter((message) => !failedLiveRowIDs.has(message.id))
+    : messages
   const entries = [
-    ...messages.map((message, index) => ({
+    ...visibleMessages.map((message, index) => ({
       entry: {
         key: `memory:${message.id}`,
         kind: "memory" as const,

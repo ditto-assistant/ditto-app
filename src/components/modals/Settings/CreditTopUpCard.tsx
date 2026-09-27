@@ -1,5 +1,12 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
-import { Check, Coins, CreditCard, ExternalLink, Loader2 } from "lucide-solid"
+import {
+  Check,
+  Coins,
+  CreditCard,
+  ExternalLink,
+  Loader2,
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,
@@ -9,6 +16,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -24,12 +32,9 @@ import {
 } from "@/api/buyTokens"
 import { Button } from "@/components/ui/button"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+  V2SettingsGroup,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -295,6 +300,10 @@ export const NativeCreditTopUpSection: Component<{
       toast.error(t(msg("You must be signed in to buy credits")))
       return
     }
+    if (userQuery.isPending || userQuery.isError || !userQuery.data) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
 
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
@@ -450,7 +459,13 @@ export const NativeCreditTopUpSection: Component<{
             </div>
             <Button
               class="w-full"
-              disabled={isBusy() || !selectedPack()}
+              disabled={
+                isBusy() ||
+                !selectedPack() ||
+                userQuery.isPending ||
+                userQuery.isError ||
+                !untrack(() => userQuery.data)
+              }
               onClick={() => {
                 const pack = selectedPack()
                 if (pack) void handleNativePurchase(pack)
@@ -492,7 +507,7 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
@@ -502,11 +517,17 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const isNativeIOS = isNativeIOSPlatform()
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
-  const balance = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? undefined
-      : userQuery.data?.balance
-  )
+  const balance = createMemo(() => {
+    if (userQuery.isLoading || userQuery.isPending || userQuery.isError)
+      return undefined
+    void userQuery.dataUpdatedAt
+    return untrack(() => userQuery.data)?.balance
+  })
+  const isUserReady = (): boolean => {
+    if (userQuery.isPending || userQuery.isError) return false
+    void userQuery.dataUpdatedAt
+    return !!untrack(() => userQuery.data)
+  }
   const webTopUpUsd = createMemo(() => {
     const value = webTopUpUsdInput().trim()
     if (!/^\d+$/.test(value)) return null
@@ -536,6 +557,10 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const isBusy = () => isStartingWebCheckout()
 
   const handleWebCheckout = async () => {
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
     const amount = webTopUpUsd()
     const error = webTopUpError()
     if (amount === null || error) {
@@ -545,7 +570,9 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
 
     setIsStartingWebCheckout(true)
     try {
-      await startTokenCheckout(amount)
+      // false: the simulator opened the demo handoff instead of leaving.
+      if ((await startTokenCheckout(amount)) === false)
+        setIsStartingWebCheckout(false)
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -557,30 +584,66 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   }
 
   return (
-    <Card class="rounded-lg border bg-card/80 shadow-sm">
-      <CardHeader class="pb-3">
-        <CardTitle class="flex items-center gap-2 text-base">
+    <V2SettingsGroup
+      class="v2-credit-top-up-settings"
+      title={
+        <span class="flex items-center gap-2">
           <Coins class="h-4 w-4 text-muted-foreground" />
           <T>Top up credits</T>
-        </CardTitle>
-        <CardDescription>
-          <T>Add one-time credits when your Ditto balance runs low.</T>
-        </CardDescription>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <div class="rounded-md border bg-background/60 p-3">
-          <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            <T>Current balance</T>
-          </div>
-          <div class="mt-1 text-sm font-medium">
-            {formatDollarBalance(balance())}
-          </div>
-        </div>
+        </span>
+      }
+      description={
+        <T>Add one-time credits when your Ditto balance runs low.</T>
+      }
+    >
+      <Show when={props.showBalance !== false}>
+        <V2SettingsRow
+          title={<T>Current balance</T>}
+          action={
+            <Show
+              when={!userQuery.isPending}
+              fallback={<Skeleton class="h-4 w-16 rounded" />}
+            >
+              <span class="text-sm font-medium">
+                {userQuery.isError
+                  ? t(msg("Unavailable"))
+                  : formatDollarBalance(balance())}
+              </span>
+            </Show>
+          }
+        />
+      </Show>
 
+      <Show when={userQuery.isError}>
+        <V2SettingsRow
+          tone="warning"
+          role="alert"
+          title={<T>Balance unavailable</T>}
+          description={
+            <T>
+              Ditto could not verify your credit balance. Purchases stay
+              disabled until it loads.
+            </T>
+          }
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="min-h-11"
+              onClick={() => void userQuery.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          }
+        />
+      </Show>
+
+      <div class="v2-credit-top-up-body p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
-              <div class="space-y-3 rounded-md border bg-background/60 p-3">
+              <div class="space-y-3">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
@@ -647,7 +710,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
               </div>
               <Button
                 class="w-full"
-                disabled={isBusy() || !!webTopUpError()}
+                disabled={isBusy() || !!webTopUpError() || !isUserReady()}
                 onClick={handleWebCheckout}
               >
                 <Show
@@ -684,8 +747,8 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
             <NativeCreditTopUpSection />
           </Match>
         </Switch>
-      </CardContent>
-    </Card>
+      </div>
+    </V2SettingsGroup>
   )
 }
 

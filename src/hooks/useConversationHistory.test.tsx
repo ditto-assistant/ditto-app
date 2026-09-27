@@ -1,10 +1,11 @@
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
+  resetPendingCommandMessagesForTesting,
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
@@ -15,6 +16,10 @@ import {
   closeBrowser,
   rearmBrowserAutoOpen,
 } from "@/hooks/useHomeScreen"
+import {
+  personalMainIsEmpty,
+  setPersonalMainIsEmpty,
+} from "@/hooks/usePendingAgentThread"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -116,6 +121,7 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  resetPendingCommandMessagesForTesting()
   activeThreadIdAccessor = () => null
   const [selectedReadState, setNextSelectedReadState] =
     createSignal<SelectedReadState>(null)
@@ -140,6 +146,118 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("cached conversation startup", () => {
+  it("keeps the focused composer mounted when the startup refetch settles", async () => {
+    const key = ["conversations", "user-1", "", "main"]
+    queryClient.setQueryData(
+      key,
+      { pages: [{ items: [], nextCursor: "older" }], pageParams: [""] },
+      { updatedAt: 1 }
+    )
+    const resolvers: Array<
+      (response: { items: []; nextCursor: string }) => void
+    > = []
+    fetchMock.mockImplementation(
+      () => new Promise((resolve) => resolvers.push(resolve))
+    )
+    const fallback = vi.fn(() => <span>Loading shell</span>)
+    const Harness = () => {
+      const history = useConversationHistory()
+      return (
+        <div>
+          <span data-testid="pagination">
+            {String(history.hasNextPage())}/
+            {String(history.hasUnrevealedPages())}
+          </span>
+          <textarea aria-label="Composer" />
+        </div>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={fallback()}>
+          <ConversationProvider>
+            <Harness />
+          </ConversationProvider>
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    const textarea = view.getByRole("textbox")
+    expect(view.getByTestId("pagination").textContent).toBe("true/false")
+    textarea.focus()
+    fallback.mockClear()
+
+    for (const resolveFetch of resolvers) {
+      resolveFetch({ items: [], nextCursor: "" })
+    }
+
+    await waitFor(() =>
+      expect(view.getByTestId("pagination").textContent).toBe("false/false")
+    )
+    expect(fallback).not.toHaveBeenCalled()
+    expect(view.getByRole("textbox")).toBe(textarea)
+    expect(document.activeElement).toBe(textarea)
+  })
+})
+
+describe("personal Main emptiness", () => {
+  const memory = {
+    id: "pair-1",
+    prompt: "hello",
+    response: "hi",
+    timestamp: "2026-09-27T12:00:00Z",
+  }
+  beforeEach(() => setPersonalMainIsEmpty(false))
+
+  it("reports an unused Main only after its own feed settles empty", async () => {
+    let resolveFetch!: (page: { items: []; nextCursor: string }) => void
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve
+      })
+    )
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(personalMainIsEmpty()).toBe(false)
+    resolveFetch({ items: [], nextCursor: "" })
+    await waitFor(() => expect(personalMainIsEmpty()).toBe(true))
+  })
+
+  it.each([
+    ["saved history", { items: [memory], nextCursor: "" }],
+    ["an older page", { items: [], nextCursor: "older" }],
+  ])("keeps a Main with %s non-empty", async (_label, page) => {
+    fetchMock.mockResolvedValue(page)
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["conversations", "user-1", "", "main"])
+          ?.status
+      ).toBe("success")
+    )
+    expect(personalMainIsEmpty()).toBe(false)
+  })
+
+  it("does not speak for Main while a child thread is open", async () => {
+    activeThreadIdAccessor = () => "child-thread"
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState([
+          "conversations",
+          "user-1",
+          "",
+          "child-thread",
+        ])?.status
+      ).toBe("success")
+    )
+    expect(personalMainIsEmpty()).toBe(false)
+  })
 })
 
 describe("selected read acknowledgement", () => {
@@ -400,47 +518,107 @@ describe("memory deletion cache scope", () => {
 })
 
 describe("remote stream ingestion", () => {
-  it("keeps ordered immutable compaction parts and rejects stale stream identities", () => {
+  it("shows a confirmed command turn before streaming without duplicating it", async () => {
     const get = renderProvider()
-    const identity = { streamID: "stream-1", turnID: "turn-1" }
-    get().startRemoteStream("main", "Question", undefined, identity)
-    const snapshot = {
-      id: "fold-1",
-      createdAt: "2026-09-17T20:00:00Z",
-      stage: "fold",
-      turn: 4,
-      foldedMessages: 8,
-      charsBefore: 9000,
-      charsAfter: 1000,
-      summary: "First",
-    }
-    get().addRemoteCompaction("main", snapshot, undefined, identity)
-    get().appendRemoteStream("main", "Between", undefined, identity)
-    get().addRemoteCompaction(
-      "main",
-      { ...snapshot, id: "fold-2", summary: "Second" },
-      undefined,
-      identity
-    )
-    get().addRemoteCompaction(
-      "main",
-      { ...snapshot, summary: "Replay changed" },
-      undefined,
-      identity
-    )
-    get().addRemoteCompaction("main", { ...snapshot, id: "wrong" }, undefined, {
-      streamID: "stale",
-      turnID: "stale",
+    const input = [{ type: "text" as const, content: "Command question" }]
+
+    const pendingId = get().addCommandMessage(input, "main", "turn-command-1")
+
+    expect(pendingId).toBe("remote-turn-command-1")
+    await waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+          output: [],
+        }),
+      ])
     })
+
+    get().startRemoteStream("main", "Command question", "", {
+      turnID: "turn-command-1",
+    })
+
     expect(
       get()
-        .streamingAssistant()!
-        .output.map((p) => p.type)
-    ).toEqual(["compaction", "text", "compaction"])
-    expect(get().streamingAssistant()!.output[0].content).toContain(
-      '"summary":"First"'
-    )
+        .messages()
+        .filter((message) => message.id === pendingId)
+    ).toHaveLength(1)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    get().clearRemoteStream("main")
   })
+
+  it("keeps a confirmed command row across a provider remount", async () => {
+    const getBeforeRemount = renderProvider()
+    const input = [{ type: "text" as const, content: "Survive remount" }]
+    const pendingId = getBeforeRemount().addCommandMessage(
+      input,
+      "main",
+      "turn-remount-1"
+    )
+
+    queryClient.clear()
+    cleanup()
+
+    const getAfterRemount = renderProvider()
+    await waitFor(() => {
+      expect(
+        getAfterRemount()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+        }),
+      ])
+    })
+
+    getAfterRemount().startRemoteStream("main", "Survive remount", "", {
+      turnID: "turn-remount-1",
+    })
+    getAfterRemount().clearRemoteStream("main")
+  })
+
+  it("keeps a confirmed command row when its stream ends without a durable pair", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Keep failed send" }]
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-without-pair"
+    )
+
+    get().startRemoteStream("main", "Keep failed send", "", {
+      turnID: "turn-without-pair",
+    })
+    get().appendRemoteStream("main", "Partial reply", "", {
+      turnID: "turn-without-pair",
+    })
+    get().finishRemoteStream("main", "", "", {
+      turnID: "turn-without-pair",
+    })
+
+    expect(get().streamingAssistant()).toBeNull()
+    await waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+          output: [{ type: "text", content: "Partial reply" }],
+        }),
+      ])
+    })
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
     const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
@@ -538,6 +716,31 @@ describe("remote stream ingestion", () => {
         .messages()
         .some((m) => m.id === pendingId)
     ).toBe(false)
+  })
+
+  it("keeps recalled-memory events in arrival order with streamed activity", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Research this")
+    get().appendRemoteReasoning("main", "First thought")
+    get().completeRemoteReasoning("main")
+    const first = { memories: [{ pairID: "first", preview: "First source" }] }
+    const second = {
+      memories: [{ pairID: "second", preview: "Second source" }],
+    }
+    get().addRemoteSeedMemories("main", first)
+    get().appendRemoteReasoning("main", "Second thought")
+    get().addRemoteSeedMemories("main", second)
+
+    expect(
+      get()
+        .streamingAssistant()!
+        .output.map((part) => part.content)
+    ).toEqual([
+      "First thought",
+      JSON.stringify(first),
+      "Second thought",
+      JSON.stringify(second),
+    ])
   })
 
   it("re-arms the live browser for a queued turn the composer never touched", () => {
@@ -947,39 +1150,6 @@ describe("remote stream ingestion", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("retains compactions when a saved interrupted turn is finalized", async () => {
-    const get = renderProvider()
-    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
-    const identity = { streamID: "failed-stream", turnID: "failed-turn" }
-    get().startRemoteStream("main", "question", "", identity)
-    const snapshot = {
-      id: "failed-fold",
-      createdAt: "2026-09-17T20:00:00Z",
-      stage: "fold",
-      turn: 4,
-      foldedMessages: 8,
-      charsBefore: 9000,
-      charsAfter: 1000,
-      summary: "Preserved before provider failure",
-    }
-    get().addRemoteCompaction("main", snapshot, "", identity)
-    get().setRemotePairID("main", "failed-pair", "", identity)
-    // stream.error uses the same finalization path, with no explicit pair ID.
-    get().finishRemoteStream("main", undefined, "", identity)
-    expect(get().streamingAssistant()).toBeNull()
-    expect(
-      get()
-        .messages()
-        .some((message) =>
-          message.output?.some(
-            (part) =>
-              part.type === "compaction" &&
-              JSON.parse(part.content).id === snapshot.id
-          )
-        )
-    ).toBe(true)
-  })
-
   it("does not append to a session with no live slot", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
@@ -1153,7 +1323,7 @@ describe("Android moderation reveal", () => {
     vi.useFakeTimers()
     const get = renderProvider()
     const response =
-      "Hey Nick — good to hear from you again. Want another story tonight?"
+      "Hey Nick, good to hear from you again. Want another story tonight?"
     const usage = {
       pairID: "pair-1",
       model: "openai/gpt-4.1-nano",
@@ -1246,5 +1416,94 @@ describe("first-send optimistic visibility (integration)", () => {
     expect(visible.some((m) => m.id === pairId)).toBe(true)
     const sent = visible.find((m) => m.id === pairId)
     expect(sent?.input).toEqual([{ type: "text", content: "hello" }])
+  })
+})
+
+describe("scoped optimistic rollback", () => {
+  it("removes only the captured thread while another thread owns the active stream", () => {
+    const get = renderProvider()
+    const original = get().addOptimisticMessage(
+      [{ type: "text", content: "Old prompt" }],
+      "thread-a"
+    )
+    get().addOptimisticMessage(
+      [{ type: "text", content: "New prompt" }],
+      "thread-b"
+    )
+    const newerDraft = {
+      messageText: "New rollback",
+      images: [],
+      documents: [],
+      audios: [],
+    }
+    get().setRollbackData(newerDraft)
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "thread-a",
+      graphID: "",
+      pendingMessageID: original,
+    })
+    expect(get().isSessionStreaming("thread-a")).toBe(false)
+    expect(get().isSessionStreaming("thread-b")).toBe(true)
+    expect(get().rollbackOptimisticMessage()).toEqual(newerDraft)
+  })
+
+  it("ignores a prior pair when a newer pair now owns the same thread", () => {
+    const get = renderProvider()
+    const clock = vi.spyOn(Date, "now")
+    clock.mockReturnValueOnce(1000)
+    const oldID = get().addOptimisticMessage(
+      [{ type: "text", content: "Old" }],
+      "main"
+    )
+    clock.mockReturnValueOnce(2000)
+    const currentID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    clock.mockRestore()
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "main",
+      graphID: "",
+      pendingMessageID: oldID,
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(currentID)
+  })
+
+  it.each([
+    { uid: "previous-account", accountVersion: 0, graphID: "" },
+    { uid: "user-1", accountVersion: -1, graphID: "" },
+    { uid: "user-1", accountVersion: 0, graphID: "other-graph" },
+  ])("rejects mismatched principal or graph %j", (owner) => {
+    const get = renderProvider()
+    const pendingMessageID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    get().rollbackOptimisticMessage({
+      ...owner,
+      sessionId: "main",
+      pendingMessageID,
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
+  })
+
+  it("does not clear an unrelated stream when the failing send never created a pair", () => {
+    const get = renderProvider()
+    const pendingMessageID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "main",
+      graphID: "",
+      pendingMessageID: "",
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
   })
 })

@@ -1,5 +1,6 @@
 import {
   type Component,
+  createEffect,
   createMemo,
   createResource,
   createSignal,
@@ -25,7 +26,10 @@ type Selection = {
   cluster: KGGraphOverview["clusters"][number]
 }
 
-const MemoryGraphOverview: Component = () => {
+const MemoryGraphOverview: Component<{
+  v2?: boolean
+  compactSmallGraph?: boolean
+}> = (props) => {
   const t = useT()
   const activeKgID = useActiveGraphKgID()
   const [selected, setSelected] = createSignal<Selection | null>(null)
@@ -44,9 +48,9 @@ const MemoryGraphOverview: Component = () => {
         // Older preview backends may not have this route yet. The legacy map
         // still requests at most 80 subjects and 300 edges.
         if (
-          result.err instanceof ResponseValidationError ||
           (result.err instanceof DittoHTTPError &&
-            [400, 404, 405].includes(result.err.status))
+            [400, 404, 405].includes(result.err.status)) ||
+          result.err instanceof ResponseValidationError
         ) {
           return { kind: "legacy" }
         }
@@ -79,8 +83,16 @@ const MemoryGraphOverview: Component = () => {
   const refreshAfterStale = () => {
     setStaleGraph(activeKgID() ?? null)
     refreshOverview()
-    queueMicrotask(() => topicsHeading?.focus())
   }
+  createEffect(() => {
+    if (
+      staleGraph() === activeKgID() &&
+      overview.state === "ready" &&
+      !currentSelection()
+    ) {
+      queueMicrotask(() => topicsHeading?.focus())
+    }
+  })
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
@@ -177,7 +189,10 @@ const MemoryGraphOverview: Component = () => {
             </Show>
             <Show when={result()?.kind === "legacy"}>
               <div class="min-h-0 flex-1">
-                <MemoryMapView />
+                <MemoryMapView
+                  v2={props.v2}
+                  compactSmallGraph={props.compactSmallGraph}
+                />
               </div>
             </Show>
             <Show when={result()?.kind === "clusters"}>
@@ -276,6 +291,8 @@ const MemoryGraphOverview: Component = () => {
             </div>
             <div class="min-h-0 flex-1">
               <MemoryMapView
+                v2={props.v2}
+                compactSmallGraph={props.compactSmallGraph}
                 cluster={{
                   id: selection.cluster.id,
                   fingerprint: selection.cluster.fingerprint,

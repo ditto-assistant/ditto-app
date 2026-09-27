@@ -1,7 +1,8 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { CheckCircle2, Loader2, Slack, XCircle } from "lucide-solid"
+import { CheckCircle2, Slack, XCircle } from "lucide-solid"
 import { createEffect, createSignal, Match, Switch } from "solid-js"
 import { consumeIdentityLink } from "@/api/slack"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -91,14 +92,13 @@ export default function SlackLinkScreen() {
 
             <Match when={state() === "idle" || state() === "linking"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
-                <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-                <p class="text-sm text-muted-foreground">
-                  <T>Linking your Slack account to</T>{" "}
-                  <span class="font-medium">
-                    {user()?.email ?? t(msg("your Ditto account"))}
-                  </span>
-                  …
-                </p>
+                <DittoLoader
+                  size={48}
+                  label={t(msg("Linking your Slack account to {{account}}…"), {
+                    account: user()?.email ?? t(msg("your Ditto account")),
+                  })}
+                  delayedLabel
+                />
               </div>
             </Match>
           </Switch>

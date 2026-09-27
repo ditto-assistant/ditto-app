@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
@@ -12,9 +6,6 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
-
-import * as scriptFormatter from "@/lib/formatCodeModeScript"
-import * as scriptHighlighter from "@/lib/highlightCodeModeScript"
 
 const mockViewArtifact = vi.fn()
 const mockHandleImageClick = vi.fn()
@@ -90,6 +81,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/hooks/useFeedbackReports", () => ({
@@ -187,7 +179,7 @@ const artifactResult = (
 
 const openActivity = () => {
   const activityToggle = screen.getByRole("button", {
-    name: /Working|Worked/i,
+    name: /Working|Details/i,
   })
   if (activityToggle.getAttribute("aria-expanded") === "false") {
     fireEvent.click(activityToggle)
@@ -197,58 +189,71 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
-  it("keeps every compaction between message parts, including superseded snapshots", () => {
-    const part = (id: string, summary: string): ContentV2 => ({
-      type: "compaction",
-      content: JSON.stringify({
-        id,
-        createdAt: "2026-09-17T20:00:00Z",
-        stage: "fold",
-        turn: 4,
-        foldedMessages: 8,
-        charsBefore: 9000,
-        charsAfter: 1000,
-        summary,
-      }),
-    })
-    const parts: ContentV2[] = [
-      { type: "text", content: "Before the fold" },
-      part("one", "First immutable summary"),
-      { type: "text", content: "Continuing the work" },
-      part("two", "Second immutable summary"),
-      { type: "text", content: "Finished after both" },
-    ]
-    const [liveParts, setLiveParts] = createSignal(parts)
-    const view = render(() => (
-      <MessagePartsRenderer parts={liveParts()} keyPrefix="compaction-test" />
-    ))
-    const markers = screen.getAllByTestId("turn-compaction-part")
-    expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
-      "one",
-      "two",
-    ])
-    expect(markers[0]).toHaveTextContent("Superseded")
-    expect(markers[1]).not.toHaveTextContent("Superseded")
-    const buttons = screen.getAllByRole("button", {
-      name: /Working context compacted/,
-    })
-    fireEvent.click(buttons[0])
-    expect(screen.getByText("First immutable summary")).toBeVisible()
-    fireEvent.click(buttons[1])
-    expect(screen.getByText("Second immutable summary")).toBeVisible()
-    expect(screen.getByText("First immutable summary")).toBeVisible()
-    setLiveParts([...parts, { type: "text", content: "New streamed text" }])
-    expect(screen.getByText("First immutable summary")).toBeVisible()
-    expect(screen.getByText("Second immutable summary")).toBeVisible()
-    view.unmount()
-    render(() => (
-      <MessagePartsRenderer
-        parts={JSON.parse(JSON.stringify(parts))}
-        keyPrefix="reloaded"
-      />
-    ))
-    expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
-  })
+  it.each([false, true])(
+    "keeps compaction snapshots inspectable with compactAssistant=%s",
+    (compactAssistant) => {
+      const part = (id: string, summary: string): ContentV2 => ({
+        type: "compaction",
+        content: JSON.stringify({
+          id,
+          createdAt: "2026-09-17T20:00:00Z",
+          stage: "fold",
+          turn: 4,
+          foldedMessages: 8,
+          charsBefore: 9000,
+          charsAfter: 1000,
+          summary,
+        }),
+      })
+      const parts: ContentV2[] = [
+        { type: "text", content: "Before the fold" },
+        part("one", "First immutable summary"),
+        { type: "text", content: "Continuing the work" },
+        part("two", "Second immutable summary"),
+        { type: "text", content: "Finished after both" },
+        { type: "compaction", content: "invalid compaction payload" },
+      ]
+      const [liveParts, setLiveParts] = createSignal(parts)
+      const view = render(() => (
+        <MessagePartsRenderer
+          parts={liveParts()}
+          keyPrefix="compaction-test"
+          compactAssistant={compactAssistant}
+        />
+      ))
+      const markers = screen.getAllByTestId("turn-compaction-part")
+      expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
+        "one",
+        "two",
+      ])
+      expect(markers[0]).toHaveTextContent("Superseded")
+      expect(markers[1]).not.toHaveTextContent("Superseded")
+      expect(
+        screen.queryByText("invalid compaction payload")
+      ).not.toBeInTheDocument()
+      const buttons = screen.getAllByRole("button", {
+        name: /Working context compacted/,
+      })
+      fireEvent.click(buttons[0])
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      fireEvent.click(buttons[1])
+      expect(screen.getByText("Second immutable summary")).toBeVisible()
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      setLiveParts([...parts, { type: "text", content: "New streamed text" }])
+      expect(screen.getByText("First immutable summary")).toBeVisible()
+      expect(screen.getByText("Second immutable summary")).toBeVisible()
+      view.unmount()
+      render(() => (
+        <MessagePartsRenderer
+          parts={JSON.parse(JSON.stringify(parts))}
+          keyPrefix="reloaded"
+          compactAssistant={compactAssistant}
+        />
+      ))
+      expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
+    }
+  )
+
   it("renders every Code Mode destructive proposal as its own approval card", () => {
     const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
       type: "tool_result" as const,
@@ -391,6 +396,140 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("“teleport”")).toBeInTheDocument()
   })
 
+  it("keeps validated Ditto UI actions inline", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-ui-action",
+          name: "ui_action",
+          args: JSON.stringify({
+            action: "open_setting",
+            target: "preferences.theme",
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: {
+              type: "open_setting",
+              target: "preferences.theme",
+            },
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="ui-action" genUIEnabled />
+    ))
+
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    expect(
+      screen
+        .getByRole("button", { name: /Details/i })
+        .closest('[data-chat-card="activity"]')
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
+  })
+
+  it("renders compact gen_ui as a live card in the bubble when the Backroom flag is on", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-gen-ui", name: "gen_ui", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            version: "1",
+            uiId: "call-gen-ui",
+            placement: "attention",
+            presentation: "review",
+            state: "approval",
+            eyebrow: "BOARD CALL",
+            title: "Review the brief",
+            summary: "Two changes need approval.",
+            sections: [
+              {
+                type: "text",
+                title: "Summary",
+                body: "Review the changes before the call.",
+                items: [],
+              },
+            ],
+            actions: [
+              {
+                id: "approve",
+                label: "Approve",
+                kind: "respond",
+                response: "Approve the brief.",
+                style: "primary",
+              },
+            ],
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="gen-ui" genUIEnabled />
+    ))
+
+    // Compact cards render fully interactive inside the bubble — the user
+    // answers right in the transcript, no detour through a receipt.
+    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
+    expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
+  })
+
+  it("does not render malformed gen_ui output as a trusted card", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-malformed-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            title: "Unvalidated interface",
+            html: "<script>alert('no')</script>",
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="malformed-gen-ui"
+        genUIEnabled
+      />
+    ))
+
+    expect(
+      container.querySelector('[data-generative-card-kind="gen_ui"]')
+    ).toBeNull()
+    expect(screen.queryByText("Unvalidated interface")).not.toBeInTheDocument()
+  })
+
   it("defers rendering oversized tool results until requested", async () => {
     const output = "x".repeat(MAX_INLINE_TOOL_RESULT_CHARS + 1)
     render(() => (
@@ -406,7 +545,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       />
     ))
 
-    await fireEvent.click(screen.getByText("Worked"))
+    await fireEvent.click(screen.getByText("Details"))
     expect(screen.getByText(/Large tool result/)).toBeInTheDocument()
     expect(screen.queryByText(output)).not.toBeInTheDocument()
     await fireEvent.click(screen.getByText("Show full result"))
@@ -456,8 +595,8 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="activity-group" />
     ))
 
-    const activityToggle = screen.getByRole("button", { name: /Worked/i })
-    expect(screen.getByText("Worked")).toBeInTheDocument()
+    const activityToggle = screen.getByRole("button", { name: /Details/i })
+    expect(screen.getByText("Details")).toBeInTheDocument()
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.getByText("2 memories + reasoning + 1 action")
@@ -540,7 +679,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     for (let i = 0; i < 3; i++) {
       setParts((previous) => [...previous, result(`search-${i}`)])
-      expect(screen.getByRole("button", { name: /Working|Worked/ })).toBe(
+      expect(screen.getByRole("button", { name: /Working|Details/ })).toBe(
         toggle
       )
       expect(toggle).toHaveAttribute("aria-expanded", "true")
@@ -559,6 +698,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(document.getElementById(contentId)).toBe(content)
     setStreaming(false)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
   })
 
   it("collapses automatic activity only when the response finishes", () => {
@@ -587,7 +727,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     ])
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     setStreaming(false)
-    expect(screen.getByRole("button", { name: /Worked/ })).toBe(toggle)
+    expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
 
@@ -596,6 +736,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "automation",
       toolName: "create_automation",
       buttonName: /^apply$/i,
+      cardTitle: "Morning digest",
       proposal: {
         kind: "automation_proposal",
         status: "awaiting_confirmation",
@@ -622,6 +763,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "recipe",
       toolName: "create_recipe",
       buttonName: /create workflow/i,
+      cardTitle: "Email summary",
       proposal: {
         kind: "recipe_proposal",
         status: "awaiting_confirmation",
@@ -646,6 +788,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "recipe run",
       toolName: "apply_recipe",
       buttonName: /run now/i,
+      cardTitle: "Email summary",
       proposal: {
         kind: "recipe_run_proposal",
         status: "awaiting_confirmation",
@@ -658,6 +801,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       name: "feedback",
       toolName: "file_feedback_for_team",
       buttonName: /send to team/i,
+      cardTitle: "Missing proposal card",
       proposal: {
         kind: "feedback_proposal",
         status: "awaiting_confirmation",
@@ -675,7 +819,7 @@ describe("MessagePartsRenderer activity grouping", () => {
         },
       },
     },
-  ])("opens the activity group for a $name proposal", (testCase) => {
+  ])("moves a $name proposal out of generic activity chrome", (testCase) => {
     const toolCallId = `call-${testCase.name}`
     const parts: ContentV2[] = [
       {
@@ -701,19 +845,19 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`${testCase.name}-proposal`}
+        genUIEnabled
       />
     ))
 
-    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
       "aria-expanded",
-      "true"
+      "false"
     )
-    const actionButtons = screen.getAllByRole("button", {
-      name: testCase.buttonName,
-    })
+    expect(screen.getByText(testCase.cardTitle)).toBeInTheDocument()
     expect(
-      actionButtons.some((button) => !button.hasAttribute("aria-expanded"))
-    ).toBe(true)
+      screen.getByRole("button", { name: testCase.buttonName })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it.each([
@@ -733,11 +877,23 @@ describe("MessagePartsRenderer activity grouping", () => {
         JSON.stringify({ output: JSON.stringify(proposal) }),
     },
     {
+      name: "an MCP content block",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({
+          content: [{ type: "text", text: JSON.stringify(proposal) }],
+        }),
+    },
+    {
+      name: "an MCP structured content field",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({ structuredContent: proposal }),
+    },
+    {
       name: "an already-decoded object",
       output: (proposal: Record<string, unknown>) =>
         proposal as unknown as string,
     },
-  ])("renders an automation card from $name", (testCase) => {
+  ])("renders an interactive automation card from $name", (testCase) => {
     const proposal = {
       kind: "automation_proposal",
       status: "awaiting_confirmation",
@@ -784,14 +940,16 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`automation-${testCase.name}`}
+        genUIEnabled
       />
     ))
 
-    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
       "aria-expanded",
-      "true"
+      "false"
     )
     expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
   })
 
   it("renders the backend automation proposal when optional controls use zero values", () => {
@@ -854,13 +1012,70 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix="automation-backend-zero-values"
+        genUIEnabled
       />
     ))
 
+    expect(screen.getByText("Hourly Market Prices Tracker")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
     expect(
       screen.queryByText(/"kind": "automation_proposal"/i)
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-inline-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="inline-ui-action" />
+    ))
+
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument()
+  })
+
+  it("hides historical gen_ui tool activity when the flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-hidden-gen-ui", name: "gen_ui", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-hidden-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            title: "Hidden generated interface",
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="hidden-gen-ui" />
+    ))
+
+    expect(container).not.toHaveTextContent("Hidden generated interface")
+    expect(
+      container.querySelector('[data-generative-card-kind="gen_ui"]')
+    ).toBeNull()
   })
 
   it("keeps malformed proposal output in the collapsed generic result view", () => {
@@ -888,13 +1103,15 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="malformed-proposal" />
     ))
 
-    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    const activityToggle = screen.getByRole("button", { name: /Details/i })
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(activityToggle)
 
+    // The unified row's accessible name includes its status label
+    // (e.g. "Create Automation Completed"), so match on the prefix.
     const proposalButtons = screen.getAllByRole("button", {
-      name: /^Create automation$/i,
+      name: /^Create automation/i,
     })
     expect(
       proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
@@ -931,8 +1148,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getAllByText("Generating Word document...").length
     ).toBeGreaterThan(0)
-    expect(container.querySelector(".lucide-file-text")).toBeInTheDocument()
-    expect(container.querySelector(".lucide-plug")).not.toBeInTheDocument()
+    expect(container.querySelector('[data-v2-icon="doc"]')).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-v2-icon="bolt"]')
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -966,7 +1185,8 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ).toBeInTheDocument()
   })
 
-  it("hides backend-flagged stored content on native Android", () => {
+  it("hides backend-flagged stored content on native Android while preserving message actions", async () => {
+    const onMore = vi.fn()
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
     const parts: ContentV2[] = [
@@ -987,7 +1207,12 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ]
 
     render(() => (
-      <MessagePartsRenderer parts={parts} keyPrefix="android-explicit" />
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="android-explicit"
+        compactAssistant
+        footer={<button onClick={onMore}>More options</button>}
+      />
     ))
 
     expect(
@@ -1000,6 +1225,12 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
       screen.getByText(ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY)
     ).toBeInTheDocument()
     expect(screen.queryByText("Unsafe stored response")).not.toBeInTheDocument()
+    const more = screen.getByRole("button", { name: "More options" })
+    await fireEvent.click(more)
+    expect(onMore).toHaveBeenCalledOnce()
+    expect(
+      screen.getAllByRole("button", { name: "More options" })
+    ).toHaveLength(1)
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
@@ -1313,10 +1544,10 @@ describe("MessagePartsRenderer tool call statuses", () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText("rate limited").length).toBeGreaterThan(0)
     expect(screen.queryByText("true")).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+    expect(screen.getByText(/1 failed/)).toBeInTheDocument()
   })
 
-  it("treats error:false payloads as successes", () => {
+  it("treats error:false payloads as successes, absorbed into the call row", () => {
     const parts: ContentV2[] = [
       mcpCall("call-mcp-ok"),
       {
@@ -1334,10 +1565,14 @@ describe("MessagePartsRenderer tool call statuses", () => {
     ))
     openActivity()
 
+    // One unified row plus the group summary label — no duplicate standalone
+    // result card, and nothing rendered as an error.
+    expect(screen.getAllByText("Github: Pull Request Read")).toHaveLength(2)
     expect(screen.getByLabelText("Completed")).toBeInTheDocument()
     expect(
       screen.queryByText("Github: Pull Request Read error")
     ).not.toBeInTheDocument()
+    expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
   })
 
   it("marks calls without results as 'no result' on finalized messages instead of running forever", () => {
@@ -1345,11 +1580,34 @@ describe("MessagePartsRenderer tool call statuses", () => {
 
     render(() => <MessagePartsRenderer parts={parts} keyPrefix="mcp-orphan" />)
 
-    // Finalized message: summary reads Worked, not Working.
-    expect(screen.getByRole("button", { name: /Worked/i })).toBeInTheDocument()
+    // Finalized message: summary reads Details, not Working.
+    expect(screen.getByRole("button", { name: /Details/i })).toBeInTheDocument()
     openActivity()
     expect(screen.getByText("No result recorded")).toBeInTheDocument()
     expect(screen.getByLabelText("No result")).toBeInTheDocument()
+  })
+
+  it("registers completion for empty tool outputs", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-empty"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "call-empty", output: "" },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="mcp-empty"
+        isMessageStreaming
+      />
+    ))
+    openActivity()
+
+    expect(screen.getByLabelText("Completed")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Running")).not.toBeInTheDocument()
   })
 })
 
@@ -1480,249 +1738,6 @@ describe("MessagePartsRenderer attachments", () => {
 })
 
 describe("MessagePartsRenderer run_code rendering", () => {
-  it("keeps completed scripts closed while preparing and cancels a second activation", async () => {
-    const pending: Array<(text: string) => void> = []
-    const format = vi
-      .spyOn(scriptFormatter, "formatCodeModeScript")
-      .mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
-    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
-    const parts: ContentV2[] = [
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: {
-          id: "ready-gate",
-          name: "run_code",
-          args: JSON.stringify({ code: "return 42;" }),
-        },
-      },
-    ]
-    try {
-      render(() => (
-        <MessagePartsRenderer parts={parts} keyPrefix="ready-gate" />
-      ))
-      openActivity()
-      const toggle = screen
-        .getAllByRole("button", { name: /Ran code/i })
-        .at(-1)!
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      fireEvent.click(toggle)
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      expect(screen.getByTestId("code-mode-prepare")).toBeInTheDocument()
-      expect(screen.queryByTestId("code-mode-source")).toBeNull()
-      await waitFor(() => expect(pending).toHaveLength(1))
-      fireEvent.click(toggle)
-      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
-      pending[0]("return 42;")
-      await Promise.resolve()
-      expect(highlight).not.toHaveBeenCalled()
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      fireEvent.click(toggle)
-      await waitFor(() => expect(pending).toHaveLength(2))
-      pending[1]("return 42;")
-      await waitFor(() =>
-        expect(toggle).toHaveAttribute("aria-expanded", "true")
-      )
-      expect(
-        screen
-          .getByTestId("code-mode-source")
-          .querySelector('span[class*="--cm-keyword"]')
-      ).not.toBeNull()
-      fireEvent.click(toggle)
-      fireEvent.click(toggle)
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
-      await Promise.resolve()
-      expect(format).toHaveBeenCalledTimes(2)
-    } finally {
-      format.mockRestore()
-      highlight.mockRestore()
-    }
-  })
-
-  it("defaults streams closed, previews the tail, and formats on final arguments before execution completes", async () => {
-    let finish: ((text: string) => void) | undefined
-    const format = vi
-      .spyOn(scriptFormatter, "formatCodeModeScript")
-      .mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            finish = resolve
-          })
-      )
-    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
-    const partial = '{"code":"' + "x".repeat(220)
-    const [args, setArgs] = createSignal(new Map([["live-code", partial]]))
-    const parts: ContentV2[] = [
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: { id: "live-code", name: "run_code", args: "" },
-      },
-    ]
-    try {
-      render(() => (
-        <MessagePartsRenderer
-          parts={parts}
-          keyPrefix="live-code"
-          streamingArgs={args}
-          isMessageStreaming
-        />
-      ))
-      const toggle = screen
-        .getAllByRole("button", { name: /Running code/i })
-        .at(-1)!
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      expect(screen.getByTestId("code-mode-stream-preview").textContent).toBe(
-        partial.slice(-160)
-      )
-      expect(screen.queryByTestId("code-mode-source")).toBeNull()
-      expect(format).not.toHaveBeenCalled()
-      fireEvent.click(toggle)
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
-      expect(screen.getByTestId("code-mode-source").textContent).toBe(partial)
-      expect(screen.queryByTestId("code-mode-stream-preview")).toBeNull()
-      const next = partial + "newest"
-      setArgs(new Map([["live-code", next]]))
-      expect(screen.getByTestId("code-mode-source").textContent).toBe(next)
-      expect(format).not.toHaveBeenCalled()
-      setArgs(new Map([["live-code", JSON.stringify({ code: "return 42;" })]]))
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
-      expect(screen.getByTestId("code-mode-source").textContent).toBe(next)
-      expect(screen.getByTestId("code-mode-prepare")).toBeInTheDocument()
-      await waitFor(() => expect(finish).toBeDefined())
-      finish!("return 42;")
-      await waitFor(() =>
-        expect(screen.getByTestId("code-mode-source").textContent).toBe(
-          "return 42;"
-        )
-      )
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
-      expect(highlight).toHaveBeenCalledOnce()
-      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
-    } finally {
-      format.mockRestore()
-      highlight.mockRestore()
-    }
-  })
-
-  it("keeps a finalized closed stream lazy and handles empty code and invalid envelopes", async () => {
-    const format = vi.spyOn(scriptFormatter, "formatCodeModeScript")
-    const parts: ContentV2[] = [
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: { id: "edge-code", name: "run_code", args: "" },
-      },
-    ]
-    const [args, setArgs] = createSignal(
-      new Map([["edge-code", '{"code":"partial']])
-    )
-    try {
-      render(() => (
-        <MessagePartsRenderer
-          parts={parts}
-          keyPrefix="edge-code"
-          streamingArgs={args}
-          isMessageStreaming
-        />
-      ))
-      const toggle = screen
-        .getAllByRole("button", { name: /Running code/i })
-        .at(-1)!
-      setArgs(new Map([["edge-code", JSON.stringify({ code: "" })]]))
-      await Promise.resolve()
-      expect(format).not.toHaveBeenCalled()
-      expect(toggle).toHaveAttribute("aria-expanded", "false")
-      fireEvent.click(toggle)
-      await waitFor(() =>
-        expect(screen.getByTestId("code-mode-source").textContent).toBe("")
-      )
-      expect(toggle).toHaveAttribute("aria-expanded", "true")
-      fireEvent.click(toggle)
-      setArgs(new Map([["edge-code", '{"bad":']]))
-      fireEvent.click(toggle)
-      expect(screen.getByTestId("code-mode-source").textContent).toBe('{"bad":')
-      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
-    } finally {
-      format.mockRestore()
-    }
-  })
-
-  it("does no script work while either disclosure is closed, including later updates", async () => {
-    const format = vi.spyOn(scriptFormatter, "formatCodeModeScript")
-    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
-    const [parts, setParts] = createSignal<ContentV2[]>([
-      {
-        type: "tool_call",
-        content: "",
-        toolCall: {
-          id: "lazy-script",
-          name: "run_code",
-          args: JSON.stringify({ code: "return 42;" }),
-        },
-      },
-      {
-        type: "tool_result",
-        content: "",
-        toolCallResponse: {
-          id: "lazy-script",
-          output: JSON.stringify({ return: 42 }),
-        },
-      },
-    ])
-    try {
-      render(() => (
-        <MessagePartsRenderer parts={parts()} keyPrefix="lazy-script" />
-      ))
-      expect(format).not.toHaveBeenCalled()
-      expect(highlight).not.toHaveBeenCalled()
-      openActivity()
-      expect(format).not.toHaveBeenCalled()
-      const toggle = () =>
-        screen.getAllByRole("button", { name: /Ran code/i }).at(-1)!
-      fireEvent.click(toggle())
-      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(1))
-      expect(format).toHaveBeenCalledTimes(1)
-      fireEvent.click(toggle())
-      setParts((previous) => [
-        {
-          ...previous[0],
-          toolCall: {
-            ...previous[0].toolCall!,
-            args: JSON.stringify({ code: "return 43;" }),
-          },
-        },
-        previous[1],
-      ])
-      await Promise.resolve()
-      expect(format).toHaveBeenCalledTimes(1)
-      expect(highlight).toHaveBeenCalledTimes(1)
-      expect(screen.queryByTestId("code-mode-script")).toBeNull()
-      fireEvent.click(toggle())
-      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(2))
-      // Activity groups retain their children after first opening. Closing the
-      // parent must still stop a previously expanded script from doing work.
-      fireEvent.click(screen.getAllByRole("button", { name: /Ran code/i })[0])
-      setParts((previous) => [
-        {
-          ...previous[0],
-          toolCall: {
-            ...previous[0].toolCall!,
-            args: JSON.stringify({ code: "return 44;" }),
-          },
-        },
-        previous[1],
-      ])
-      await Promise.resolve()
-      expect(format).toHaveBeenCalledTimes(2)
-      expect(highlight).toHaveBeenCalledTimes(2)
-      expect(screen.queryByTestId("code-mode-script")).toBeNull()
-    } finally {
-      format.mockRestore()
-      highlight.mockRestore()
-    }
-  })
-
   it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
       {
@@ -1757,19 +1772,9 @@ describe("MessagePartsRenderer run_code rendering", () => {
     fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
-    expect(screen.queryByText("Code")).toBeNull()
-    expect(
-      screen.getByRole("status", { name: "Preparing script" })
-    ).toBeInTheDocument()
-    expect(ranCodeButtons[ranCodeButtons.length - 1]).toHaveAttribute(
-      "aria-expanded",
-      "false"
-    )
-    await waitFor(() =>
-      expect(screen.getByTestId("code-mode-source")).toHaveTextContent(
-        "return 6 * 7;"
-      )
-    )
+    expect(await screen.findByText("Code")).toBeInTheDocument()
+    const renderedCode = await screen.findByTestId("code-mode-source")
+    expect(renderedCode.textContent).toContain("return 6 * 7;")
 
     const outputToggle = screen.getByRole("button", { name: "Output" })
     expect(outputToggle).toHaveAttribute("aria-expanded", "false")
@@ -1779,7 +1784,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
     expect(screen.getByText("Result")).toBeInTheDocument()
-    expect(screen.getByText("42")).toBeInTheDocument()
+    expect(await screen.findByText("42")).toBeInTheDocument()
     expect(screen.getByText("Console")).toBeInTheDocument()
     expect(screen.getByText("hello from console")).toBeInTheDocument()
   })
@@ -1816,11 +1821,13 @@ describe("MessagePartsRenderer run_code rendering", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="run-code-browser" />
     ))
 
-    // The session card is the point of the result, so the activity group opens
-    // itself rather than burying it in a collapsed "Worked" row.
+    // V2 places interactive results outside the activity disclosure, so the
+    // browser card remains visible even when the tool-call log is collapsed.
     expect(
-      screen.getByRole("button", { name: /Working|Worked/i })
-    ).toHaveAttribute("aria-expanded", "true")
+      screen
+        .getByText("Remote browser ready")
+        .closest("[data-chat-card=activity]")
+    ).toBeNull()
     expect(screen.getByText("Remote browser ready")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Open browser" })
@@ -1962,7 +1969,7 @@ describe("MessagePartsRenderer AskUserQuestion", () => {
     ))
 
     // An answered question opens its activity group instead of hiding under
-    // "Worked" — seeing what you answered is the point of the trace.
+    // "Details" — seeing what you answered is the point of the trace.
     expect(screen.getAllByTestId("ask-user-question")).toHaveLength(1)
     expect(screen.getByTestId("ask-user-answer").textContent).toContain(
       "Shared QA staging lane (Recommended)"
@@ -1994,5 +2001,331 @@ describe("MessagePartsRenderer AskUserQuestion", () => {
     expect(
       screen.getByText('{"file_path":"src/auth/callback.ts"}')
     ).toBeInTheDocument()
+  })
+})
+
+describe("compact assistant transcript", () => {
+  const recall: ContentV2 = {
+    type: "seed_memories",
+    content: JSON.stringify({
+      memories: [{ pairID: "memory-1", preview: "Source text" }],
+    }),
+  }
+  const usage: ContentV2 = {
+    type: "token_usage",
+    content: JSON.stringify({
+      inputTokens: 123,
+      outputTokens: 12,
+      model: "test-model",
+      agentTurns: 1,
+      costCredits: 0,
+      billed: false,
+      costAvailable: false,
+    }),
+  }
+
+  it.each([true, false])(
+    "keeps Code Mode output inside activity while streaming=%s",
+    (isMessageStreaming) => {
+      const parts: ContentV2[] = [
+        ...[1, 2].flatMap((number): ContentV2[] => [
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: `code-${number}`,
+              name: "run_code",
+              args: JSON.stringify({ code: `return ${number};` }),
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: `code-${number}`,
+              output: JSON.stringify({ return: number, console: "" }),
+            },
+          },
+        ]),
+        ...(isMessageStreaming
+          ? [
+              {
+                type: "tool_call" as const,
+                content: "",
+                toolCall: {
+                  id: "code-3",
+                  name: "run_code",
+                  args: JSON.stringify({ code: "return 3;" }),
+                },
+              },
+            ]
+          : []),
+      ]
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="compact-code"
+          compactAssistant
+          isMessageStreaming={isMessageStreaming}
+        />
+      ))
+
+      const details = screen.getByRole("button", {
+        name: isMessageStreaming ? /^Working(?:\s|$)/ : /^Details(?:\s|$)/,
+      })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
+      fireEvent.click(details)
+      const outputs = screen.getAllByRole("button", { name: "Output" })
+      expect(outputs).toHaveLength(2)
+      for (const output of outputs) {
+        expect(output.closest(".chat-response-details")).not.toBeNull()
+      }
+    }
+  )
+
+  it("puts closed execution Details before the answer and pricing beneath it", async () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "The useful answer." }, usage]}
+        keyPrefix="compact-answer"
+        compactAssistant
+      />
+    ))
+    const answer = screen.getByText("The useful answer.")
+    const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    const pricing = screen.getByRole("button", {
+      name: /No Ditto charge/i,
+    })
+    expect(
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      answer.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(details).toHaveAttribute("aria-expanded", "false")
+    expect(details).toHaveTextContent(/^Details$/)
+    expect(screen.queryByText("1 recalled memory")).not.toBeInTheDocument()
+    expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
+    expect(pricing.closest(".chat-response-details")).toBeNull()
+    expect(screen.queryByText("Worked")).not.toBeInTheDocument()
+    await fireEvent.click(details)
+    expect(screen.getByText("Recalled Memories (1)")).toBeInTheDocument()
+    expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
+    expect(
+      screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
+    ).toHaveLength(1)
+  })
+
+  it("keeps message actions after the answer and outside expanded Details", async () => {
+    const onCopy = vi.fn()
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "Answer" }, usage]}
+        keyPrefix="utility-row"
+        compactAssistant
+        footer={<button onClick={onCopy}>Copy answer</button>}
+      />
+    ))
+    const copy = screen.getByRole("button", { name: "Copy answer" })
+    const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    const answer = screen.getByText("Answer")
+    const rail = container.querySelector(".chat-response-utility-row")!
+    expect(rail).toContainElement(details)
+    expect(rail).not.toContainElement(copy)
+    expect(
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      answer.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await fireEvent.click(details)
+    expect(screen.getByRole("button", { name: "Copy answer" })).toBe(copy)
+    expect(copy.closest('[data-slot="collapsible-content"]')).toBeNull()
+    await fireEvent.click(copy)
+    expect(onCopy).toHaveBeenCalledOnce()
+    await fireEvent.click(details)
+    expect(screen.getByRole("button", { name: "Copy answer" })).toBe(copy)
+  })
+
+  it("keeps actions available when a reply has no activity details", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "text", content: "Answer" }]}
+        keyPrefix="plain-footer"
+        compactAssistant
+        footer={<button>Copy answer</button>}
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Copy answer" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Details(?:\s|$)/ })
+    ).toBeNull()
+  })
+
+  it("keeps pending work concise without hiding the current activity label", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "working-1",
+              name: "search_web",
+              args: '{"query":"ditto"}',
+            },
+          },
+        ]}
+        keyPrefix="compact-working"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+    const activity = screen.getByRole("button", {
+      name: /Working.*Searching the web/,
+    })
+    expect(activity).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText('{"query":"ditto"}')).not.toBeInTheDocument()
+  })
+
+  it("keeps a textless artifact directly openable outside completed details", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "artifact-only-call",
+              name: "artifacts",
+              args: '{"operation":"create"}',
+            },
+          },
+          artifactResult(
+            "artifact-only-call",
+            {
+              artifact_id: "report-1",
+              title: "Research report",
+              path: "research.md",
+            },
+            "create"
+          ),
+          usage,
+        ]}
+        keyPrefix="compact-artifact"
+        compactAssistant
+      />
+    ))
+    const open = screen.getByRole("button", {
+      name: "Open artifact Research report",
+    })
+    expect(open.closest(".chat-response-details")).toBeNull()
+    fireEvent.click(open)
+    expect(mockViewArtifact).toHaveBeenCalledWith("report-1")
+  })
+
+  it("keeps a tool-only generic result visible outside Details", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          recall,
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "unpaired-result",
+              output: "Found three useful records.",
+            },
+          },
+          usage,
+        ]}
+        keyPrefix="tool-only-result"
+        compactAssistant
+      />
+    ))
+    const result = screen.getByText("Tool result")
+    expect(result.closest(".chat-response-details")).toBeNull()
+    fireEvent.click(result)
+    expect(screen.getByText("Found three useful records.")).toBeVisible()
+  })
+
+  it("keeps an unanswered question visible while streaming", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          recall,
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "question-1",
+              name: "AskUserQuestion",
+              args: JSON.stringify({
+                questions: [
+                  {
+                    question: "Which source?",
+                    header: "Source",
+                    options: [{ label: "Messages" }, { label: "Files" }],
+                    multiSelect: false,
+                  },
+                ],
+              }),
+            },
+          },
+        ]}
+        keyPrefix="compact-question"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+    const question = screen.getByTestId("ask-user-question")
+    expect(question).toHaveTextContent("Which source?")
+    expect(question.closest(".chat-response-details")).toBeNull()
+  })
+
+  it("does not remount a focused approval when later answer parts arrive", () => {
+    const proposal: ContentV2 = {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id: "approval-1",
+        output: JSON.stringify({
+          kind: "composio_action_proposal",
+          proposalId: "proposal-1",
+          status: "awaiting_confirmation",
+          message: "Review request created.",
+          spec: {
+            proposalId: "proposal-1",
+            appName: "Google Drive",
+            toolkitSlug: "googledrive",
+            actionName: "Delete file",
+            toolSlug: "GOOGLEDRIVE_DELETE_FILE",
+            arguments: { fileId: "file-1" },
+            expiresAt: "2099-09-03T12:00:00Z",
+          },
+        }),
+      },
+    }
+    const [parts, setParts] = createSignal<ContentV2[]>([proposal, recall])
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="compact-approval"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+    const approve = screen.getByRole("button", { name: /^approve$/i })
+    approve.focus()
+    setParts((current) => [
+      ...current,
+      { type: "text", content: "Please review the proposed action." },
+    ])
+    expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
+    expect(document.activeElement).toBe(approve)
+    expect(approve.closest(".chat-response-details")).toBeNull()
   })
 })

@@ -3,6 +3,11 @@ import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
+import {
+  V2SettingsGroup,
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   findKeyboardShortcutConflict,
@@ -115,18 +120,11 @@ const KeyboardShortcutsTabContent: Component = () => {
   }
 
   return (
-    <div class="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 sm:px-6 sm:py-8">
-      <header>
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="max-w-2xl">
-            <h2 class="text-xl font-semibold tracking-tight text-foreground">
-              Shortcut bindings
-            </h2>
-            <p class="mt-1.5 text-sm leading-6 text-muted-foreground">
-              Choose the key combinations that keep Ditto close at hand.
-              Bindings are saved on this device.
-            </p>
-          </div>
+    <V2SettingsPage>
+      <V2SettingsIntro
+        title="Shortcut bindings"
+        description="Choose the key combinations that keep Ditto close at hand. Bindings are saved on this device."
+        action={
           <Button
             variant="outline"
             size="sm"
@@ -136,124 +134,119 @@ const KeyboardShortcutsTabContent: Component = () => {
             <RotateCcw class="h-3.5 w-3.5" />
             Reset all
           </Button>
-        </div>
-      </header>
+        }
+      />
 
-      <div class="space-y-7">
+      <div class="v2-settings-stack">
         <For each={shortcutGroups}>
           {(group) => (
-            <section aria-labelledby={`keyboard-shortcut-group-${group}`}>
-              <h3
-                id={`keyboard-shortcut-group-${group}`}
-                class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            <V2SettingsGroup
+              title={group}
+              labelledBy={`keyboard-shortcut-group-${group}`}
+            >
+              <For
+                each={KEYBOARD_SHORTCUT_DEFINITIONS.filter(
+                  (shortcut) => shortcut.group === group
+                )}
               >
-                {group}
-              </h3>
-              <div class="overflow-hidden rounded-lg border border-border bg-card/80 shadow-sm">
-                <For
-                  each={KEYBOARD_SHORTCUT_DEFINITIONS.filter(
-                    (shortcut) => shortcut.group === group
-                  )}
-                >
-                  {(shortcut) => {
-                    const isEditing = () => editingAction() === shortcut.id
-                    return (
-                      <div class="border-b border-border px-4 py-4 last:border-b-0">
-                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <div class="min-w-0 pr-2">
-                            <div class="flex flex-wrap items-center gap-2">
-                              <h4 class="text-sm font-semibold text-foreground">
-                                {shortcut.label}
-                              </h4>
-                              <Show
-                                when={isKeyboardShortcutCustomized(shortcut.id)}
-                              >
-                                <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
-                                  Custom
-                                </span>
-                              </Show>
-                            </div>
-                            <p class="mt-0.5 text-sm leading-5 text-muted-foreground">
-                              {shortcut.description}
-                            </p>
-                          </div>
-
-                          <div class="flex min-h-11 shrink-0 items-center gap-1.5">
-                            <button
-                              type="button"
-                              class={cn(
-                                "flex min-h-11 min-w-36 items-center justify-center rounded-md border px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                                isEditing()
-                                  ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30"
-                                  : "border-border bg-muted/30 hover:bg-muted"
-                              )}
-                              onClick={() => startEditing(shortcut.id)}
-                              aria-label={`Change ${shortcut.label} shortcut, currently ${shortcutAriaLabel(
-                                keyboardShortcut(shortcut.id),
-                                platform.isMac
-                              )}`}
-                              aria-describedby={
-                                isEditing()
-                                  ? "shortcut-recording-help"
-                                  : undefined
-                              }
-                            >
-                              <Show
-                                when={!isEditing()}
-                                fallback={
-                                  <span class="text-xs font-semibold">
-                                    Press new keys…
-                                  </span>
-                                }
-                              >
-                                <ShortcutKeys
-                                  binding={keyboardShortcut(shortcut.id)}
-                                  isMac={platform.isMac}
-                                />
-                              </Show>
-                            </button>
+                {(shortcut) => {
+                  const isEditing = () => editingAction() === shortcut.id
+                  return (
+                    <div class="v2-settings-shortcut-item">
+                      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="min-w-0 pr-2">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <h4 class="text-sm font-semibold text-foreground">
+                              {shortcut.label}
+                            </h4>
                             <Show
                               when={isKeyboardShortcutCustomized(shortcut.id)}
                             >
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                class="h-11 w-11 text-muted-foreground hover:text-foreground"
-                                onClick={() => resetShortcut(shortcut.id)}
-                                aria-label={`Reset ${shortcut.label} shortcut`}
-                                title="Reset to default"
-                              >
-                                <RotateCcw class="h-4 w-4" />
-                              </Button>
+                              <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                                Custom
+                              </span>
                             </Show>
                           </div>
+                          <p class="mt-0.5 text-sm leading-5 text-muted-foreground">
+                            {shortcut.description}
+                          </p>
                         </div>
 
-                        <Show when={isEditing()}>
-                          <div
-                            id="shortcut-recording-help"
-                            class="mt-3 rounded-md bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground"
-                            role="status"
-                            aria-live="polite"
+                        <div class="flex min-h-11 shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            class={cn(
+                              "flex min-h-11 min-w-36 items-center justify-center rounded-md border px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                              isEditing()
+                                ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30"
+                                : "border-border bg-muted/30 hover:bg-muted"
+                            )}
+                            onClick={() => startEditing(shortcut.id)}
+                            aria-label={`Change ${shortcut.label} shortcut, currently ${shortcutAriaLabel(
+                              keyboardShortcut(shortcut.id),
+                              platform.isMac
+                            )}`}
+                            aria-describedby={
+                              isEditing()
+                                ? "shortcut-recording-help"
+                                : undefined
+                            }
                           >
                             <Show
-                              when={recordingError()}
-                              fallback="Hold at least one modifier, then press a key. Press Escape to cancel."
-                            >
-                              {(error) => (
-                                <span class="font-medium text-destructive">
-                                  {error()}
+                              when={!isEditing()}
+                              fallback={
+                                <span class="text-xs font-semibold">
+                                  Press new keys…
                                 </span>
-                              )}
+                              }
+                            >
+                              <ShortcutKeys
+                                binding={keyboardShortcut(shortcut.id)}
+                                isMac={platform.isMac}
+                              />
                             </Show>
-                          </div>
-                        </Show>
+                          </button>
+                          <Show
+                            when={isKeyboardShortcutCustomized(shortcut.id)}
+                          >
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              class="h-11 w-11 text-muted-foreground hover:text-foreground"
+                              onClick={() => resetShortcut(shortcut.id)}
+                              aria-label={`Reset ${shortcut.label} shortcut`}
+                              title="Reset to default"
+                            >
+                              <RotateCcw class="h-4 w-4" />
+                            </Button>
+                          </Show>
+                        </div>
                       </div>
-                    )
-                  }}
-                </For>
-              </div>
-            </section>
+
+                      <Show when={isEditing()}>
+                        <div
+                          id="shortcut-recording-help"
+                          class="mt-3 rounded-md bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <Show
+                            when={recordingError()}
+                            fallback="Hold at least one modifier, then press a key. Press Escape to cancel."
+                          >
+                            {(error) => (
+                              <span class="font-medium text-destructive">
+                                {error()}
+                              </span>
+                            )}
+                          </Show>
+                        </div>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </V2SettingsGroup>
           )}
         </For>
       </div>
@@ -262,7 +255,7 @@ const KeyboardShortcutsTabContent: Component = () => {
         App shortcuts work with desktop and hardware keyboards. Some
         combinations may remain reserved by your browser or operating system.
       </p>
-    </div>
+    </V2SettingsPage>
   )
 }
 

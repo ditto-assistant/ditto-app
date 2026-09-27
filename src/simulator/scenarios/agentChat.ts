@@ -1,0 +1,731 @@
+/**
+ * Scenario-sim world for the v5 agent-chat WebSocket protocol
+ * (`ditto-agent-chat`, see src/api/chatSocket.ts). Lets the REAL socket client
+ * run in the simulator — reconnect/backoff, sinceEventID resume, sync.required,
+ * stream sequencing — against an in-page server whose timing, drops and
+ * failures are scriptable from the panel or `solid-pulse scenario.*`.
+ *
+ * Frames follow ChatSocketEventSchema: every published event carries `topic`
+ * and a per-topic monotonic `eventID`; streams carry `streamID`, `threadID`,
+ * `graphID` and a 1-based `seq` (`stream.start` is seq 1; the client skips ordering for a falsy seq).
+ */
+
+import {
+  type ScenarioDefinition,
+  type SimSocket,
+  ws,
+} from "@omniaura/scenario-sim"
+import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
+
+export const AGENT_CHAT_WS_PATH = "/api/v5/agents/chat/ws"
+
+// Topic helpers duplicated from src/api/chatSocket.ts on purpose: importing
+// chatSocket here would create a cycle (chatSocket → fetchDittoAPI → the
+// simulator mock → this scenario). Keep in step with THREAD_TOPIC_SEPARATOR.
+const THREAD_TOPIC_SEPARATOR = "\u0000"
+export const userTopic = (uid: string) => `user:${uid}`
+export const threadTopic = (ownerUid: string, threadID: string) =>
+  `thread:${ownerUid}${THREAD_TOPIC_SEPARATOR}${threadID}`
+/** Sends go over the socket only when the server advertises this (see chatQueueTransport.ts). */
+export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
+/** Failed turns can be re-run in place with `turn.retry`. */
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
+export function parseThreadTopic(
+  topic: string
+): { ownerUid: string; threadID: string } | null {
+  if (!topic.startsWith("thread:")) return null
+  const rest = topic.slice("thread:".length)
+  const sep = rest.indexOf(THREAD_TOPIC_SEPARATOR)
+  if (sep < 0) return null
+  return { ownerUid: rest.slice(0, sep), threadID: rest.slice(sep + 1) }
+}
+
+const REPLY_WORDS = [
+  "Sure,",
+  "here's",
+  "what",
+  "I",
+  "found",
+  "in",
+  "the",
+  "simulator:",
+  "the",
+  "thread",
+  "stays",
+  "in",
+  "sync",
+  "over",
+  "the",
+  "socket.",
+]
+
+interface Timing {
+  /** Delay before stream.start (virtual ms). */
+  startMs: number
+  /** Delay between chat.content chunks. */
+  chunkMs: number
+  /** Hard-drop the socket after this chunk index (0 = never). */
+  dropAfterChunk: number
+  /** Answer enqueue with stream.error instead of a reply. */
+  failStream: boolean
+}
+
+/** What the backend's queue worker emits when a running turn is cancelled. */
+export const AGENT_CHAT_NO_PAIR_ERROR =
+  "response ended before a durable assistant message was created"
+
+interface SimTurn {
+  topic: string
+  threadID: string
+  messageID: string
+  content: string
+  streamID: string
+  /** Chunks published so far; > 0 means the turn is running. */
+  seq: number
+  started: boolean
+  finished: boolean
+  canceled: boolean
+  failed: boolean
+  /** Retried attempts stream normally, so the error variant can recover. */
+  retried: boolean
+}
+
+function agentChatStreams(timing: Timing) {
+  const turns = new Map<string, SimTurn>()
+  return [
+    ws(AGENT_CHAT_WS_PATH, {
+      protocols: ["ditto-agent-chat"],
+      onOpen(ctx, socket) {
+        const uid = SIMULATOR_USER_ID
+        socket.meta.uid = uid
+        socket.send({
+          type: "ready",
+          protocolVersion: 1,
+          capabilities: [
+            CHAT_COMMAND_CAPABILITY,
+            CHAT_FAILED_TURN_RETRY_CAPABILITY,
+          ],
+        })
+        // The server auto-subscribes the personal topic; honour the resume cursor from the URL.
+        const since = ctx.query.get("sinceEventID")
+        const r = socket.subscribe(userTopic(uid), { since: since || null })
+        socket.send({ type: "subscribed", topic: userTopic(uid) })
+        if (r.missed)
+          socket.send({ type: "sync.required", topic: userTopic(uid) })
+      },
+      onMessage(ctx, socket, raw) {
+        let frame: Record<string, unknown>
+        try {
+          frame = JSON.parse(String(raw)) as Record<string, unknown>
+        } catch {
+          return socket.send({ type: "error", error: "invalid json" })
+        }
+        switch (frame.type) {
+          case "subscribe": {
+            // One frame = the full desired topic set (matches the real server).
+            const topics =
+              (frame.topics as
+                | Array<{ topic: string; sinceEventID?: string }>
+                | undefined) ?? []
+            for (const t of topics) {
+              if (!t?.topic || socket.subscriptions.has(t.topic)) continue
+              const r = socket.subscribe(t.topic, {
+                since: t.sinceEventID ?? null,
+              })
+              socket.send({ type: "subscribed", topic: t.topic })
+              if (r.missed)
+                socket.send({ type: "sync.required", topic: t.topic })
+            }
+            return
+          }
+          case "enqueue": {
+            const topic = String(frame.topic ?? "")
+            const parsed = parseThreadTopic(topic)
+            const threadID = parsed?.threadID ?? ""
+            const clientMessageID = String(frame.clientMessageID ?? "")
+            const messageID = ctx.rng.id("msg")
+            ctx.streams.publish(topic, {
+              type: "message",
+              id: messageID,
+              messageID,
+              clientMessageID,
+              threadID,
+              role: "user",
+              status: "queued",
+              content: String(frame.content ?? ""),
+              metadata:
+                (frame.metadata as Record<string, unknown> | undefined) ?? null,
+              createdAt: ctx.clock.iso(),
+            })
+            reply(
+              ctx,
+              socket,
+              topic,
+              threadID,
+              String(frame.content ?? ""),
+              timing
+            )
+            return
+          }
+          case "claim":
+          case "update":
+          case "status":
+          case "steer": {
+            const topic = String(frame.topic ?? "")
+            if (frame.messageID) {
+              ctx.streams.publish(topic, {
+                type: "message",
+                id: String(frame.messageID),
+                messageID: String(frame.messageID),
+                threadID: parseThreadTopic(topic)?.threadID ?? "",
+                role: "user",
+                status:
+                  frame.type === "steer"
+                    ? "running"
+                    : String(frame.status ?? "queued"),
+                content: String(frame.content ?? ""),
+              })
+            }
+            return
+          }
+          case "resume": {
+            // Stream-level resume after a gap or reconnect: replay this
+            // stream's frames after lastSeq straight to the asking socket, or
+            // tell it the stream is gone so it rehydrates over REST.
+            const requests = Array.isArray(frame.resumes)
+              ? (frame.resumes as Array<Record<string, unknown>>)
+              : [frame]
+            for (const r of requests) {
+              const streamID = String(r.streamID ?? "")
+              const lastSeq = Number(r.lastSeq ?? 0)
+              let replayed = 0
+              for (const topic of socket.subscriptions.keys()) {
+                const { events } = ctx.streams.topics.replay(topic, "0")
+                for (const e of events) {
+                  if (
+                    e.data.streamID !== streamID ||
+                    Number(e.data.seq ?? 0) <= lastSeq
+                  )
+                    continue
+                  socket.send({ ...e.data, topic, eventID: e.eventID })
+                  replayed++
+                }
+              }
+              if (replayed === 0) {
+                socket.send({
+                  type: "resume.miss",
+                  streamID,
+                  topic:
+                    [...socket.subscriptions.keys()].find((t) =>
+                      t.startsWith("thread:")
+                    ) ?? "",
+                  threadID: String(r.threadID ?? ""),
+                  graphID: String(r.graphID ?? ""),
+                })
+              }
+              ctx.log("resume", { streamID, lastSeq, replayed })
+            }
+            return
+          }
+          case "command": {
+            // v5 command protocol: the composer sends turn.submit here when the
+            // server advertises chat_commands_v2; the ack must satisfy
+            // ChatCommandResultSchema (turnID, messageID, embedded message event).
+            const commandID = String(frame.commandID ?? "")
+            const name = String(frame.name ?? "")
+            const target =
+              (frame.target as
+                | { threadID?: string; graphID?: string }
+                | undefined) ?? {}
+            const payload =
+              (frame.payload as Record<string, unknown> | undefined) ?? {}
+            if (name === "turn.cancel") {
+              const topic = threadTopic(
+                SIMULATOR_USER_ID,
+                String(target.threadID ?? "main")
+              )
+              cancelTurn(
+                ctx,
+                socket,
+                topic,
+                commandID,
+                turns.get(String(payload.turnID ?? ""))
+              )
+              return
+            }
+            if (name === "turn.retry") {
+              const turn = turns.get(String(payload.turnID ?? ""))
+              if (!turn || !turn.failed) {
+                socket.send({
+                  type: "command.nack",
+                  commandID,
+                  error: "turn is missing or cannot be retried",
+                  code: "turn_not_retryable",
+                  retryable: false,
+                })
+                return
+              }
+              // Mirrors RetryFailedAgentChatMessage: the SAME row is re-queued
+              // in place, so a retry never adds a second copy of the prompt.
+              Object.assign(turn, {
+                streamID: "",
+                seq: 0,
+                started: false,
+                finished: false,
+                canceled: false,
+                failed: false,
+                retried: true,
+              })
+              const requeued = {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID: turn.threadID,
+                graphID: "",
+                role: "user",
+                status: "queued",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                createdAt: ctx.clock.iso(),
+              }
+              const published = ctx.streams.publish(turn.topic, requeued) as {
+                eventID?: string
+              }
+              socket.send({
+                type: "command.ack",
+                commandID,
+                topic: turn.topic,
+                threadID: turn.threadID,
+                data: {
+                  turnID: turn.messageID,
+                  messageID: turn.messageID,
+                  disposition: "starting",
+                  revision: 3,
+                  queuePosition: 0,
+                  message: {
+                    ...requeued,
+                    topic: turn.topic,
+                    eventID: published?.eventID ?? "",
+                  },
+                },
+              })
+              reply(
+                ctx,
+                socket,
+                turn.topic,
+                turn.threadID,
+                turn.content,
+                timing,
+                turn.messageID,
+                turn
+              )
+              return
+            }
+            if (name !== "turn.submit") {
+              socket.send({
+                type: "command.nack",
+                commandID,
+                error: `command ${name} is not simulated`,
+                code: "unsupported",
+                retryable: false,
+              })
+              return
+            }
+            const threadID = String(target.threadID ?? "main")
+            const topic = threadTopic(SIMULATOR_USER_ID, threadID)
+            if (!socket.subscriptions.has(topic))
+              socket.subscribe(topic, { since: null })
+            // The backend uses one id for the queue row and its turn.
+            const messageID = ctx.rng.id("msg")
+            const turnID = messageID
+            const message = {
+              type: "message",
+              id: messageID,
+              messageID,
+              turnID,
+              clientMessageID: String(payload.clientMessageID ?? ""),
+              threadID,
+              graphID: String(target.graphID ?? ""),
+              role: "user",
+              status: "queued",
+              content: String(payload.content ?? ""),
+              metadata:
+                (payload.metadata as Record<string, unknown> | undefined) ??
+                null,
+              createdAt: ctx.clock.iso(),
+            }
+            const published = ctx.streams.publish(topic, message)
+            socket.send({
+              type: "command.ack",
+              commandID,
+              topic,
+              threadID,
+              data: {
+                turnID,
+                messageID,
+                disposition: "queued",
+                revision: 1,
+                queuePosition: 0,
+                message: { ...message, topic, eventID: published.eventID },
+              },
+            })
+            const turn: SimTurn = {
+              topic,
+              threadID,
+              messageID,
+              content: String(payload.content ?? ""),
+              streamID: "",
+              seq: 0,
+              started: false,
+              finished: false,
+              canceled: false,
+              failed: false,
+              retried: false,
+            }
+            turns.set(turnID, turn)
+            reply(
+              ctx,
+              socket,
+              topic,
+              threadID,
+              String(payload.content ?? ""),
+              timing,
+              turnID,
+              turn
+            )
+            return
+          }
+          default:
+            socket.send({
+              type: "error",
+              error: `unknown frame ${String(frame.type)}`,
+            })
+        }
+      },
+    }),
+  ]
+}
+
+function reply(
+  ctx: {
+    rng: { id(p: string): string; pick<T>(a: readonly T[]): T }
+    clock: {
+      after(ms: number, fn: () => void, label?: string): unknown
+      iso(): string
+    }
+    streams: {
+      publish(topic: string, data: Record<string, unknown>): unknown
+      disconnect(t: { path?: string }, o: { drop?: boolean }): string[]
+    }
+    log(m: string, d?: unknown): void
+  },
+  _socket: SimSocket,
+  topic: string,
+  threadID: string,
+  prompt: string,
+  timing: Timing,
+  turnIDOverride?: string,
+  turn?: SimTurn
+) {
+  const streamID = ctx.rng.id("stream")
+  const turnID = turnIDOverride ?? ctx.rng.id("turn")
+  if (turn) turn.streamID = streamID
+  // A cancelled turn's pending frames must never publish.
+  const live = () => !turn?.canceled
+  const words = [
+    ...REPLY_WORDS,
+    ...prompt
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 6)
+      .map((w) => `“${w}”`),
+  ]
+  ctx.clock.after(
+    timing.startMs,
+    () => {
+      if (!live()) return
+      if (turn) {
+        turn.started = true
+        turn.seq = 1
+      }
+      ctx.streams.publish(topic, {
+        type: "stream.start",
+        streamID,
+        turnID,
+        threadID,
+        graphID: "",
+        seq: 1,
+      })
+      if (timing.failStream && !turn?.retried) {
+        ctx.clock.after(
+          timing.chunkMs,
+          () => {
+            if (!live()) return
+            if (turn) {
+              turn.finished = true
+              turn.failed = true
+            }
+            ctx.streams.publish(topic, {
+              type: "stream.error",
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              seq: 2,
+              error: "simulated upstream failure",
+              retryable: true,
+            })
+            // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
+            // with the default retryable failure, which is what renders the
+            // Retry card.
+            if (turn) {
+              ctx.streams.publish(topic, {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID,
+                graphID: "",
+                role: "user",
+                status: "failed",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                code: "generation_failed",
+                error:
+                  "Ditto couldn't generate a response. Your message is saved and can be retried.",
+                retryable: true,
+                createdAt: ctx.clock.iso(),
+                failedAt: ctx.clock.iso(),
+              })
+            }
+          },
+          "stream.error"
+        )
+        return
+      }
+      words.forEach((word, i) => {
+        ctx.clock.after(
+          timing.chunkMs * (i + 1),
+          () => {
+            if (!live()) return
+            if (turn) turn.seq = i + 2
+            ctx.streams.publish(topic, {
+              type: "chat.content",
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              seq: i + 2,
+              content: (i ? " " : "") + word,
+            })
+            if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
+              ctx.log("dropping agent-chat socket mid-stream", {
+                streamID,
+                chunk: i + 1,
+              })
+              ctx.streams.disconnect(
+                { path: AGENT_CHAT_WS_PATH },
+                { drop: true }
+              )
+            }
+          },
+          `chunk ${i + 1}`
+        )
+      })
+      ctx.clock.after(
+        timing.chunkMs * (words.length + 1),
+        () => {
+          if (!live()) return
+          if (turn) turn.finished = true
+          const messageID = ctx.rng.id("msg")
+          ctx.streams.publish(topic, {
+            type: "stream.done",
+            streamID,
+            turnID,
+            threadID,
+            graphID: "",
+            seq: words.length + 2,
+            messageID,
+          })
+          ctx.streams.publish(topic, {
+            type: "message",
+            id: messageID,
+            messageID,
+            turnID,
+            threadID,
+            role: "assistant",
+            status: "completed",
+            content: words.join(" "),
+            createdAt: ctx.clock.iso(),
+          })
+        },
+        "stream.done"
+      )
+    },
+    "stream.start"
+  )
+}
+
+/**
+ * Mirrors backend `turn.cancel`: a queued turn is cancelled outright (the ack
+ * carries status `canceled`); a running turn only has cancellation requested
+ * (the ack still says `running`), after which the worker's cancelled prompt
+ * closes the stream with the generic no-pair `stream.error` and finalizes the
+ * row as `canceled`.
+ */
+function cancelTurn(
+  ctx: {
+    clock: { after(ms: number, fn: () => void, label?: string): unknown }
+    streams: {
+      publish(
+        topic: string,
+        data: Record<string, unknown>
+      ): { eventID: string } | unknown
+    }
+  },
+  socket: SimSocket,
+  topic: string,
+  commandID: string,
+  turn: SimTurn | undefined
+) {
+  if (!turn || turn.finished || turn.canceled) {
+    socket.send({
+      type: "command.nack",
+      commandID,
+      error: "turn is missing or no longer editable",
+      code: "turn_not_editable",
+      retryable: false,
+    })
+    return
+  }
+  turn.canceled = true
+  const running = turn.started
+  const message = (status: string) => ({
+    type: "message",
+    id: turn.messageID,
+    messageID: turn.messageID,
+    turnID: turn.messageID,
+    threadID: turn.threadID,
+    graphID: "",
+    role: "user",
+    status,
+    content: turn.content,
+  })
+  const ackMessage = message(running ? "running" : "canceled")
+  const published = ctx.streams.publish(topic, ackMessage) as {
+    eventID?: string
+  }
+  socket.send({
+    type: "command.ack",
+    commandID,
+    topic,
+    threadID: turn.threadID,
+    data: {
+      turnID: turn.messageID,
+      messageID: turn.messageID,
+      disposition: "",
+      revision: 2,
+      message: { ...ackMessage, topic, eventID: published?.eventID ?? "" },
+    },
+  })
+  if (!running) return
+  ctx.clock.after(
+    60,
+    () => {
+      ctx.streams.publish(topic, {
+        type: "stream.error",
+        streamID: turn.streamID,
+        turnID: turn.messageID,
+        threadID: turn.threadID,
+        graphID: "",
+        seq: turn.seq + 1,
+        error: AGENT_CHAT_NO_PAIR_ERROR,
+      })
+      ctx.streams.publish(topic, message("canceled"))
+    },
+    "turn.cancel terminal"
+  )
+}
+
+const actions: ScenarioDefinition["actions"] = {
+  /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
+  dropSocket: ({ streams }) => ({
+    dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),
+  }),
+  /** Graceful server close (1001). */
+  closeSocket: ({ streams }) => ({
+    closed: streams.disconnect(
+      { path: AGENT_CHAT_WS_PATH },
+      { code: 1001, reason: "server going away" }
+    ),
+  }),
+  /** Send a keepalive on the personal topic. */
+  keepalive: ({ streams }) =>
+    streams.publish(userTopic(SIMULATOR_USER_ID), { type: "keepalive" }),
+  /** Force a resync: every subscriber of the personal topic gets sync.required. */
+  syncRequired: ({ streams }) =>
+    streams.publish(userTopic(SIMULATOR_USER_ID), { type: "sync.required" }),
+}
+
+export interface AgentChatVariant {
+  name: string
+  label: string
+  description: string
+  timing: Timing
+  clock?: ScenarioDefinition["clock"]
+}
+
+/** WebSocket behaviour variants; scenarioSim.ts composes each with the REST routes. */
+export const agentChatVariants: AgentChatVariant[] = [
+  {
+    name: "agent-chat-live",
+    label: "Agent chat over WebSocket",
+    description:
+      "Real ditto-agent-chat client against an in-page server: enqueue → queued message → streamed assistant reply (40 ms chunks).",
+    timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: false },
+  },
+  {
+    name: "agent-chat-slow",
+    label: "Slow stream",
+    description:
+      "Chunks every 350 ms: long streaming for scroll/reader-position checks.",
+    timing: {
+      startMs: 400,
+      chunkMs: 350,
+      dropAfterChunk: 0,
+      failStream: false,
+    },
+  },
+  {
+    name: "agent-chat-drop",
+    label: "Socket drop mid-stream",
+    description:
+      "The socket is hard-dropped after the 4th chunk of every reply; the client must reconnect with sinceEventID and the UI must not lose scroll or focus.",
+    timing: { startMs: 120, chunkMs: 60, dropAfterChunk: 4, failStream: false },
+  },
+  {
+    name: "agent-chat-error",
+    label: "Stream error",
+    description:
+      "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
+    timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
+  },
+  {
+    name: "agent-chat-manual",
+    label: "Manual clock",
+    description:
+      "Nothing streams until the clock is stepped (`solid-pulse scenario.step ms=100`), for deterministic frame-by-frame repros.",
+    timing: {
+      startMs: 100,
+      chunkMs: 100,
+      dropAfterChunk: 0,
+      failStream: false,
+    },
+    clock: { mode: "manual" },
+  },
+]
+
+export const agentChatStreamsFor = (v: AgentChatVariant) =>
+  agentChatStreams(v.timing)
+export const agentChatActions = actions

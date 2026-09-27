@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
@@ -11,17 +12,19 @@ import {
 const base = `/api/v3/users/${SIMULATOR_USER_ID}/chat-sidebar`
 
 describe("mock chat sidebar handler", () => {
-  it("renders a legacy main thread once when agent metadata is present", () => {
+  it("renders an agent main thread once when agent metadata is present", () => {
     const body = ChatSidebarListSchema.parse(
-      handleMockChatSidebar(`${base}?q=Launch`)?.body
+      handleMockChatSidebar(`${base}?q=Research`)?.body
     )
     const model = buildAgentSidebarModel(body.items, body.agents)
-    const launch = model.chatFolders.find(
-      (folder) => folder.mainThread.id === "sim-history-long"
+    const research = model.chatFolders.find(
+      (folder) => folder.mainThread.id === "sim-agent-research-main"
     )
-    expect(launch).toBeDefined()
+    expect(research).toBeDefined()
     expect(
-      launch?.threads.some((thread) => thread.id === "sim-history-long")
+      research?.threads.some(
+        (thread) => thread.id === "sim-agent-research-main"
+      )
     ).toBe(false)
   })
   beforeEach(() => {
@@ -158,6 +161,142 @@ describe("mock chat sidebar handler", () => {
     expect(body.agents[0]?.connections[0]?.kind).toBe("connector")
   })
 
+  describe("searches exactly the backend's columns", () => {
+    const session = (id: string, patch: Partial<Session>): Session => ({
+      id,
+      type: "chat",
+      title: "Plain row",
+      status: "active",
+      pinned: false,
+      metadata: null,
+      createdAt: "2026-04-01T00:00:00.000Z",
+      updatedAt: "2026-04-01T00:00:00.000Z",
+      ...patch,
+    })
+    const metadata = (value: Record<string, unknown>) =>
+      value as unknown as Session["metadata"]
+    const search = (q: string) =>
+      ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?q=${encodeURIComponent(q)}&limit=100&pinnedLimit=50`
+        )?.body
+      )
+    const rowIds = (body: ReturnType<typeof search>) =>
+      [...body.items, ...body.pinned.items].map((item) => item.id)
+    const withSessions = (added: Session[], run: () => void) => {
+      simulatorSessions.push(...added)
+      try {
+        run()
+      } finally {
+        simulatorSessions.splice(
+          simulatorSessions.length - added.length,
+          added.length
+        )
+      }
+    }
+
+    // ListChatSidebarThreads: title plus these metadata keys, case-insensitive.
+    it.each([
+      ["title", { title: "ZQ-Title-Token" }],
+      ["metadata.chat", { metadata: metadata({ chat: "ZQ-Title-Token" }) }],
+      [
+        "metadata.connector",
+        { metadata: metadata({ connector: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.threadId",
+        { metadata: metadata({ threadId: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.threadKind",
+        { metadata: metadata({ threadKind: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.contactName",
+        { metadata: metadata({ contactName: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.contactHandle",
+        { metadata: metadata({ contactHandle: "ZQ-Title-Token" }) },
+      ],
+    ] as const)("matches a row by %s", (_field, patch) => {
+      withSessions([session("zq-allowed", patch)], () => {
+        expect(rowIds(search("zq-title-token"))).toEqual(["zq-allowed"])
+      })
+    })
+
+    it("matches rows by their agent's name and description", () => {
+      const byName = search("ops agent")
+      expect(rowIds(byName)).toEqual(
+        expect.arrayContaining([
+          "sim-agent-ops-main",
+          ...Array.from({ length: 11 }, (_, i) => `sim-agent-ops-t${i + 1}`),
+        ])
+      )
+      expect(byName.agents.map((agent) => agent.id)).toContain(
+        "sim-chat-agent-ops"
+      )
+
+      withSessions(
+        [
+          session("zq-described-main", {
+            agentId: "zq-described",
+            threadKind: "main",
+            metadata: metadata({ description: "Watches ZQ-Description-Token" }),
+          }),
+          // No metadata of its own: only the joined agent can match it.
+          session("zq-described-child", {
+            agentId: "zq-described",
+            threadKind: "normal",
+            updatedAt: "2026-03-01T00:00:00.000Z",
+          }),
+        ],
+        () => {
+          const body = search("zq-description-token")
+          expect(rowIds(body).sort()).toEqual([
+            "zq-described-child",
+            "zq-described-main",
+          ])
+          expect(body.agents.map((agent) => agent.id)).toEqual(["zq-described"])
+        }
+      )
+    })
+
+    it("never matches columns the backend does not search", () => {
+      const excluded = session("zq-excluded-id-token", {
+        metadata: metadata({
+          provider: "zq-provider-token",
+          logoKey: "zq-logo-token",
+          source: "zq-source-token",
+          latestSenderName: "zq-sender-token",
+          // Only the AGENT's description is searched, never a thread's.
+          description: "zq-thread-description-token",
+          inference: { slug: "zq-slug-token", harness: "zq-harness-token" },
+        }),
+      })
+      withSessions([excluded], () => {
+        for (const q of [
+          "zq-excluded-id-token",
+          "zq-provider-token",
+          "zq-logo-token",
+          "zq-source-token",
+          "zq-sender-token",
+          "zq-thread-description-token",
+          "zq-slug-token",
+          "zq-harness-token",
+        ]) {
+          const body = search(q)
+          expect(rowIds(body), q).toEqual([])
+          expect(body.agents, q).toEqual([])
+        }
+      })
+      // Agent ids are not searched either; only name and description are.
+      expect(
+        search("sim-chat-agent-ops").agents.map((agent) => agent.id)
+      ).toEqual([])
+    })
+  })
+
   it("keeps non-main graph scope isolated from main fixtures", () => {
     const result = handleMockChatSidebar(
       `${base}?kg=app_omniaura_simulator&limit=5`
@@ -167,6 +306,138 @@ describe("mock chat sidebar handler", () => {
     expect(body.items).toEqual([])
     expect(body.agents).toEqual([])
     expect(body.agentsTotal).toBe(0)
+  })
+
+  it("lists agents independently of recent chat pages, including quiet agents", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=2`)?.body
+    )
+    expect(first.items).toEqual([])
+    expect(first.pinned.items).toEqual([])
+    expect(first.agents).toHaveLength(2)
+    expect(first.agentNextCursor).not.toBe("")
+    expect(first.agentsTotal).toBeGreaterThan(50)
+    const second = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?view=agents&agentLimit=2&agentCursor=${encodeURIComponent(first.agentNextCursor)}`
+      )?.body
+    )
+    expect(second.agents).toHaveLength(2)
+    expect(
+      second.agents.every(
+        (row) => !first.agents.some((prior) => prior.id === row.id)
+      )
+    ).toBe(true)
+    const quiet = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&q=scratch&agentLimit=2`)?.body
+    )
+    expect(quiet.agents.map((row) => row.id)).toEqual(["sim-chat-agent-empty"])
+    expect(quiet.items).toEqual([])
+  })
+
+  it("isolates agent pages, pinned rows, search and cursors by exact owner", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent-ops&limit=2&pinnedLimit=1`
+      )?.body
+    )
+    expect(first.items).toHaveLength(2)
+    expect(first.pinned.items).toHaveLength(1)
+    expect(
+      [...first.items, ...first.pinned.items].every(
+        (row) => row.agentId === "sim-chat-agent-ops"
+      )
+    ).toBe(true)
+    expect(first.agents.map((row) => row.id)).toEqual(["sim-chat-agent-ops"])
+    const second = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent-ops&limit=2&cursor=${encodeURIComponent(first.nextCursor)}`
+      )?.body
+    )
+    expect(
+      second.items.every(
+        (row) => !first.items.some((prior) => prior.id === row.id)
+      )
+    ).toBe(true)
+    expect(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent&cursor=${encodeURIComponent(first.nextCursor)}`
+      )?.status
+    ).toBe(400)
+    const unrelated = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?agentId=sim-chat-agent&q=Ops`)?.body
+    )
+    expect(unrelated.items).toEqual([])
+    expect(unrelated.agents).toEqual([])
+    const main = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?agentId=main&limit=100`)?.body
+    )
+    expect(main.items.length).toBeGreaterThan(1)
+    expect(main.items.every((row) => row.agentId === "main")).toBe(true)
+  })
+
+  it("provides one-chat agents, named connections, and an isolated space", () => {
+    const directory = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=100`)?.body
+    )
+    expect(
+      directory.agents.find((row) => row.id === "sim-chat-agent-planning")
+        ?.threadCount
+    ).toBe(1)
+    expect(
+      directory.agents.find((row) => row.id === "sim-chat-agent")?.threadCount
+    ).toBe(4)
+    expect(directory.agents.find((row) => row.id === "main")?.kind).toBe("main")
+    expect(
+      directory.agents.find((row) => row.id === "external:inference-sim-ep")
+        ?.connections[0]?.name
+    ).toBe("Claude Code")
+    expect(
+      directory.agents.some((row) => row.id === "sim-space-research-agent")
+    ).toBe(false)
+    const scoped = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?kg=app_sim_research&view=agents`)?.body
+    )
+    expect(scoped.agents.map((row) => row.id)).toEqual([
+      "sim-space-research-agent",
+    ])
+    const wrongAgent = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?kg=app_sim_research&agentId=sim-chat-agent`
+      )?.body
+    )
+    expect(wrongAgent.items).toEqual([])
+    expect(wrongAgent.agents).toEqual([])
+  })
+
+  it.each([
+    "view=recent",
+    "view=agents&cursor=bad",
+    "view=agents&pinnedCursor=bad",
+    "view=agents&router=true",
+    "view=agents&agentLimit=0",
+    "view=agents&agentLimit=1.5",
+    "view=agents&agentLimit=NaN",
+    `agentId=${"a".repeat(513)}`,
+  ])("rejects invalid directory requests: %s", (query) => {
+    expect(handleMockChatSidebar(`${base}?${query}`)?.status).toBe(400)
+  })
+
+  it("rejects directory cursors reused in a different view, search or graph", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=2`)?.body
+    )
+    for (const query of [
+      "q=research",
+      "view=agents&q=research",
+      "view=agents&kg=app_sim_research",
+    ]) {
+      expect(
+        handleMockChatSidebar(
+          `${base}?${query}&agentCursor=${encodeURIComponent(first.agentNextCursor)}`
+        )?.status
+      ).toBe(400)
+    }
   })
 
   it("caps generic pages at 100 and pinned pages at 50", () => {
@@ -224,11 +495,12 @@ describe("mock chat sidebar handler", () => {
   })
 
   it("orders agents by descending activity tuple including descending id ties", () => {
+    // Connector rows: each is its own agent, so both rows carry one.
     const lower = simulatorSessions.find(
-      (session) => session.id === "sim-sidebar-agent-8"
+      (session) => session.id === "external:telegram-sim-8"
     )
     const higher = simulatorSessions.find(
-      (session) => session.id === "sim-sidebar-agent-9"
+      (session) => session.id === "external:telegram-sim-9"
     )
     if (!lower || !higher) throw new Error("missing tie sessions")
     const previous = [
@@ -241,11 +513,11 @@ describe("mock chat sidebar handler", () => {
     higher.updatedAt = "2026-09-13T00:00:00.000Z"
     try {
       const body = ChatSidebarListSchema.parse(
-        handleMockChatSidebar(`${base}?q=tie-order&limit=5&agentLimit=5`)?.body
+        handleMockChatSidebar(`${base}?q=tie-order&limit=5`)?.body
       )
       expect(body.agents.map((agent) => agent.id).slice(0, 2)).toEqual([
-        "sim-sidebar-agent-9",
-        "sim-sidebar-agent-8",
+        "external:telegram-sim-9",
+        "external:telegram-sim-8",
       ])
     } finally {
       for (const item of previous) {
@@ -253,6 +525,135 @@ describe("mock chat sidebar handler", () => {
         item.session.updatedAt = item.updatedAt
       }
     }
+  })
+
+  it("returns only the agents of returned rows when not searching", () => {
+    const body = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?limit=2&pinnedLimit=1&agentLimit=50`)?.body
+    )
+    const rowAgentIds = new Set(
+      [...body.items, ...body.pinned.items].map((item) => item.agentId)
+    )
+
+    expect(body.agentNextCursor).toBe("")
+    expect(body.agents.length).toBeGreaterThan(0)
+    expect(body.agents.every((agent) => rowAgentIds.has(agent.id))).toBe(true)
+    // agentsTotal still counts the whole scope, like CountChatSidebarAgents.
+    expect(body.agentsTotal).toBeGreaterThan(body.agents.length)
+  })
+
+  it("pages standalone agent search in fixed 100-agent pages ignoring agentLimit", () => {
+    const added = Array.from({ length: 105 }, (_, index) => ({
+      id: `sim-archive-specialist-${index}`,
+      type: "chat" as const,
+      title: `Archive specialist ${String(index).padStart(3, "0")}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      // Each specialist is its own agent's main thread.
+      agentId: `sim-archive-specialist-${index}`,
+      threadKind: "main" as const,
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: new Date(Date.UTC(2020, 0, 1) + index * 60_000).toISOString(),
+    }))
+    simulatorSessions.push(...added)
+    const archiveIds = (agents: Array<{ id: string }>) =>
+      agents
+        .map((agent) => agent.id)
+        .filter((id) => id.startsWith("sim-archive-specialist-"))
+    try {
+      const q = encodeURIComponent("archive specialist")
+      const first = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?q=${q}&limit=1&pinnedLimit=1&agentLimit=5`
+        )?.body
+      )
+      expect(archiveIds(first.agents)).toHaveLength(100)
+      expect(first.agentNextCursor).not.toBe("")
+
+      const second = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?q=${q}&limit=1&pinnedLimit=1&agentCursor=${encodeURIComponent(
+            first.agentNextCursor
+          )}`
+        )?.body
+      )
+      expect(second.agentNextCursor).toBe("")
+      expect(
+        new Set([...archiveIds(first.agents), ...archiveIds(second.agents)])
+          .size
+      ).toBe(105)
+    } finally {
+      simulatorSessions.splice(
+        simulatorSessions.length - added.length,
+        added.length
+      )
+    }
+  })
+
+  it("associates only the agents rows actually store, keeping connector agents", () => {
+    const registered = new Set<string>()
+    let cursor = ""
+    for (let page = 0; page < 10; page += 1) {
+      const body = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?limit=100&pinnedLimit=50${
+            cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""
+          }`
+        )?.body
+      )
+      const rows = [...body.items, ...body.pinned.items]
+      const rowAgentIds = new Set(
+        rows.map((item) => item.agentId).filter(Boolean)
+      )
+      expect(new Set(body.agents.map((agent) => agent.id))).toEqual(rowAgentIds)
+      for (const agent of body.agents) registered.add(agent.id)
+      cursor = body.nextCursor
+      if (!cursor) break
+    }
+    expect(cursor).toBe("")
+
+    // Plain chats that never had an agent stay agent-less.
+    expect(registered.has("sim-sidebar-agent-1")).toBe(false)
+    // No default lane: a standalone agent never rides along with rows.
+    expect(registered.has("sim-chat-agent-empty")).toBe(false)
+    // Connector and endpoint identities survive the normalization.
+    expect(registered.has("external:telegram-sim-1")).toBe(true)
+    expect(registered.has("external:inference-sim-ep")).toBe(true)
+    expect(registered.has("sim-chat-agent-ops")).toBe(true)
+  })
+
+  it("finds a standalone agent with no session through server search", () => {
+    const body = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?q=scratch`)?.body
+    )
+    expect(body.items).toEqual([])
+    expect(body.pinned.items).toEqual([])
+    expect(body.agents.map((agent) => agent.id)).toEqual([
+      "sim-chat-agent-empty",
+    ])
+    expect(body.agents[0]).toMatchObject({
+      name: "Scratch agent",
+      mainThreadId: "sim-agent-empty-main",
+      kind: "chat",
+    })
+
+    const model = buildAgentSidebarModel(body.items, body.agents)
+    expect(model.chatFolders.map((folder) => folder.agentId)).toEqual([
+      "sim-chat-agent-empty",
+    ])
+    expect(model.chatFolders[0]?.threads).toEqual([])
+
+    const counts = handleMockChatSidebar(`${base}/counts`)?.body as {
+      agentsTotal: number
+    }
+    const unscoped = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?limit=1&pinnedLimit=1`)?.body
+    )
+    expect(unscoped.agentsTotal).toBe(counts.agentsTotal)
+    expect(
+      handleMockChatSidebar(`${base}?kg=app_omniaura_simulator&q=scratch`)?.body
+    ).toMatchObject({ agents: [], agentsTotal: 0 })
   })
 
   it("reports counts and unread rows, then marks one selected item read", () => {

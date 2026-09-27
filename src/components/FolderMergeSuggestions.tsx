@@ -120,18 +120,18 @@ export const FolderMergeSuggestionsBanner: Component = () => {
 
   return (
     <Show when={suggestions().length > 0}>
-      <div class="mb-3 overflow-hidden rounded-lg border border-[var(--construction-gold,#b58635)]/30 bg-gradient-to-b from-accent/50 to-transparent">
+      <div class="mb-3 overflow-hidden rounded-lg border border-[var(--construction-highlight,#b58635)]/30 bg-gradient-to-b from-accent/50 to-transparent">
         <button
           type="button"
           class="flex w-full select-none items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-primary/5"
           aria-expanded={!collapsed()}
           onClick={() => setCollapsed((value) => !value)}
         >
-          <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-gold,#b58635)]" />
+          <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-highlight,#b58635)]" />
           <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <T>Ditto suggests</T>
           </span>
-          <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--construction-gold,#b58635)]/15 px-1 text-[10px] font-semibold text-[var(--construction-gold,#b58635)]">
+          <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--construction-highlight,#b58635)]/15 px-1 text-[10px] font-semibold text-[var(--construction-highlight,#b58635)]">
             {suggestions().length}
           </span>
           <ChevronDown
@@ -233,8 +233,8 @@ const SuggestionCard: Component<{
               )}
             </For>
             <ArrowRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-            <span class="inline-flex max-w-[11rem] items-center gap-1 rounded-md border border-[var(--construction-gold,#b58635)]/40 bg-[var(--construction-gold,#b58635)]/10 px-1.5 py-0.5 text-[11px] font-semibold leading-4">
-              <Folder class="h-3 w-3 shrink-0 text-[var(--construction-gold,#b58635)]" />
+            <span class="inline-flex max-w-[11rem] items-center gap-1 rounded-md border border-[var(--construction-highlight,#b58635)]/40 bg-[var(--construction-highlight,#b58635)]/10 px-1.5 py-0.5 text-[11px] font-semibold leading-4">
+              <Folder class="h-3 w-3 shrink-0 text-[var(--construction-highlight,#b58635)]" />
               <span class="truncate">{props.suggestion.suggestedName}</span>
             </span>
           </div>
@@ -242,7 +242,7 @@ const SuggestionCard: Component<{
           <div class="mt-2.5 flex items-center gap-2">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-md bg-[var(--construction-gold,#b58635)]/90 px-2.5 py-1 text-xs font-semibold text-background transition-all hover:bg-[var(--construction-gold,#b58635)] disabled:opacity-60"
+              class="inline-flex items-center gap-1.5 rounded-md bg-[var(--construction-highlight,#b58635)]/90 px-2.5 py-1 text-xs font-semibold text-background transition-all hover:bg-[var(--construction-highlight,#b58635)] disabled:opacity-60"
               disabled={props.busy}
               onClick={props.onApprove}
             >

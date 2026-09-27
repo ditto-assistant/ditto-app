@@ -10,7 +10,7 @@ import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
 import { Component, lazy, onMount, Suspense } from "solid-js"
-import { Toaster } from "sonner-solid"
+import { AppToaster } from "@/components/ui/AppToaster"
 import { Portal } from "solid-js/web"
 import LiveMode from "@/components/LiveMode"
 import { AppTranslationProvider } from "@/i18n"
@@ -170,12 +170,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                                 <Portal
                                                   mount={getInteractiveOverlayRoot()}
                                                 >
-                                                  <Toaster
-                                                    position="top-center"
-                                                    closeButton
-                                                    richColors
-                                                    offset={50}
-                                                  />
+                                                  <AppToaster offset={50} />
                                                 </Portal>
                                               </SimulatorGateProvider>
                                             </BookmarkProvider>

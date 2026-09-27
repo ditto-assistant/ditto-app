@@ -1,4 +1,11 @@
-import { Check, Loader2, Mail, UserPlus, Users, X } from "lucide-solid"
+import {
+  Check,
+  Loader2,
+  Mail,
+  UserPlus,
+  Users,
+  X,
+} from "@/components/v2/V2AppIcons"
 import {
   createEffect,
   createMemo,
@@ -18,6 +25,11 @@ import {
 } from "@/api/friends"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  V2SettingsEmpty,
+  V2SettingsGroup,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -152,7 +164,7 @@ function AddFriendCombobox() {
 
   return (
     <div class="relative w-full max-w-md">
-      <label for="friend-search-input" class="mb-1.5 block text-sm font-medium">
+      <label for="friend-search-input" class="sr-only">
         <T>Add a friend</T>
       </label>
       <Input
@@ -173,11 +185,12 @@ function AddFriendCombobox() {
         onBlur={() => setIsOpen(false)}
       />
       <Show when={showListbox()}>
+        {/* Mobile Settings cards clip overflow, so results must grow the card. */}
         <ul
           id={LISTBOX_ID}
           role="listbox"
           aria-label={t(msg("User search results"))}
-          class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+          class="relative z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md min-[560px]:absolute"
         >
           <For each={options()}>
             {(option, index) => (
@@ -226,9 +239,6 @@ function AddFriendCombobox() {
           </For>
         </ul>
       </Show>
-      <p class="mt-1.5 text-xs text-muted-foreground">
-        <T>Friends can see memories you share with them.</T>
-      </p>
     </div>
   )
 }
@@ -242,7 +252,7 @@ function RequestRow(props: { request: Friendship }) {
   const busy = () => accept.isPending || remove.isPending
 
   return (
-    <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+    <li class="v2-settings-row">
       <FriendName user={counterpart()} email={props.request.friendEmail} />
       <Show
         when={isIncoming()}
@@ -377,13 +387,15 @@ export default function FriendsTabContent() {
   }
 
   return (
-    <div class="space-y-8 p-4">
-      <section aria-labelledby="friends-add-heading">
-        <h3 id="friends-add-heading" class="sr-only">
-          <T>Add a friend</T>
-        </h3>
+    <V2SettingsPage>
+      <V2SettingsGroup
+        title={<T>Add a friend</T>}
+        description={<T>Friends can see memories you share with them.</T>}
+        labelledBy="friends-add-heading"
+        bodyClass="v2-settings-form-body"
+      >
         <AddFriendCombobox />
-      </section>
+      </V2SettingsGroup>
 
       <Show when={requestsQuery.isError && requests().length === 0}>
         <p class="text-sm text-destructive">
@@ -392,40 +404,31 @@ export default function FriendsTabContent() {
       </Show>
 
       <Show when={requests().length > 0}>
-        <section aria-labelledby="friends-requests-heading" class="space-y-3">
-          <h3 id="friends-requests-heading" class="text-sm font-semibold">
-            <T>Requests</T>
-          </h3>
+        <V2SettingsGroup
+          title={<T>Requests</T>}
+          labelledBy="friends-requests-heading"
+        >
           <Show when={incomingRequests().length > 0}>
-            <ul
-              class="space-y-2"
-              aria-label={t(msg("Incoming friend requests"))}
-            >
+            <ul aria-label={t(msg("Incoming friend requests"))}>
               <For each={incomingRequests()}>
                 {(request) => <RequestRow request={request} />}
               </For>
             </ul>
           </Show>
           <Show when={outgoingRequests().length > 0}>
-            <ul
-              class="space-y-2"
-              aria-label={t(msg("Outgoing friend requests"))}
-            >
+            <ul aria-label={t(msg("Outgoing friend requests"))}>
               <For each={outgoingRequests()}>
                 {(request) => <RequestRow request={request} />}
               </For>
             </ul>
           </Show>
-        </section>
+        </V2SettingsGroup>
       </Show>
 
-      <section aria-labelledby="friends-list-heading" class="space-y-3">
-        <h3 id="friends-list-heading" class="text-sm font-semibold">
-          <T>Friends</T>
-        </h3>
+      <V2SettingsGroup title={<T>Friends</T>} labelledBy="friends-list-heading">
         <Switch>
           <Match when={friendsQuery.isError && friends().length === 0}>
-            <p class="text-sm text-destructive">
+            <p class="v2-settings-state text-sm text-destructive">
               <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
@@ -436,7 +439,7 @@ export default function FriendsTabContent() {
             }
           >
             <div
-              class="flex items-center gap-2 text-sm text-muted-foreground"
+              class="v2-settings-state flex items-center gap-2 text-sm text-muted-foreground"
               role="status"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -444,20 +447,17 @@ export default function FriendsTabContent() {
             </div>
           </Match>
           <Match when={friends().length === 0}>
-            <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
-              <Users class="h-6 w-6 text-muted-foreground" />
-              <p class="text-sm text-muted-foreground">
-                <T>
-                  No friends yet. Search for someone above to send a request.
-                </T>
-              </p>
-            </div>
+            <V2SettingsEmpty
+              icon={<Users class="h-5 w-5" />}
+              title={<T>No friends yet</T>}
+              description={<T>Search for someone above to send a request.</T>}
+            />
           </Match>
           <Match when={friends().length > 0}>
-            <ul class="space-y-2" aria-label={t(msg("Friends"))}>
+            <ul aria-label={t(msg("Friends"))}>
               <For each={friends()}>
                 {(friendship) => (
-                  <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+                  <li class="v2-settings-row">
                     <FriendName
                       user={friendshipCounterpart(friendship)}
                       email={friendship.friendEmail}
@@ -476,7 +476,7 @@ export default function FriendsTabContent() {
             </ul>
           </Match>
         </Switch>
-      </section>
-    </div>
+      </V2SettingsGroup>
+    </V2SettingsPage>
   )
 }

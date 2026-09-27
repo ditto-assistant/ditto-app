@@ -1,0 +1,293 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import {
+  Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onMount,
+  untrack,
+} from "solid-js"
+import {
+  type AgentDraft,
+  agentDraftPath,
+  AgentDraftSchema,
+} from "@/api/userDrafts"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  cancelDraftWrites,
+  discardDraft,
+  type DraftHydration,
+  type DraftMeta,
+  type DraftRecord,
+  type DraftScope,
+  draftStorageKey,
+  installDraftUnloadFlush,
+  pruneDraftsOutsideAccount,
+  readLocalDraft,
+  resolveDraftHydration,
+  saveDraft,
+  setDraftWriteGuard,
+} from "@/lib/composerDrafts"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export interface UseComposerDraftOptions {
+  /** Thread/agent id this composer writes for. */
+  agentID: Accessor<string>
+  /**
+   * Workspace for the draft key. `null` omits `?kg=` so the server derives the
+   * workspace from the thread — required for connected-chat sessions, whose
+   * graph is their connection's, not whatever graph the app has active.
+   */
+  kgID: Accessor<string | null>
+  /**
+   * A composer with no server thread to key a draft to (Temporary Chats).
+   * Its draft lives in the local mirror only — same store, no network leg.
+   */
+  localOnly?: boolean
+  /** Gate both the fetch and the writes until the surrounding state is ready. */
+  enabled?: Accessor<boolean>
+}
+
+export interface ComposerDraft {
+  scope: Accessor<DraftScope | null>
+  scopeKey: Accessor<string>
+  /**
+   * The draft this composer should show, or undefined while neither a local
+   * mirror nor a server answer is available yet. Recomputes when the server
+   * copy lands, so a newer draft from another device still arrives — the
+   * CALLER decides whether to apply it (it must not clobber newer typing).
+   */
+  hydration: Accessor<DraftHydration | undefined>
+  isLoading: Accessor<boolean>
+  /** False when the local mirror could not be written, i.e. text is at risk. */
+  isDurable: Accessor<boolean>
+  /** Persist: local mirror synchronously, server write debounced. */
+  save: (prompt: string, meta?: DraftMeta) => void
+  /** Confirmed send or explicit discard: remove the draft everywhere. */
+  discard: () => void
+}
+
+/** Query key for one composer's draft (useDittoQuery appends the uid segment). */
+const composerDraftKey = (scope: DraftScope) =>
+  [
+    "agentDraft",
+    scope.accountVersion,
+    scope.uid,
+    scope.agentID,
+    scope.kgID ?? "__thread__",
+  ] as const
+
+/**
+ * Durable composer-draft storage for ONE composer.
+ *
+ * Every composer in the app — the Ditto composer and its thread replies via
+ * `usePromptStorage`, each connected-chat conversation, each connector's
+ * private "ask Ditto" channel — goes through this hook, so all of them share
+ * one key scheme, one precedence rule and one flush path. See
+ * `src/lib/composerDrafts.ts` for why a local mirror exists at all.
+ */
+export function useComposerDraft(
+  options: UseComposerDraftOptions
+): ComposerDraft {
+  const { user, accountScopedStateVersion } = useAuth()
+  const queryClient = useQueryClient()
+  const [durable, setDurable] = createSignal(true)
+
+  const enabled = () => options.enabled?.() ?? true
+
+  const scope = createMemo<DraftScope | null>(() => {
+    const uid = user()?.uid
+    if (!uid) return null
+    const agentID = options.agentID()
+    if (!agentID) return null
+    return {
+      accountVersion: accountScopedStateVersion(),
+      uid,
+      agentID,
+      kgID: options.kgID(),
+      ...(options.localOnly ? { localOnly: true } : {}),
+    }
+  })
+
+  const scopeKey = () => {
+    const current = scope()
+    return current ? draftStorageKey(current) : ""
+  }
+
+  // A debounced write must never execute under a different account than the
+  // one that typed it. Installed once per hook; the guard is a pure comparison
+  // against live auth, so the last installer's version is equivalent.
+  setDraftWriteGuard(
+    (candidate) =>
+      candidate.uid === user()?.uid &&
+      candidate.accountVersion === accountScopedStateVersion()
+  )
+
+  onMount(() => {
+    installDraftUnloadFlush()
+  })
+
+  // An account change invalidates every queued write and every mirror that is
+  // not this account's.
+  createEffect(
+    on(
+      () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      () => {
+        cancelDraftWrites()
+        const uid = user()?.uid
+        if (uid) {
+          pruneDraftsOutsideAccount({
+            accountVersion: accountScopedStateVersion(),
+            uid,
+          })
+        }
+      },
+      { defer: true }
+    )
+  )
+
+  /**
+   * The local mirror for the CURRENT scope, read synchronously.
+   *
+   * Re-read on every scope change rather than cached across scopes: this is
+   * what makes a reload restore instantly, and what makes it restore even
+   * when the network never answers.
+   */
+  // Declared BEFORE the mirror memo below, which reads `dataUpdatedAt`.
+  // A memo that references a `const` declared later throws TDZ the first
+  // time it runs, and typecheck cannot see it through the closure.
+  const query = useDittoQuery({
+    queryKey: () => {
+      const current = scope()
+      return current
+        ? composerDraftKey(current)
+        : (["agentDraft", "anonymous"] as const)
+    },
+    url: () => {
+      const current = scope()
+      return current ? agentDraftPath(current.agentID, current.kgID) : ""
+    },
+    schema: AgentDraftSchema,
+    fallback: { agentID: "main", kgID: "", prompt: "", updatedAt: 0 },
+    // A local-only composer has no server row to read.
+    enabled: () => enabled() && scope() !== null && !options.localOnly,
+    staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
+    refetchOnMount: false, // only fetch on initial load per composer
+  })
+
+  const [localRevision, setLocalRevision] = createSignal(0)
+  const localRecord = createMemo<DraftRecord | null>(() => {
+    const current = scope()
+    if (!current) return null
+    // Depend on the save counter so a fresh mirror is observed after a write.
+    localRevision()
+    // And re-read when fresh server data arrives. A successful server write
+    // clears the record's `dirty` flag in STORAGE, from `runWrite`, which has
+    // no reactivity — so without this the memo keeps the unsynced copy until
+    // the next keystroke, and an update from another device would lose to a
+    // stale local record for that window.
+    //
+    // `dataUpdatedAt` only, never `.data`: this memo is read where a Suspense
+    // registration would evict the composer, and that is the whole point of
+    // the pattern documented on `serverDraft` below. This adds no invalidation
+    // that did not already happen — server data changing already recomputes
+    // hydration — so it costs no extra churn.
+    void query.dataUpdatedAt
+    return readLocalDraft(current)
+  })
+
+  /**
+   * The server's copy, read WITHOUT registering with a Suspense boundary.
+   *
+   * This is a memo — a tracked render scope — so a plain `query.data` read
+   * here permanently registers this scope with the nearest enclosing
+   * `<Suspense>`, which for an always-mounted composer is the app-wide
+   * boundary above `#main-content`. Any later observer emission on the query
+   * then leaves the resource unresolved for a microtask, flips that boundary,
+   * and remounts the whole shell — losing scroll and focus on every surface.
+   * (Measured: `settings-mcp-interactions-preserve-scroll-and-draft` followed
+   * by `repo-mention-keeps-composer-focused` reported
+   * `mainContentRemovals=1, composerRemovals=1`. Each scenario passed alone.)
+   *
+   * The previous code got away with reading `.data` because it did so from a
+   * getter that only ever ran inside an effect, and effects do not suspend.
+   * Tracking `isSuccess` + `dataUpdatedAt` (plain store properties) and
+   * reading the data untracked keeps the reactivity without the registration.
+   * Same pattern as `useRegionStatus`.
+   */
+  const serverDraft = createMemo(() => {
+    if (options.localOnly) return { prompt: "", updatedAt: 0 }
+    if (!enabled() || !query.isSuccess) return undefined
+    void query.dataUpdatedAt
+    const data = untrack(() => query.data) as AgentDraft | undefined
+    if (!data) return undefined
+    return {
+      prompt: data.prompt,
+      updatedAt: data.updatedAt ?? 0,
+      ...(data.metadata ? { meta: data.metadata as DraftMeta } : {}),
+    }
+  })
+
+  const hydration = createMemo<DraftHydration | undefined>(() => {
+    if (!scope()) return undefined
+    const local = localRecord()
+    const server = serverDraft()
+    // Nothing to say yet: no mirror on this device AND no answer from the
+    // server. Returning undefined (not an empty draft) is what stops a
+    // composer from being "hydrated to empty" before its draft arrives.
+    if (!local && server === undefined) return undefined
+    return resolveDraftHydration(local, server)
+  })
+
+  const save = (prompt: string, meta?: DraftMeta) => {
+    const current = scope()
+    if (!current || !enabled()) return
+    const record: DraftRecord = {
+      prompt,
+      updatedAt: Date.now(),
+      ...(meta ? { meta } : {}),
+    }
+    setDurable(saveDraft(current, record))
+    setLocalRevision((value) => value + 1)
+    // Reflect the draft in this composer's cache so switching away and back
+    // restores the in-progress text immediately, without waiting for the
+    // debounced write or a refetch.
+    queryClient.setQueryData<AgentDraft>(
+      [...composerDraftKey(current), current.uid],
+      {
+        agentID: current.agentID,
+        kgID: current.kgID ?? "",
+        prompt,
+        updatedAt: record.updatedAt,
+        ...(meta ? { metadata: meta } : {}),
+      }
+    )
+  }
+
+  const discard = () => {
+    const current = scope()
+    if (!current) return
+    discardDraft(current)
+    setLocalRevision((value) => value + 1)
+    queryClient.setQueryData<AgentDraft>(
+      [...composerDraftKey(current), current.uid],
+      {
+        agentID: current.agentID,
+        kgID: current.kgID ?? "",
+        prompt: "",
+        updatedAt: Date.now(),
+      }
+    )
+  }
+
+  return {
+    scope,
+    scopeKey,
+    hydration,
+    isLoading: () => query.isPending,
+    isDurable: durable,
+    save,
+    discard,
+  }
+}

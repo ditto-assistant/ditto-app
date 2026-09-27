@@ -1,42 +1,116 @@
-import { CreditCard, KeyRound } from "lucide-solid"
-import { Component } from "solid-js"
+import { Component, createMemo, Show, untrack } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
-import { T } from "@/i18n"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useUser } from "@/hooks/useUser"
+import { msg, T, useT, Var } from "@/i18n"
+import { formatDollarBalance } from "@/lib/billingFormat"
+import { isNativePlatform } from "@/lib/platform"
+import { harnessOption } from "@/lib/harness"
+import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { returnFromSettings } from "@/hooks/useHomeScreen"
+import {
+  completeHarnessSetup,
+  harnessSetupRequest,
+} from "@/lib/harnessSetupFlow"
 
-const UsageTabContent: Component = () => (
-  <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-    <div class="rounded-lg border bg-card/80 p-5 shadow-sm">
-      <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div>
-          <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <KeyRound class="h-5 w-5 text-primary" />
-            <T>Usage</T>
-          </h2>
-          <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+const UsageTabContent: Component = () => {
+  const t = useT()
+  const userQuery = useUser()
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const setup = () => {
+    const request = harnessSetupRequest()
+    return request &&
+      request.userId === user()?.uid &&
+      request.kgID === activeKgID()
+      ? request
+      : null
+  }
+  // A tracked query.data read here can resuspend the entire Settings surface
+  // during a balance refresh, so track the update timestamp instead.
+  const balance = createMemo(() => {
+    if (userQuery.isPending)
+      return userQuery.fetchStatus === "idle" ? "—" : null
+    if (userQuery.isError) return t(msg("Unavailable"))
+    void userQuery.dataUpdatedAt
+    const amount = untrack(() => userQuery.data)?.balance
+    return amount == null ? "—" : formatDollarBalance(amount)
+  })
+
+  return (
+    <V2SettingsPage class="v2-usage-settings-page">
+      <Show when={!isNativePlatform()}>
+        <V2SettingsIntro
+          class="v2-usage-balance-intro"
+          title={<T>Balance</T>}
+          action={
+            <span class="v2-usage-balance">
+              <Show
+                when={balance() !== null}
+                fallback={<Skeleton class="h-6 w-20 rounded" />}
+              >
+                {balance()}
+              </Show>
+            </span>
+          }
+        />
+      </Show>
+
+      {/* The native billing surface renders its own balance. */}
+      <BillingTabContent embedded showBalance={false} />
+      <OrgUsageSection />
+      <ReceiptsSection />
+      <details class="v2-usage-provider-disclosure" open={!!setup()}>
+        <summary class="cursor-pointer py-3 text-sm font-medium">
+          <T>Your provider keys</T>
+        </summary>
+        <Show when={!setup()}>
+          <p class="mb-3 text-sm text-muted-foreground">
             <T>
-              A matching key takes priority for each supported provider
-              operation. Your provider&apos;s rates, quotas, and charges apply;
-              Ditto adds no markup or token charge. Operations handled by Ditto,
-              including available fallbacks, use your balance at the listed
-              price with the standard 15% service markup.
+              Operations handled by Ditto, including available fallbacks, use
+              your balance at the listed price with the standard 15% service
+              markup.
             </T>
           </p>
-        </div>
-        <div class="flex shrink-0 items-center gap-2 rounded-md border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-          <CreditCard class="h-4 w-4" />
-          <T>BYOK applies per provider operation.</T>
-        </div>
-      </div>
-    </div>
-
-    <APIKeysTabContent embedded />
-    <OrgUsageSection />
-    <BillingTabContent embedded />
-    <ReceiptsSection />
-  </div>
-)
+        </Show>
+        <Show when={setup()}>
+          {(request) => (
+            <p class="mb-3 text-sm text-foreground" role="status">
+              <T>
+                Add the execution key for{" "}
+                <Var>{harnessOption(request().harness).label}</Var> here. Agent
+                integrations connect Ditto to your coding agent; this key lets
+                it run the pending task. After saving, you will return to that
+                task.
+              </T>
+            </p>
+          )}
+        </Show>
+        <APIKeysTabContent
+          embedded
+          focusProvider={setup()?.provider}
+          onProviderReady={(provider) => {
+            const uid = user()?.uid
+            const kgID = activeKgID()
+            if (
+              uid &&
+              kgID !== undefined &&
+              completeHarnessSetup(uid, kgID, provider)
+            )
+              returnFromSettings()
+          }}
+        />
+      </details>
+    </V2SettingsPage>
+  )
+}
 
 export default UsageTabContent

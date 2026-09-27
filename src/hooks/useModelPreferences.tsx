@@ -173,6 +173,7 @@ export function useModelPreferences() {
     get error() {
       return userQuery.error
     },
+    refetch: userQuery.refetch,
     get isPending() {
       return mutation.isPending
     },

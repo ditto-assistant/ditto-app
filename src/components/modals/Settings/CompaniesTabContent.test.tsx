@@ -393,3 +393,27 @@ describe("CompaniesTabContent retained query lists", () => {
     )
   })
 })
+
+describe("CompaniesTabContent role controls", () => {
+  beforeEach(() => {
+    refreshableState()
+    mocks.uid = "user-a"
+    mocks.companies = success({ companies: [company("acme", "Acme")] })
+    mocks.members = success({ members: [] })
+  })
+  afterEach(cleanup)
+
+  it("gives the member and invite-link role controls distinct names", () => {
+    render(() => <CompaniesTabContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Acme/ }))
+
+    expect(
+      screen.getByRole("combobox", { name: "Member invite role" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("combobox", { name: "Invite link role" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Role" })).toBeNull()
+  })
+})

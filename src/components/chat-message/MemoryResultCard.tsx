@@ -126,7 +126,10 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
     const hasContent = props.result.content || props.result.description
 
     return (
-      <div class="p-2 bg-background/50 rounded border border-green-300/30">
+      <div
+        class="p-2 bg-background/50 rounded border border-green-300/30"
+        data-chat-inline-card
+      >
         <div class="flex items-start justify-between gap-2 mb-1">
           <a
             href={props.result.url}

@@ -2,13 +2,14 @@ import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Toaster } from "sonner-solid"
+import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
@@ -69,13 +70,7 @@ const ToasterWrapper = () => {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster
-        position="top-center"
-        closeButton
-        richColors
-        offset={toasterLayout.offset}
-        style={toasterLayout.style}
-      />
+      <AppToaster offset={toasterLayout.offset} style={toasterLayout.style} />
     </Portal>
   )
 }
@@ -134,6 +129,11 @@ function App() {
     let androidInitialHeight =
       window.visualViewport?.height ?? window.innerHeight
     const handleAndroidKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
       // Track the tallest stable viewport as the no-keyboard baseline (covers
@@ -164,6 +164,11 @@ function App() {
     let initialHeight = window.visualViewport?.height ?? window.innerHeight
     let dismissedKeyboardFocus: HTMLElement | null = null
     const handleKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
 
@@ -200,6 +205,14 @@ function App() {
     }
 
     const clearKeyboardState = () => {
+      // Native iOS owns the state and safe-area padding for the entire closing
+      // animation. A dismissal intent must not snap that padding ahead of it.
+      if (
+        isIOS &&
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
       document.body.classList.remove("ios-keyboard-open")
       document.body.classList.remove("kb-open")
@@ -298,10 +311,11 @@ function App() {
             <FontSizeProvider>
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
-                  <Suspense fallback={<FullScreenSpinner />}>
+                  <Suspense fallback={<PageLoader />}>
                     {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
                   </Suspense>
                 </AppErrorBoundary>
+                <PinchTextScale />
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
               </ConfirmationDialogProvider>

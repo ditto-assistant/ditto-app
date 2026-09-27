@@ -14,6 +14,14 @@ export const FriendUserSchema = z.object({
 
 export type FriendUser = z.infer<typeof FriendUserSchema>
 
+export const FriendProfileSchema = z
+  .object({
+    avatar_url: z.string().optional().nullable(),
+  })
+  .transform((profile) => ({ avatarURL: profile.avatar_url ?? "" }))
+
+export type FriendProfile = z.infer<typeof FriendProfileSchema>
+
 /**
  * Raw user search result from GET /api/v4/users/search — unlike the friends
  * endpoints, this endpoint returns snake_case name fields.

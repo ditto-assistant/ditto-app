@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Globe, Network, Plus, ShieldCheck, Trash2 } from "lucide-solid"
+import {
+  Globe,
+  Network,
+  Plus,
+  ShieldCheck,
+  Trash2,
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,

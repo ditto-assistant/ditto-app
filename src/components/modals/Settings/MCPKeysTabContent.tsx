@@ -5,7 +5,7 @@ import {
   Key,
   Plus,
   Trash2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,
@@ -29,10 +29,15 @@ import {
 } from "@/components/agents/AgentConnectionForm"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  V2SettingsDisclosure,
+  V2SettingsEmpty,
+  V2SettingsGroup,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
@@ -91,25 +96,21 @@ const KeyRow: Component<{
   const isRevoked = () => !!props.keyItem.revokedAt
 
   return (
-    <div
-      class={cn(
-        "flex items-center justify-between py-3 px-4 rounded-lg border",
-        isRevoked() ? "opacity-50 bg-muted/30" : "bg-card"
-      )}
-    >
-      <div class="flex flex-col gap-1 min-w-0">
-        <div class="flex items-center gap-2">
-          <Key class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          <span class="text-sm font-medium truncate">
-            {props.keyItem.name || t(msg("Unnamed Key"))}
-          </span>
+    <V2SettingsRow
+      class={cn(isRevoked() && "opacity-50")}
+      icon={<Key class="h-4 w-4" />}
+      title={
+        <span class="flex items-center gap-2">
+          <span>{props.keyItem.name || t(msg("Unnamed Key"))}</span>
           <Show when={isRevoked()}>
-            <span class="text-xs text-destructive font-medium">
+            <span class="text-xs font-medium text-destructive">
               <T>Revoked</T>
             </span>
           </Show>
-        </div>
-        <div class="flex items-center gap-3 text-xs text-muted-foreground">
+        </span>
+      }
+      description={
+        <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
             <T>
               Created <Var>{formatDate(props.keyItem.createdAt)}</Var>
@@ -124,22 +125,24 @@ const KeyRow: Component<{
               </span>
             )}
           </Show>
-        </div>
-      </div>
-      <Show when={!isRevoked()}>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          onClick={() => props.onRevoke(props.keyItem)}
-          aria-label={t(msg("Revoke key {{name}}"), {
-            name: props.keyItem.name || t(msg("Unnamed Key")),
-          })}
-        >
-          <Trash2 class="h-4 w-4" />
-        </Button>
-      </Show>
-    </div>
+        </span>
+      }
+      action={
+        <Show when={!isRevoked()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
+            onClick={() => props.onRevoke(props.keyItem)}
+            aria-label={t(msg("Revoke key {{name}}"), {
+              name: props.keyItem.name || t(msg("Unnamed Key")),
+            })}
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
+        </Show>
+      }
+    />
   )
 }
 
@@ -147,25 +150,42 @@ const KeyRow: Component<{
 function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
-      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
-      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /"([^"]+)":/g,
+        '<span class="text-blue-800 dark:text-blue-300">"$1"</span>:'
+      ) // Keys
+      .replace(
+        /:\s*"([^"]*)"/g,
+        ': <span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
       .replace(
         /:\s*(true|false|null)/g,
-        ': <span class="text-purple-400">$1</span>'
+        ': <span class="text-purple-800 dark:text-purple-300">$1</span>'
       ) // Booleans/null
-      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+      .replace(/([{}[\],])/g, '<span class="text-muted-foreground">$1</span>') // Punctuation
   } else if (lang === "toml") {
     return code
-      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
-      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
-      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /(\[[^\]]+\])/g,
+        '<span class="text-purple-800 dark:text-purple-300">$1</span>'
+      ) // Section headers
+      .replace(
+        /^(\w+)\s*=/gm,
+        '<span class="text-blue-800 dark:text-blue-300">$1</span> ='
+      ) // Keys
+      .replace(
+        /"([^"]*)"/g,
+        '<span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
   } else if (lang === "bash") {
     // For bash, highlight URLs first to prevent fragmenting them
     // Use placeholder to protect URLs from subsequent replacements
     const urlPlaceholders: string[] = []
     let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
       const placeholder = `__URL_${urlPlaceholders.length}__`
-      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      urlPlaceholders.push(
+        `<span class="text-green-800 dark:text-green-300">${match}</span>`
+      )
       return placeholder
     })
 
@@ -173,11 +193,11 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     processed = processed
       .replace(
         /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
-        '<span class="text-blue-400">$1</span>'
+        '<span class="text-blue-800 dark:text-blue-300">$1</span>'
       ) // Commands and flags
       .replace(
         /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
-        '<span class="text-yellow-400">$1</span>'
+        '<span class="text-yellow-900 dark:text-yellow-300">$1</span>'
       ) // Auth keywords
 
     // Restore URL placeholders with their highlighted versions
@@ -213,8 +233,11 @@ const CodeBlock: Component<{
   }
 
   return (
-    <div class="relative group">
-      <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+    <div class="relative min-w-0 max-w-full group">
+      <pre
+        data-v2-code-syntax
+        class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre"
+      >
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
@@ -260,7 +283,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   return (
     <div class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span class="v2-settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
         <Show when={copyable()}>
@@ -1047,221 +1070,217 @@ opencode mcp list`
   )
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle class="text-sm">
-          <T>Setup Instructions</T>
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <Show when={props.newlyCreatedKey}>
-          {(key) => (
-            <NewKeyDisplay
-              apiKey={key()}
-              onDismiss={() => props.onDismissNewKey?.()}
-            />
+    <V2SettingsGroup
+      title={<T>Setup Instructions</T>}
+      bodyClass="min-w-0 max-w-full space-y-4 p-4"
+    >
+      <Show when={props.newlyCreatedKey}>
+        {(key) => (
+          <NewKeyDisplay
+            apiKey={key()}
+            onDismiss={() => props.onDismissNewKey?.()}
+          />
+        )}
+      </Show>
+
+      <div class="flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
+        <For each={providers()}>
+          {(provider) => (
+            <button
+              type="button"
+              aria-pressed={activeProvider().id === provider.id}
+              class={cn(
+                "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeProvider().id === provider.id
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-background hover:bg-muted"
+              )}
+              onClick={() => setActiveProviderId(provider.id)}
+            >
+              <Dynamic component={provider.icon} class="h-4 w-4 shrink-0" />
+              {provider.label}
+            </button>
           )}
-        </Show>
+        </For>
+      </div>
 
-        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          <For each={providers()}>
-            {(provider) => (
-              <button
-                type="button"
-                aria-pressed={activeProvider().id === provider.id}
-                class={cn(
-                  "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activeProvider().id === provider.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-background hover:bg-muted"
-                )}
-                onClick={() => setActiveProviderId(provider.id)}
-              >
-                <Dynamic component={provider.icon} class="h-4 w-4" />
-                {provider.label}
-              </button>
-            )}
-          </For>
-        </div>
-
-        <div class="space-y-4">
-          <Show
-            when={activeProvider().surfaces.length > 1}
-            fallback={
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0 space-y-1">
-                  <div class="flex items-center gap-2">
-                    <Dynamic
-                      component={activeProvider().icon}
-                      class="h-5 w-5 text-foreground"
-                    />
-                    <h4 class="text-sm font-semibold">
-                      {activeIntegration().label}
-                    </h4>
-                  </div>
-                  <p class="text-xs leading-5 text-muted-foreground">
-                    {activeIntegration().description}
-                  </p>
+      <div class="space-y-4">
+        <Show
+          when={activeProvider().surfaces.length > 1}
+          fallback={
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <Dynamic
+                    component={activeProvider().icon}
+                    class="h-5 w-5 text-foreground"
+                  />
+                  <h4 class="text-sm font-semibold">
+                    {activeIntegration().label}
+                  </h4>
                 </div>
-                <DocsButton />
-              </div>
-            }
-          >
-            {/* Full-width surface tabs double as the section heading, so no
-                separate title is needed (avoids the duplicate-header look). */}
-            <div class="space-y-3">
-              <div
-                role="group"
-                aria-label={t(msg("{{provider}} surface"), {
-                  provider: activeProvider().label,
-                })}
-                class="flex border-b border-border"
-              >
-                <For each={activeProvider().surfaces}>
-                  {(surface) => (
-                    <button
-                      type="button"
-                      aria-pressed={activeIntegration().id === surface.id}
-                      class={cn(
-                        "-mb-px flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none",
-                        activeIntegration().id === surface.id
-                          ? "border-primary text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      )}
-                      onClick={() => selectSurface(surface.id)}
-                    >
-                      {surface.surfaceLabel}
-                    </button>
-                  )}
-                </For>
-              </div>
-              <div class="flex items-start justify-between gap-3">
-                <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+                <p class="text-xs leading-5 text-muted-foreground">
                   {activeIntegration().description}
                 </p>
-                <DocsButton />
               </div>
+              <DocsButton />
             </div>
-          </Show>
+          }
+        >
+          {/* Full-width surface tabs double as the section heading, so no
+                separate title is needed (avoids the duplicate-header look). */}
+          <div class="space-y-3">
+            <div
+              role="group"
+              aria-label={t(msg("{{provider}} surface"), {
+                provider: activeProvider().label,
+              })}
+              class="flex min-w-0 max-w-full border-b border-border"
+            >
+              <For each={activeProvider().surfaces}>
+                {(surface) => (
+                  <button
+                    type="button"
+                    aria-pressed={activeIntegration().id === surface.id}
+                    class={cn(
+                      "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      activeIntegration().id === surface.id
+                        ? "border-primary text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => selectSurface(surface.id)}
+                  >
+                    {surface.surfaceLabel}
+                  </button>
+                )}
+              </For>
+            </div>
+            <div class="flex items-start justify-between gap-3">
+              <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+                {activeIntegration().description}
+              </p>
+              <DocsButton />
+            </div>
+          </div>
+        </Show>
 
-          <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
-            <For each={activeIntegration().steps}>
-              {(step, index) => (
-                <li>
-                  <span class="mr-2 font-mono text-[11px] text-primary">
-                    {index() + 1}.
-                  </span>
-                  {step}
-                </li>
-              )}
+        <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
+          <For each={activeIntegration().steps}>
+            {(step, index) => (
+              <li>
+                <span class="mr-2 font-mono text-[11px] text-primary">
+                  {index() + 1}.
+                </span>
+                {step}
+              </li>
+            )}
+          </For>
+        </ol>
+
+        <Show when={activeIntegration().guidance?.length}>
+          <div class="grid gap-2 md:grid-cols-2">
+            <For each={activeIntegration().guidance}>
+              {(field) => <CopyField {...field} />}
             </For>
-          </ol>
+          </div>
+        </Show>
 
-          <Show when={activeIntegration().guidance?.length}>
+        <Show when={activeIntegration().fields.length > 0}>
+          <div class="space-y-2">
+            <div class="text-xs font-medium text-muted-foreground">
+              <T>Copy these values</T>
+            </div>
             <div class="grid gap-2 md:grid-cols-2">
-              <For each={activeIntegration().guidance}>
+              <For each={activeIntegration().fields}>
                 {(field) => <CopyField {...field} />}
               </For>
             </div>
-          </Show>
+          </div>
+        </Show>
 
-          <Show when={activeIntegration().fields.length > 0}>
+        <Show when={activeIntegration().cta}>
+          {(cta) => (
+            <Button
+              as="a"
+              href={cta().url}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="outline"
+              size="sm"
+              class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
+            >
+              {cta().label}
+              <ExternalLink class="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </Show>
+
+        <Show when={activeIntegration().code}>
+          {(code) => (
             <div class="space-y-2">
               <div class="text-xs font-medium text-muted-foreground">
-                <T>Copy these values</T>
+                {activeIntegration().codeLabel}
               </div>
-              <div class="grid gap-2 md:grid-cols-2">
-                <For each={activeIntegration().fields}>
-                  {(field) => <CopyField {...field} />}
-                </For>
-              </div>
+              <CodeBlock
+                code={code()}
+                label={activeIntegration().codeLabel}
+                lang={activeIntegration().lang}
+              />
             </div>
-          </Show>
+          )}
+        </Show>
 
-          <Show when={activeIntegration().cta}>
-            {(cta) => (
-              <Button
-                as="a"
-                href={cta().url}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="outline"
-                size="sm"
-                class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
-              >
-                {cta().label}
-                <ExternalLink class="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </Show>
+        <Show
+          when={
+            activeIntegration().needsApiKey &&
+            activeIntegration().suggestedKeyName
+          }
+        >
+          <CreateKeyCta
+            suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
+          />
+        </Show>
 
-          <Show when={activeIntegration().code}>
-            {(code) => (
-              <div class="space-y-2">
+        <Show when={activeIntegration().advanced}>
+          {(advanced) => (
+            <details class="rounded-md border p-3">
+              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                {advanced().title}
+              </summary>
+              <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                {advanced().description}
+              </p>
+              <Show when={advanced().fields?.length}>
+                <div class="mt-3 grid gap-2 md:grid-cols-2">
+                  <For each={advanced().fields}>
+                    {(field) => <CopyField {...field} />}
+                  </For>
+                </div>
+              </Show>
+              <div class="mt-3 space-y-2">
                 <div class="text-xs font-medium text-muted-foreground">
-                  {activeIntegration().codeLabel}
+                  {advanced().codeLabel}
                 </div>
                 <CodeBlock
-                  code={code()}
-                  label={activeIntegration().codeLabel}
-                  lang={activeIntegration().lang}
+                  code={advanced().code}
+                  label={advanced().codeLabel}
+                  lang={advanced().lang}
                 />
               </div>
-            )}
-          </Show>
-
-          <Show
-            when={
-              activeIntegration().needsApiKey &&
-              activeIntegration().suggestedKeyName
-            }
-          >
-            <CreateKeyCta
-              suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
-            />
-          </Show>
-
-          <Show when={activeIntegration().advanced}>
-            {(advanced) => (
-              <details class="rounded-md border p-3">
-                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  {advanced().title}
-                </summary>
-                <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                  {advanced().description}
-                </p>
-                <Show when={advanced().fields?.length}>
-                  <div class="mt-3 grid gap-2 md:grid-cols-2">
-                    <For each={advanced().fields}>
-                      {(field) => <CopyField {...field} />}
-                    </For>
-                  </div>
-                </Show>
-                <div class="mt-3 space-y-2">
-                  <div class="text-xs font-medium text-muted-foreground">
-                    {advanced().codeLabel}
-                  </div>
-                  <CodeBlock
-                    code={advanced().code}
-                    label={advanced().codeLabel}
-                    lang={advanced().lang}
+              <Show
+                when={advanced().needsApiKey && advanced().suggestedKeyName}
+              >
+                <div class="mt-3">
+                  <CreateKeyCta
+                    suggestedName={advanced().suggestedKeyName ?? "ditto"}
                   />
                 </div>
-                <Show
-                  when={advanced().needsApiKey && advanced().suggestedKeyName}
-                >
-                  <div class="mt-3">
-                    <CreateKeyCta
-                      suggestedName={advanced().suggestedKeyName ?? "ditto"}
-                    />
-                  </div>
-                </Show>
-              </details>
-            )}
-          </Show>
-        </div>
-      </CardContent>
-    </Card>
+              </Show>
+            </details>
+          )}
+        </Show>
+      </div>
+    </V2SettingsGroup>
   )
 }
 
@@ -1473,25 +1492,25 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   return (
     <Switch>
       <Match when={auth.isLoading()}>
-        <div class="p-4 space-y-6">
-          <Card>
-            <CardHeader>
-              <Skeleton class="h-6 w-32" />
-            </CardHeader>
-            <CardContent class="space-y-4">
-              <Skeleton class="h-12 w-full" />
-              <Skeleton class="h-12 w-full" />
-            </CardContent>
-          </Card>
-        </div>
+        <V2SettingsGroup
+          title={<Skeleton class="h-6 w-32" />}
+          bodyClass="space-y-4 p-4"
+        >
+          <Skeleton class="h-12 w-full" />
+          <Skeleton class="h-12 w-full" />
+        </V2SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <div class="p-4">
-          <T>Please log in to manage your MCP API keys.</T>
-        </div>
+        <V2SettingsGroup title={<T>API keys</T>}>
+          <V2SettingsEmpty
+            icon={<Key class="h-5 w-5" />}
+            title={<T>Sign in required</T>}
+            description={<T>Please log in to manage your MCP API keys.</T>}
+          />
+        </V2SettingsGroup>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6">
+        <div class="min-w-0 max-w-full space-y-6">
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
@@ -1504,165 +1523,134 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           />
 
           {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
-          <Card>
-            <CardHeader
-              class="cursor-pointer"
-              onClick={() => setKeysExpanded(!keysExpanded())}
-            >
-              <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <CardTitle class="text-base">
-                    <T>Manage API Keys</T>
-                  </CardTitle>
-                  <p class="mt-1 text-xs leading-4 text-muted-foreground">
-                    <T>View and revoke keys, or create a custom-named one.</T>
-                  </p>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <Show when={keysExpanded() && !showCreateForm()}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setShowCreateForm(true)
-                      }}
-                    >
-                      <Plus class="h-4 w-4 mr-1" />
-                      <T>Create Key</T>
-                    </Button>
-                  </Show>
-                  <Show when={keysExpanded() && showCreateForm()}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setShowCreateForm(false)
-                      }}
-                    >
-                      <T>Cancel</T>
-                    </Button>
-                  </Show>
-                  <span
-                    class={cn(
-                      "text-xs text-muted-foreground transition-transform",
-                      keysExpanded() && "rotate-180"
-                    )}
-                    aria-hidden="true"
+          <V2SettingsDisclosure
+            open={keysExpanded()}
+            onOpenChange={setKeysExpanded}
+            label={t(msg("Toggle API key management"))}
+            title={<T>Manage API Keys</T>}
+            description={
+              <T>View and revoke keys, or create a custom-named one.</T>
+            }
+            icon={<Key class="h-4 w-4" />}
+            action={
+              <span class="flex items-center gap-2">
+                <Show when={keysExpanded() && !showCreateForm()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowCreateForm(true)}
                   >
-                    ▼
-                  </span>
-                </div>
-              </div>
-            </CardHeader>
-            <Show when={keysExpanded()}>
-              <CardContent class="space-y-4">
-                {/* Create Form */}
-                <Show when={showCreateForm()}>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      handleCreateKey()
-                    }}
-                    class="space-y-4 rounded-lg border border-border/60 p-3"
+                    <Plus class="h-4 w-4 mr-1" />
+                    <T>Create Key</T>
+                  </Button>
+                </Show>
+                <Show when={keysExpanded() && showCreateForm()}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowCreateForm(false)}
                   >
-                    <div class="flex items-center gap-2">
-                      <Input
-                        ref={newKeyNameInputRef}
-                        placeholder={t(msg("Key name (optional)"))}
-                        aria-label={t(msg("API key name"))}
-                        value={newKeyName()}
-                        onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                        class="h-9"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={
-                          createKeyMutation.isPending ||
-                          !agentConnectionValueValid(connection())
-                        }
-                      >
-                        <Show
-                          when={createKeyMutation.isPending}
-                          fallback={<T>Create</T>}
-                        >
-                          <T>Creating...</T>
-                        </Show>
-                      </Button>
-                    </div>
-                    <AgentConnectionForm
-                      idPrefix="mcp-key"
-                      value={connection()}
-                      onChange={setConnection}
-                      agents={agents()}
-                      hideName
-                    />
-                  </form>
+                    <T>Cancel</T>
+                  </Button>
                 </Show>
-
-                {/* Newly created key confirmation — shown here, in the same
-                    container the user created it from (see #1509). */}
-                <Show
-                  when={keyCreationSource() === "manual" && newlyCreatedKey()}
-                >
-                  {(key) => (
-                    <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
-                  )}
-                </Show>
-
-                {/* Keys List */}
-                <Switch
-                  fallback={
-                    <Show when={!showCreateForm()}>
-                      <div class="text-center py-8 text-sm text-muted-foreground">
-                        <Key class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                        <p>
-                          <T>No API keys yet</T>
-                        </p>
-                        <p class="text-xs mt-1">
-                          <T>
-                            Create one to connect legacy MCP clients to Ditto
-                          </T>
-                        </p>
-                      </div>
+              </span>
+            }
+            contentClass="space-y-4 p-4"
+          >
+            {/* Create Form */}
+            <Show when={showCreateForm()}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleCreateKey()
+                }}
+                class="space-y-4 rounded-lg border border-border/60 p-3"
+              >
+                <div class="flex items-center gap-2">
+                  <Input
+                    ref={newKeyNameInputRef}
+                    placeholder={t(msg("Key name (optional)"))}
+                    aria-label={t(msg("API key name"))}
+                    value={newKeyName()}
+                    onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                    class="h-9"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={
+                      createKeyMutation.isPending ||
+                      !agentConnectionValueValid(connection())
+                    }
+                  >
+                    <Show
+                      when={createKeyMutation.isPending}
+                      fallback={<T>Create</T>}
+                    >
+                      <T>Creating...</T>
                     </Show>
-                  }
-                >
-                  <Match when={!keysResolved() && keysQuery.isPending}>
-                    <div class="space-y-2">
-                      <Skeleton class="h-12 w-full" />
-                      <Skeleton class="h-12 w-full" />
-                    </div>
-                  </Match>
-                  <Match when={keysQuery.isError && activeKeys().length === 0}>
-                    <ErrorState
-                      title={t(msg("Couldn't load your API keys"))}
-                      message={t(
-                        msg(
-                          "Something went wrong fetching your API keys. Check your connection and try again."
-                        )
-                      )}
-                      onRetry={() => keysQuery.refetch()}
-                    />
-                  </Match>
-                  <Match when={activeKeys().length > 0}>
-                    <div class="space-y-2">
-                      <For each={activeKeys()}>
-                        {(keyItem) => (
-                          <KeyRow
-                            keyItem={keyItem}
-                            onRevoke={handleRevokeKey}
-                          />
-                        )}
-                      </For>
-                    </div>
-                  </Match>
-                </Switch>
-              </CardContent>
+                  </Button>
+                </div>
+                <AgentConnectionForm
+                  idPrefix="mcp-key"
+                  value={connection()}
+                  onChange={setConnection}
+                  agents={agents()}
+                  hideName
+                />
+              </form>
             </Show>
-          </Card>
+
+            {/* Newly created key confirmation — shown here, in the same
+                    container the user created it from (see #1509). */}
+            <Show when={keyCreationSource() === "manual" && newlyCreatedKey()}>
+              {(key) => (
+                <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
+              )}
+            </Show>
+
+            {/* Keys List */}
+            <Switch
+              fallback={
+                <Show when={!showCreateForm()}>
+                  <V2SettingsEmpty
+                    icon={<Key class="h-5 w-5" />}
+                    title={<T>No API keys yet</T>}
+                    description={
+                      <T>Create one to connect legacy MCP clients to Ditto</T>
+                    }
+                  />
+                </Show>
+              }
+            >
+              <Match when={!keysResolved() && keysQuery.isPending}>
+                <div class="space-y-2">
+                  <Skeleton class="h-12 w-full" />
+                  <Skeleton class="h-12 w-full" />
+                </div>
+              </Match>
+              <Match when={keysQuery.isError && activeKeys().length === 0}>
+                <ErrorState
+                  title={t(msg("Couldn't load your API keys"))}
+                  message={t(
+                    msg(
+                      "Something went wrong fetching your API keys. Check your connection and try again."
+                    )
+                  )}
+                  onRetry={() => keysQuery.refetch()}
+                />
+              </Match>
+              <Match when={activeKeys().length > 0}>
+                <div class="space-y-2">
+                  <For each={activeKeys()}>
+                    {(keyItem) => (
+                      <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
+                    )}
+                  </For>
+                </div>
+              </Match>
+            </Switch>
+          </V2SettingsDisclosure>
         </div>
       </Match>
     </Switch>

@@ -36,7 +36,9 @@ const ChatSidebarItemRawSchema = z.object({
   updatedAt: DateLikeSchema,
   lastActivityAt: DateLikeSchema.optional(),
   agentId: z.string().optional().default(""),
-  threadKind: ThreadKindSchema.optional(),
+  // One unknown kind used to reject every page of the sidebar ("Couldn't load
+  // chats") — router_session threads did exactly that. Unknown reads as absent.
+  threadKind: ThreadKindSchema.optional().catch(undefined),
   provider: z.string().optional().default(""),
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
@@ -54,6 +56,7 @@ export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
       metadata: mergeProviderMetadata(item.metadata, item.provider),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      lastActivityAt: item.lastActivityAt,
       unread: item.unread,
       unreadMessages: item.unreadMessages,
       readToken: item.readToken,
@@ -107,7 +110,11 @@ export const ChatSidebarAgentSchema = ChatSidebarAgentRawSchema.transform(
     updatedAt: agent.updatedAt,
     metadata: {
       ...agent.metadata,
-      ...(agent.provider ? { provider: agent.provider } : {}),
+      ...(agent.provider &&
+      !agent.metadata.provider &&
+      agent.provider !== "ditto"
+        ? { provider: agent.provider }
+        : {}),
     },
     connections: agent.connections,
   })
@@ -153,6 +160,20 @@ export const ChatSidebarProviderCountSchema = z.object({
   unreadMessages: z.number().int().optional(),
 })
 
+/**
+ * One Router — a single inference endpoint — with server-authoritative totals.
+ * Separate from `providers` because a Router is not a chat app: it gets its
+ * own row in the directory rather than being folded into one "inference" row.
+ */
+export const ChatSidebarRouterCountSchema = z.object({
+  routerId: z.string(),
+  slug: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  total: z.number().int().default(0),
+  pinned: z.number().int().default(0),
+  lastActivityAt: z.string().optional().default(""),
+})
+
 export const ChatSidebarCountsSchema = z.object({
   total: z.number().int().default(0),
   pinnedTotal: z.number().int().default(0),
@@ -160,6 +181,9 @@ export const ChatSidebarCountsSchema = z.object({
   unreadMessages: z.number().int().default(0),
   agentsTotal: z.number().int().optional(),
   providers: z.array(ChatSidebarProviderCountSchema).default([]),
+  // Absent on a backend that predates per-Router counts; an empty list then
+  // means "no authoritative totals", not "no Routers".
+  routers: z.array(ChatSidebarRouterCountSchema).optional().default([]),
 })
 
 export const ChatSidebarUnreadSchema = z.object({
@@ -204,10 +228,16 @@ export function chatSidebarListUrl(
      * caller's own user/graph scope.
      */
     router?: string
+    /** Exact owning agent; applied by the server before pagination/search. */
+    agentId?: string
+    /** Directory-only response, independent of the recent chat lane. */
+    view?: "agents"
+    agentLimit?: number
     limit?: number
     cursor?: string
     pinnedLimit?: number
     pinnedCursor?: string
+    /** Pages the agent directory or standalone agent search. */
     agentCursor?: string
   }
 ) {
@@ -216,6 +246,9 @@ export function chatSidebarListUrl(
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
   if (options.router) params.set("router", options.router)
+  if (options.agentId) params.set("agentId", options.agentId)
+  if (options.view) params.set("view", options.view)
+  if (options.agentLimit) params.set("agentLimit", String(options.agentLimit))
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.pinnedLimit)

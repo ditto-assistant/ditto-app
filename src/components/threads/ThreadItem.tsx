@@ -6,10 +6,11 @@ import {
   Plug2,
   Server,
   SquarePen,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,12 @@ interface ThreadItemProps {
   isActive: boolean
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
+  /**
+   * Rendered instead of `session.title` when supplied. Connector folders use
+   * it to tell apart threads that share a name (see connectorThreadTitles.ts);
+   * the session itself is never mutated.
+   */
+  displayTitle?: string
   compact?: boolean
   disabled?: boolean
   /** True while this agent's session has a live (local or background) stream. */
@@ -123,6 +130,21 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
+  /**
+   * Disambiguated label when the caller supplied one, else the thread's title.
+   *
+   * A writer default ("New Thread") is never shown: it is not a name the user
+   * or a model chose, and it reads as one. These V1 rows have no shimmer, so a
+   * thread still waiting on its title falls through to the "Untitled Agent"
+   * label the three call sites below already supply for an empty label.
+   */
+  const label = () => {
+    if (props.displayTitle) return props.displayTitle
+    return isPlaceholderThreadTitle(props.session.title)
+      ? ""
+      : props.session.title
+  }
+
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
 
@@ -171,7 +193,7 @@ export function ThreadItem(props: ThreadItemProps) {
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || t(msg("Untitled Agent"))}
+      aria-label={label() || t(msg("Untitled Agent"))}
     >
       <AgentIconBadge
         streaming={props.streaming}
@@ -245,7 +267,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 props.isActive && "font-medium text-foreground"
               )}
             >
-              {props.session.title || <T>Untitled Agent</T>}
+              {label() || <T>Untitled Agent</T>}
             </span>
             <Show when={(props.queuedCount ?? 0) > 0}>
               <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
@@ -341,7 +363,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || <T>Untitled Agent</T>}
+          {label() || <T>Untitled Agent</T>}
         </TooltipContent>
       </Tooltip>
     </Show>

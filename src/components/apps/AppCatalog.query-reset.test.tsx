@@ -66,6 +66,8 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
 
+// V2's useComposioApps appends a joined `slugs` segment for mention-scoped
+// lookups; an unscoped catalog query leaves it empty.
 const key = [
   "composio-apps",
   "catalog-user",
@@ -75,6 +77,7 @@ const key = [
   false,
   "popular",
   50,
+  "",
 ] as const
 
 async function waitForQuery(

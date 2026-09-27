@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
 
@@ -11,15 +11,15 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   useAgentJobArtifacts: () => ({ isPending: false, data: { artifacts: [] } }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
-  rightSidebarOpen: () => false,
-  setRightPaneTab: vi.fn(),
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ requestFiles: vi.fn() }))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <div>{props.children}</div>,
+}))
 vi.mock("@/lib/queryClient", () => ({
   queryClient: { invalidateQueries: vi.fn() },
 }))
-vi.mock("./AgentEventLog", () => ({ AgentEventLog: () => null }))
 vi.mock("./AgentJobArtifacts", () => ({ AgentJobArtifacts: () => null }))
 vi.mock("./JobQAPanel", () => ({ JobQAPanel: () => null }))
 
@@ -49,8 +49,29 @@ const job = {
   updatedAt: "2026-07-14T00:00:00Z",
 } as AgentJob
 
+const completedAgentJob = {
+  ...job,
+  id: "completed-agent-job",
+  title: "Prepare the mobile accessibility review",
+  status: "completed",
+  executionKind: "agent",
+  model: "anthropic/claude-sonnet-4",
+  modelCalls: 2,
+  inputTokens: 120,
+  outputTokens: 80,
+  totalTokens: 200,
+  estimatedCostMillicents: 1500,
+  runtimeSeconds: 75,
+} as AgentJob
+
 describe("AgentJobDetail mobile accessibility", () => {
   beforeEach(() => {
+    document.getElementById("modal-root")?.remove()
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+    HTMLElement.prototype.scrollTo = vi.fn()
+    window.scrollTo = vi.fn()
     Object.defineProperty(window, "innerWidth", {
       value: 390,
       configurable: true,
@@ -120,5 +141,72 @@ describe("AgentJobDetail mobile accessibility", () => {
     expect(
       screen.getByRole("button", { name: "Restyle the report" })
     ).toBeInTheDocument()
+  })
+
+  it("keeps the activity and usage disclosures at least 44px tall", () => {
+    render(() => (
+      <AgentJobDetail
+        job={completedAgentJob}
+        canMutate
+        onBack={vi.fn()}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const activity = screen.getByRole("button", { name: "Agent Activity" })
+    expect(activity.className).toContain("min-h-11")
+    expect(activity).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(activity)
+    expect(activity).toHaveAttribute("aria-expanded", "false")
+
+    const usage = screen.getByRole("button", { name: "Usage" })
+    expect(usage.className).toContain("min-h-11")
+    expect(usage).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(usage)
+    expect(usage).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("names the task dialog close action and preserves every dismissal path", async () => {
+    render(() => (
+      <AgentJobDetail
+        job={completedAgentJob}
+        canMutate
+        onBack={vi.fn()}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    const trigger = screen.getByRole("button", {
+      name: "Prepare the mobile accessibility review",
+    })
+    fireEvent.click(trigger)
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    const close = screen.getByRole("button", { name: "Close Task details" })
+    expect(close.className).toContain("h-11")
+    expect(close.className).toContain("w-11")
+    fireEvent.click(close)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(trigger).toHaveFocus())
+
+    fireEvent.click(trigger)
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(trigger).toHaveFocus())
+
+    fireEvent.click(trigger)
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+    const overlay = document.querySelector(
+      "[data-slot='dialog-overlay']"
+    ) as HTMLElement
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    fireEvent.pointerDown(overlay, { pointerType: "mouse" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 })

@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { useSearchParams } from "@solidjs/router"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
@@ -40,6 +40,10 @@ import {
 import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import { AppOAuthConfig } from "@/components/modals/Settings/AppOAuthConfig"
 import ErrorState from "@/components/ui/ErrorState"
@@ -1512,8 +1516,9 @@ export const MyAppsSection: Component<{ companyId: string }> = (props) => {
         </p>
       </div>
 
-      <div class="flex gap-2">
+      <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
         <Input
+          aria-label={t(msg("New app name"))}
           placeholder={t(msg("New app name"))}
           value={newAppName()}
           onInput={(e) => setNewAppName(e.currentTarget.value)}
@@ -1781,15 +1786,13 @@ const AdminTabContent: Component = () => {
         </div>
       }
     >
-      <div class="mx-auto max-w-3xl space-y-6 p-1">
-        <div>
-          <h2 class="flex items-center gap-2 text-lg font-semibold">
-            <KeyRound class="h-5 w-5" /> <T>Ditto Admin</T>
-          </h2>
-          <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+      <V2SettingsPage class="v2-settings-developer-page">
+        <V2SettingsIntro
+          title={<T>Ditto Admin</T>}
+          description={
             <T>Provision and manage Ditto user accounts programmatically.</T>
-          </p>
-        </div>
+          }
+        />
 
         <Show
           when={selectedCompany()}
@@ -1856,7 +1859,7 @@ const AdminTabContent: Component = () => {
             </>
           )}
         </Show>
-      </div>
+      </V2SettingsPage>
     </Show>
   )
 }

@@ -24,7 +24,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
+import LiveModeFace from "@/components/LiveModeFace"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -344,11 +344,11 @@ export default function LiveMode() {
           </div>
         </div>
 
-        {/* Audio wave visualizer - center of screen */}
+        {/* Paper Ditto reflects the live voice state in the center. */}
         <div class="flex-1 flex items-center justify-center">
-          <AudioWaveVisualizer
-            amplitude={liveMode.amplitude()}
+          <LiveModeFace
             state={liveMode.state()}
+            amplitude={liveMode.speechAmplitude()}
           />
         </div>
 

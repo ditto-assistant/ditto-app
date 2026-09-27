@@ -28,6 +28,7 @@ describe("installScrollResetGuard", () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     document.body.innerHTML = ""
   })
 
@@ -96,15 +97,95 @@ describe("installScrollResetGuard", () => {
 
     element.dispatchEvent(new Event("scroll"))
     element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
-    state.scrollTop = 0
+    state.scrollTop = 120
     element.dispatchEvent(new Event("scroll"))
 
-    expect(state.scrollTop).toBe(0)
+    expect(state.scrollTop).toBe(120)
 
+    state.scrollTop = 0
     element.appendChild(document.createElement("div"))
     await flushMutationsAndRaf()
 
-    expect(state.scrollTop).toBe(240)
+    expect(state.scrollTop).toBe(120)
+    guard.dispose()
+  })
+
+  it("keeps an intentional top arrival through drawer resize and content mutation", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now())
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    let resize = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => callback([], {} as ResizeObserver)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const { element, state } = createScrollElement(240)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      restoreWindowFrames: 4,
+      userInputGraceMs: 100,
+      onMemoryChange,
+    })
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    resize()
+    element.appendChild(document.createElement("div"))
+    await Promise.resolve()
+    vi.advanceTimersByTime(20)
+    expect(state.scrollTop).toBe(0)
+    expect(onMemoryChange).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(100)
+    expect(onMemoryChange).toHaveBeenCalledWith(0)
+    resize()
+    element.appendChild(document.createElement("div"))
+    await flushMutationsAndRaf()
+    expect(state.scrollTop).toBe(0)
+    guard.dispose()
+  })
+
+  it("keeps top-arrival protection when upward input renews the grace period", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now())
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      restoreWindowFrames: 4,
+      userInputGraceMs: 100,
+      onMemoryChange,
+    })
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+    vi.advanceTimersByTime(75)
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
+    vi.advanceTimersByTime(30)
+    element.appendChild(document.createElement("div"))
+    await Promise.resolve()
+    vi.advanceTimersByTime(10)
+    expect(state.scrollTop).toBe(0)
+    expect(onMemoryChange).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(100)
+    expect(state.scrollTop).toBe(0)
+    expect(onMemoryChange).toHaveBeenCalledExactlyOnceWith(0)
     guard.dispose()
   })
 
@@ -213,6 +294,119 @@ describe("installScrollResetGuard", () => {
     await flushMutationsAndRaf()
 
     expect(state.scrollTop).toBe(0)
+    guard.dispose()
+  })
+
+  it.each([false, true])(
+    "keeps native Tab focus scrolling to the top after queued restores (shift=%s)",
+    async (shiftKey) => {
+      vi.useFakeTimers()
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(
+        (callback) => {
+          setTimeout(() => callback(performance.now()), 0)
+          return 1
+        }
+      )
+      const { element, state } = createScrollElement(240)
+      const button = document.createElement("button")
+      element.appendChild(button)
+      const onMemoryChange = vi.fn()
+      const guard = installScrollResetGuard(element, {
+        restoreFrames: 1,
+        userInputGraceMs: 100,
+        onMemoryChange,
+      })
+
+      // A pending mutation probe must yield to the browser's focus reveal too.
+      element.appendChild(document.createElement("div"))
+      await Promise.resolve()
+      button.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true })
+      )
+      state.scrollTop = 0
+      element.dispatchEvent(new Event("scroll"))
+      element.appendChild(document.createElement("div"))
+      await flushMutationsAndRaf()
+
+      expect(state.scrollTop).toBe(0)
+      expect(onMemoryChange).toHaveBeenLastCalledWith(0)
+      vi.advanceTimersByTime(101)
+      element.appendChild(document.createElement("div"))
+      await flushMutationsAndRaf()
+      expect(state.scrollTop).toBe(0)
+      guard.dispose()
+    }
+  )
+
+  it("keeps reset protection at the position reached by Tab", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const button = document.createElement("button")
+    element.appendChild(button)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+    )
+    state.scrollTop = 120
+    element.dispatchEvent(new Event("scroll"))
+    flushRaf()
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(120)
+    guard.dispose()
+  })
+
+  it("does not let Tab inside a nested guard release the parent guard", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const nestedScroller = document.createElement("div")
+    nestedScroller.setAttribute("data-scroll-reset-guard", "")
+    const button = document.createElement("button")
+    nestedScroller.appendChild(button)
+    element.appendChild(nestedScroller)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+      })
+    )
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+    flushRaf()
+
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
+  it("does not release reset protection for prevented Tab events", () => {
+    const { element, state } = createScrollElement(240)
+    const button = document.createElement("button")
+    element.appendChild(button)
+    const guard = installScrollResetGuard(element)
+    const event = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    })
+    event.preventDefault()
+    button.dispatchEvent(event)
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(240)
     guard.dispose()
   })
 

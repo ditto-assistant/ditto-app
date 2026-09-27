@@ -1,5 +1,7 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import type { MicVAD } from "@ricky0123/vad-web"
+import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url"
+import ortWasmBinaryUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url"
 import { toast } from "sonner-solid"
 import { msg, useT } from "@/i18n"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
@@ -12,6 +14,11 @@ interface LiveModeAudioCaptureHandlers {
   onActivityEnd?: () => void
 }
 
+interface LiveModeAudioPlaybackHandlers {
+  onPlaybackStart?: () => void
+  onPlaybackEnd?: () => void
+}
+
 interface LiveModeAudio {
   startCapture: (
     handlers: LiveModeAudioCaptureHandlers
@@ -20,6 +27,8 @@ interface LiveModeAudio {
   playPCM: (base64: string) => void
   flushPlayback: () => void
   amplitude: Accessor<number>
+  playbackAmplitude: Accessor<number>
+  isPlaying: Accessor<boolean>
   isMuted: Accessor<boolean>
   toggleMute: () => void
 }
@@ -76,9 +85,13 @@ function liveModeAudioConstraints(): MediaStreamConstraints {
   }
 }
 
-export function useLiveModeAudio(): LiveModeAudio {
+export function useLiveModeAudio(
+  playbackHandlers: LiveModeAudioPlaybackHandlers = {}
+): LiveModeAudio {
   const t = useT()
   const [amplitude, setAmplitude] = createSignal(0)
+  const [playbackAmplitude, setPlaybackAmplitude] = createSignal(0)
+  const [isPlaying, setIsPlaying] = createSignal(false)
   const [isMuted, setIsMuted] = createSignal(false)
 
   let captureStream: MediaStream | null = null
@@ -90,6 +103,9 @@ export function useLiveModeAudio(): LiveModeAudio {
   let captureHandlers: LiveModeAudioCaptureHandlers | null = null
 
   let playbackContext: AudioContext | null = null
+  let playbackAnalyser: AnalyserNode | null = null
+  let playbackAnalyserDataArray: Uint8Array<ArrayBuffer> | null = null
+  let playbackAmplitudeFrameId: number | null = null
   let nextPlayTime = 0
   let activeSources: AudioBufferSourceNode[] = []
 
@@ -132,6 +148,57 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
   }
 
+  function updatePlaybackAmplitudeFromAnalyser() {
+    if (!isPlaying()) {
+      playbackAmplitudeFrameId = null
+      setPlaybackAmplitude(0)
+      return
+    }
+
+    if (playbackAnalyser && playbackAnalyserDataArray) {
+      playbackAnalyser.getByteTimeDomainData(playbackAnalyserDataArray)
+      let sum = 0
+      for (let i = 0; i < playbackAnalyserDataArray.length; i++) {
+        const value = (playbackAnalyserDataArray[i] - 128) / 128
+        sum += value * value
+      }
+      const rms = Math.sqrt(sum / playbackAnalyserDataArray.length)
+      const nextAmplitude = rms < 0.012 ? 0 : Math.min(1, rms * 3.2)
+      setPlaybackAmplitude((current) =>
+        nextAmplitude === 0
+          ? current * 0.35
+          : current * 0.25 + nextAmplitude * 0.75
+      )
+    }
+
+    playbackAmplitudeFrameId = requestAnimationFrame(
+      updatePlaybackAmplitudeFromAnalyser
+    )
+  }
+
+  function startPlaybackMeter(): void {
+    if (!isPlaying()) {
+      setIsPlaying(true)
+      playbackHandlers.onPlaybackStart?.()
+    }
+    if (playbackAmplitudeFrameId === null) {
+      playbackAmplitudeFrameId = requestAnimationFrame(
+        updatePlaybackAmplitudeFromAnalyser
+      )
+    }
+  }
+
+  function stopPlaybackMeter(): void {
+    const wasPlaying = isPlaying()
+    setIsPlaying(false)
+    setPlaybackAmplitude(0)
+    if (playbackAmplitudeFrameId !== null) {
+      cancelAnimationFrame(playbackAmplitudeFrameId)
+      playbackAmplitudeFrameId = null
+    }
+    if (wasPlaying) playbackHandlers.onPlaybackEnd?.()
+  }
+
   function emitVadGateEvents(events: LiveModeVadGateEvent[]) {
     const handlers = captureHandlers
     if (!handlers) return
@@ -171,6 +238,12 @@ export function useLiveModeAudio(): LiveModeAudio {
       startOnLoad: false,
       baseAssetPath: LIVE_MODE_VAD_ASSET_PATH,
       onnxWASMBasePath: LIVE_MODE_VAD_ASSET_PATH,
+      ortConfig: (ort) => {
+        ort.env.wasm.wasmPaths = {
+          mjs: ortWasmModuleUrl,
+          wasm: ortWasmBinaryUrl,
+        }
+      },
       positiveSpeechThreshold: 0.6,
       negativeSpeechThreshold: 0.45,
       redemptionMs: 600,
@@ -316,6 +389,12 @@ export function useLiveModeAudio(): LiveModeAudio {
       playbackContext = new AudioContext({
         sampleRate: LIVE_MODE_OUTPUT_SAMPLE_RATE,
       })
+      playbackAnalyser = playbackContext.createAnalyser()
+      playbackAnalyser.fftSize = 256
+      playbackAnalyserDataArray = new Uint8Array(
+        playbackAnalyser.frequencyBinCount
+      )
+      playbackAnalyser.connect(playbackContext.destination)
       nextPlayTime = 0
     }
     return playbackContext
@@ -338,7 +417,7 @@ export function useLiveModeAudio(): LiveModeAudio {
 
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.connect(ctx.destination)
+    source.connect(playbackAnalyser ?? ctx.destination)
 
     const now = ctx.currentTime
     if (nextPlayTime < now) {
@@ -348,9 +427,11 @@ export function useLiveModeAudio(): LiveModeAudio {
     nextPlayTime += buffer.duration
 
     activeSources.push(source)
+    startPlaybackMeter()
     source.onended = () => {
       const idx = activeSources.indexOf(source)
       if (idx !== -1) activeSources.splice(idx, 1)
+      if (activeSources.length === 0) stopPlaybackMeter()
     }
   }
 
@@ -364,6 +445,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
     activeSources = []
     nextPlayTime = 0
+    stopPlaybackMeter()
   }
 
   function toggleMute() {
@@ -385,6 +467,9 @@ export function useLiveModeAudio(): LiveModeAudio {
   onCleanup(() => {
     stopCapture()
     flushPlayback()
+    playbackAnalyser?.disconnect()
+    playbackAnalyser = null
+    playbackAnalyserDataArray = null
     if (playbackContext) {
       void playbackContext.close()
       playbackContext = null
@@ -397,6 +482,8 @@ export function useLiveModeAudio(): LiveModeAudio {
     playPCM,
     flushPlayback,
     amplitude,
+    playbackAmplitude,
+    isPlaying,
     isMuted,
     toggleMute,
   }

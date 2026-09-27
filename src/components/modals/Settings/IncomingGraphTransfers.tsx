@@ -1,4 +1,10 @@
-import { ArrowLeftRight, Bot, Check, Loader2, X } from "lucide-solid"
+import {
+  ArrowLeftRight,
+  Bot,
+  Check,
+  Loader2,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import type { AgentTransfer } from "@/api/chatAgents"
@@ -18,7 +24,7 @@ import { msg, T, useT, Var } from "@/i18n"
 
 // IncomingGraphTransfers — the recipient's inbox: graphs and agents another
 // account has offered to transfer to you. Accept reparents the graph (or moves
-// the agent into your Main memory); decline dismisses it. Hidden when empty.
+// the agent into your Main Memory); decline dismisses it. Hidden when empty.
 const IncomingGraphTransfers: Component = () => (
   <>
     <GraphTransfersInbox />
@@ -42,11 +48,11 @@ const GraphTransfersInbox: Component = () => {
   const confirmAccept = (transfer: IncomingGraphTransfer) => {
     const isCompany = transfer.targetType === "company"
     showConfirmationDialog({
-      title: t(msg("Accept workspace transfer")),
+      title: t(msg("Accept Space transfer")),
       content: isCompany
         ? t(
             msg(
-              `Take ownership of "{{name}}" for {{company}}? The company will co-own this workspace (no data moves; the sender's keys keep working).`
+              `Take ownership of "{{name}}" for {{company}}? The company will co-own this Space (no data moves; the sender's keys keep working).`
             ),
             {
               name: transfer.graphName || transfer.appID,
@@ -75,12 +81,12 @@ const GraphTransfersInbox: Component = () => {
     >
       <div class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
         <p class="flex items-center gap-2 text-sm font-semibold">
-          <ArrowLeftRight class="h-4 w-4" /> <T>Workspace transfers for you</T>
+          <ArrowLeftRight class="h-4 w-4" /> <T>Space transfers for you</T>
         </p>
         <Switch>
           <Match when={incoming.isError && transfers().length === 0}>
             <p class="text-xs text-destructive">
-              <T>Couldn't check for incoming workspace transfers.</T>{" "}
+              <T>Couldn't check for incoming Space transfers.</T>{" "}
               <button
                 type="button"
                 class="underline"
@@ -153,7 +159,7 @@ const GraphTransfersInbox: Component = () => {
 }
 
 // Agents offered to you. Accepting moves the agent — threads, memories,
-// sessions and connections — into your Main memory.
+// sessions and connections — into your Main Memory.
 const AgentTransfersInbox: Component = () => {
   const t = useT()
   const incoming = useIncomingAgentTransfers()
@@ -173,7 +179,7 @@ const AgentTransfersInbox: Component = () => {
       title: t(msg("Accept agent transfer")),
       content: t(
         msg(
-          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main memory. Its endpoint and MCP keys keep working and become yours to manage.`
+          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main Memory. Its endpoint and MCP keys keep working and become yours to manage.`
         ),
         {
           name: transfer.agentName || transfer.agentId,

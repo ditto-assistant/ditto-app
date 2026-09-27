@@ -1,0 +1,245 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, type JSX } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Connection } from "@/api/connectors"
+import {
+  type ChatApp,
+  ChatAppDialog,
+  chatAppStatus,
+  CONNECTION_DIAGNOSTICS_REFRESH_MS,
+} from "./ChatAppDialog"
+
+vi.mock("@/i18n", () => ({
+  T: (props: { children: JSX.Element }) => <>{props.children}</>,
+}))
+
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => <span aria-hidden="true" />,
+}))
+
+vi.mock("./AppsTabContent", () => ({
+  DiscordBotPanel: () => null,
+  SlackBotPanel: () => null,
+}))
+
+vi.mock("./SettingsAppShell", () => ({
+  SettingsAppDialog: (props: {
+    children: JSX.Element
+    name: string
+    status: string
+  }) => (
+    <section role="dialog" aria-label={props.name} data-status={props.status}>
+      {props.children}
+    </section>
+  ),
+  SettingsAppSection: (props: {
+    children: JSX.Element
+    title: JSX.Element
+  }) => (
+    <section>
+      <h2>{props.title}</h2>
+      {props.children}
+    </section>
+  ),
+}))
+
+const makeConnection = (overrides: Partial<Connection> = {}): Connection => ({
+  id: "connection-1",
+  provider: "telegram",
+  name: "Telegram",
+  displayName: "Telegram",
+  status: "active",
+  graphId: "app_telegram_user",
+  agentId: "",
+  messageCount: 12,
+  lastSyncedAt: undefined,
+  lastCheckedAt: undefined,
+  isCatchingUp: false,
+  lastError: "",
+  logoKey: "telegram",
+  capabilities: undefined,
+  ...overrides,
+})
+
+const makeApp = (connection: Connection): ChatApp => ({
+  id: connection.provider,
+  name: connection.name || connection.provider,
+  logoKey: connection.logoKey,
+  description: "",
+  connection,
+  bot: null,
+  botInstalls: 0,
+  connected: connection.status !== "disconnected",
+  needsAttention: connection.status === "error",
+  comingSoon: false,
+})
+
+const renderDialog = (
+  app: () => ChatApp | null,
+  onRefresh = vi.fn(),
+  onConnect = vi.fn()
+) =>
+  render(() => (
+    <ChatAppDialog
+      app={app()}
+      onRefresh={onRefresh}
+      onOpenChange={vi.fn()}
+      onConnect={onConnect}
+      onDisconnect={vi.fn()}
+    />
+  ))
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe("ChatAppDialog connection diagnostics", () => {
+  it("refreshes only while an open connection is visible and reacts in place", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-09-01T12:00:00Z"))
+    const [app, setApp] = createSignal<ChatApp | null>(
+      makeApp(
+        makeConnection({
+          isCatchingUp: true,
+          lastCheckedAt: new Date("2026-09-01T11:59:00Z"),
+          lastSyncedAt: new Date("2026-09-01T11:55:00Z"),
+        })
+      )
+    )
+    const onRefresh = vi.fn()
+    renderDialog(app, onRefresh)
+
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("status")).toHaveTextContent("Catching up")
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite")
+    expect(screen.getByText("Last import with messages")).toBeVisible()
+
+    setApp(
+      makeApp(
+        makeConnection({
+          isCatchingUp: false,
+          lastCheckedAt: new Date("2026-09-01T12:00:00Z"),
+          lastSyncedAt: new Date("2026-09-01T11:55:00Z"),
+        })
+      )
+    )
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+
+    vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+
+    setApp(null)
+    vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+  })
+
+  it("renders older connection responses without invented timestamps", () => {
+    const [app] = createSignal<ChatApp | null>(makeApp(makeConnection()))
+    renderDialog(app)
+
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+    expect(screen.queryByText("Last update check")).toBeNull()
+    expect(screen.queryByText("Last import with messages")).toBeNull()
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByText("12")).toBeVisible()
+  })
+
+  it("keeps the shell and diagnostic status consistent while pending", () => {
+    const pending = makeApp(makeConnection({ status: "pending" }))
+    const [app] = createSignal<ChatApp | null>(pending)
+    renderDialog(app)
+
+    expect(chatAppStatus(pending)).toBe("pending")
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-status", "pending")
+    expect(screen.getByText("Connecting")).toBeVisible()
+  })
+})
+
+describe("ChatAppDialog connection flow", () => {
+  it.each([
+    ["whatsapp", "WhatsApp"],
+    ["googlemessages", "Google Messages"],
+  ])("starts %s pairing with one Connect press", async (id, name) => {
+    const app: ChatApp = {
+      id,
+      name,
+      logoKey: id,
+      description: "",
+      connector: {
+        id,
+        name,
+        authKind: "qr",
+        logoKey: id,
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    const [openApp] = createSignal<ChatApp | null>(app)
+    renderDialog(openApp, vi.fn(), onConnect)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
+    expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
+  })
+})
+
+describe("Slack reconnect", () => {
+  it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
+    let finish!: (value: { kind: "error" }) => void
+    const onConnect = vi.fn(
+      () =>
+        new Promise<{ kind: "error" }>((resolve) => {
+          finish = resolve
+        })
+    )
+    const app = makeApp(makeConnection({ provider: "slack", name: "Slack" }))
+    renderDialog(() => app, vi.fn(), onConnect)
+    const button = screen.getByRole("button", { name: "Reconnect Slack" })
+    fireEvent.click(button)
+    expect(button).toBeDisabled()
+    expect(onConnect).toHaveBeenCalledWith(
+      "slack",
+      { redirectUri: expect.stringContaining("slack") },
+      expect.any(AbortSignal)
+    )
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    finish({ kind: "error" })
+    await waitFor(() => expect(button).not.toBeDisabled())
+    expect(screen.getByText("Messages imported")).toBeVisible()
+  })
+  it("does not show Slack reconnect on other providers", () => {
+    renderDialog(() => makeApp(makeConnection()))
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+  })
+  it("aborts a pending reconnect when the dialog unmounts", () => {
+    const onConnect = vi.fn(() => new Promise<never>(() => {}))
+    const result = renderDialog(
+      () => makeApp(makeConnection({ provider: "slack", name: "Slack" })),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Slack" }))
+    const signal = onConnect.mock.calls[0][2] as AbortSignal
+    result.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+})

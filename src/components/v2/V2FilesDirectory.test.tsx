@@ -1,0 +1,1473 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  useV2FilesDirectory,
+  V2FilesDirectoryProvider,
+} from "./V2FilesDirectory"
+import {
+  persistV2FileSelection,
+  readV2FileSelection,
+  requestV2FilePreview,
+  resetV2FilePreviewRequests,
+  v2FilePreviewRequest,
+} from "@/lib/v2FilePreview"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import {
+  clearRequestedFilesNavigation,
+  filesRouteState,
+  requestFiles,
+  setFilesRouteState,
+} from "@/hooks/useHomeScreen"
+import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
+import type { V2ProjectSummary } from "./v2FilesState"
+
+const artifact = {
+  id: "artifact-1",
+  agentId: "agent-9",
+  title: "Project brief",
+  path: "Project brief.md",
+  artifactType: "document",
+  fileType: "md",
+  contentType: "text/markdown",
+  userId: "user-1",
+  sourcePairID: "pair-1",
+  sizeBytes: 20,
+  createdAt: "2026-07-26T12:00:00Z",
+  updatedAt: "2026-07-26T12:00:00Z",
+} as AgentArtifact
+
+const otherArtifact = {
+  ...artifact,
+  id: "artifact-2",
+  agentId: "main",
+  title: "Meeting notes",
+  path: "Meeting notes.md",
+  artifactType: "attachment",
+  originalFilename: "Meeting notes.md",
+  sourcePairID: "",
+  sizeBytes: 50,
+  createdAt: "2026-07-25T12:00:00Z",
+  updatedAt: "2026-07-25T12:00:00Z",
+} as AgentArtifact
+
+const sharedArtifact = {
+  ...artifact,
+  id: "artifact-3",
+  userId: "user-2",
+  agentId: "main",
+  title: "Shared roadmap",
+  path: "Shared roadmap.md",
+  sourcePairID: "pair-3",
+  sizeBytes: 100,
+  createdAt: "2026-07-24T12:00:00Z",
+  updatedAt: "2026-07-24T12:00:00Z",
+} as AgentArtifact
+
+const mocks = vi.hoisted(() => ({
+  sessionsEmpty: false,
+  agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
+  createArtifact: vi.fn(),
+  openFiles: vi.fn(),
+  openImage: vi.fn(),
+  storageStatus: {
+    configured: false,
+    enabled: false,
+    credentialState: "ready",
+  } as Record<string, unknown>,
+  useArtifacts: vi.fn(),
+  useProjects: vi.fn(),
+  projectsError: false,
+  artifactsError: false,
+  projectRows: [] as V2ProjectSummary[],
+  loadProject: vi.fn(),
+  scope: (): {
+    uid: string | undefined
+    kgID: string | undefined
+    surface: string
+  } => ({ uid: "user-1", kgID: "", surface: "files" }),
+  /**
+   * A keyset feed the test drives page by page, because that IS the bug: the
+   * agent and source filters are applied to loaded rows, so a filter that only
+   * ever sees page one answers for page one.
+   */
+  feed: {
+    loaded: [] as Array<{ items: unknown[] }>,
+    remaining: [] as Array<{ items: unknown[] }>,
+    fetches: 0,
+    // Set by the test file once Solid is imported; the mock factory cannot
+    // import it itself.
+    revision: (() => 0) as () => number,
+    bump: (() => {}) as () => void,
+  },
+  /** The SERVER's agent roster, as useThreads exposes it. */
+  sidebarAgents: [] as unknown[],
+  chatAgents: [] as unknown[],
+}))
+
+// The Library's Drive items come from their own query; these tests cover
+// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+vi.mock("@/hooks/useLibraryItems", () => ({
+  useLibraryItems: () => ({
+    items: () => [],
+    sources: () => [],
+    available: () => false,
+    driveSource: () => undefined,
+    setFavorite: async () => {},
+    setHidden: async () => {},
+    setSourceEnabled: async () => {},
+  }),
+}))
+
+vi.mock("@/hooks/useImageViewerHandler", () => ({
+  useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    get data() {
+      return { agents: mocks.chatAgents }
+    },
+    isSuccess: true,
+  }),
+  useArtifactOwnerAgents: () => ({ data: [], isSuccess: true }),
+}))
+
+vi.mock("./v2FilesState", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./v2FilesState")>()),
+  loadV2ProjectEntrypoint: mocks.loadProject,
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sidebarAgents: () => [...mocks.sidebarAgents, ...mocks.agentMetadata],
+    sessions: () =>
+      mocks.sessionsEmpty
+        ? []
+        : [
+            {
+              id: "agent-9",
+              type: "chat",
+              title: "Research Agent",
+              status: "active",
+              createdAt: "2026-07-26T12:00:00Z",
+              updatedAt: "2026-07-26T12:00:00Z",
+            },
+          ],
+  }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  mainSurface: () => mocks.scope().surface,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.scope().uid }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.scope().kgID,
+}))
+
+vi.mock("@/hooks/useHippiusStorage", () => ({
+  useHippiusStorage: () => ({
+    get data() {
+      return mocks.storageStatus
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "all",
+  // The Files surface now reads ONE cross-agent feed instead of fanning out a
+  // request per agent, so these are the cross-agent hooks.
+  useRecentArtifactsInfinite: (...args: unknown[]) => {
+    mocks.useArtifacts(...args)
+    return {
+      get data() {
+        mocks.feed.revision()
+        return { pages: mocks.feed.loaded }
+      },
+      get hasNextPage() {
+        mocks.feed.revision()
+        return mocks.feed.remaining.length > 0
+      },
+      get isFetchingNextPage() {
+        mocks.feed.revision()
+        return false
+      },
+      fetchNextPage: () => {
+        const next = mocks.feed.remaining.shift()
+        if (!next) return
+        mocks.feed.fetches += 1
+        mocks.feed.loaded = [...mocks.feed.loaded, next]
+        mocks.feed.bump()
+      },
+      isError: mocks.artifactsError,
+      isLoading: false,
+      isPending: false,
+    }
+  },
+  useRecentProjects: (...args: unknown[]) => {
+    mocks.useProjects(...args)
+    return {
+      data: mocks.projectRows,
+      isError: mocks.projectsError,
+      isLoading: false,
+      isPending: false,
+    }
+  },
+  useCreateAgentArtifact: () => ({
+    isPending: false,
+    mutateAsync: mocks.createArtifact,
+  }),
+}))
+
+// The mock factory is hoisted above every import, so Solid is handed to it
+// here instead. Bumping this signal is what makes a fetched page reactive.
+const [feedRevision, setFeedRevision] = createSignal(0)
+mocks.feed.revision = feedRevision
+mocks.feed.bump = () => setFeedRevision((value) => value + 1)
+
+const telegramAgent = {
+  id: "external:telegram-1",
+  kind: "connector",
+  name: "Telegram",
+  status: "active",
+  metadata: { provider: "telegram" },
+}
+const telegramSibling = { ...telegramAgent, id: "external:telegram-2" }
+const financialAdviceAgent = {
+  id: "agent-financial-advice",
+  kind: "chat",
+  name: "Financial Advice",
+  status: "active",
+  metadata: {},
+}
+
+/** A Telegram file old enough to sit on page TWO of the feed. */
+const telegramArtifact = {
+  ...artifact,
+  id: "artifact-telegram",
+  agentId: "external:telegram-2",
+  title: "Launch brief from Telegram",
+  path: "telegram/launch-brief.md",
+  createdAt: "2026-01-02T12:00:00Z",
+  updatedAt: "2026-01-02T12:00:00Z",
+} as AgentArtifact
+
+const legacyTaxApp = {
+  ...artifact,
+  id: "artifact-tax-app",
+  agentId: "agent-financial-advice",
+  title: "freelancer-tax-calc.html",
+  path: "apps/freelancer-tax-calc.html",
+  artifactType: "html",
+  fileType: "html",
+  contentType: "text/html",
+  metadata: {},
+} as AgentArtifact
+
+function DirectoryHarness() {
+  const directory = useV2FilesDirectory()
+  return (
+    <div>
+      <span data-testid="view">{directory.view()}</span>
+      <span data-testid="category">{directory.category()}</span>
+      <span data-testid="query">{directory.query()}</span>
+      <span data-testid="preview-target">
+        {directory.previewTarget()
+          ? `${directory.previewTarget()?.artifactId}/${directory.previewTarget()?.agentId}`
+          : "none"}
+      </span>
+      <span data-testid="storage-detail">{directory.storageDetail()}</span>
+      <span data-testid="storage-status">{directory.storageStatus()}</span>
+      <span data-testid="agent-filter-label">
+        {directory.agentFilterLabel()}
+      </span>
+      <span data-testid="agent-options">
+        {directory
+          .agentOptions()
+          .map((option) => option.label)
+          .join(",")}
+      </span>
+      <span data-testid="telegram-folder-label">
+        {/* Optional so this harness still renders against a build without it,
+            and the red below is a wrong ANSWER rather than a TypeError. */}
+        {directory.agentDisplayName?.("external:telegram-2") ?? ""}
+      </span>
+      <span data-testid="matches">
+        {directory
+          .artifacts()
+          .map((item) => item.title)
+          .join(",")}
+      </span>
+      <button type="button" onClick={() => directory.openArtifact(artifact)}>
+        Open artifact
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifact(otherArtifact)}
+      >
+        Open second artifact
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifactById("artifact-42", "agent-7")}
+      >
+        Open by id
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifactById("artifact-43", null)}
+      >
+        Open by id without agent
+      </button>
+      <button type="button" onClick={directory.showList}>
+        Show list
+      </button>
+      <button type="button" onClick={() => directory.selectCategory("recents")}>
+        Show recents
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectCategory("projects")}
+      >
+        Show projects
+      </button>
+      <button type="button" onClick={() => directory.setQuery("meeting")}>
+        Filter
+      </button>
+      <button type="button" onClick={() => directory.selectAgentFilter(null)}>
+        All agents
+      </button>
+      <button type="button" onClick={() => directory.selectAgentFilter("main")}>
+        Main Agent
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectAgentFilter("agent-9")}
+      >
+        Research Agent
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectAgentFilter("connector:telegram")}
+      >
+        Telegram
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("generated")}
+      >
+        Generated
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("shared-with-ditto")}
+      >
+        Shared with Ditto
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("shared-with-me")}
+      >
+        Shared with me
+      </button>
+      <button type="button" onClick={() => directory.selectSort("name")}>
+        Sort A–Z
+      </button>
+      <button type="button" onClick={() => directory.selectSort("date")}>
+        Sort Date
+      </button>
+      <button type="button" onClick={() => directory.selectSort("size")}>
+        Sort Size
+      </button>
+    </div>
+  )
+}
+
+describe("V2FilesDirectory", () => {
+  it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
+    const image = {
+      ...artifact,
+      id: "photo-a",
+      title: "Beach",
+      path: "photos/beach.jpg",
+      originalFilename: "beach.jpg",
+      fileType: "jpg",
+      contentType: "image/jpeg",
+      fileURL: "https://example.com/original.jpg",
+      previewURL: "https://example.com/thumbnail.jpg",
+    }
+    const next = {
+      ...image,
+      id: "photo-b",
+      title: "Mountain",
+      originalFilename: "mountain.jpg",
+    }
+    const hidden = { ...image, id: "photo-hidden", agentId: "different-agent" }
+    mocks.feed.loaded = [{ items: [next, image, hidden, artifact] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectCategory("images")
+    directory.selectAgentFilter("agent-9")
+    directory.selectSort("name")
+    directory.openArtifact(image)
+    expect(directory.view()).toBe("list")
+    expect(directory.previewTarget()).toBeNull()
+    expect(mocks.openImage).toHaveBeenCalledWith(
+      "https://example.com/original.jpg",
+      expect.objectContaining({
+        filename: "beach.jpg",
+        artifact: expect.objectContaining({
+          id: "photo-a",
+          agentId: "agent-9",
+          kg: "",
+        }),
+        gallery: [
+          expect.objectContaining({
+            artifact: expect.objectContaining({ id: "photo-a" }),
+          }),
+          expect.objectContaining({
+            artifact: expect.objectContaining({ id: "photo-b" }),
+          }),
+        ],
+      })
+    )
+    expect(directory.agentFilter()).toBe("agent-9")
+    expect(directory.sort()).toBe("name")
+  })
+
+  it("keeps the detail loader for images without a safe display URL", () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.openArtifact({
+      ...artifact,
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "javascript:alert(1)",
+    })
+    expect(mocks.openImage).not.toHaveBeenCalled()
+    expect(directory.view()).toBe("editor")
+    expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
+  })
+
+  it("captures the image opener before Recents reorder and preserves its row", () => {
+    const image = {
+      ...artifact,
+      contentType: "image/png",
+      fileType: "png",
+      fileURL: "https://example.com/photo.png",
+    }
+    mocks.feed.loaded = [{ items: [image, otherArtifact] }]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <V2FileDirectoryList variant="main" />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.noteOpenedArtifact(image)
+    directory.noteOpenedArtifact(otherArtifact)
+    directory.selectCategory("recents")
+    const row = screen.getByRole("button", { name: "Open Project brief" })
+    row.focus()
+    mocks.openImage.mockImplementationOnce(() => {
+      expect(document.activeElement).toBe(row)
+    })
+    directory.openArtifact(image)
+    expect(screen.getByRole("button", { name: "Open Project brief" })).toBe(row)
+  })
+
+  it("opens a task's Projects directory instead of retaining an old file preview", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    requestFiles({ view: "projects", workspaceId: "agent-9" })
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    expect(screen.getByTestId("category")).toHaveTextContent("projects")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Research Agent"
+    )
+
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "All agents"
+    )
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    clearRequestedFilesNavigation()
+  })
+  it("maps visible document types into the Hugeicons file family", () => {
+    expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "prototype.html",
+          fileType: "html",
+          contentType: "text/html; charset=utf-8",
+        },
+        "docs"
+      )
+    ).toBe("file-html")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        },
+        "docs"
+      )
+    ).toBe("file-doc")
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "launch-plan.pdf",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        },
+        "docs"
+      )
+    ).toBe("file-pdf")
+  })
+
+  it("selects a semantic Hugeicons file glyph across common extensions", () => {
+    const cases: Array<
+      [path: string, fileType: string, contentType: string, expected: string]
+    > = [
+      ["budget.csv", "csv", "text/csv", "file-csv"],
+      [
+        "forecast.xlsx",
+        "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "file-xls",
+      ],
+      [
+        "pitch.pptx",
+        "pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "file-ppt",
+      ],
+      ["feed.xml", "xml", "application/xml", "file-xml"],
+      ["theme.css", "css", "text/css", "file-css"],
+      ["bundle.zip", "zip", "application/zip", "file-zip"],
+      ["backup.rar", "rar", "application/vnd.rar", "file-rar"],
+      ["photo.png", "png", "image/png", "file-image"],
+      ["notes.wav", "wav", "audio/wav", "file-audio"],
+      ["clip.mp4", "mp4", "video/mp4", "file-video"],
+      ["data.json", "json", "application/json", "file-code"],
+      ["readme.txt", "txt", "text/plain", "file-text"],
+      ["binary.bin", "bin", "application/octet-stream", "file-unknown"],
+    ]
+
+    for (const [path, fileType, contentType, expected] of cases) {
+      expect(
+        v2ArtifactIcon({ ...artifact, path, fileType, contentType }, "docs")
+      ).toBe(expected)
+    }
+  })
+
+  it("uses the underlying file type for markdown-wrapped code artifacts", () => {
+    expect(
+      v2ArtifactIcon(
+        {
+          ...artifact,
+          path: "app/server.py.md",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        },
+        "projects"
+      )
+    ).toBe("file-code")
+  })
+
+  beforeEach(() => {
+    mocks.projectsError = false
+    mocks.artifactsError = false
+    mocks.projectRows = []
+    setFilesRouteState({
+      category: "docs",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
+    mocks.feed.remaining = []
+    mocks.feed.fetches = 0
+    mocks.sidebarAgents = []
+    mocks.chatAgents = []
+    mocks.feed.bump()
+  })
+
+  afterEach(() => {
+    window.history.replaceState({}, "", "/")
+    mocks.sessionsEmpty = false
+    mocks.agentMetadata = []
+    mocks.storageStatus = {
+      configured: false,
+      enabled: false,
+      credentialState: "ready",
+    }
+    vi.clearAllMocks()
+    vi.restoreAllMocks()
+    mocks.loadProject.mockReset()
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "files" })
+    window.localStorage.clear()
+    resetV2FilePreviewRequests()
+    setRightSidebarOpen(false)
+  })
+
+  describe("project navigation ownership", () => {
+    const project: V2ProjectSummary = {
+      agentId: "agent-9",
+      projectDir: "projects/first",
+      name: "First project",
+      description: "",
+      projectType: "app",
+      entrypoint: "index.html",
+      repos: [],
+      serviceURL: "",
+      fileCount: 2,
+      hasBackend: false,
+      createdAt: "",
+      updatedAt: "",
+    }
+    const deferred = () => {
+      let resolve!: (value: AgentArtifact | null) => void
+      let reject!: (reason: Error) => void
+      const promise = new Promise<AgentArtifact | null>((yes, no) => {
+        resolve = yes
+        reject = no
+      })
+      return { promise, resolve, reject }
+    }
+    const mountDirectory = () => {
+      let directory!: ReturnType<typeof useV2FilesDirectory>
+      const Capture = () => {
+        directory = useV2FilesDirectory()
+        return <div />
+      }
+      const rendered = render(() => (
+        <V2FilesDirectoryProvider>
+          <Capture />
+        </V2FilesDirectoryProvider>
+      ))
+      directory.selectCategory("projects")
+      return { directory, unmount: rendered.unmount }
+    }
+
+    it.each([
+      "category",
+      "list",
+      "create",
+      "artifact",
+      "preview",
+      "image",
+    ] as const)(
+      "ignores a delayed project after navigating to %s",
+      async (destination) => {
+        const pending = deferred()
+        mocks.loadProject.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const opening = directory.openProject(project)
+        expect(directory.openingProject()).toBe(project.projectDir)
+        if (destination === "category") directory.selectCategory("images")
+        if (destination === "list") directory.showList()
+        if (destination === "create") directory.showCreate()
+        if (destination === "artifact") directory.openArtifact(otherArtifact)
+        if (destination === "image")
+          directory.openArtifact({
+            ...artifact,
+            contentType: "image/png",
+            fileType: "png",
+            fileURL: "https://example.com/photo.png",
+          })
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        const chosenView = directory.view()
+        const chosenTarget = directory.previewTarget()
+        const navigations = mocks.openFiles.mock.calls.length
+        expect(directory.openingProject()).toBeNull()
+        pending.resolve(artifact)
+        await opening
+        expect(directory.view()).toBe(chosenView)
+        expect(directory.previewTarget()).toBe(chosenTarget)
+        expect(directory.projectError()).toBe("")
+        expect(mocks.openFiles).toHaveBeenCalledTimes(navigations)
+      }
+    )
+
+    it.each(["surface", "uid", "kgID"] as const)(
+      "invalidates a project when %s changes, even if it changes back",
+      async (field) => {
+        const original = { uid: "user-1", kgID: "", surface: "files" }
+        const [scope, setScope] = createSignal(original)
+        mocks.scope = scope
+        const pending = deferred()
+        mocks.loadProject.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const opening = directory.openProject(project)
+        setScope({ ...original, [field]: "other" })
+        expect(directory.openingProject()).toBeNull()
+        setScope(original)
+        pending.resolve(artifact)
+        await opening
+        expect(directory.view()).toBe("list")
+        expect(directory.previewTarget()).toBeNull()
+        expect(mocks.openFiles).not.toHaveBeenCalled()
+      }
+    )
+
+    it("leaves a newer project's pending and error state in its own control", async () => {
+      const older = deferred()
+      const newer = deferred()
+      mocks.loadProject
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+      const { directory } = mountDirectory()
+      const first = directory.openProject(project)
+      const nextProject = { ...project, projectDir: "projects/second" }
+      const second = directory.openProject(nextProject)
+      older.reject(new Error("The old request failed"))
+      await first
+      expect(directory.openingProject()).toBe(nextProject.projectDir)
+      expect(directory.projectError()).toBe("")
+      expect(mocks.openFiles).not.toHaveBeenCalled()
+      newer.resolve(otherArtifact)
+      await second
+      expect(directory.openingProject()).toBeNull()
+      expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+      expect(mocks.openFiles).toHaveBeenCalledOnce()
+    })
+
+    it("does not replace a newer selected project when an older success arrives", async () => {
+      const older = deferred()
+      const newer = deferred()
+      mocks.loadProject
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+      const { directory } = mountDirectory()
+      const first = directory.openProject(project)
+      const second = directory.openProject({ ...project, projectDir: "second" })
+      newer.resolve(otherArtifact)
+      await second
+      older.resolve(artifact)
+      await first
+      expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+      expect(directory.openingProject()).toBeNull()
+      expect(mocks.openFiles).toHaveBeenCalledOnce()
+    })
+
+    it("clears the current project's error when choosing another category", async () => {
+      mocks.loadProject.mockResolvedValueOnce(null)
+      const { directory } = mountDirectory()
+      await directory.openProject(project)
+      expect(directory.projectError()).toBe(
+        "First project has no files to open."
+      )
+      directory.selectCategory("docs")
+      expect(directory.projectError()).toBe("")
+    })
+
+    it("does not navigate after its directory provider unmounts", async () => {
+      const pending = deferred()
+      mocks.loadProject.mockReturnValueOnce(pending.promise)
+      const { directory, unmount } = mountDirectory()
+      const opening = directory.openProject(project)
+      unmount()
+      pending.resolve(artifact)
+      await opening
+      expect(mocks.openFiles).not.toHaveBeenCalled()
+    })
+  })
+
+  it("shares one query owner and opens the exact selected artifact", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    expect(mocks.useProjects).toHaveBeenCalledOnce()
+
+    await fireEvent.click(
+      screen.getAllByRole("button", { name: "Open artifact" })[0]
+    )
+
+    expect(screen.getAllByTestId("view")[0]).toHaveTextContent("editor")
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-9" })
+  })
+
+  it("opens a file the caller only has ids for", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open by id" }))
+
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-42/agent-7"
+    )
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-7" })
+  })
+
+  it("fans the read across every agent when the owner is unknown", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open by id without agent" })
+    )
+
+    // "all" is the mocked ALL_AGENT_ARTIFACTS_ID: without it the read would
+    // guess "main" and 404 on a file that belongs to an agent session.
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-43/all"
+    )
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
+  })
+
+  // The chat feed, markdown links, agent tasks and share notifications all
+  // publish through this module signal rather than the directory context,
+  // because they render outside the provider (portalled modals included).
+  it("routes an external preview request into the previewer", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    requestV2FilePreview("artifact-99", "agent-3")
+    await Promise.resolve()
+
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-99/agent-3"
+    )
+    expect(v2FilePreviewRequest()).toBeNull()
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-3" })
+  })
+
+  it("keeps a desktop pane request on the current chat surface", async () => {
+    setRightSidebarOpen(true)
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    requestV2FilePreview("artifact-from-chat", "agent-3")
+    await Promise.resolve()
+
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "artifact-from-chat/agent-3"
+    )
+    expect(mocks.openFiles).not.toHaveBeenCalled()
+  })
+
+  it("clears the open file when returning to the list", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open by id" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Show list" }))
+
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+  })
+
+  it("keeps directory filtering local to the shared Module", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Filter" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
+  })
+
+  it("shows files in the order they were most recently opened", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open second artifact" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Show recents" }))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Project brief"
+    )
+  })
+
+  it("filters real artifacts by how they entered Files", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Generated" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent("Project brief")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared with Ditto" })
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared with me" })
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Shared roadmap")
+  })
+
+  it("filters files to a specific agent and returns to all agents", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Main Agent" }))
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Main Agent"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Shared roadmap"
+    )
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Research Agent" })
+    )
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Research Agent"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Project brief")
+
+    await fireEvent.click(screen.getByRole("button", { name: "All agents" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
+  })
+
+  // Both halves of the same report: "I don't see files from certain agents"
+  // and "the filter doesn't show all my agents / chat apps". The feed is
+  // keyset-paginated and BOTH of these were answered from page one only — the
+  // options were derived from the artifacts already downloaded, and the filter
+  // itself was applied to them.
+  it("lists every agent the server knows, not just the ones on page one", () => {
+    // Neither row is in the recent-chat sidebar. The complete account roster
+    // must still expose the older agent and fold the chat app's identities.
+    mocks.chatAgents = [financialAdviceAgent, telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [{ items: [telegramArtifact] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    // Telegram owns no file on page one, and its twelve per-thread agents fold
+    // into ONE row rather than twelve identical ones.
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Main Agent,Financial Advice,Research Agent,Telegram"
+    )
+    // And a row from that agent is named after the agent, not after whichever
+    // thread title happened to be loaded.
+    expect(screen.getByTestId("telegram-folder-label")).toHaveTextContent(
+      "Telegram"
+    )
+  })
+
+  it.each(["projects", "artifacts"] as const)(
+    "shows a Projects load error when only the %s source fails and no results are available",
+    async (source) => {
+      mocks.projectsError = source === "projects"
+      mocks.artifactsError = source === "artifacts"
+      mocks.feed.loaded = [{ items: [] }]
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+          <V2FileDirectoryList variant="main" />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show projects" })
+      )
+      expect(screen.getByText("Projects could not be loaded.")).toBeVisible()
+      expect(screen.queryByText("No projects yet")).toBeNull()
+    }
+  )
+
+  it("keeps available legacy apps visible with a warning when Projects fail", async () => {
+    mocks.projectsError = true
+    mocks.feed.loaded = [{ items: [legacyTaxApp] }]
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    expect(
+      screen.getByRole("button", { name: /Open freelancer-tax-calc/ })
+    ).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Some projects could not be loaded. Showing available items."
+    )
+    expect(screen.queryByText("Projects could not be loaded.")).toBeNull()
+  })
+
+  it("includes legacy standalone HTML apps in Projects", async () => {
+    mocks.chatAgents = [financialAdviceAgent]
+    mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "freelancer-tax-calc.html"
+    )
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Financial Advice"
+    )
+  })
+
+  it("pages the feed until a filtered agent's files are found", async () => {
+    mocks.sidebarAgents = [telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [
+      { items: [sharedArtifact] },
+      { items: [telegramArtifact] },
+    ]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Telegram" }))
+
+    // Page one holds nothing from Telegram, so answering from it would say
+    // "No files from Telegram" for an account that has one two pages back.
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Telegram"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Launch brief from Telegram"
+    )
+    expect(mocks.feed.fetches).toBe(2)
+  })
+
+  it("stops paging for a filter once the feed is exhausted", async () => {
+    mocks.sidebarAgents = [telegramAgent]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [{ items: [sharedArtifact] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Telegram" }))
+
+    expect(mocks.feed.fetches).toBe(1)
+    expect(screen.getByTestId("matches")).toHaveTextContent("")
+  })
+  it.each([
+    { id: "agent-9", mainThreadId: "launch-main" },
+    { id: "launch-owner", mainThreadId: "agent-9" },
+  ])(
+    "names selected Files filters from cached identities without Recents (%j)",
+    async (identity) => {
+      mocks.sessionsEmpty = true
+      mocks.agentMetadata = [{ ...identity, name: "Launch" }]
+      // A valid chosen agent may have no files on the current keyset page.
+      mocks.feed.loaded = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Research Agent" })
+      )
+      expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+        "Launch"
+      )
+      expect(screen.getByTestId("agent-options")).toHaveTextContent("Launch")
+      expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("stars files independently of bookmarks, filters them, and restores stored view preferences", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <V2FileDirectoryList variant="main" />
+    }
+    const first = render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Star Project brief" })
+    )
+    directory.setStarredOnly(true)
+    expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
+    directory.selectLayout("grid")
+    expect(document.querySelector(".v2-file-list")).toHaveClass("is-grid")
+    first.unmount()
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(directory.layout()).toBe("grid")
+    expect(directory.isStarred(artifact)).toBe(true)
+    expect(directory.isStarred(otherArtifact)).toBe(false)
+    directory.setStarredOnly(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Unstar Project brief" })
+    )
+    expect(
+      screen.getByText("No starred files match these filters.")
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(directory.artifacts()).toHaveLength(3)
+  })
+
+  it("filters by an actual file location and clears every filter together", () => {
+    mocks.feed.loaded = [
+      { items: [{ ...artifact, path: "research/brief.md" }, otherArtifact] },
+    ]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(directory.folderOptions()).toEqual(["", "research"])
+    directory.selectFolderFilter("research")
+    expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
+    directory.setQuery("missing")
+    directory.setStarredOnly(true)
+    directory.selectSourceFilter("generated")
+    expect(directory.artifacts()).toEqual([])
+    directory.clearFilters()
+    expect(directory.filtersActive()).toBe(false)
+    expect(directory.artifacts()).toHaveLength(2)
+  })
+
+  it("sorts the shared directory by name, date, and size", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort A–Z" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort Size" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Shared roadmap,Meeting notes,Project brief"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort Date" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
+  })
+
+  it("renders the same directory truth through main and sidebar adapters", () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <V2FileDirectoryList variant="main" />
+        <V2FileDirectoryList variant="sidebar" />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(
+      screen.getAllByRole("button", { name: "Open Project brief" })
+    ).toHaveLength(2)
+    expect(
+      screen.getAllByRole("button", { name: "Open Meeting notes" })
+    ).toHaveLength(2)
+    expect(document.querySelectorAll('[data-v2-icon="file-md"]')).toHaveLength(
+      6
+    )
+    expect(
+      document.querySelector(".v2-file-kind.has-type-icon small")
+    ).toBeNull()
+  })
+
+  it.each([true, false])(
+    "labels each file owner without Recents (cached identity=%s)",
+    (known) => {
+      mocks.sessionsEmpty = true
+      mocks.agentMetadata = known
+        ? [{ id: "owner", mainThreadId: "agent-9", name: "Research agent" }]
+        : []
+      mocks.feed.loaded = [
+        { items: [{ ...artifact, path: "research/brief.md" }] },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <V2FileDirectoryList variant="main" />
+        </V2FilesDirectoryProvider>
+      ))
+      const file = screen.getByRole("button", { name: "Open Project brief" })
+      expect(file).toHaveTextContent(known ? "Research agent" : "Agent")
+      expect(file).not.toHaveTextContent("Main Agent")
+      expect(
+        screen.getByRole("button", { name: "Show folder research" })
+      ).toBeInTheDocument()
+      expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("keeps each file action as a labeled sibling button", () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+
+    const row = screen.getByRole("button", { name: "Open Project brief" })
+    const action = screen.getByRole("button", {
+      name: "File actions for Project brief",
+    })
+
+    expect(action.tagName).toBe("BUTTON")
+    expect(action.closest(".v2-file-row-wrap")).toContainElement(row)
+    expect(row).not.toContainElement(action)
+  })
+
+  it("treats disabled Hippius storage as paused even with stale credentials", () => {
+    mocks.storageStatus = {
+      configured: true,
+      enabled: false,
+      credentialState: "reconnect_required",
+    }
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("storage-detail")).toHaveTextContent(
+      "Storage paused"
+    )
+    expect(screen.getByTestId("storage-status")).toHaveTextContent(
+      "DittoStorage paused"
+    )
+  })
+  it.each(["/files", "/chat"])(
+    "does not replace an explicit landing URL with a remembered file: %s",
+    (path) => {
+      window.history.replaceState({}, "", path)
+      persistV2FileSelection("user-1", "", {
+        artifactId: "saved-file",
+        agentId: "main",
+      })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+        </V2FilesDirectoryProvider>
+      ))
+      expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    }
+  )
+
+  it("restores routed category and file, and publishes back to the folder", async () => {
+    setFilesRouteState({
+      category: "images",
+      artifactId: "image-2",
+      ownerAgentId: "agent-9",
+    })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("category")).toHaveTextContent("images")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "image-2/agent-9"
+    )
+    setFilesRouteState({
+      category: "projects",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("category")).toHaveTextContent("projects")
+    )
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    expect(filesRouteState().category).toBe("projects")
+  })
+
+  it("publishes file identity and category without relying on local storage", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Open artifact$/ })
+    )
+    expect(filesRouteState()).toEqual({
+      category: "docs",
+      artifactId: "artifact-1",
+      ownerAgentId: "agent-9",
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    expect(filesRouteState()).toEqual({
+      category: "projects",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+  })
+
+  it("prefers an explicit requested file over the remembered selection", () => {
+    window.history.replaceState({}, "", "/files")
+    persistV2FileSelection("user-1", "", {
+      artifactId: "old-file",
+      agentId: "main",
+    })
+    requestV2FilePreview("new-file", "agent-9")
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "new-file/agent-9"
+    )
+  })
+
+  it("defers category, file replacement, and selection persistence until the editor allows leaving", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    let resolve!: (allowed: boolean) => void
+    const release = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    })
+    try {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show projects" })
+      )
+      expect(screen.getByTestId("category")).toHaveTextContent("docs")
+      expect(screen.getByTestId("preview-target")).toHaveTextContent(
+        "artifact-1/agent-9"
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open second artifact" })
+      )
+      expect(readV2FileSelection("user-1", "")?.artifactId).toBe("artifact-1")
+      resolve(true)
+      await waitFor(() =>
+        expect(screen.getByTestId("preview-target")).toHaveTextContent(
+          "artifact-2/main"
+        )
+      )
+      expect(screen.getByTestId("category")).toHaveTextContent("docs")
+      expect(readV2FileSelection("user-1", "")?.artifactId).toBe("artifact-2")
+    } finally {
+      release()
+    }
+  })
+})

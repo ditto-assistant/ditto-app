@@ -13,26 +13,28 @@ import {
   Bot,
   Brain,
   Camera,
+  ChevronDown,
   Coins,
   CornerDownRight,
   FileText,
   GripVertical,
-  Image,
   KeyRound,
   Layers,
   Loader2,
   Mic,
-  Network,
+  MoreHorizontal,
+  Navigation,
   Paperclip,
   Pencil,
   PhoneCall,
-  SendHorizonal,
   Sparkles,
   Square,
   Trash2,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
+  batch,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -44,14 +46,20 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import { FLAG_DOCX_ARTIFACTS, FLAG_GEN_UI } from "@/api/features"
+import {
+  type ConversationSurfaceContext,
+  TEMPORARY_CHAT_SURFACE_CONTEXT,
+} from "@/api/sessions"
 import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_QUEUE_REORDER_CAPABILITY,
+  CHAT_QUEUE_STEER_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -72,14 +80,22 @@ import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
+import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
+import { V2Icon } from "@/components/v2/V2Brand"
+import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
+import {} from "@/components/v2/v2CardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardAction,
   CardContent,
   CardFooter,
   CardHeader,
@@ -87,8 +103,12 @@ import {
 } from "@/components/ui/card"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
@@ -98,7 +118,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
-import { useComposeContext } from "@/contexts/ComposeContext"
+import {
+  type ComposeSubmitReceipt,
+  useComposeContext,
+} from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
@@ -111,26 +134,39 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { useConnectorConnections } from "@/hooks/useConnectorMessages"
 import {
   type RollbackData,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestMainAgent,
+  requestSettings,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { createChatAgentThread } from "@/api/chatAgents"
+import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
+import { generateThreadTitle } from "@/api/threadTitles"
+import {
+  markThreadTitlePending,
+  resolveThreadTitlePending,
+} from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import {
   agentArtifactKeys,
-  useAgentArtifactsInfinite,
+  useAgentMentionArtifacts,
 } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
@@ -145,7 +181,12 @@ import {
   planQueueMessage,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
+  STOPPED_REPLY_MESSAGE,
 } from "@/lib/chatSocketBridge"
+import {
+  clearTurnStopRequested,
+  markTurnStopRequested,
+} from "@/lib/stopRequestedTurns"
 import {
   beginChatQueueEdit,
   cancelChatQueueMessage,
@@ -158,40 +199,93 @@ import {
   renewChatQueueEdit,
   reorderChatQueueMessage,
   steerChatQueueMessage,
+  steerInlineChatQueueMessage,
 } from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
+import {
+  mentionAllowedByPolicy,
+  mentionToolPolicy,
+} from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import {
+  chatAppProviderIsSelected,
+  type ChatAppRecallPreference,
+  pruneChatAppRecallPreference,
+  readChatAppRecallPreference,
+  selectedChatAppProviders,
+  toggleChatAppProvider,
+  writeChatAppRecallPreference,
+} from "@/lib/memorySourcePreferences"
+import { onGenUIResponse } from "@/lib/genUIEvents"
+import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import { registerGenUIAnswer } from "@/lib/genUIAnswers"
+import {
+  type GenUIProvenance,
+  recordGenUIProvenance,
+} from "@/lib/genUIProvenance"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
+import {
+  CODE_NEW_TASK_DRAFT_AGENT,
+  codeTaskDraft,
+  codeTaskStarting,
+  setCodeTaskDraft,
+  setCodeTaskStarting,
+  startCodeTaskFromComposer,
+} from "@/components/code/codeComposer"
+import {
+  codeComposerFocusRequest,
+  codeStartViewActive,
+} from "@/components/code/codeModeState"
+import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
+import {
+  cancellationWasConfirmed,
+  type ComposerRevision,
+  createComposerRevisionTracker,
+} from "@/lib/composerSubmissionRecovery"
+import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
+import {
+  requestV2TemporaryChatSend,
+  requestV2TemporaryChatStop,
+  v2TemporaryChatStreaming,
+} from "@/components/v2/v2TemporaryChatComposer"
+import {
+  type A2UIClientAction,
+  A2UIClientActionSchema,
+} from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   keyboardShortcut,
   registerableKeyboardShortcut,
   shortcutAriaKeyShortcuts,
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { reasoningLevelsForModel } from "@/lib/model-reasoning"
+import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
-  cn,
-  isAudioFile,
-  isCsvFile,
-  isDocxFile,
-  isImageFile,
-  isMarkdownFile,
-  isPDFFile,
-  validateFileSizeCallback,
-} from "@/lib/utils"
-import {
-  DOCX_CONTENT_TYPE,
-  validateDocxFileAsync,
-  validateDocxFilename,
-} from "@/lib/docx"
+  type AttachmentRouting,
+  type AttachmentRoutingCapabilities,
+  documentContentTypeFor,
+  needsDocxValidation,
+  routeAttachmentFiles,
+  type UploadedDocumentContentType,
+  validateDocxDocuments,
+} from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   type MentionOption,
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
+import { useAgentTools } from "@/hooks/useAgentTools"
+import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -210,26 +304,51 @@ import {
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
 } from "@/lib/contextMentions"
+import { provideCard } from "@/a2ui/providers/live"
+import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
-  getErrorMessage,
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
-  hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
-  isPaymentRequiredError,
+  isProviderKeyUndecryptableError,
+  isUsageAccessError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
+import type { ReasoningEffort } from "@/api/userPreferences"
 
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoInitialComposerFocusRequest?: {
+      surface: ReturnType<typeof mainSurface>
+      threadId: string | null
+      kgID: string | undefined
+      expiresAt: number | null
+      focusedTextarea?: HTMLTextAreaElement
+      detached?: boolean
+    }
     __dittoComposerFocusLeaseUntil?: number
   }
 }
+
+interface FailedComposerSubmission {
+  id: number
+  uid: string
+  accountVersion: number
+  scope: string
+  data: RollbackData
+  mentions: ComposerContextMention[]
+}
+// Keep File objects and failed attempts through a composer remount in this tab.
+// This is deliberately separate from the current editable/server draft.
+const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
+  FailedComposerSubmission[]
+>([])
+let failedComposerSubmissionID = 0
 
 const COMPOSER_FOCUS_LEASE_MS = 5_000
 
@@ -274,6 +393,9 @@ export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
   skipMemories = false,
+  a2uiAction?: A2UIClientAction,
+  surfaceContext?: ConversationSurfaceContext,
+  memorySourceProviders: string[] = [],
   contextMentions: PromptContextMention[] = []
 ) => ({
   input,
@@ -283,7 +405,10 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(memorySourceProviders.length > 0 ? { memorySourceProviders } : {}),
   ...(contextMentions.length > 0 ? { contextMentions } : {}),
+  ...(a2uiAction ? { a2uiAction } : {}),
+  ...(surfaceContext ? { surfaceContext } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -296,11 +421,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType:
-    | "application/pdf"
-    | "text/markdown"
-    | "text/csv"
-    | typeof DOCX_CONTENT_TYPE
+  contentType: UploadedDocumentContentType
 }
 
 type UploadedAudio = {
@@ -333,7 +454,7 @@ class MessageEditDeletionError extends Error {
 class WorkspaceChangedDuringSubmitError extends Error {
   constructor() {
     super(
-      "Workspace changed before the message was sent. Your draft was restored; review it and send again."
+      "Workspace changed before the message was sent. Your draft is kept with its original chat; review it before sending again."
     )
     this.name = "WorkspaceChangedDuringSubmitError"
   }
@@ -342,172 +463,6 @@ class WorkspaceChangedDuringSubmitError extends Error {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
-function isMarkdownContentType(contentType: string): boolean {
-  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
-  return normalized === "text/markdown" || normalized === "text/x-markdown"
-}
-
-// Returns the document content type to send as the attachment's `type`, or null
-// when the file is not a document at all.
-//
-// Returning null matters: this value becomes `metadata.input[].type` verbatim,
-// and the backend's PDF encoder base64s whatever bytes it downloads into a
-// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
-// file to "application/pdf" therefore ships a corrupt PDF that makes the
-// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
-// routeAttachmentFiles should have kept non-documents out of this lane, and if
-// one still arrives the caller surfaces an upload failure instead of lying.
-export function documentContentTypeFor(
-  file: File,
-  responseContentType: string
-): UploadedDocument["contentType"] | null {
-  if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
-    return "text/markdown"
-  }
-  const normalizedResponseType =
-    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
-  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
-    return "text/csv"
-  }
-  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
-  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
-    return "application/pdf"
-  }
-  return null
-}
-
-/** Which lane each picked file belongs in, plus why anything was rejected. */
-export type AttachmentRouting = {
-  images: File[]
-  documents: File[]
-  audios: File[]
-  /** Files of a kind Ditto never accepts (e.g. a .zip). */
-  unsupported: File[]
-  /** Supported kinds the SELECTED MODEL can't take. */
-  unsupportedImageCount: number
-  unsupportedDocumentCount: number
-  unsupportedAudioCount: number
-  /** .docx files rejected because the docx flag is off for this account. */
-  docxDisabledCount: number
-}
-
-export type AttachmentRoutingCapabilities = {
-  supportsImageInput: boolean
-  supportsFileInput: boolean
-  supportsAudioInput: boolean
-  docxEnabled: boolean
-}
-
-/**
- * Routes picked files into lanes by their ACTUAL type.
- *
- * Every attachment entry point (file picker, drag-drop) must go through this.
- * Routing on which control was used is unsafe: `<input accept>` is a hint, not
- * a guarantee, and Android's system document picker ignores it outright — so
- * the "document" picker hands back PNG screenshots. Those used to land in the
- * document lane and get labeled application/pdf, which failed the whole turn.
- *
- * `onFileError` reports per-file problems (a malformed .docx name) as they're
- * found; counts are returned so the caller can summarize the rest in one toast
- * per category.
- *
- * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
- * microtask. Deep .docx inspection is the only async check and lives in
- * validateDocxDocuments, which callers invoke only when a .docx is present.
- */
-export function routeAttachmentFiles(
-  files: File[],
-  capabilities: AttachmentRoutingCapabilities,
-  onFileError: (message: string) => void
-): AttachmentRouting {
-  const routing: AttachmentRouting = {
-    images: [],
-    documents: [],
-    audios: [],
-    unsupported: [],
-    unsupportedImageCount: 0,
-    unsupportedDocumentCount: 0,
-    unsupportedAudioCount: 0,
-    docxDisabledCount: 0,
-  }
-
-  for (const file of files) {
-    if (!validateFileSizeCallback(file)) continue
-
-    const wordFormatError = validateDocxFilename(file)
-    if (wordFormatError) {
-      onFileError(wordFormatError)
-      continue
-    }
-
-    // Images first: an image is an image no matter which control produced it.
-    if (isImageFile(file)) {
-      if (capabilities.supportsImageInput) routing.images.push(file)
-      else routing.unsupportedImageCount += 1
-      continue
-    }
-
-    if (
-      isPDFFile(file) ||
-      isMarkdownFile(file) ||
-      isCsvFile(file) ||
-      isDocxFile(file)
-    ) {
-      if (!capabilities.supportsFileInput) {
-        routing.unsupportedDocumentCount += 1
-        continue
-      }
-      // Gate the flag here so drag-drop can't bypass what the picker enforces.
-      if (isDocxFile(file) && !capabilities.docxEnabled) {
-        routing.docxDisabledCount += 1
-        continue
-      }
-      routing.documents.push(file)
-      continue
-    }
-
-    if (isAudioFile(file)) {
-      if (capabilities.supportsAudioInput) routing.audios.push(file)
-      else routing.unsupportedAudioCount += 1
-      continue
-    }
-
-    routing.unsupported.push(file)
-  }
-
-  return routing
-}
-
-/** True when `documents` contains a .docx needing async structural validation. */
-function needsDocxValidation(documents: File[]): boolean {
-  return documents.some(isDocxFile)
-}
-
-/**
- * Drops .docx files that fail deep validation, reporting each. Call ONLY when
- * needsDocxValidation is true — awaiting it unconditionally would defer every
- * attachment by a microtask.
- */
-async function validateDocxDocuments(
-  documents: File[],
-  onFileError: (message: string) => void
-): Promise<File[]> {
-  const valid: File[] = []
-  for (const file of documents) {
-    if (!isDocxFile(file)) {
-      valid.push(file)
-      continue
-    }
-    try {
-      await validateDocxFileAsync(file)
-      valid.push(file)
-    } catch (error) {
-      onFileError(getErrorMessage(error))
-    }
-  }
-  return valid
-}
-
 function formatMarkdownPasteFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -716,19 +671,21 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
+  onTemporaryChatOpen: () => void
+  scrollToBottomControl?: ScrollToBottomControl | null
 }
 
+/** How long an accepted stop may wait for its terminal frame before Stop is
+ * offered again. */
+const STOP_TERMINAL_GRACE_MS = 10_000
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const genUIEnabled = useFeature(FLAG_GEN_UI)
+  useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
-  const composerWorkspaceLabel = () =>
-    activeGraph().label ||
-    (activeGraph().status === "main"
-      ? t(msg("Main memory"))
-      : activeGraph().alias)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
@@ -746,17 +703,137 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
+  const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
+  const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
-  const toggleMemoryRecall = () => {
-    const next = !memoryRecallEnabled()
+  const connections = useConnectorConnections()
+  const chatApps = createQueryProjection(() => {
+    const seen = new Set<string>()
+    return (connections.data ?? [])
+      .filter(
+        (connection) =>
+          connection.status === "active" && !seen.has(connection.provider)
+      )
+      .map((connection) => {
+        seen.add(connection.provider)
+        return {
+          provider: connection.provider,
+          label:
+            connection.name ||
+            connection.provider.charAt(0).toUpperCase() +
+              connection.provider.slice(1),
+          logoKey: connection.logoKey || connection.provider,
+        }
+      })
+  })
+  const [chatAppRecall, setChatAppRecall] =
+    createSignal<ChatAppRecallPreference>(readChatAppRecallPreference())
+  const setRecallEnabled = (next: boolean) => {
     setMemoryRecallEnabled(next)
     writeMemoryRecallPreference(next)
     toast.info(t(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE))
   }
+  const setChatAppRecallPreference = (next: ChatAppRecallPreference) => {
+    setChatAppRecall(next)
+    writeChatAppRecallPreference(next)
+  }
+  createEffect(() => {
+    if (!connections.isSuccess) return
+    const preference = chatAppRecall()
+    const disconnectedProviders = new Set(
+      (connections.data ?? [])
+        .filter((connection) => connection.status === "disconnected")
+        .map((connection) => connection.provider)
+    )
+    const next = pruneChatAppRecallPreference(
+      preference,
+      preference.providers.filter(
+        (provider) => !disconnectedProviders.has(provider)
+      )
+    )
+    if (next !== preference) setChatAppRecallPreference(next)
+  })
+  const memorySourceProviders = (): string[] =>
+    memoryRecallEnabled() ? selectedChatAppProviders(chatAppRecall()) : []
+  const toggleChatAppRecall = (provider: string, enabled: boolean): void => {
+    setChatAppRecallPreference(
+      toggleChatAppProvider(
+        chatAppRecall(),
+        provider,
+        enabled,
+        chatApps().map((app) => app.provider)
+      )
+    )
+  }
+  const recallMenuItems = () => (
+    <>
+      <DropdownMenuCheckboxItem
+        class="min-h-11"
+        checked={memoryRecallEnabled()}
+        onChange={setRecallEnabled}
+      >
+        <T>Automatic recall</T>
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>
+          <T>Chats in other Spaces</T>
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "all", providers: [] })
+          }
+        >
+          <T>Use all connected chats</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          class="min-h-11"
+          onSelect={() =>
+            setChatAppRecallPreference({ mode: "none", providers: [] })
+          }
+        >
+          <T>Don't use chats elsewhere</T>
+        </DropdownMenuItem>
+        <Show
+          when={chatApps().length > 0}
+          fallback={
+            <DropdownMenuItem class="min-h-11" disabled>
+              <T>No chats connected</T>
+            </DropdownMenuItem>
+          }
+        >
+          <DropdownMenuSeparator />
+          <For each={chatApps()}>
+            {(app) => (
+              <DropdownMenuCheckboxItem
+                class="min-h-11"
+                checked={chatAppProviderIsSelected(
+                  chatAppRecall(),
+                  app.provider
+                )}
+                onChange={(enabled) =>
+                  toggleChatAppRecall(app.provider, enabled)
+                }
+              >
+                <ConnectorLogo logoKey={app.logoKey} size={16} />
+                <span>{app.label}</span>
+              </DropdownMenuCheckboxItem>
+            )}
+          </For>
+        </Show>
+      </DropdownMenuGroup>
+    </>
+  )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const updateModelDrawerLayout = (action: () => void): void => {
+    if (isDesktopViewport()) batch(action)
+    else withScrollPreservationSync(() => batch(action))
+  }
   const openModelSwitch = (
     entry: "inline" | "keyboard_shortcut",
     returnFocusTo: HTMLElement | null
@@ -766,12 +843,18 @@ export default function SendMessage(props: SendMessageProps) {
       context: "model",
       entry,
     })
-    setModelSwitchReturnFocusTo(returnFocusTo)
-    setIsModelSwitchOpen(true)
+    updateModelDrawerLayout(() => {
+      setModelSwitchReturnFocusTo(returnFocusTo)
+      setIsModelSwitchOpen(true)
+    })
   }
   const closeModelSwitch = () => {
-    setIsModelSwitchOpen(false)
     const target = modelSwitchReturnFocusTo()
+    updateModelDrawerLayout(() => {
+      if (target === v2ModelContextTriggerRef) setIsV2ContextFocused(true)
+      if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
+      setIsModelSwitchOpen(false)
+    })
     requestAnimationFrame(() => {
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
@@ -795,14 +878,43 @@ export default function SendMessage(props: SendMessageProps) {
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let v2ModelContextTriggerRef!: HTMLButtonElement
+  const toggleV2ModelDrawer = (): void => {
+    if (isMobileModelPickerOpen()) {
+      closeModelSwitch()
+      return
+    }
+    updateModelDrawerLayout(() => {
+      const opening = !isV2ContextMenuOpen()
+      if (opening) setIsV2RecallMenuOpen(false)
+      setIsV2ContextMenuOpen(opening)
+    })
+  }
+  const closeV2ModelDrawer = (): void => {
+    updateModelDrawerLayout(() => {
+      setIsV2ContextFocused(true)
+      v2ModelContextTriggerRef?.focus({ preventScroll: true })
+      setIsV2ContextMenuOpen(false)
+    })
+  }
+  const openV2ModelSwitch = (): void => {
+    track("settings", {
+      action: "view",
+      context: "model",
+      entry: "v2-context",
+    })
+    updateModelDrawerLayout(() => {
+      setIsV2ContextMenuOpen(false)
+      setModelSwitchReturnFocusTo(v2ModelContextTriggerRef)
+      setIsModelSwitchOpen(true)
+    })
+  }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
-  const commandRollbackDataByTurnID = new Map<
-    string,
-    { agentID: string; graphID: string; data: RollbackData }
-  >()
-
+  let pendingGenUIAction: A2UIClientAction | undefined
+  let pendingGenUIMeta: GenUIProvenance | undefined
   const restoreComposerData = (data: RollbackData | null): boolean => {
     if (!data) return false
     setMessage(data.messageText)
@@ -812,13 +924,106 @@ export default function SendMessage(props: SendMessageProps) {
     return true
   }
 
-  onCleanup(() => commandRollbackDataByTurnID.clear())
+  // Temporary Chats borrow the composer's DOM, not the chat draft behind it.
+  // Routing reads and writes at this boundary keeps a temporary draft out of
+  // the per-agent draft store while preserving the ordinary chat draft
+  // verbatim.
+  const composerSurfaces = useSurfaceCoordinator()
+  const temporaryComposerActive = (): boolean => mainSurface() === "temporary"
+  // Code mode's start view borrows this composer to write a new code task:
+  // same mentions, drafts and keyboard as Chats, but submit hands the prompt
+  // to the Code surface instead of sending a chat turn (codeComposer.ts).
+  const codeComposerAuth = useAuth()
+  const codeComposerActive = (): boolean =>
+    codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
+  // Like the temporary draft: local-only (a new task has no server thread),
+  // account-scoped, re-seeded on hydration without overwriting typed text.
+  const codeDraft = useComposerDraft({
+    agentID: () => CODE_NEW_TASK_DRAFT_AGENT,
+    kgID: () => activeGraph().kgID,
+    localOnly: true,
+  })
+  let lastAppliedCodeDraft: string | null = null
+  createEffect(() => {
+    const scopeKey = codeDraft.scopeKey()
+    const resolved = codeDraft.hydration()
+    if (!scopeKey || !resolved) return
+    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedCodeDraft) return
+    lastAppliedCodeDraft = identity
+    untrack(() => {
+      const current = codeTaskDraft()
+      if (current !== "" && current !== resolved.prompt) return
+      setCodeTaskDraft(resolved.prompt)
+    })
+  })
+  /**
+   * The Temporary Chats draft, made durable.
+   *
+   * `localOnly`: a temporary chat has no server thread — the backend writes
+   * nothing for it by design, and the drafts endpoint keys on a real thread —
+   * so this draft lives in the local mirror of the same store the other
+   * composers use. That is enough for what was broken: the draft used to be a
+   * bare module signal, so a reload lost it, and because the signal outlives a
+   * sign-out it could also carry one account's half-typed message into the
+   * next. The mirror is account-scoped, and hydration below re-seeds the
+   * signal per account.
+   */
+  const temporaryDraft = useComposerDraft({
+    agentID: () => TEMPORARY_CHAT_DRAFT_AGENT_ID,
+    kgID: () => "",
+    localOnly: true,
+  })
+  let lastAppliedTemporaryDraft: string | null = null
+  createEffect(() => {
+    const scopeKey = temporaryDraft.scopeKey()
+    const resolved = temporaryDraft.hydration()
+    if (!scopeKey || !resolved) return
+    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedTemporaryDraft) return
+    lastAppliedTemporaryDraft = identity
+    untrack(() => {
+      // Never over text typed since: the signal already holding something
+      // different is newer than anything being restored.
+      const current = composerSurfaces.temporaryChatDraft()
+      if (current !== "" && current !== resolved.prompt) return
+      composerSurfaces.setTemporaryChatDraft(resolved.prompt)
+    })
+  })
+  const composerText = (): string =>
+    temporaryComposerActive()
+      ? composerSurfaces.temporaryChatDraft()
+      : codeComposerActive()
+        ? codeTaskDraft()
+        : message()
+  const setComposerText = (value: string): void => {
+    if (codeComposerActive()) {
+      setCodeTaskDraft(value)
+      if (value === "") codeDraft.discard()
+      else codeDraft.save(value)
+      return
+    }
+    if (temporaryComposerActive()) {
+      composerSurfaces.setTemporaryChatDraft(value)
+      if (value === "") temporaryDraft.discard()
+      else temporaryDraft.save(value)
+      return
+    }
+    setMessage(value)
+  }
+  const appendToComposerText = (text: string): void => {
+    if (temporaryComposerActive() || codeComposerActive()) {
+      setComposerText(composerText() + text)
+      return
+    }
+    appendToMessage(text)
+  }
 
   // Submission is a DOM event boundary. Capture the value the user can see at
   // that boundary instead of trusting a draft signal that may still reflect a
   // prior graph while Solid finishes a graph/new-chat transition.
   const currentComposerMessage = () =>
-    textAreaRef?.isConnected ? textAreaRef.value : message()
+    textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const fusion = useFusionModels()
@@ -832,7 +1037,7 @@ export default function SendMessage(props: SendMessageProps) {
     () => currentModelName() as Model | undefined
   )
   const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
-  const currentModelDetails = createMemo(() => {
+  const currentModelDetails = createQueryProjection(() => {
     if (currentModelQuery.isPending || currentModelQuery.isError)
       return undefined
     return currentModelQuery.data
@@ -864,8 +1069,40 @@ export default function SendMessage(props: SendMessageProps) {
     const state = currentModelButtonState()
     if (state === "loading") return t(msg("Loading model"))
     if (state === "error") return t(msg("Model failed to load"))
-    return currentModelDetails()?.displayName ?? t(msg("Model"))
+    const model = currentModelDetails()
+    if (!model) return t(msg("Model"))
+    const route = model.catalogLabel?.trim()
+    return route ? `${route} · ${model.displayName}` : model.displayName
   })
+  // The prompt needs the model name; provider routing stays in its menu.
+  const currentModelDisplayName = createMemo(() =>
+    currentModelButtonState() === "ready"
+      ? (currentModelDetails()?.displayName ?? currentModelLabel())
+      : currentModelLabel()
+  )
+  const availableReasoningLevels = createMemo(() => {
+    const model = currentModelDetails()
+    return model ? reasoningLevelsForModel(model) : []
+  })
+  const currentReasoningEffort = createMemo(
+    () => preferences.preferences?.reasoningEffort ?? ""
+  )
+  const currentReasoningLabel = createMemo(() => {
+    const effort = currentReasoningEffort()
+    if (!effort) return "Auto"
+    return (
+      availableReasoningLevels().find((level) => level.value === effort)
+        ?.label ?? effort
+    )
+  })
+  const updateReasoningEffort = (effort: ReasoningEffort) => {
+    preferences.updatePreferences({ reasoningEffort: effort })
+    toast.info(
+      effort
+        ? `Reasoning set to ${effort === "xhigh" ? "X-High" : effort}`
+        : "Reasoning set to automatic"
+    )
+  }
   const currentModelAriaLabel = createMemo(() => {
     if (fusion.enabled() && fusion.count() > 0) {
       return t(msg("Fusion mode: {{count}} models. Switch model"), {
@@ -993,12 +1230,6 @@ export default function SendMessage(props: SendMessageProps) {
     toast.error(reason)
     return true
   }
-  const rejectUnsupportedFileInput = () => {
-    const reason = fileInputDisabledReason()
-    if (!reason) return false
-    toast.error(reason)
-    return true
-  }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
@@ -1006,6 +1237,7 @@ export default function SendMessage(props: SendMessageProps) {
   const {
     setRollbackData,
     addOptimisticMessage,
+    addCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -1022,15 +1254,56 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
-    addCompaction,
     setTokenUsage,
     isSessionStreaming,
     isAnySessionStreaming,
     startRemoteStream,
     clearRemoteStream,
+    finishRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    registerThreadMetadata,
+    applyThreadTitle,
+    sessions: threadSessions,
+  } = useThreads()
+
+  /**
+   * Asks the backend to name a brand-new thread from its opening prompt and
+   * publishes the result onto the sidebar row.
+   *
+   * Never awaited by the send path: a title is cosmetic and the message must go
+   * out regardless. Every exit clears the row's pending state, so a failure
+   * ends the shimmer instead of leaving it spinning forever — the row then
+   * shows the local stand-in from the prompt, and the post-turn title job still
+   * gets its chance to write a better name.
+   */
+  const nameNewThread = async (
+    threadID: string,
+    agentID: string,
+    prompt: string,
+    kgID: string
+  ) => {
+    try {
+      const res = await generateThreadTitle(agentID, threadID, prompt, kgID)
+      const title = res.ok?.title?.trim() ?? ""
+      if (res.ok?.status === "renamed" && title !== "") {
+        applyThreadTitle(threadID, title)
+        resolveThreadTitlePending(threadID, true)
+        return
+      }
+      // "skipped" with no title: already named, renamed meanwhile, or the
+      // model gave nothing. Either way nothing is still coming from here.
+      resolveThreadTitlePending(threadID, false)
+    } catch {
+      resolveThreadTitlePending(threadID, false)
+    }
+  }
+  // True on the Temporary Chats surface, where the composer's Temporary button
+  // reads as toggled on: it is no longer an action you still have to take.
+  const isTemporaryContext = createMemo(() => temporaryComposerActive())
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -1060,7 +1333,11 @@ export default function SendMessage(props: SendMessageProps) {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const {
+    user: authUser,
+    isLoading: isAuthLoading,
+    accountScopedStateVersion,
+  } = useAuth()
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
@@ -1081,20 +1358,68 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [usageLimitCardDismissed, setUsageLimitCardDismissed] =
+    createSignal(false)
+  const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
+  const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
+    createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
   const isNativeApp = isNativePlatform()
+  const isCompactViewport = useMediaQuery("(max-width: 767px)")
+  const isDesktopViewport = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isMobileModelPickerOpen = () =>
+    isModelSwitchOpen() && !isDesktopViewport()
+  const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
+    createSignal(false)
+  const [modelPickerViewportHeight, setModelPickerViewportHeight] =
+    createSignal<number | undefined>()
+  let mobileModelPickerRef: HTMLDivElement | undefined
+  createEffect(() => {
+    if (isMobileModelPickerOpen()) {
+      setIsMobileModelPickerMounted(true)
+      const updateViewport = () =>
+        updateModelDrawerLayout(() =>
+          setModelPickerViewportHeight(
+            window.visualViewport?.height ?? window.innerHeight
+          )
+        )
+      updateViewport()
+      const frame = requestAnimationFrame(() =>
+        mobileModelPickerRef?.focus({ preventScroll: true })
+      )
+      window.visualViewport?.addEventListener("resize", updateViewport)
+      window.addEventListener("resize", updateViewport)
+      onCleanup(() => {
+        cancelAnimationFrame(frame)
+        window.visualViewport?.removeEventListener("resize", updateViewport)
+        window.removeEventListener("resize", updateViewport)
+      })
+      return
+    }
+    // Keep the outgoing content mounted until the shared card has retracted.
+    const timer = setTimeout(() => setIsMobileModelPickerMounted(false), 320)
+    onCleanup(() => clearTimeout(timer))
+  })
+  const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
+  const isCompactComposer = createMemo(
+    () =>
+      isCompactViewport() || (composerWidth() ?? Number.POSITIVE_INFINITY) < 470
+  )
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => isNativeApp || cameraInfo().hasCamera
   const { hasAudioInput: hasDetectedAudioInput } = useAudioInputAvailability()
   const hasAudioInput = () => isNativeApp || hasDetectedAudioInput()
-  const shouldUseCompactMediaControls = isNativeApp || isMobile || isTablet
+  // V2 narrows on composer width too, so this stays an accessor.
+  const shouldUseCompactMediaControls = () =>
+    isNativeApp || isMobile || isTablet || isCompactComposer()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
-    () => isPhoneComposer() && (isIOS || isAndroid)
+    () => isCompactComposer() || (isPhoneComposer() && (isIOS || isAndroid))
   )
   const modelButtonMaxWidth = createMemo(() => {
+    if (isCompactComposer()) return "7.5rem"
     if (!isPhoneComposer()) return "14rem"
     return undefined
   })
@@ -1108,6 +1433,24 @@ export default function SendMessage(props: SendMessageProps) {
       ""
     ).toLowerCase()
   )
+  const providerKeyRecoveryName = createMemo(() => {
+    switch (currentModelProvider()) {
+      case "google-ai":
+        return "Google AI Studio"
+      case "openai":
+        return "OpenAI"
+      case "anthropic":
+        return "Anthropic"
+      case "chutes":
+        return "Chutes"
+      case "gm":
+        return "GM"
+      case "openrouter":
+        return "OpenRouter"
+      default:
+        return "provider"
+    }
+  })
   const selectedModelBYOKEnabled = createMemo(() => {
     if (user.isPending) return false
     switch (currentModelProvider()) {
@@ -1144,12 +1487,20 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       setPaymentError(false)
       setPaymentErrorDataUpdatedAt(null)
+      setUsageLimitDialogOpen(false)
     }
   })
 
   const showSalesPitch = createMemo(() => {
     if (selectedModelBYOKEnabled()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
+  })
+  const showUsageLimitCard = createMemo(
+    () => showSalesPitch() && !usageLimitCardDismissed()
+  )
+
+  createEffect(() => {
+    if (!showSalesPitch()) setUsageLimitCardDismissed(false)
   })
 
   // Subscription tiers — only needed to know whether plan management is useful.
@@ -1159,12 +1510,15 @@ export default function SendMessage(props: SendMessageProps) {
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
+    initialData: { tiers: [] },
+    initialDataUpdatedAt: 0,
+    placeholderData: { tiers: [] },
     staleTime: 5 * 60 * 1000,
     enabled: showSalesPitch(),
   }))
   // Highest available paid tier. Defaults to Infinity while loading/unknown so
   // the upgrade CTA shows by default rather than being hidden prematurely.
-  const maxPlanTier = createMemo(() => {
+  const maxPlanTier = createQueryProjection(() => {
     // `enabled: showSalesPitch()` keeps this query in status:"pending" /
     // fetchStatus:"idle" whenever the sales pitch is hidden (isLoading is FALSE
     // but .data is undefined). This memo is eager, so it runs during the
@@ -1183,15 +1537,39 @@ export default function SendMessage(props: SendMessageProps) {
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
-  const handleChangeSubscription = () => openUsageTab()
-  const handleAddApiKey = () => openUsageTab()
+  const handleChangeSubscription = () => {
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "manage_subscription" })
+    openUsageTab()
+  }
+  const handleAddApiKey = () => {
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "add_api_key" })
+    openUsageTab()
+  }
+  const handleReconnectProviderKey = () => {
+    setProviderKeyRecoveryDialogOpen(false)
+    track("provider_key_recovery", {
+      action: "open_usage",
+      provider: currentModelProvider(),
+    })
+    openUsageTab()
+  }
   const handleBuyTokens = () => {
     // Credit purchases route through Usage so web users can choose an amount and
     // native builds can stay on the platform billing surface.
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "buy_credits" })
     openUsageTab()
+  }
+  const handleDismissUsageCard = () => {
+    setUsageLimitCardDismissed(true)
+    track("usage_limit_action", { action: "dismiss" })
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  let initialFocusFrame: number | null = null
+  let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
@@ -1236,25 +1614,20 @@ export default function SendMessage(props: SendMessageProps) {
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
-  const mentionFiles = useAgentArtifactsInfinite(
+  // The mention catalog is ONE narrow request, not the agent's whole corpus
+  // paged to exhaustion. Bookmarks/memories are excluded server-side.
+  const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
-    () => ({ compact: true }),
-    () => 100,
-    { enabled: () => mentionActive() && !pendingAgentThread() }
-  )
-  // Fetch the catalog once into the existing scoped cache, never per keystroke.
-  createEffect(() => {
-    if (
-      mentionActive() &&
-      !pendingAgentThread() &&
-      mentionFiles.status === "success" &&
-      mentionFiles.hasNextPage &&
-      !mentionFiles.isFetching &&
-      !mentionFiles.isFetchNextPageError
-    ) {
-      void mentionFiles.fetchNextPage()
+    {
+      enabled: () => mentionActive() && !pendingAgentThread(),
+      // The typed term goes to the server, so a file older than the newest
+      // page is still findable. The client-side fuzzy rank still runs over
+      // whatever comes back, which is what keeps typing responsive.
+      query: () => mentionQuery(),
     }
-  })
+  )
+  // No paging effect: the mention catalog is a single bounded request now,
+  // so there is nothing to drain.
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
   const githubStatus = useGitHubStatus({ enabled: mentionActive })
   const googleStatus = useGoogleStatus({ enabled: mentionActive })
@@ -1264,6 +1637,42 @@ export default function SendMessage(props: SendMessageProps) {
     status: "connected",
     limit: 100,
   }))
+  // The agent's tool allow-list decides which apps, MCP servers and repos a
+  // mention may offer (see mentionToolPolicy). Only a restricted agent needs
+  // the tool catalog, and only while a mention is open.
+  // The sidebar's copy of a thread carries no allow-list, so a thread's own
+  // policy is read from the thread while a mention is open (the main agent
+  // keeps every authorized tool).
+  const threadToolPolicy = useThreadToolPolicy(
+    () => activeThreadId() ?? null,
+    () => mentionActive() && !!activeThreadId()
+  )
+  const activeAllowedTools = createMemo(() => {
+    const id = activeThreadId() ?? MAIN_SESSION_ID
+    const fromThread = threadToolPolicy()
+    if (fromThread.status === "known") return fromThread.tools ?? undefined
+    return threadSessions().find((session) => session.id === id)?.metadata
+      ?.allowed_tools
+  })
+  // An open thread's policy that is still loading offers no tool-backed
+  // targets yet: failing closed is the only answer that cannot be wrong.
+  const threadPolicyPending = () =>
+    mentionActive() &&
+    !!activeThreadId() &&
+    threadToolPolicy().status === "pending"
+  const agentToolCatalog = useAgentTools(
+    () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
+  )
+  const mentionPolicy = createMemo(() =>
+    threadPolicyPending()
+      ? ({ kind: "pending" } as const)
+      : mentionToolPolicy(
+          activeAllowedTools(),
+          agentToolCatalog.status === "success"
+            ? untrackedQueryData(agentToolCatalog)?.tools
+            : undefined
+        )
+  )
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
@@ -1276,6 +1685,10 @@ export default function SendMessage(props: SendMessageProps) {
     const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
+    // `mentionFiles`'s query key embeds the typed term; with the `.data` read
+    // untracked below, THIS read is what makes each keystroke re-rank the
+    // mention list. Tracked here in the same scope, per the helper's contract.
+    void mentionQuery()
     if (!mentionActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
@@ -1285,7 +1698,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     const nativeGitHubConnected =
-      githubStatus.status === "success" && !!githubStatus.data?.connected
+      githubStatus.status === "success" &&
+      !!untrackedQueryData(githubStatus)?.connected
     // Read THIS query without owning its Solid Query data resource, and
     // without treating `status` as a witness that `data` is present: they are
     // separate properties of the result store, so the guard below admits a
@@ -1293,12 +1707,21 @@ export default function SendMessage(props: SendMessageProps) {
     // this memo into the app-root boundary. `AppCatalog` reads the same query
     // from a `createEffect`, which cannot register either. (#2713)
     //
-    // Scope, so the next reader does not over-trust this: the memo is NOT free
-    // of resource ownership. `mentionFiles.data.pages` further down and
-    // `githubRepos.data` above are still tracked `.data` reads, and
-    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
-    // on the first mention-open and can still throw the same shape. Those are
-    // #2716's to fix; only the composio read is hardened here.
+    // Scope, so the next reader does not over-trust this: the composio read
+    // above is one of THREE queries this memo touches, and none of the three
+    // sets `placeholderData`, so each registers this boundary on the first
+    // mention-open while its fetch is in flight — the #2665 regressions
+    // ([tablet] v2-files-chat-stream-keeps-shell-mounted and
+    // settings-workflows-reset-preserves-rows-focus-scroll, measured on
+    // #2716). All three `.data` reads therefore go through the helper. The
+    // guard still checks `status` as before, but `status` is NOT a witness
+    // that `data` is present, so the reads also carry `?? []` (#2713 shape).
+    //
+    // Key tracking per the helper's contract: `mentionFiles`'s key embeds the
+    // typed `mentionQuery()`, `agentId`, `uid`, `kg` and thread (the last
+    // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
+    // are tracked in this scope, so a keystroke or an account/thread switch
+    // re-runs the memo and re-reads the (possibly new) entry.
     const connectedApps =
       composioApps.status !== "success"
         ? []
@@ -1343,7 +1766,8 @@ export default function SendMessage(props: SendMessageProps) {
         ]
       : []
     const googleWorkspaceConnected =
-      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+      googleStatus.status === "success" &&
+      !!untrackedQueryData(googleStatus)?.isConnected
     const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
       ? [
           {
@@ -1393,7 +1817,7 @@ export default function SendMessage(props: SendMessageProps) {
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
-        : (githubRepos.data ?? []).map((repo) => {
+        : (untrackedQueryData(githubRepos) ?? []).map((repo) => {
             const token = githubRepoMentionToken(repo.fullName)
             return {
               key: `repo:${repo.id}`,
@@ -1419,28 +1843,28 @@ export default function SendMessage(props: SendMessageProps) {
     const files: MentionOption[] =
       mentionFiles.status !== "success" || pendingAgentThread()
         ? []
-        : mentionFiles.data.pages
-            .flatMap((page) => page.items)
-            .filter(
-              (file) =>
-                file.artifactType !== "bookmark" &&
-                file.artifactType !== "memory"
-            )
-            .map((file) => {
-              const token = artifactMentionToken(file.path, file.id)
-              return {
-                key: `artifact:${file.id}`,
-                kind: "artifact",
-                label: file.title || file.path,
-                displayLabel: file.path,
-                detail: file.path,
-                token,
-                trailing: file.fileType,
-                contextMention: { type: "artifact", id: file.id, token },
-              }
-            })
+        : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
+            const token = artifactMentionToken(file.path, file.id)
+            return {
+              key: `artifact:${file.id}`,
+              kind: "artifact",
+              label: file.title || file.path,
+              displayLabel: file.path,
+              detail: file.path,
+              token,
+              trailing: file.fileType,
+              contextMention: { type: "artifact", id: file.id, token },
+            }
+          })
+    const policy = mentionPolicy()
     retainedMentionScope = scope
-    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos].filter(
+      (item) =>
+        mentionAllowedByPolicy(
+          { kind: item.kind, id: item.contextMention?.id ?? "" },
+          policy
+        )
+    )
     return retainedMentionItems
   })
 
@@ -1479,14 +1903,17 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
 
-  const contextMentionsForMessage = (value: string) => {
-    const selected = activeComposerContextMentions(
-      value,
-      composerMentions()
-    ).map(({ mention }) => mention)
+  const contextMentionsForMessage = (
+    value: string,
+    selectedMentions = composerMentions(),
+    catalog = mentionItems()
+  ) => {
+    const selected = activeComposerContextMentions(value, selectedMentions).map(
+      ({ mention }) => mention
+    )
     const raw = activeContextMentions(
       value,
-      mentionItems().flatMap((item) =>
+      catalog.flatMap((item) =>
         item.contextMention ? [item.contextMention] : []
       )
     )
@@ -1503,7 +1930,7 @@ export default function SendMessage(props: SendMessageProps) {
     serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
-    const msg = message()
+    const msg = composerText()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const replacementLength = mentionOpenedFromMenu()
@@ -1532,15 +1959,25 @@ export default function SendMessage(props: SendMessageProps) {
         },
       ])
     }
-    setMessage(nextMessage)
+    setComposerText(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
-    scheduleMentionTextareaFocus({ force: true, caretPosition })
+    if (isPhoneComposer()) {
+      // Keep the keyboard open through the touch selection gesture. Waiting for
+      // a frame loses the user activation needed to focus on iOS WebKit.
+      const textarea = textAreaRef
+      if (canFocusTextareaNode(textarea)) {
+        textarea.focus({ preventScroll: true })
+        textarea.setSelectionRange(caretPosition, caretPosition)
+      }
+    } else {
+      scheduleMentionTextareaFocus({ force: true, caretPosition })
+    }
   }
 
   const openMobileMentionMenu = () => {
-    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
     setMentionQuery("")
@@ -1659,12 +2096,135 @@ export default function SendMessage(props: SendMessageProps) {
   // disabled; on degraded/connecting/idle sockets the poll is the fallback.
   const chatSocket = useChatSocket()
   const socketHealthy = () => chatSocket.status() === "open"
+  // Local compatibility escape hatch: keep production capability negotiation
+  // intact while allowing a dev checkout to use the established SSE prompt
+  // path when a backend advertises chat commands but cannot execute turns.
   const usesBackendQueueScheduler = () =>
+    import.meta.env.VITE_DISABLE_CHAT_COMMANDS !== "true" &&
     chatSocket.supports(CHAT_COMMAND_CAPABILITY)
+  const supportsInlineSteer = () =>
+    usesBackendQueueScheduler() &&
+    chatSocket.supports(CHAT_QUEUE_STEER_CAPABILITY)
 
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  const composerScopeKey = (): string =>
+    JSON.stringify([
+      authUser()?.uid ?? "",
+      accountScopedStateVersion(),
+      activeKgID(),
+      activeAgentId(),
+      mainSurface(),
+    ])
+  const composerRevisions = createComposerRevisionTracker()
+  const observeComposerRevision = (): ComposerRevision =>
+    composerRevisions.observe(composerScopeKey(), {
+      messageText: message(),
+      images: images(),
+      documents: documents(),
+      audios: audios(),
+      mentions: composerMentions(),
+    })
+  // Computed observes synchronously: typing and then deleting still invalidates
+  // the earlier send's lease, as does leaving and returning to the same chat.
+  createComputed(observeComposerRevision)
+  createComputed(() => {
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    setFailedComposerSubmissions((items) =>
+      items.filter(
+        (item) => item.uid === uid && item.accountVersion === version
+      )
+    )
+  })
+  const failedSubmissionsHere = () =>
+    failedComposerSubmissions().filter(
+      (item) => item.scope === composerScopeKey()
+    )
+  const retainFailedSubmission = (
+    revision: ComposerRevision,
+    data: RollbackData,
+    mentions: ComposerContextMention[]
+  ): void => {
+    const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
+    if (
+      uid !== authUser()?.uid ||
+      accountVersion !== accountScopedStateVersion()
+    )
+      return
+    setFailedComposerSubmissions((items) => [
+      ...items,
+      {
+        id: ++failedComposerSubmissionID,
+        uid,
+        accountVersion,
+        scope: revision.scope,
+        data,
+        mentions,
+      },
+    ])
+  }
+  const recoverSubmission = (
+    revision: ComposerRevision,
+    data: RollbackData,
+    mentions: ComposerContextMention[]
+  ): boolean => {
+    if (composerRevisions.owns(revision, observeComposerRevision())) {
+      batch(() => {
+        restoreComposerData(data)
+        setComposerMentions(mentions)
+      })
+      return true
+    }
+    retainFailedSubmission(revision, data, mentions)
+    return false
+  }
+  type ActiveSubmission = {
+    revision: ComposerRevision
+    data: RollbackData
+    mentions: ComposerContextMention[]
+    dispatched: boolean
+    consumed: boolean
+    cancelBeforeDispatch?: () => boolean
+    pairID: string
+  }
+  let activeSubmission: ActiveSubmission | null = null
+  const [stopRequest, setStopRequest] = createSignal<{
+    scope: string
+    state: "requesting" | "accepted" | "unconfirmed"
+    retryable: boolean
+    submission: ActiveSubmission | null
+  } | null>(null)
+  const stopRequestHere = () =>
+    stopRequest()?.scope === composerScopeKey() ? stopRequest() : null
+  const stoppingHere = () => {
+    const request = stopRequestHere()
+    // The legacy endpoint targets the user, not an identifiable turn. Never
+    // repeat that global cancellation while its outcome is still unknown.
+    return !!request && (request.state !== "unconfirmed" || !request.retryable)
+  }
+  const stopButtonLabel = () =>
+    stopRequestHere()?.state === "unconfirmed" && stoppingHere()
+      ? t(msg("Cancellation unconfirmed"))
+      : stoppingHere()
+        ? t(msg("Stopping response"))
+        : t(msg("Stop generation"))
+  createEffect(() => {
+    const request = stopRequest()
+    if (!request || request.state === "requesting") return
+    if (!isWaitingForResponse()) {
+      setStopRequest(null)
+      return
+    }
+    if (request.state !== "accepted") return
+    const timeout = setTimeout(() => {
+      if (stopRequest() === request)
+        setStopRequest({ ...request, state: "unconfirmed" })
+    }, 10_000)
+    onCleanup(() => clearTimeout(timeout))
+  })
+
   // Visible-agent streaming drives the composer queue decision. Keep this
   // scoped to the active agent: stale/background waiting flags must not turn an
   // idle visible composer into Queue mode.
@@ -1680,10 +2240,16 @@ export default function SendMessage(props: SendMessageProps) {
   // can be busy without making the current composer look like it is typing.
   const isVisibleAgentStreaming = createMemo(
     () =>
-      isActiveAgentStreamingForQueueing() ||
-      (isWaitingForResponse() &&
-        !isAnyThreadWaiting() &&
-        localStreamAgentID() === null)
+      // The new-task composer has no running turn of its own; a chat that is
+      // still streaming elsewhere must not turn its Send into Stop.
+      !codeComposerActive() &&
+      // A temporary chat streams outside the conversation store; the surface
+      // reports it here so Stop shows in the composer as it does for a thread.
+      ((temporaryComposerActive() && v2TemporaryChatStreaming()) ||
+        isActiveAgentStreamingForQueueing() ||
+        (isWaitingForResponse() &&
+          !isAnyThreadWaiting() &&
+          localStreamAgentID() === null))
   )
   // Queue routing is app-wide: a concrete local/remote stream in any agent
   // serializes new sends into the visible agent's queue. Do not use the legacy
@@ -1696,7 +2262,51 @@ export default function SendMessage(props: SendMessageProps) {
         isLocalStreamActive() ||
         isAnySessionStreaming())
   )
-  const composerHasText = () => message().trim().length > 0
+  const composerHasText = () => composerText().trim().length > 0
+  const composerHasContent = () =>
+    composerHasText() ||
+    (!temporaryComposerActive() &&
+      !codeComposerActive() &&
+      (images().length > 0 || documents().length > 0 || audios().length > 0))
+  const showStopInSendSlot = () =>
+    isVisibleAgentStreaming() && !composerHasContent()
+  const showSeparateStop = () =>
+    isVisibleAgentStreaming() && composerHasContent()
+  const visibleScrollToBottomControl = () => {
+    const control = props.scrollToBottomControl
+    return control?.visible &&
+      !isV2ContextMenuOpen() &&
+      !isV2RecallMenuOpen() &&
+      !isModelSwitchOpen()
+      ? control
+      : null
+  }
+  // "blocked" is the out-of-usage state: the composer's controls are swapped
+  // for a card. The other layouts size rows of one-line controls, so the card
+  // needs its own layout or it inherits a cell it cannot fit in.
+  const v2ComposerLayout = createMemo<
+    "idle" | "context" | "model" | "picker" | "scroll" | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (visibleScrollToBottomControl()) return "scroll"
+    if (isMobileModelPickerOpen()) return "picker"
+    if (isV2ContextMenuOpen()) return "model"
+    // Where a code task works is part of the task, not an option behind a
+    // focus: the workspace chip stays on the deck in Code mode.
+    if (codeComposerActive()) return "context"
+    return composerHasText() ||
+      isTextareaFocused() ||
+      isV2ContextFocused() ||
+      isV2ContextMenuOpen() ||
+      isV2RecallMenuOpen() ||
+      isModelSwitchOpen()
+      ? "context"
+      : "idle"
+  })
+  const isV2ContextPanelVisible = () =>
+    v2ComposerLayout() === "context" ||
+    v2ComposerLayout() === "model" ||
+    v2ComposerLayout() === "picker"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -1729,22 +2339,27 @@ export default function SendMessage(props: SendMessageProps) {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const activeQueueState = createMemo<ChatQueueState | undefined>(() => {
+  const [activeQueueState, setActiveQueueState] = createSignal<ChatQueueState>()
+  // A cached .data read can subscribe a memo to Solid Query's resource before
+  // its first microtask settles. Later queue refetches then briefly replace
+  // the entire composer with its Suspense fallback, detaching the textarea.
+  // Effects track queue/key updates without registering a Suspense owner.
+  createEffect(() => {
     if (
       chatQueueQuery.isLoading ||
       chatQueueQuery.isPending ||
       chatQueueQuery.status !== "success"
     ) {
-      return undefined
+      setActiveQueueState(undefined)
+      return
     }
     const state = chatQueueQuery.data
-    if (!state) return undefined
-
     // Solid Query can briefly expose a previous successful queue snapshot while
     // the active thread key changes. Never let another agent's queue drive this
     // visible composer's Queue/Send decision.
-    if (state.agentID && state.agentID !== activeAgentId()) return undefined
-    return state
+    setActiveQueueState(
+      state?.agentID && state.agentID !== activeAgentId() ? undefined : state
+    )
   })
   const queueRowIDs = (row: ChatSocketEvent): string[] =>
     [row.id, row.messageID, row.clientMessageID].filter(
@@ -2025,9 +2640,21 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const shouldQueueSubmit = createMemo(
     () =>
+      !codeComposerActive() &&
       canUseThreadQueue() &&
       (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
   )
+  const composerVisualMode = (): "idle" | "ready" | "queue" | "stop" => {
+    if (showStopInSendSlot()) return "stop"
+    if (shouldQueueSubmit() && composerHasContent()) return "queue"
+    return composerHasContent() ? "ready" : "idle"
+  }
+  const defaultComposerPlaceholder = (): string =>
+    codeComposerActive()
+      ? t(msg("What should Ditto Code do?"))
+      : temporaryComposerActive()
+        ? "Temporary message"
+        : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -2543,7 +3170,6 @@ export default function SendMessage(props: SendMessageProps) {
         (event.type === "stream.done" || event.type === "stream.error") &&
         eventTurnID
       ) {
-        commandRollbackDataByTurnID.delete(eventTurnID)
         if (eventTurnID === activeCommandTurnID()) {
           setActiveCommandTurnID("")
         }
@@ -2625,66 +3251,169 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
-  const handleStopGeneration = () => {
-    if (isArtifactAssistantStreamActive()) return
-    if (
-      usesBackendQueueScheduler() &&
-      (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
-    ) {
-      const runningRow = activeRunningMessages()[0]
-      const turnID =
-        (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
-      const topic = activeThreadTopic()
-      if (!turnID || !topic) return
-      const activeAgentID = activeAgentId()
-      const activeGraphID = activeKgID()
-      const commandRollback = commandRollbackDataByTurnID.get(turnID)
-      commandRollbackDataByTurnID.delete(turnID)
-      void cancelChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentID,
-        graphID: activeGraphID,
-        messageID: turnID,
-        allowRestFallback: true,
-      })
-        .then((result) => applyQueueCommandEvent(result.event))
-        .catch((error) => {
-          toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : t(msg("Failed to stop response"))
-          )
-        })
-      clearRemoteStream(activeAgentID, activeGraphID, { turnID })
-      setThreadWaiting(activeAgentID, false)
-      setActiveCommandTurnID("")
-      setIsWaitingForResponse(false)
-      if (
-        commandRollback?.agentID === activeAgentID &&
-        commandRollback.graphID === activeGraphID &&
-        restoreComposerData(commandRollback.data)
-      ) {
-        toast.info(t(msg("Response stopped. Your message has been restored.")))
-      } else {
-        toast.info(t(msg("Response generation stopped")))
-      }
+  const handleStopGeneration = async () => {
+    if (temporaryComposerActive()) {
+      requestV2TemporaryChatStop()
       return
     }
-    if (isWaitingForResponse()) {
+    if (isArtifactAssistantStreamActive() || stoppingHere()) return
+    const scope = composerScopeKey()
+    const stopRevision = observeComposerRevision()
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    const sameAccount = () =>
+      uid === authUser()?.uid && version === accountScopedStateVersion()
+    const submission = activeSubmission
+    const stillVisible = () =>
+      sameAccount() &&
+      (!submission || activeSubmission === submission) &&
+      composerRevisions.sameScope(stopRevision, observeComposerRevision())
+
+    // No prompt has been dispatched yet. Stop the local consent/upload path;
+    // calling the global stop endpoint here could cancel unrelated remote work.
+    if (
+      submitInFlight &&
+      submission &&
+      !submission.dispatched &&
+      composerRevisions.sameScope(submission.revision, stopRevision)
+    ) {
       submitCancelled = true
-      cancelPrompt()
-      const restoredData = rollbackOptimisticMessage()
-      if (restoreComposerData(restoredData)) {
-        toast.info(t(msg("Response stopped. Your message has been restored.")))
+      if (submission.consumed) {
+        const restored = submission.cancelBeforeDispatch?.() ?? false
+        toast.info(
+          t(
+            restored
+              ? msg("Send canceled. Your draft has been restored.")
+              : msg(
+                  "Send canceled. The original message is saved for recovery."
+                )
+          )
+        )
+      } else if (
+        composerRevisions.owns(submission.revision, observeComposerRevision())
+      ) {
+        // The input was not consumed yet; there is nothing to put back.
+        toast.info(t(msg("Send canceled. Your draft has been kept.")))
       } else {
-        toast.info(t(msg("Response generation stopped")))
+        retainFailedSubmission(
+          submission.revision,
+          submission.data,
+          submission.mentions
+        )
+        toast.info(
+          t(msg("Send canceled. The original message is saved for recovery."))
+        )
       }
-      clearLocalPromptStream()
-      setIsWaitingForResponse(false)
-      if (!user.isLoading) {
-        user.refetch()
+      if (!submission.consumed) submission.cancelBeforeDispatch?.()
+      return
+    }
+
+    const retryable = usesBackendQueueScheduler()
+    if (!retryable && stopRequest() && !stopRequest()!.retryable) return
+    const request = {
+      scope,
+      retryable,
+      submission,
+      state: "requesting" as const,
+    }
+    setStopRequest(request)
+    try {
+      if (
+        usesBackendQueueScheduler() &&
+        (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+      ) {
+        const runningRow = activeRunningMessages()[0]
+        const turnID =
+          (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
+        const topic = activeThreadTopic()
+        if (!turnID || !topic)
+          throw new Error("The running response is not available to stop yet.")
+        const agentID = activeAgentId()
+        const graphID = activeKgID()
+        // Mark before sending: the worker can close the stream before the
+        // cancel ack arrives, and that terminal must read as a stop.
+        markTurnStopRequested(turnID)
+        let result: Awaited<ReturnType<typeof cancelChatQueueMessage>>
+        try {
+          result = await cancelChatQueueMessage({
+            client: chatSocket.client(),
+            topic,
+            agentID,
+            graphID,
+            messageID: turnID,
+            allowRestFallback: true,
+          })
+        } catch (error) {
+          clearTurnStopRequested(turnID)
+          throw error
+        }
+        if (!sameAccount()) return
+        applyQueueCommandEvent(result.event)
+        // Stop halts the reply where it is, like Claude Code and Codex: the
+        // prompt and any partial answer stay in the transcript, and the
+        // composer is left alone. Editing a sent prompt is the Edit action's
+        // job.
+        if (!cancellationWasConfirmed(result)) {
+          // A running turn acks as still `running`: cancellation is requested
+          // and the stream ends with its terminal frame. A turn that can no
+          // longer be stopped is nacked instead and throws above.
+          if (stillVisible()) {
+            const accepted = { ...request, state: "accepted" as const }
+            setStopRequest(accepted)
+            // The terminal frame clears this. If it is lost, let Stop be
+            // pressed again rather than leaving the button stuck.
+            window.setTimeout(() => {
+              if (stopRequest() === accepted)
+                setStopRequest({ ...accepted, state: "unconfirmed" })
+            }, STOP_TERMINAL_GRACE_MS)
+          }
+          return
+        }
+        // The turn was still queued and never ran; finalize its row here.
+        finishRemoteStream(
+          agentID,
+          "",
+          graphID,
+          { turnID },
+          STOPPED_REPLY_MESSAGE
+        )
+        setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
+        if (stillVisible()) {
+          if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+          setIsWaitingForResponse(isAnyThreadWaiting())
+        }
+        return
       }
+      if (!isWaitingForResponse()) return
+      const accepted = await cancelPrompt()
+      if (!sameAccount()) return
+      if (!accepted)
+        throw new Error(
+          "Couldn't confirm cancellation. The response may still be running."
+        )
+      if (stillVisible() && isWaitingForResponse()) {
+        // This endpoint acknowledges the request, not a terminal turn. Keep
+        // partial output and real stream/waiting state until the terminal event.
+        setStopRequest({ ...request, state: "accepted" })
+        toast.info(
+          t(msg("Stop request accepted. Waiting for the response to end."))
+        )
+      }
+    } catch (error) {
+      if (stillVisible()) {
+        setStopRequest({ ...request, state: "unconfirmed" })
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(
+                msg(
+                  "Couldn't confirm cancellation. The response may still be running."
+                )
+              )
+        )
+      }
+    } finally {
+      if (stopRequest() === request) setStopRequest(null)
     }
   }
 
@@ -2693,6 +3422,7 @@ export default function SendMessage(props: SendMessageProps) {
     documents: File[]
     audios: File[]
     sessionId?: string | null
+    user: NonNullable<ReturnType<typeof authUser>>
   }) => {
     const totalFiles =
       fileArrays.images.length +
@@ -2777,7 +3507,10 @@ export default function SendMessage(props: SendMessageProps) {
       // Create all upload promises for concurrent execution
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
-          uploadImage(img, { sessionId: fileArrays.sessionId })
+          uploadImage(img, {
+            sessionId: fileArrays.sessionId,
+            user: fileArrays.user,
+          })
         )
       )
 
@@ -2786,7 +3519,9 @@ export default function SendMessage(props: SendMessageProps) {
           doc,
           t(msg("Document {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(doc, "gallery")
+            const res = await uploadFile(doc, "gallery", {
+              user: fileArrays.user,
+            })
             if (res instanceof Error) return res
             const contentType = documentContentTypeFor(doc, res.contentType)
             if (!contentType) {
@@ -2813,7 +3548,9 @@ export default function SendMessage(props: SendMessageProps) {
           audio,
           t(msg("Audio {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(audio, "audio")
+            const res = await uploadFile(audio, "audio", {
+              user: fileArrays.user,
+            })
             if (res instanceof Error) return res
             return {
               url: res.downloadURL,
@@ -2886,12 +3623,18 @@ export default function SendMessage(props: SendMessageProps) {
   // on web and REST-backed for native foreground reconnect/resume gaps. Content
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
-  const queueFollowupMessage = async (messageText: string) => {
+  const queueFollowupMessage = async (
+    messageText: string,
+    a2uiAction?: A2UIClientAction,
+    pinnedThreadID?: string
+  ): Promise<ComposeSubmitReceipt> => {
     const serializedMessageText = transportMessage(messageText)
-    const userID = authUser()?.uid
+    const contextMentions = contextMentionsForMessage(messageText)
+    const queuedUser = authUser()
+    const userID = queuedUser?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
-      return
+      return { status: "blocked", reason: "Please log in to send a message." }
     }
     if (
       messageText === "" &&
@@ -2899,7 +3642,8 @@ export default function SendMessage(props: SendMessageProps) {
       documents().length === 0 &&
       audios().length === 0
     )
-      return
+      return { status: "blocked", reason: "There is no message to queue." }
+    // main's workspace-target validation, reported through V2's receipt.
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
       toast.error(
@@ -2909,28 +3653,66 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
       )
-      return
+      return {
+        status: "blocked",
+        reason: "This workspace isn't writable yet.",
+      }
     }
-    const targetAgentID = activeAgentId()
-    const targetThreadID = activeThreadId()
-    const targetTopic = activeThreadTopic()
+    const targetThreadID = pinnedThreadID ?? activeThreadId()
+    const targetAgentID = targetThreadID ?? MAIN_SESSION_ID
+    const targetTopic = activeThreadChatTopicForGraph(
+      activeGraph(),
+      userID,
+      targetThreadID
+    )
+    const surfaceContext: ConversationSurfaceContext | undefined = undefined
     if (!targetTopic) {
       toast.info(t(msg("Loading your workspace — try again in a moment.")))
-      return
+      return {
+        status: "blocked",
+        reason: "The active workspace is still loading.",
+      }
     }
+    const queueRevision = observeComposerRevision()
+    const queuedDraft: RollbackData = {
+      messageText,
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const queuedMentions = [...composerMentions()]
+    const queueAccountVersion = accountScopedStateVersion()
+    const sameQueueAccount = () =>
+      authUser()?.uid === userID &&
+      accountScopedStateVersion() === queueAccountVersion
+    const queueContextChanged = () =>
+      !sameQueueAccount() ||
+      !composerRevisions.sameScope(queueRevision, observeComposerRevision()) ||
+      !activeGraphTargetMatches(target, activeGraph()) ||
+      (!pinnedThreadID &&
+        (activeAgentId() !== targetAgentID ||
+          activeThreadId() !== targetThreadID ||
+          activeThreadTopic() !== targetTopic))
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
         toast.info(
           t(msg("AI processing permission is required before sending."))
         )
-        return
+        return {
+          status: "blocked",
+          reason: "AI processing permission is required before sending.",
+        }
       }
+      // Consent may resolve after a user, graph or chat switch. Do not start
+      // uploading the original account's files in the replacement scope.
+      if (queueContextChanged()) throw new WorkspaceChangedDuringSubmitError()
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
         await uploadFiles({
-          images: images(),
-          documents: documents(),
-          audios: audios(),
+          user: queuedUser!,
+          images: queuedDraft.images,
+          documents: queuedDraft.documents,
+          audios: queuedDraft.audios,
           sessionId: targetThreadID ?? MAIN_SESSION_ID,
         })
       const hasAttachments =
@@ -2963,14 +3745,10 @@ export default function SendMessage(props: SendMessageProps) {
       const content =
         input.find((item) => item.type === "text")?.content ??
         serializedMessageText
-      if (
-        !activeGraphTargetMatches(target, activeGraph()) ||
-        activeAgentId() !== targetAgentID ||
-        activeThreadId() !== targetThreadID ||
-        activeThreadTopic() !== targetTopic
-      ) {
+      if (queueContextChanged()) {
         throw new WorkspaceChangedDuringSubmitError()
       }
+      const clientMessageID = newClientMessageID()
       const result = await enqueueChatQueueMessage({
         client: chatSocket.client(),
         topic: targetTopic,
@@ -2979,33 +3757,100 @@ export default function SendMessage(props: SendMessageProps) {
         allowRestFallback: isNativeApp,
         waitForSocketAck: waitForEnqueueAck,
         input: {
-          clientMessageID: newClientMessageID(),
+          clientMessageID,
           content,
           metadata: queuedPromptMetadata(
             input,
             target.kgID,
             !memoryRecallEnabled(),
-            contextMentionsForMessage(messageText)
+            a2uiAction,
+            surfaceContext,
+            memorySourceProviders(),
+            contextMentions
           ),
         },
       })
-      setMessage("")
-      blobUrlsRef.forEach((url) => {
-        URL.revokeObjectURL(url)
-      })
-      blobUrlsRef.clear()
-      setImages([])
-      setDocuments([])
-      setAudios([])
+      // Same rule as the main send path: consent, uploads and the enqueue
+      // above are awaited, so only clear while the composer still holds the
+      // text that was queued.
+      const currentRevision = observeComposerRevision()
+      if (sameQueueAccount()) {
+        batch(() => {
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "messageText"
+            )
+          )
+            setMessage("")
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "mentions"
+            )
+          )
+            setComposerMentions([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "images"
+            )
+          )
+            setImages([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "documents"
+            )
+          )
+            setDocuments([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "audios"
+            )
+          )
+            setAudios([])
+        })
+      }
+      if (!sameQueueAccount())
+        return { status: "queued", turnID: result.command?.turnID }
       applyQueueCommandEvent(result.event)
       toast.success(t(msg("Queued for this agent")))
+      return {
+        status: "queued",
+        turnID:
+          result.command?.turnID ??
+          result.event?.messageID ??
+          result.event?.id ??
+          clientMessageID,
+      }
     } catch (error) {
+      if (!sameQueueAccount())
+        return {
+          status: "failed",
+          reason: "The account changed before queueing finished.",
+        }
+      if (!composerRevisions.owns(queueRevision, observeComposerRevision()))
+        retainFailedSubmission(queueRevision, queuedDraft, queuedMentions)
       console.error("Failed to queue follow-up message:", error)
       toast.error(
         error instanceof Error && error.message
           ? error.message
           : t(msg("Failed to queue message"))
       )
+      return {
+        status: "failed",
+        reason:
+          error instanceof Error && error.message
+            ? error.message
+            : "Failed to queue message.",
+      }
     }
   }
 
@@ -3050,25 +3895,46 @@ export default function SendMessage(props: SendMessageProps) {
       : [{ type: "text", content: row.content }]
   }
 
-  const queuedPromptContextMentions = (
-    row: ChatSocketEvent
-  ): PromptContextMention[] => {
+  const queuedPromptRequestOptions = (row: ChatSocketEvent) => {
     const metadata = queueEditMetadata(row, row.content)
+    const parsedAction = A2UIClientActionSchema.safeParse(metadata.a2uiAction)
+    const rawSurface = metadata.surfaceContext
+    const memorySourceProviders = Array.isArray(metadata.memorySourceProviders)
+      ? metadata.memorySourceProviders.filter(
+          (provider): provider is string => typeof provider === "string"
+        )
+      : []
     const rawMentions = Array.isArray(metadata.contextMentions)
       ? metadata.contextMentions
       : []
-    const mentions = rawMentions.filter(
-      (mention): mention is PromptContextMention =>
-        !!mention &&
-        typeof mention === "object" &&
-        ((mention as { type?: unknown }).type === "app" ||
-          (mention as { type?: unknown }).type === "mcp_server" ||
-          (mention as { type?: unknown }).type === "github_repo" ||
-          (mention as { type?: unknown }).type === "artifact") &&
-        typeof (mention as { id?: unknown }).id === "string" &&
-        typeof (mention as { token?: unknown }).token === "string"
+    const contextMentions = activeContextMentions(
+      row.content,
+      rawMentions.filter(
+        (mention): mention is PromptContextMention =>
+          !!mention &&
+          typeof mention === "object" &&
+          ((mention as { type?: unknown }).type === "app" ||
+            (mention as { type?: unknown }).type === "mcp_server" ||
+            (mention as { type?: unknown }).type === "github_repo" ||
+            (mention as { type?: unknown }).type === "artifact") &&
+          typeof (mention as { id?: unknown }).id === "string" &&
+          typeof (mention as { token?: unknown }).token === "string"
+      )
     )
-    return activeContextMentions(row.content, mentions)
+    const surfaceContext: ConversationSurfaceContext | undefined =
+      rawSurface &&
+      typeof rawSurface === "object" &&
+      (rawSurface as { kind?: unknown }).kind === "temporary_chat" &&
+      (rawSurface as { version?: unknown }).version === 1
+        ? TEMPORARY_CHAT_SURFACE_CONTEXT
+        : undefined
+    return {
+      skipMemories: metadata.skipMemories === true ? true : undefined,
+      memorySourceProviders,
+      contextMentions,
+      a2uiAction: parsedAction.success ? parsedAction.data : undefined,
+      surfaceContext,
+    }
   }
 
   const releaseQueueEditLease = async (lease: QueueEditLease) => {
@@ -3279,6 +4145,45 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Steer = run THIS queued message right after the running turn's next tool
+  // call. The server ends that turn cleanly at the boundary (everything it
+  // produced is kept) and the steered row runs next; if the turn ends first,
+  // the row is simply next in line.
+  const steerQueuedMessageInline = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const topic = activeThreadTopic()
+    const messageID = queueRowID(row)
+    if (!topic || !messageID) return
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+    try {
+      const result = await steerInlineChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to steer message"))
+      )
+    }
+  }
+
+  // Inline steer only helps while a turn is running here; otherwise the
+  // message just runs next and "Run now" already covers it.
+  const canSteerQueuedRow = (row: ChatSocketEvent) =>
+    row.status === "queued" &&
+    supportsInlineSteer() &&
+    isActiveAgentStreamingForQueueing()
+
+  const isQueueRowSteering = (row: ChatSocketEvent) =>
+    row.status === "queued" && row.metadata?.steer === true
+
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
     if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
@@ -3382,6 +4287,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const input = queuedPromptInput(claimedPromptRow)
+      const queuedOptions = queuedPromptRequestOptions(claimedPromptRow)
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content
@@ -3409,7 +4315,11 @@ export default function SendMessage(props: SendMessageProps) {
         sessionId: targetThreadId,
         kgID: target.kgID,
         clientMessageID,
-        contextMentions: queuedPromptContextMentions(claimedPromptRow),
+        skipMemories: queuedOptions.skipMemories,
+        memorySourceProviders: queuedOptions.memorySourceProviders,
+        contextMentions: queuedOptions.contextMentions,
+        a2uiAction: queuedOptions.a2uiAction,
+        surfaceContext: queuedOptions.surfaceContext,
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
         },
@@ -3463,7 +4373,6 @@ export default function SendMessage(props: SendMessageProps) {
         onSeedMemories: (seedMemories) => {
           addSeedMemories(seedMemories)
         },
-        onCompaction: addCompaction,
       })
 
       completeQueueRowLocally(claimedPromptRow, agentID)
@@ -3593,9 +4502,124 @@ export default function SendMessage(props: SendMessageProps) {
     })
   })
 
-  const handleSubmit = async (event?: Event) => {
+  // The composer can become phone-width inside the desktop split pane while
+  // the browser remains wide. Measure the actual presentation seam so media,
+  // model, voice, memory, and send controls compact before they overlap.
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let composerBodyRef: HTMLDivElement | undefined
+  createEffect(() => {
+    if (!isV2ContextMenuOpen() && !isMobileModelPickerOpen()) return
+
+    const closeFromOutside = (event: PointerEvent): void => {
+      if (
+        !(event.target instanceof Node) ||
+        composerBodyRef?.contains(event.target)
+      )
+        return
+      if (isMobileModelPickerOpen()) {
+        if (hasActiveModalRoot()) return
+        closeModelSwitch()
+      } else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
+    }
+    const closeFromKeyboard = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
+      event.preventDefault()
+      if (isMobileModelPickerOpen()) closeModelSwitch()
+      else closeV2ModelDrawer()
+    }
+
+    document.addEventListener("pointerdown", closeFromOutside)
+    document.addEventListener("keydown", closeFromKeyboard)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", closeFromOutside)
+      document.removeEventListener("keydown", closeFromKeyboard)
+    })
+  })
+  onMount(() => {
+    if (!composerBodyRef || typeof ResizeObserver === "undefined") return
+    const updateComposerWidth = () =>
+      setComposerWidth(composerBodyRef?.getBoundingClientRect().width ?? null)
+    const observer = new ResizeObserver(updateComposerWidth)
+    observer.observe(composerBodyRef)
+    updateComposerWidth()
+    onCleanup(() => observer.disconnect())
+  })
+
+  // Code mode's start view: the prompt starts a code task in the picked
+  // workspace instead of a chat turn. Mentions travel as structured context,
+  // exactly as they do for a chat message, and the draft clears only once the
+  // task was accepted.
+  const submitCodeTask = async (): Promise<ComposeSubmitReceipt> => {
+    if (codeTaskStarting()) {
+      return { status: "blocked", reason: "A task is already starting." }
+    }
+    const text = currentComposerMessage()
+    if (!text.trim()) {
+      return { status: "blocked", reason: "There is no message to send." }
+    }
+    const mentions = [...composerMentions()]
+    const catalog = [...mentionItems()]
+    setCodeTaskStarting(true)
+    try {
+      const consentGranted = await ensureAIDataConsent("chat_send")
+      if (!consentGranted) {
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
+        return {
+          status: "blocked",
+          reason: "AI processing permission is required before sending.",
+        }
+      }
+      const result = await startCodeTaskFromComposer({
+        prompt: serializeComposerMentions(text, mentions).trim(),
+        displayPrompt: text.trim(),
+        contextMentions: contextMentionsForMessage(text, mentions, catalog),
+      })
+      if (result.status !== "started") return result
+      // Clear only what was sent: text typed while the task was starting
+      // stays as the next draft. The task has usually opened by now, so this
+      // is no longer the start view; clear the new-task draft itself rather
+      // than whatever the composer shows.
+      if (codeTaskDraft() === text) {
+        setCodeTaskDraft("")
+        codeDraft.discard()
+        setComposerMentions([])
+      }
+      return { status: "started" }
+    } finally {
+      setCodeTaskStarting(false)
+    }
+  }
+
+  const handleSubmit = async (
+    event?: Event,
+    options: { targetThreadID?: string } = {}
+  ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (codeComposerActive()) return submitCodeTask()
+    // On Temporary Chats, submitting sends into the local temporary chat
+    // rather than starting a saved turn. The surface owns the turn (see
+    // useTemporaryChatTurn); handing the text over keeps this composer's
+    // state machine — and the conversation store — out of it entirely.
+    if (temporaryComposerActive()) {
+      const text = currentComposerMessage().trim()
+      if (!text) {
+        return { status: "blocked", reason: "There is no message to send." }
+      }
+      requestV2TemporaryChatSend(text)
+      setComposerText("")
+      if (!isMobile) scheduleTextareaFocusBurst()
+      return { status: "started" }
+    }
     const submittedMessageText = currentComposerMessage()
+    const submittedGenUIAction = pendingGenUIAction
+    const submittedGenUIMeta = pendingGenUIMeta
+    // A card action carries its explicit owner thread even if the person
+    // switches surfaces during consent or an upload. Normal composer turns
+    // retain the existing navigation guards.
+    const pinnedTargetThreadID = options.targetThreadID
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3610,13 +4634,23 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
         )
-        return
+        return {
+          status: "blocked",
+          reason: "Wait for the current response before saving this edit.",
+        }
       }
-      await queueFollowupMessage(submittedMessageText)
-      return
+      return queueFollowupMessage(
+        submittedMessageText,
+        submittedGenUIAction,
+        pinnedTargetThreadID ?? undefined
+      )
     }
-    if (submitInFlight) return
-    if (!canUseThreadQueue() && isWaitingForResponse()) return
+    if (submitInFlight) {
+      return { status: "blocked", reason: "A message is already being sent." }
+    }
+    if (!canUseThreadQueue() && isWaitingForResponse()) {
+      return { status: "blocked", reason: "Ditto is already responding." }
+    }
     if (
       messageEdit &&
       submittedMessageText.trim() === "" &&
@@ -3627,29 +4661,37 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(msg("Edited message cannot be empty. Enter text or cancel the edit."))
       )
-      return
+      return { status: "blocked", reason: "Edited message cannot be empty." }
     }
     if (
       submittedMessageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
-    )
-      return
-    const userID = authUser()?.uid
+    ) {
+      return { status: "blocked", reason: "There is no message to send." }
+    }
+    const submittedUser = authUser()
+    const userID = submittedUser?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
-      return
+      return { status: "blocked", reason: "Please log in to send a message." }
     }
     if (!preferences.preferences) {
       toast.error(t(msg("Please set your model preferences")))
-      return
+      return {
+        status: "blocked",
+        reason: "Set model preferences before sending.",
+      }
     }
     if (messageEdit && messageEdit.agentID !== activeAgentId()) {
       toast.error(
         t(msg("This edit belongs to another thread. Reopen it and try again."))
       )
-      return
+      return {
+        status: "blocked",
+        reason: "This edit belongs to another thread.",
+      }
     }
     // Active-graph readiness guard: never send while a non-main graph alias is
     // still resolving (kgID unknown) or unresolvable. "" is the main-KG sentinel,
@@ -3674,7 +4716,13 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
       }
-      return
+      return {
+        status: "blocked",
+        reason:
+          graph.status === "loading"
+            ? "The active graph is still loading."
+            : "The active graph is unavailable.",
+      }
     }
     if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
       toast.error(
@@ -3684,38 +4732,168 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
       )
-      return
+      return {
+        status: "blocked",
+        reason: "This edit belongs to another workspace.",
+      }
     }
 
+    let submissionRevision = observeComposerRevision()
+    const submittedDraft: RollbackData = {
+      messageText: submittedMessageText,
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const submittedMentions = [...composerMentions()]
+    const submittedMentionCatalog = [...mentionItems()]
+    // Consent can stay open while the user edits another draft. Resolve this
+    // turn's display tokens and trusted context from its original snapshot.
+    const submittedSerializedMessageText = serializeComposerMentions(
+      submittedMessageText,
+      submittedMentions
+    )
+    const submittedContextMentions = contextMentionsForMessage(
+      submittedMessageText,
+      submittedMentions,
+      submittedMentionCatalog
+    )
+    const submissionAccountVersion = accountScopedStateVersion()
+    const sameSubmissionAccount = () =>
+      authUser()?.uid === userID &&
+      accountScopedStateVersion() === submissionAccountVersion
+    const sameSubmissionScope = () =>
+      sameSubmissionAccount() &&
+      composerRevisions.sameScope(submissionRevision, observeComposerRevision())
+    const ownedSubmission: ActiveSubmission = {
+      revision: submissionRevision,
+      data: submittedDraft,
+      mentions: submittedMentions,
+      dispatched: false,
+      consumed: false,
+      pairID: "",
+    }
+    activeSubmission = ownedSubmission
     submitInFlight = true
     submitCancelled = false
+    let receipt: ComposeSubmitReceipt = {
+      status: "failed",
+      reason: "The message did not complete.",
+    }
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
         toast.info(
           t(msg("AI processing permission is required before sending."))
         )
-        return
+        return {
+          status: "blocked",
+          reason: "AI processing permission is required before sending.",
+        }
       }
 
+      if (!sameSubmissionScope()) {
+        retainFailedSubmission(
+          submissionRevision,
+          submittedDraft,
+          submittedMentions
+        )
+        return {
+          status: "blocked",
+          reason:
+            "The chat changed before the message was sent. Your original draft is kept for recovery.",
+        }
+      }
+      // main captures the submitted text up front so a later composer edit
+      // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
-      const serializedMessageText = transportMessage(messageText)
-      const contextMentions = contextMentionsForMessage(messageText)
-      const pendingThreadId = beforeSubmit()
+      const serializedMessageText = submittedSerializedMessageText
+      const contextMentions = submittedContextMentions
+      const draftOwnedBeforeNavigation = composerRevisions.owns(
+        submissionRevision,
+        observeComposerRevision()
+      )
+      const pendingThreadId = pinnedTargetThreadID ?? beforeSubmit()
+      if (draftOwnedBeforeNavigation) {
+        // beforeSubmit may synchronously activate the just-created chat.
+        submissionRevision = observeComposerRevision()
+        ownedSubmission.revision = submissionRevision
+      }
       let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
       // A thread started from an agent's write icon is created only now, on
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
-      if (pendingAgent && !targetThreadId) {
-        const created = await createChatAgentThread(pendingAgent.agentId, {})
+      // A Main draft whose Main has nothing in it writes Main itself: one
+      // conversation, not a child beside an empty Main.
+      const draftWritesMain =
+        !!pendingAgent &&
+        !targetThreadId &&
+        composerSurfaces.mainDraftWritesMain()
+      if (pendingAgent && draftWritesMain) {
+        if (target.kgID) {
+          const ensured = await ensureSpaceMain(userID, target.kgID)
+          if (ensured.err || !ensured.ok) {
+            notifyError(ensured.err, t, {
+              operation: t(msg("Couldn't start the chat")),
+              where: "Chat composer",
+            })
+            return { status: "blocked", reason: "Couldn't start the chat." }
+          }
+          if (
+            authUser()?.uid !== userID ||
+            !activeGraphTargetMatches(target, activeGraph()) ||
+            pendingAgentThread() !== pendingAgent
+          ) {
+            return {
+              status: "blocked",
+              reason: "The chat target changed before the message was sent.",
+            }
+          }
+          targetThreadId = ensured.ok.id
+          registerThreadMetadata(ensured.ok)
+        }
+        // Personal Main stays the `main` alias; that send creates its row.
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+      } else if (pendingAgent && !targetThreadId) {
+        const created = await createChatAgentThread(
+          pendingAgent.agentId,
+          {},
+          target.kgID
+        )
         if (created.err || !created.ok) {
           toast.error(
             created.err?.message || t(msg("Couldn't start a new thread."))
           )
-          return
+          return { status: "blocked", reason: "Couldn't start a new thread." }
+        }
+        if (
+          authUser()?.uid !== userID ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          pendingAgentThread() !== pendingAgent
+        ) {
+          return {
+            status: "blocked",
+            reason: "The chat target changed before the message was sent.",
+          }
         }
         targetThreadId = created.ok.id
+        registerThreadMetadata(created.ok)
+        // Name the thread from this first message, in parallel with sending it.
+        // The post-turn title job only runs once the reply has streamed and
+        // been recorded, so without this the new sidebar row shows its writer
+        // default ("New Thread") for the length of the whole turn. Marking it
+        // pending FIRST means the row shimmers rather than ever rendering that
+        // default, even if the request below is slow or fails.
+        markThreadTitlePending(created.ok.id, messageText)
+        void nameNewThread(
+          created.ok.id,
+          pendingAgent.agentId,
+          messageText,
+          target.kgID
+        )
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
@@ -3724,8 +4902,32 @@ export default function SendMessage(props: SendMessageProps) {
         })
       }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
-      const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+      const finishSubmissionWaiting = () => {
+        if (!sameSubmissionAccount()) return
+        if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
+        setThreadWaiting(targetAgentID, false)
+        setIsWaitingForResponse(isAnyThreadWaiting())
+      }
+      const surfaceContext: ConversationSurfaceContext | undefined = undefined
+      const shouldActivateTargetThread =
+        !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
+
+      // The draft is personal Main now, whose feed is on screen. Show Main
+      // before this turn's stream starts: ChatFeed leaves the draft surface
+      // the moment a stream begins on the displayed feed, and a surface change
+      // the draft did not carry reads as the chat having changed under it.
+      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+        const mayTransferDraft = composerRevisions.owns(
+          submissionRevision,
+          observeComposerRevision()
+        )
+        requestMainAgent()
+        if (mayTransferDraft) {
+          submissionRevision = observeComposerRevision()
+          ownedSubmission.revision = submissionRevision
+        }
+      }
 
       if (!commandDrivenSubmit) {
         setIsWaitingForResponse(true)
@@ -3737,47 +4939,61 @@ export default function SendMessage(props: SendMessageProps) {
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
-      const restoreInputAfterError = (): "full" | "text" | "none" => {
-        const restoredData = rollbackOptimisticMessage()
-        if (restoreComposerData(restoredData)) return "full"
-
-        if (messageText.trim().length > 0) {
-          setMessage(messageText)
-          return "text"
-        }
-
-        return "none"
+      const restoreInputAfterError = (): "full" | "none" => {
+        if (!sameSubmissionAccount()) return "none"
+        // The store rollback is transcript bookkeeping only. Recovery uses this
+        // attempt's immutable snapshot, never another submission's global slot.
+        rollbackOptimisticMessage({
+          uid: userID,
+          accountVersion: submissionAccountVersion,
+          sessionId: targetAgentID,
+          graphID: target.kgID,
+          pendingMessageID: ownedSubmission.pairID,
+        })
+        return recoverSubmission(
+          submissionRevision,
+          submittedDraft,
+          submittedMentions
+        )
+          ? "full"
+          : "none"
       }
-
-      // Store rollback data IMMEDIATELY (before any async ops like upload)
-      // This enables rollback even if user stops during upload phase
-      const rollbackData: RollbackData = {
-        messageText,
-        images: [...images()],
-        documents: [...documents()],
-        audios: [...audios()],
+      ownedSubmission.cancelBeforeDispatch = () => {
+        const restored =
+          ownedSubmission.consumed && restoreInputAfterError() === "full"
+        finishSubmissionWaiting()
+        return restored
       }
+      const rollbackData = submittedDraft
       setRollbackData(rollbackData)
 
       try {
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        )
+          throw new WorkspaceChangedDuringSubmitError()
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
           await uploadFiles({
-            images: images(),
-            documents: documents(),
-            audios: audios(),
+            user: submittedUser!,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
             sessionId: targetThreadId ?? "main",
           })
 
         if (submitCancelled) {
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
-          return
+          finishSubmissionWaiting()
+          return { status: "cancelled", reason: "The send was cancelled." }
         }
 
         // Consent and uploads may take seconds. Never consult the live kgID for
         // the eventual write: either the captured target is still active, or
         // abort before deleting an edited pair / clearing the draft / sending.
-        if (!activeGraphTargetMatches(target, activeGraph())) {
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
 
@@ -3813,16 +5029,67 @@ export default function SendMessage(props: SendMessageProps) {
           messageEditDeleted = true
         }
 
-        // Clear local message state (backend will clear draft automatically after prompt send)
-        setMessage("")
-        // Clean up blob URLs before clearing images
-        blobUrlsRef.forEach((url) => {
-          URL.revokeObjectURL(url)
+        // Clear the composer ONLY while it still holds what we sent.
+        //
+        // Consent, uploads and the workspace re-check above are all awaited,
+        // so the user may have typed a NEW message in the meantime. Blanking
+        // it here loses that text with no reload and no navigation — reported
+        // live on 2026-09-12 as "lost typing, no refresh feeling". The sent
+        // message is already on its way; the newer text is the only copy of
+        // something the user still intends to send.
+        const consumeRevision = observeComposerRevision()
+        const wholeDraftOwned = composerRevisions.owns(
+          submissionRevision,
+          consumeRevision
+        )
+        batch(() => {
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "messageText"
+            )
+          )
+            setMessage("")
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "mentions"
+            )
+          )
+            setComposerMentions([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "images"
+            )
+          )
+            setImages([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "documents"
+            )
+          )
+            setDocuments([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "audios"
+            )
+          )
+            setAudios([])
         })
-        blobUrlsRef.clear()
-        setImages([])
-        setDocuments([])
-        setAudios([])
+        ownedSubmission.consumed = true
+        // Auto-restoration is allowed only if no newer draft ever intervened.
+        if (wholeDraftOwned) {
+          submissionRevision = observeComposerRevision()
+          ownedSubmission.revision = submissionRevision
+        }
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
@@ -3867,18 +5134,36 @@ export default function SendMessage(props: SendMessageProps) {
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
+        let optimisticPairID = ""
         if (!commandDrivenSubmit) {
-          addOptimisticMessage(
+          optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
             interactiveClientMessageID
           )
+          // The bubble may keep its optimistic id for a while (or, in the
+          // simulator, indefinitely) — the provenance chip must not wait for
+          // the pair id to land.
+          if (submittedGenUIMeta) {
+            recordGenUIProvenance([optimisticPairID], submittedGenUIMeta)
+          }
         }
 
-        if (shouldActivateTargetThread) {
-          setActiveThreadId(targetThreadId, {
-            invalidateConversations: false,
-          })
+        ownedSubmission.pairID = optimisticPairID
+        if (
+          shouldActivateTargetThread &&
+          composerRevisions.owns(submissionRevision, observeComposerRevision())
+        ) {
+          const beforeActivation = observeComposerRevision()
+          const mayTransferDraft = composerRevisions.owns(
+            submissionRevision,
+            beforeActivation
+          )
+          setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          if (mayTransferDraft) {
+            submissionRevision = observeComposerRevision()
+            ownedSubmission.revision = submissionRevision
+          }
         }
 
         // Build input array per backend types.Content
@@ -3909,6 +5194,57 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
+        // A card provider answers here, BEFORE either dispatch path.
+        //
+        // This check first lived in `LLM.prompt()`, which only the simulator
+        // reaches: the real app takes the command/turn path above and returns
+        // before `prompt()` is ever called. So "set it to light mode" went to
+        // the model, which cannot operate a control, and answered with prose
+        // and a 20K-token bill.
+        //
+        // Answering locally costs no tokens and no round-trip. It is ephemeral
+        // by nature — the backend never saw the turn, so the card is not in
+        // history after a reload.
+        const providedCard =
+          genUIEnabled() &&
+          !submittedGenUIAction &&
+          input.every((part) => part.type === "text")
+            ? await provideCard(messageText)
+            : null
+        if (submitCancelled) {
+          finishSubmissionWaiting()
+          return { status: "cancelled", reason: "The send was cancelled." }
+        }
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
+        if (providedCard) {
+          if (commandDrivenSubmit) {
+            optimisticPairID = addOptimisticMessage(
+              optimisticInput,
+              targetThreadId,
+              interactiveClientMessageID
+            )
+          }
+          addToolResult({
+            id: `${providedCard.card.uiId}-call`,
+            output: JSON.stringify(providedCard.card),
+          })
+          updateOptimisticResponse(providedCard.text)
+          finalizeOptimisticMessage(optimisticPairID)
+          setRollbackData(null)
+          // The waiting state and local stream were started above for the
+          // normal dispatch. Nothing is streaming here — the answer is already
+          // rendered — so tear both down, or the composer sits on "Ditto is
+          // typing…" forever and the stream-status poll stays disabled.
+          setIsWaitingForResponse(false)
+          clearLocalPromptStream()
+          return { status: "completed" as const }
+        }
+
         if (commandDrivenSubmit) {
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
@@ -3921,6 +5257,7 @@ export default function SendMessage(props: SendMessageProps) {
           const content =
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
+          ownedSubmission.dispatched = true
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -3935,20 +5272,25 @@ export default function SendMessage(props: SendMessageProps) {
                 input,
                 target.kgID,
                 !memoryRecallEnabled(),
+                submittedGenUIAction,
+                surfaceContext,
+                memorySourceProviders(),
                 contextMentions
               ),
             },
           })
+          if (!sameSubmissionAccount())
+            return { status: "started", turnID: result.command?.turnID }
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
+          addCommandMessage(
+            optimisticInput,
+            targetThreadId,
+            result.command.turnID
+          )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
-            commandRollbackDataByTurnID.set(result.command.turnID, {
-              agentID: targetAgentID,
-              graphID: target.kgID,
-              data: rollbackData,
-            })
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
@@ -3967,42 +5309,68 @@ export default function SendMessage(props: SendMessageProps) {
           setRollbackData(null)
           dispatchMemoryUpdated({ action: "created" })
           if (!user.isLoading) user.refetch()
-          return
+          return {
+            status:
+              result.command.disposition === "starting" ? "started" : "queued",
+            turnID: result.command.turnID,
+          }
         }
 
+        ownedSubmission.dispatched = true
+        ownedSubmission.pairID = optimisticPairID
         await prompt({
+          user: submittedUser ?? undefined,
           input,
           sessionId: targetThreadId,
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          memorySourceProviders: memorySourceProviders(),
           contextMentions,
+          a2uiAction: submittedGenUIAction,
+          surfaceContext,
           textCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             updateOptimisticResponse(chunk)
           },
           pendingTextCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             addPendingModerationResponse(chunk)
           },
           approvedTextCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             approvePendingModerationResponse(chunk)
           },
           revealTextCallback: (text) => {
+            if (!sameSubmissionAccount()) return
             revealPendingModerationResponse(text)
           },
           inputModerationCallback: (payload) => {
+            if (!sameSubmissionAccount()) return
             flagOptimisticInputForAndroidModeration(payload)
           },
           onPairID: (id) => {
+            if (!sameSubmissionAccount()) return
             finalizeOptimisticMessage(id)
+            // Legacy sends have no queue receipt to name the turn; record
+            // under the real pair id (the optimistic id is already covered).
+            if (submittedGenUIMeta) {
+              recordGenUIProvenance([id, optimisticPairID], submittedGenUIMeta)
+            }
           },
           onImagePartial: (toolCallId, index, b64) => {
+            if (!sameSubmissionAccount()) return
             setImagePartial(toolCallId, index, b64)
           },
           onImageCompleted: (toolCallId, url, title) => {
+            if (!sameSubmissionAccount()) return
             setImageCompleted(toolCallId, url, title)
           },
-          onToolCalls: addToolCalls,
+          onToolCalls: (calls) => {
+            if (sameSubmissionAccount()) addToolCalls(calls)
+          },
           onToolCallProgress: (toolCallData) => {
+            if (!sameSubmissionAccount()) return
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
               const tcId = String(toolCallData.id || "")
@@ -4017,30 +5385,36 @@ export default function SendMessage(props: SendMessageProps) {
             }
           },
           onToolCallCompleted: (id, name) => {
+            if (!sameSubmissionAccount()) return
             addToolCallCompleted(id, name)
           },
           onToolResult: (toolResult) => {
+            if (!sameSubmissionAccount()) return
             addToolResult(toolResult)
           },
-          onArtifactPresented: handleArtifactPresented,
+          onArtifactPresented: (artifact) => {
+            if (sameSubmissionAccount()) handleArtifactPresented(artifact)
+          },
           onReasoningContent: (content) => {
+            if (!sameSubmissionAccount()) return
             addReasoningContent(content)
           },
           onReasoningComplete: () => {
+            if (!sameSubmissionAccount()) return
             setReasoningComplete()
           },
           onSeedMemories: (seedMemories) => {
+            if (!sameSubmissionAccount()) return
             addSeedMemories(seedMemories)
           },
-          onCompaction: addCompaction,
           onUsage: (usage) => {
+            if (!sameSubmissionAccount()) return
             setTokenUsage(usage)
           },
         })
-
+        if (!sameSubmissionAccount()) return { status: "completed" }
         // Immediately reset waiting state when prompt completes
-        clearLocalPromptStream()
-        setIsWaitingForResponse(false)
+        finishSubmissionWaiting()
         // Refocus the textarea on desktop so the user can type their next
         // message without re-clicking. Native retains the focus it already had.
         if (!isMobile) {
@@ -4054,23 +5428,27 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
+        receipt = { status: "completed" }
       } catch (error) {
+        if (!sameSubmissionAccount())
+          return {
+            status: "failed",
+            reason: "The account changed before the request finished.",
+          }
         if (submitCancelled) {
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
-          return
+          finishSubmissionWaiting()
+          return { status: "cancelled", reason: "The send was cancelled." }
         }
 
         if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
         } else if (error instanceof MessageEditDeletionError) {
           toast.error(error.message)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
+          receipt = { status: "failed", reason: error.message }
         } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error
@@ -4092,7 +5470,13 @@ export default function SendMessage(props: SendMessageProps) {
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID || generatedOutputBlocked) {
-            rollbackOptimisticMessage()
+            rollbackOptimisticMessage({
+              uid: userID,
+              accountVersion: submissionAccountVersion,
+              sessionId: targetAgentID,
+              graphID: target.kgID,
+              pendingMessageID: ownedSubmission.pairID,
+            })
             setRollbackData(null)
             dispatchMemoryUpdated({ action: "created" })
             void refetchConversationHistory()
@@ -4104,37 +5488,58 @@ export default function SendMessage(props: SendMessageProps) {
           } else {
             restoreInputAfterError()
           }
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           if (!user.isLoading) {
             user.refetch()
           }
-        } else if (isPaymentRequiredError(error)) {
+          receipt = {
+            status: "blocked",
+            reason: ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST,
+          }
+        } else if (isUsageAccessError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error(t(msg("Buy credits or add an API key to continue")), {
-            action: {
-              label: t(msg("Usage")),
-              onClick: openUsageTab,
-            },
-            duration: 10_000,
-          })
           setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
+          setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
+          }
+          receipt = {
+            status: "blocked",
+            reason: "Buy credits or add an API key to continue.",
+          }
+        } else if (isProviderKeyUndecryptableError(error)) {
+          restoreInputAfterError()
+          finishSubmissionWaiting()
+          setProviderKeyRecoveryDialogOpen(true)
+          receipt = {
+            status: "blocked",
+            reason: "Re-enter the selected provider key to continue.",
           }
         } else if (
           error instanceof Error &&
           (error.message === "Request cancelled" ||
             error.message.includes("context canceled"))
         ) {
-          // Cancellation is handled by handleStopGeneration, don't reset state here
+          const stopWasRequested = stopRequest()?.submission === ownedSubmission
+          // SSE termination, unlike the stop request receipt, is terminal.
+          // Stop keeps the prompt and partial answer where they are; the
+          // composer is not touched (editing a sent prompt is the Edit action).
+          if (sameSubmissionAccount()) {
+            if (ownedSubmission.pairID)
+              finalizeOptimisticMessage(ownedSubmission.pairID)
+            if (sameSubmissionScope()) {
+              finishSubmissionWaiting()
+              if (stopWasRequested)
+                toast.info(t(msg("Response generation stopped")))
+            }
+            setStopRequest(null)
+          }
+          receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
-
           // Provide a more specific error message to the user
           let errorMessage = t(
             msg("An error occurred while sending your message.")
@@ -4149,7 +5554,9 @@ export default function SendMessage(props: SendMessageProps) {
           } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
-            // Check if it's a file upload error (thrown from uploadFiles)
+            // Upload failures are thrown by our own uploadFiles with copy
+            // written for the user; everything else goes through the shared
+            // classifier so backend and provider text never reach the toast.
             if (error instanceof UploadFailureError) {
               errorMessage = error.message
             } else if (error.message.includes("already been uploaded")) {
@@ -4162,48 +5569,38 @@ export default function SendMessage(props: SendMessageProps) {
                 error.message.toLowerCase().includes("file size exceeds"))
             ) {
               errorMessage = t(msg("Files are too large to upload."))
-            } else if (status === 402) {
-              errorMessage = t(
-                msg("Buy credits or add an API key to continue.")
-              )
-            } else if (status === 429) {
-              errorMessage = t(
-                msg("Too many requests. Please try again later.")
-              )
             } else if (status === 208) {
               errorMessage = t(msg("Ditto is already processing a request."))
-            } else if (status !== undefined || hasErrorStatus(error, 451)) {
-              // For generic HTTP errors, try to give some context
-              errorMessage = t(msg("Network error: {{message}}"), {
-                message: error.message,
-              })
-            } else if (error.message.includes("Failed to fetch")) {
-              errorMessage = t(
-                msg("Network connection lost. Please check your internet.")
-              )
             } else {
-              // Fallback for other errors, but include the message
-              errorMessage = t(msg("Error: {{message}}"), {
-                message: error.message,
-              })
+              errorMessage = ""
             }
           }
 
-          toast.error(errorMessage)
+          if (errorMessage) {
+            toast.error(errorMessage)
+          } else {
+            errorMessage = notifyError(error, t, {
+              operation: t(msg("Your message wasn't sent")),
+              where: "Chat composer",
+            }).message
+          }
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           if (!user.isLoading) {
             user.refetch()
           }
+          receipt = { status: "failed", reason: errorMessage }
         }
       }
     } finally {
+      if (stopRequest()?.submission === ownedSubmission) setStopRequest(null)
+      if (activeSubmission === ownedSubmission) activeSubmission = null
       submitInFlight = false
       submitCancelled = false
     }
+    return receipt
   }
 
   // Cleanup blob URLs when component unmounts
@@ -4279,6 +5676,107 @@ export default function SendMessage(props: SendMessageProps) {
       handleSubmit()
     )
     onCleanup(unregisterSubmitCallback)
+  })
+
+  // Generated UI actions travel through the same composer submit boundary as
+  // typed messages. This preserves auth, graph targeting, consent, queueing,
+  // optimistic rows, idempotency, and stream behavior instead of inventing a
+  // second action transport for cards.
+  onMount(() => {
+    const stopListening = onGenUIResponse(
+      async ({
+        response,
+        a2uiAction,
+        sessionId,
+        uiId,
+        cardTitle,
+        actionLabel,
+      }) => {
+        pendingGenUIAction = a2uiAction
+        pendingGenUIMeta = cardTitle
+          ? { uiId, cardTitle, actionLabel: actionLabel ?? "" }
+          : undefined
+        // The composer is shared with the person using it. Pressing a card
+        // button must send only that card's response — not whatever they had
+        // half-typed or attached — and must not consume it either: a successful
+        // submit clears the composer, so without this the draft and any pending
+        // images/documents/audio would be swallowed by a button they pressed for
+        // an unrelated reason, and the attachments would be uploaded and sent
+        // alongside the card response.
+        const draft = message()
+        const pendingImages = images()
+        const pendingDocuments = documents()
+        const pendingAudios = audios()
+        try {
+          setImages([])
+          setDocuments([])
+          setAudios([])
+          setMessage(response)
+          await Promise.resolve()
+          const receipt = await handleSubmit(
+            undefined,
+            sessionId ? { targetThreadID: sessionId } : undefined
+          )
+          // The sent bubble wears a chip back to its card. Queue paths name
+          // the turn in the receipt; the legacy path records via onPairID.
+          if (cardTitle && receipt.turnID) {
+            recordGenUIProvenance([receipt.turnID], {
+              uiId,
+              cardTitle,
+              actionLabel: actionLabel ?? "",
+            })
+          }
+          if (
+            receipt.status === "started" ||
+            receipt.status === "queued" ||
+            receipt.status === "completed"
+          ) {
+            // The card's "You answered" footer shows immediately, without
+            // waiting for the refetched pair's a2ui echo.
+            registerGenUIAnswer(uiId, {
+              label: actionLabel ?? "",
+              response,
+            })
+          }
+          return receipt
+        } finally {
+          pendingGenUIAction = undefined
+          pendingGenUIMeta = undefined
+          setMessage(draft)
+          setImages(pendingImages)
+          setDocuments(pendingDocuments)
+          setAudios(pendingAudios)
+        }
+      }
+    )
+    onCleanup(stopListening)
+  })
+
+  // "Send feedback" on an error toast/card sends the agent one message asking
+  // it to draft a report (file_feedback_for_team). Same out-of-band submit as
+  // card responses above: the person's draft and attachments are set aside
+  // and restored, never sent or consumed.
+  onMount(() => {
+    const stopListening = onErrorFeedbackRequest(async ({ prompt }) => {
+      const draft = message()
+      const pendingImages = images()
+      const pendingDocuments = documents()
+      const pendingAudios = audios()
+      try {
+        setImages([])
+        setDocuments([])
+        setAudios([])
+        setMessage(prompt)
+        await Promise.resolve()
+        return await handleSubmit()
+      } finally {
+        setMessage(draft)
+        setImages(pendingImages)
+        setDocuments(pendingDocuments)
+        setAudios(pendingAudios)
+      }
+    })
+    onCleanup(stopListening)
   })
 
   const handleImageUpload = (
@@ -4478,7 +5976,28 @@ export default function SendMessage(props: SendMessageProps) {
       )
       if (removal) {
         e.preventDefault()
-        setMessage(removal.message)
+        setComposerText(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
+        return
+      }
+    }
+
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setComposerText(removal.message)
         scheduleMentionTextareaFocus({
           force: true,
           caretPosition: removal.caret,
@@ -4501,7 +6020,7 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else {
           e.preventDefault()
-          appendToMessage("\n")
+          appendToComposerText("\n")
         }
       }
     } else {
@@ -4526,7 +6045,7 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
-          appendToMessage("\n")
+          appendToComposerText("\n")
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
         } else if (wantsNewLine) {
@@ -4546,10 +6065,17 @@ export default function SendMessage(props: SendMessageProps) {
       renewComposerFocusLease()
     }
     const val = e.currentTarget.value
-    setMessage(val)
+    setComposerText(val)
     setComposerMentions((current) =>
       activeComposerContextMentions(val, current)
     )
+
+    // A temporary chat sends plain text. Typing "@" here must not open the
+    // chat-only repository mention palette or mutate chat draft state.
+    if (temporaryComposerActive()) {
+      setMentionActive(false)
+      return
+    }
 
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
@@ -4599,7 +6125,7 @@ export default function SendMessage(props: SendMessageProps) {
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
-      message(),
+      composerText(),
       pastedText,
       event.target
     )
@@ -4703,22 +6229,30 @@ export default function SendMessage(props: SendMessageProps) {
     await commitAttachmentRouting(routing, "drop")
   }
 
-  const handleGalleryClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedImageInput()) return
-    document.getElementById("image-upload")?.click()
-  }
+  /** `accept` for the shared menu's files lane: exactly what this composer
+   *  can take, so the picker does not offer what routing would reject. */
+  const documentPickerAccept = () =>
+    docxEnabled()
+      ? "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx,audio/*"
+      : "image/*,application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv,audio/*"
 
-  const handleDocumentClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedFileInput()) return
-    document.getElementById("pdf-upload")?.click()
-  }
-
-  const handleAudioClick = () => {
-    if (isSimulator) return gate()
-    if (rejectUnsupportedAudioInput()) return
-    document.getElementById("audio-upload")?.click()
+  /**
+   * Everything the shared attach menu picks — camera roll, photo library, or
+   * files — lands here and goes through the SAME routing as drag-drop, so a
+   * screenshot picked from the "Files" door is still an image.
+   */
+  const attachPickedFiles = async (picked: File[]) => {
+    if (picked.length === 0) return
+    if (isSimulator) {
+      gate()
+      return
+    }
+    const routing = routeAttachmentFiles(
+      picked,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "picker")
   }
 
   const startVoiceRecording = () => {
@@ -4752,7 +6286,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleVoiceTranscribe = (text: string) => {
     setIsVoiceRecording(false)
     track("compose", { action: "transcribe", context: "voice_recording" })
-    appendToMessage(text)
+    appendToComposerText(text)
   }
 
   const handleImagePreviewClick = (imageUrl: string) => {
@@ -4784,7 +6318,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Auto-resize when message changes (debounced)
   useAutoResizeTextarea(() => textAreaRef, {
-    value: message(),
+    value: composerText(),
     maxHeight: 200,
     debounceMs: 100,
   })
@@ -4800,11 +6334,14 @@ export default function SendMessage(props: SendMessageProps) {
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     const rect = textAreaRef.getBoundingClientRect()
+    const viewport = window.visualViewport
+    const visibleTop = viewport?.offsetTop ?? 0
+    const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight)
     // The composer is sticky and normally already visible. Avoid issuing a
     // redundant scrollIntoView on every focus event, which otherwise competes
     // with the feed's streaming scroll. Still adjust when a virtual keyboard or
     // viewport resize genuinely leaves the textarea outside the viewport.
-    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
+    if (rect.top >= visibleTop && rect.bottom <= visibleBottom) return
     textAreaRef.scrollIntoView({
       block: "nearest",
       inline: "nearest",
@@ -4860,6 +6397,8 @@ export default function SendMessage(props: SendMessageProps) {
     textarea: HTMLTextAreaElement | undefined
   ): textarea is HTMLTextAreaElement => {
     if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (textarea.closest("[inert], [hidden], [aria-hidden='true']"))
+      return false
     if (document.visibilityState === "hidden") return false
     if (hasActiveModalRoot()) return false
     return true
@@ -4888,6 +6427,31 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isIOS) {
       requestAnimationFrame(scrollTextareaIntoView)
     }
+  }
+
+  const focusNativeComposerOnPointerDown = (
+    event: PointerEvent & { currentTarget: HTMLTextAreaElement }
+  ) => {
+    const textarea = event.currentTarget
+    if (
+      !isNativeApp ||
+      !isIOS ||
+      isDesktopViewport() ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.isPrimary === false ||
+      !textarea.closest(".v2-mobile-command-region") ||
+      (document.activeElement === textarea &&
+        document.body.classList.contains("ios-keyboard-open")) ||
+      !canFocusTextareaNode(textarea)
+    )
+      return
+    // WKWebView's default tap focus pans the whole viewport to reveal the
+    // input. Focus first with preventScroll while retaining the native tap's
+    // default caret placement and text-selection behavior. Interactive keyboard
+    // dismissal retains DOM focus, so an explicit tap must also pass these
+    // options when reopening the keyboard on that still-active textarea.
+    textarea.focus({ preventScroll: true })
   }
 
   const clearPendingFocusTimeouts = () => {
@@ -4959,19 +6523,202 @@ export default function SendMessage(props: SendMessageProps) {
     { ignoreInputs: true }
   )
 
-  const scheduleInitialDesktopTextareaFocus = () => {
-    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
-    if (window.__dittoDesktopInitialComposerAutofocusDone) return
+  /**
+   * Put the caret in the box when something asks Temporary Chats to open
+   * focused — the composer's Temporary button, "New temporary chat", or a
+   * starter chip.
+   *
+   * Retried briefly rather than focused once, because opening the surface remounts
+   * the chrome around this input: a single focus() on the current frame can
+   * land on a node that is about to be replaced. Bails as soon as the box has
+   * focus, so this never re-summons a mobile keyboard that is already up.
+   */
+  createEffect(
+    on(
+      composerSurfaces.temporaryChatFocusRequest,
+      (count) => {
+        if (count === 0) return
+        for (const delay of [0, 60, 160, 320]) {
+          const timeoutId = window.setTimeout(() => {
+            pendingFocusTimeouts.delete(timeoutId)
+            if (!temporaryComposerActive()) return
+            const textarea = textAreaRef
+            if (!canFocusTextareaNode(textarea)) return
+            if (document.activeElement === textarea) return
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }, delay)
+          pendingFocusTimeouts.add(timeoutId)
+        }
+      },
+      { defer: true }
+    )
+  )
 
-    window.__dittoDesktopInitialComposerAutofocusDone = true
-    scheduleTextareaFocusBurst()
+  const scheduleInitialTextareaFocus = () => {
+    if (window.__dittoDesktopInitialComposerAutofocusDone) return
+    const nativeIOSLaunch = isNativeApp && isIOS
+    // Opening the software keyboard before the cold shell has placed its
+    // composer starts an animation that a DOM move immediately interrupts.
+    // Wait for a short run of stable geometry, then consume the request once.
+    let stableSince = Date.now()
+    let stableTextarea: HTMLTextAreaElement | undefined
+    let stableRect: DOMRect | undefined
+    // Keep the request across a startup remount, but never grant a fresh one
+    // on later navigation. Pending-agent assignment is bootstrap state, not a
+    // scope change; it can legitimately land after this composer mounts.
+    const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
+      (window.__dittoInitialComposerFocusRequest ??= {
+        surface: mainSurface(),
+        threadId: activeThreadId(),
+        kgID: activeGraph().kgID,
+        expiresAt: null,
+      })
+    const finish = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete request.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+    }
+    // A cold shell can move the same DOM node or replace the composer after
+    // its first paint. Recover only that startup loss, not a deliberate blur.
+    initialFocusObserver = new MutationObserver((records) => {
+      const settling = stableTextarea
+      if (nativeIOSLaunch && settling) {
+        for (const record of records) {
+          for (const removed of record.removedNodes) {
+            if (removed === settling || removed.contains(settling)) {
+              stableTextarea = undefined
+              stableRect = undefined
+              stableSince = Date.now()
+              break
+            }
+          }
+        }
+      }
+      const focused = request.focusedTextarea
+      if (!focused) return
+      for (const record of records) {
+        for (const removed of record.removedNodes) {
+          if (removed === focused || removed.contains(focused)) {
+            request.detached = true
+          }
+        }
+      }
+    })
+    initialFocusObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+    })
+    const attempt = () => {
+      initialFocusFrame = null
+      if (window.__dittoDesktopInitialComposerAutofocusDone) return
+      if (
+        mainSurface() !== request.surface ||
+        activeThreadId() !== request.threadId ||
+        (request.kgID !== undefined && activeGraph().kgID !== request.kgID)
+      ) {
+        finish()
+        return
+      }
+      if (!isAuthLoading()) {
+        // Native launch must survive slow model/workspace loading and shell
+        // placement. The recovery deadline is for desktop/browser focus only;
+        // native is bounded by readiness, navigation and user cancellation.
+        if (!nativeIOSLaunch) {
+          request.expiresAt ??= Date.now() + 1500
+          if (Date.now() >= request.expiresAt) {
+            finish()
+            return
+          }
+        }
+        const textarea = textAreaRef
+        const launchDraft =
+          mainSurface() === "new-chat" && !!pendingAgentThread()
+        if (
+          (shouldAutoFocusTextarea() || launchDraft || nativeIOSLaunch) &&
+          !isUploading() &&
+          !showSalesPitch() &&
+          canFocusTextareaNode(textarea)
+        ) {
+          const active = document.activeElement
+          if (
+            active !== textarea &&
+            (isInteractiveElement(active) ||
+              (request.focusedTextarea === textarea && !request.detached))
+          ) {
+            finish()
+            return
+          }
+          if (nativeIOSLaunch && active !== textarea) {
+            const rect = textarea.getBoundingClientRect()
+            if (
+              textarea !== stableTextarea ||
+              !stableRect ||
+              Math.abs(rect.x - stableRect.x) > 0.5 ||
+              Math.abs(rect.y - stableRect.y) > 0.5 ||
+              Math.abs(rect.width - stableRect.width) > 0.5 ||
+              Math.abs(rect.height - stableRect.height) > 0.5
+            ) {
+              stableSince = Date.now()
+              stableTextarea = textarea
+              stableRect = rect
+            }
+            if (Date.now() - stableSince < 250) {
+              initialFocusFrame = requestAnimationFrame(attempt)
+              return
+            }
+          }
+          if (active !== textarea) {
+            // DOM selection does not guarantee an iOS software keyboard.
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }
+          if (nativeIOSLaunch || !launchDraft) {
+            finish()
+            return
+          }
+          request.focusedTextarea = textarea
+          request.detached = false
+        } else if (nativeIOSLaunch) {
+          // Time spent hidden, detached or behind a modal is not stable time.
+          stableTextarea = undefined
+          stableRect = undefined
+        }
+      }
+      initialFocusFrame = requestAnimationFrame(attempt)
+    }
+    initialFocusFrame = requestAnimationFrame(attempt)
   }
 
-  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
-  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
-  // remount the composer after the first stable-looking frame, so repeated
-  // desktop return focus produces a visible focus -> blur flicker.
-  // Installed mobile PWAs still use return focus to restore the soft keyboard.
+  // Initial selection is distinct from the recurring mobile keyboard policy.
+  // A pointer/key action wins even if its drawer/filter is gone by next frame.
+  onMount(() => {
+    scheduleInitialTextareaFocus()
+    const cancelInitialFocus = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete window.__dittoInitialComposerFocusRequest?.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+    }
+    document.addEventListener("pointerdown", cancelInitialFocus, true)
+    document.addEventListener("keydown", cancelInitialFocus, true)
+    window.addEventListener("blur", cancelInitialFocus)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", cancelInitialFocus, true)
+      document.removeEventListener("keydown", cancelInitialFocus, true)
+      window.removeEventListener("blur", cancelInitialFocus)
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+    })
+  })
+
+  // Explicit return-focus requests and installed Android lifecycle restoration
+  // keep their existing policy, independently of the once-only launch request.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
@@ -5000,8 +6747,6 @@ export default function SendMessage(props: SendMessageProps) {
       clearComposerFocusLease()
     }
 
-    scheduleInitialDesktopTextareaFocus()
-    scheduleMobileTextareaFocusAfterSurfaceReturn()
     if (hasComposerFocusLease()) {
       scheduleTextareaFocusBurst()
     }
@@ -5090,10 +6835,46 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
+  const v2ContextPointerStarts = new Map<
+    number,
+    { clientX: number; clientY: number }
+  >()
+  const preserveV2ComposerContextFocus = (
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ): void => {
+    if (event.button !== 0) return
+
+    // These controls live in a shelf whose visibility follows textarea focus.
+    // Moving focus on pointer-down collapses and disables the shelf before the
+    // pointer-up click can land. Keep an already-focused composer focused;
+    // keyboard navigation still gives the controls normal focus semantics.
+    if (document.activeElement === textAreaRef) event.preventDefault()
+    v2ContextPointerStarts.set(event.pointerId, {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    vibrateLight()
+  }
+  const completeV2ComposerContextTap = (event: PointerEvent): boolean => {
+    const start = v2ContextPointerStarts.get(event.pointerId)
+    v2ContextPointerStarts.delete(event.pointerId)
+    if (!start) return false
+
+    return (
+      Math.hypot(
+        event.clientX - start.clientX,
+        event.clientY - start.clientY
+      ) <= 12
+    )
+  }
+  const cancelV2ComposerContextTap = (event: PointerEvent): void => {
+    v2ContextPointerStarts.delete(event.pointerId)
+  }
 
   return (
     <div
-      class="relative w-full z-200 border-t border-border"
+      class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
       }}
@@ -5103,13 +6884,30 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Inner wrapper with safe area padding - gradient extends behind this */}
+      <UsageLimitDialog
+        open={usageLimitDialogOpen()}
+        modelName={currentModelLabel()}
+        showPlanOption={showUpgradeCta()}
+        onOpenChange={setUsageLimitDialogOpen}
+        onBuyCredits={handleBuyTokens}
+        onAddApiKey={handleAddApiKey}
+        onManagePlan={handleChangeSubscription}
+      />
+      <ProviderKeyRecoveryDialog
+        open={providerKeyRecoveryDialogOpen()}
+        providerName={providerKeyRecoveryName()}
+        onOpenChange={setProviderKeyRecoveryDialogOpen}
+        onReconnect={handleReconnectProviderKey}
+      />
+      {/* The mobile native region owns its inset; wide iPads use this wrapper. */}
       <div
         style={{
           "padding-bottom":
-            isPWA || isIOS
-              ? `${safeAreaBottom}px`
-              : "env(safe-area-inset-bottom)",
+            isNativeApp && isIOS && !isDesktopViewport()
+              ? "0px"
+              : isPWA || isIOS
+                ? `${safeAreaBottom}px`
+                : "env(safe-area-inset-bottom)",
         }}
       >
         {/* Audio controls - attached above SendMessage form */}
@@ -5117,7 +6915,113 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="composer-form-body px-3 py-2 relative w-full">
+        <V2ComposerFrame
+          ref={composerBodyRef}
+          class="composer-form-body px-3 py-2 relative w-full"
+          data-composer-mode={composerVisualMode()}
+          data-v2-composer-layout={v2ComposerLayout()}
+          style={{
+            "--v2-picker-viewport-height": modelPickerViewportHeight()
+              ? `${modelPickerViewportHeight()}px`
+              : undefined,
+          }}
+        >
+          <Show when={stopRequestHere()}>
+            <p class="px-2 py-1 text-sm text-muted-foreground" role="status">
+              {stopRequestHere()?.state === "requesting"
+                ? t(msg("Requesting stop…"))
+                : stopRequestHere()?.state === "accepted"
+                  ? t(msg("Stop requested. Waiting for the response to end."))
+                  : stopRequestHere()?.retryable
+                    ? t(
+                        msg(
+                          "Cancellation is not confirmed. The response may still be running; you can try Stop again."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Cancellation is not confirmed. The response may still be running. Waiting for its status to update."
+                        )
+                      )}
+            </p>
+          </Show>
+          <For each={failedSubmissionsHere()}>
+            {(failed) => (
+              <details
+                class="mb-2 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                data-failed-submission={failed.id}
+              >
+                <summary class="cursor-pointer font-medium">
+                  <T>Message kept for recovery</T>
+                </summary>
+                <p class="mt-2 whitespace-pre-wrap break-words">
+                  {failed.data.messageText}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Kept in this tab with its original chat. Your current draft
+                    is unchanged.
+                  </T>
+                </p>
+                <Show
+                  when={
+                    failed.data.images.length +
+                      failed.data.documents.length +
+                      failed.data.audios.length >
+                    0
+                  }
+                >
+                  <p class="text-xs text-muted-foreground">
+                    {failed.data.images.length +
+                      failed.data.documents.length +
+                      failed.data.audios.length}{" "}
+                    <T>attachments kept</T>
+                  </p>
+                </Show>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    disabled={composerHasContent()}
+                    onClick={() => {
+                      if (
+                        composerHasContent() ||
+                        failed.scope !== composerScopeKey()
+                      )
+                        return
+                      batch(() => {
+                        restoreComposerData(failed.data)
+                        setComposerMentions(failed.mentions)
+                      })
+                      setFailedComposerSubmissions((items) =>
+                        items.filter((item) => item.id !== failed.id)
+                      )
+                    }}
+                  >
+                    <T>Restore message</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="min-h-11"
+                    onClick={() =>
+                      setFailedComposerSubmissions((items) =>
+                        items.filter((item) => item.id !== failed.id)
+                      )
+                    }
+                  >
+                    <T>Discard saved message</T>
+                  </Button>
+                  <Show when={composerHasContent()}>
+                    <span class="text-xs text-muted-foreground">
+                      <T>Send or clear your current draft before restoring.</T>
+                    </span>
+                  </Show>
+                </div>
+              </details>
+            )}
+          </For>
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
@@ -5129,13 +7033,25 @@ export default function SendMessage(props: SendMessageProps) {
             </div>
           </Show>
           <Show
-            when={!showSalesPitch()}
+            when={!showUsageLimitCard()}
             fallback={
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    <T>You're out of tokens</T>
+                    <T>You’re out of usage</T>
                   </CardTitle>
+                  <CardAction>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="-mr-1 -mt-1 h-11 w-11 rounded-full text-muted-foreground hover:text-foreground"
+                      aria-label={t(msg("Dismiss usage options"))}
+                      onClick={handleDismissUsageCard}
+                    >
+                      <X class="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </CardAction>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <T>
@@ -5229,10 +7145,16 @@ export default function SendMessage(props: SendMessageProps) {
                   ChatFeed boundary where it would tear down and remount the
                   textarea sibling below (dropping focus + keystrokes mid-type). */}
               <Suspense fallback={null}>
-                <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
+                <Show
+                  when={
+                    !codeComposerActive() &&
+                    canUseThreadQueue() &&
+                    activeQueuedCount() > 0
+                  }
+                >
                   <div
                     data-testid="chat-queue-panel"
-                    class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                    class="col-span-full mb-2 w-full rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
                   >
                     <div class="mb-2 flex items-center justify-between gap-2">
                       <div class="flex min-w-0 items-center gap-2">
@@ -5378,7 +7300,14 @@ export default function SendMessage(props: SendMessageProps) {
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
                                       </Show>
-                                      {row.status}
+                                      <Show
+                                        when={isQueueRowSteering(row)}
+                                        fallback={row.status}
+                                      >
+                                        <T>
+                                          steering · after the next tool call
+                                        </T>
+                                      </Show>
                                     </div>
                                   </div>
                                   {/* A running row is executing — no actions.
@@ -5388,8 +7317,124 @@ export default function SendMessage(props: SendMessageProps) {
                                     to opacity-60 at rest and reveals full on hover /
                                     keyboard focus, while pointer/hover-less devices
                                     (mobile) keep them fully visible. */}
-                                  <Show when={row.status === "queued"}>
+                                  {/* Phones collapse every action into one
+                                    three-dots menu (Steer first) so the
+                                    message text keeps its width. */}
+                                  <Show
+                                    when={
+                                      row.status === "queued" &&
+                                      isPhoneComposer()
+                                    }
+                                  >
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger
+                                        as={Button}
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-9 w-9 shrink-0"
+                                        disabled={queueReorderInteractionActive()}
+                                        aria-label={t(
+                                          msg("Queued message actions")
+                                        )}
+                                      >
+                                        <MoreHorizontal class="h-4 w-4" />
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <Show when={canSteerQueuedRow(row)}>
+                                          <DropdownMenuItem
+                                            class="gap-2"
+                                            disabled={isQueueRowSteering(row)}
+                                            onClick={() =>
+                                              void steerQueuedMessageInline(row)
+                                            }
+                                          >
+                                            <Navigation class="h-4 w-4" />
+                                            <div class="flex flex-col items-start text-left">
+                                              <T>Steer</T>
+                                              <span class="text-xs text-muted-foreground">
+                                                <T>
+                                                  Send after the next tool call
+                                                </T>
+                                              </span>
+                                            </div>
+                                          </DropdownMenuItem>
+                                        </Show>
+                                        <DropdownMenuItem
+                                          class="gap-2"
+                                          onClick={() =>
+                                            runQueuedMessageFromPanel(row)
+                                          }
+                                        >
+                                          <CornerDownRight class="h-4 w-4" />
+                                          <Show
+                                            when={usesBackendQueueScheduler()}
+                                            fallback={<T>Run now</T>}
+                                          >
+                                            <T>Move to next</T>
+                                          </Show>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          class="gap-2"
+                                          onClick={() =>
+                                            startEditQueuedMessage(row)
+                                          }
+                                        >
+                                          <Pencil class="h-4 w-4" />
+                                          <T>Edit</T>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          class="gap-2 text-destructive focus:text-destructive"
+                                          onClick={() =>
+                                            void cancelQueuedMessage(row)
+                                          }
+                                        >
+                                          <Trash2 class="h-4 w-4" />
+                                          <T>Cancel</T>
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </Show>
+                                  <Show
+                                    when={
+                                      row.status === "queued" &&
+                                      !isPhoneComposer()
+                                    }
+                                  >
                                     <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                                      <Show when={canSteerQueuedRow(row)}>
+                                        <Tooltip>
+                                          <TooltipTrigger
+                                            as={Button}
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            class="h-7 gap-1 px-2 text-xs"
+                                            disabled={
+                                              isQueueRowSteering(row) ||
+                                              queueReorderInteractionActive()
+                                            }
+                                            onClick={() =>
+                                              void steerQueuedMessageInline(row)
+                                            }
+                                            aria-label={t(
+                                              msg(
+                                                "Steer: send this message after the agent's next tool call"
+                                              )
+                                            )}
+                                          >
+                                            <Navigation class="h-3.5 w-3.5" />
+                                            <T>Steer</T>
+                                          </TooltipTrigger>
+                                          <TooltipContent>
+                                            <T>
+                                              Send this message right after the
+                                              agent's next tool call instead of
+                                              waiting for it to finish
+                                            </T>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      </Show>
                                       <Button
                                         type="button"
                                         variant="ghost"
@@ -5530,39 +7575,39 @@ export default function SendMessage(props: SendMessageProps) {
                   (message text, upload/streaming flags), so it stays mounted —
                   and keeps focus + in-flight keystrokes — across ANY transient
                   suspend in the surrounding model/queue chrome. */}
-              <div
-                data-testid="composer-workspace-context"
-                class="mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
-                aria-live="polite"
-                id="composer-workspace-status"
+              {/* The sidebar strip already names the active workspace, so a
+                  steady-state "Workspace · <name>" line would be a second header
+                  inside the command band. Surface only an actionable reason
+                  (read-only workspace, queue unavailable) instead. */}
+              <Show
+                when={composerWriteBlockedReason() || queueUnavailableReason()}
               >
-                <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span class="shrink-0">
-                  <T>Workspace</T>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
-                  {composerWorkspaceLabel()}
-                </span>
-                <Show when={composerWriteBlockedReason()}>
-                  {(reason) => (
-                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                      · {reason()}
-                    </span>
-                  )}
-                </Show>
-                <Show when={queueUnavailableReason()}>
-                  {(reason) => (
-                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                      · {reason()}
-                    </span>
-                  )}
-                </Show>
-              </div>
+                <div
+                  data-testid="composer-workspace-context"
+                  class="v2-composer-status"
+                  aria-live="polite"
+                  id="composer-workspace-status"
+                >
+                  <Show when={composerWriteBlockedReason()}>
+                    {(reason) => (
+                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                        {reason()}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={queueUnavailableReason()}>
+                    {(reason) => (
+                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                        {reason()}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              </Show>
               <div class="flex flex-wrap gap-2" aria-label="Attached files">
                 <For
                   each={activeComposerContextMentions(
-                    message(),
+                    composerText(),
                     composerMentions()
                   ).filter(({ mention }) => mention.type === "artifact")}
                 >
@@ -5585,9 +7630,7 @@ export default function SendMessage(props: SendMessageProps) {
                       composioApps.isPending ||
                       mentionFiles.isFetching
                     }
-                    filesError={
-                      mentionFiles.isError || mentionFiles.isFetchNextPageError
-                    }
+                    filesError={mentionFiles.isError}
                     onRetryFiles={() => {
                       void mentionFiles.refetch()
                     }}
@@ -5604,23 +7647,44 @@ export default function SendMessage(props: SendMessageProps) {
                   />
                 </Suspense>
                 <ComposerMentionOverlay
-                  message={message()}
+                  message={composerText()}
                   mentions={activeComposerContextMentions(
-                    message(),
+                    composerText(),
                     composerMentions()
                   )}
                   scrollTop={composerScrollTop()}
                 />
                 <Textarea
                   ref={textAreaRef}
-                  data-testid="message-textarea"
+                  // Stable handle for the simulator harnesses. The placeholder
+                  // is state-dependent (queue, streaming, shell variant), so it
+                  // cannot identify the composer.
+                  data-testid="chat-composer-textarea"
+                  // The placeholder is state-dependent, so it cannot be the
+                  // accessible name either — and a placeholder is not a label:
+                  // it disappears the moment there is text to read it against.
+                  aria-label={
+                    codeComposerActive()
+                      ? t(msg("Describe the code task"))
+                      : t(msg("Message Ditto"))
+                  }
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
                     keyboardShortcut("focus-chat-input"),
                     isMac
                   )}
                   onKeyDown={handleKeyDown}
-                  value={message()}
+                  on:pointerdown={{
+                    handleEvent: focusNativeComposerOnPointerDown,
+                    capture: true,
+                  }}
+                  value={composerText()}
+                  data-has-composer-mentions={
+                    activeComposerContextMentions(
+                      composerText(),
+                      composerMentions()
+                    ).length > 0
+                  }
                   aria-autocomplete="list"
                   aria-controls={
                     mentionActive() ? "composer-mention-listbox" : undefined
@@ -5679,22 +7743,24 @@ export default function SendMessage(props: SendMessageProps) {
                             })
                           : isVisibleAgentStreaming()
                             ? t(msg("Ditto is typing..."))
-                            : t(msg("Message Ditto"))
+                            : defaultComposerPlaceholder()
                       : isVisibleAgentStreaming() && !composerHasText()
                         ? t(msg("Ditto is typing..."))
-                        : t(msg("Message Ditto"))
+                        : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
                   class={cn(
                     textareaClass(),
-                    activeComposerContextMentions(message(), composerMentions())
-                      .length > 0 &&
+                    activeComposerContextMentions(
+                      composerText(),
+                      composerMentions()
+                    ).length > 0 &&
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
                     "background-color":
                       activeComposerContextMentions(
-                        message(),
+                        composerText(),
                         composerMentions()
                       ).length > 0
                         ? "transparent"
@@ -5719,6 +7785,360 @@ export default function SendMessage(props: SendMessageProps) {
               <Suspense
                 fallback={<div class="h-10 w-full" aria-hidden="true" />}
               >
+                <>
+                  <div
+                    class="v2-composer-context-deck"
+                    data-layout={v2ComposerLayout()}
+                    style={{
+                      "--v2-model-drawer-rows": Math.ceil(
+                        (availableReasoningLevels().length + 1) / 3
+                      ),
+                    }}
+                    aria-hidden={v2ComposerLayout() === "idle"}
+                  >
+                    <div
+                      class="v2-composer-deck-panel v2-composer-context-panel"
+                      data-active={isV2ContextPanelVisible() ? "true" : "false"}
+                      aria-hidden={!isV2ContextPanelVisible()}
+                      onFocusIn={() => setIsV2ContextFocused(true)}
+                      onFocusOut={(event) => {
+                        const panel = event.currentTarget
+                        requestAnimationFrame(() =>
+                          setIsV2ContextFocused(
+                            panel.contains(document.activeElement)
+                          )
+                        )
+                      }}
+                    >
+                      <Show
+                        when={!codeComposerActive()}
+                        fallback={
+                          <V2CodeComposerWorkspace triggerClass="v2-composer-context-chip v2-code-workspace-chip" />
+                        }
+                      >
+                        <DropdownMenu
+                          open={isV2RecallMenuOpen()}
+                          onOpenChange={setIsV2RecallMenuOpen}
+                        >
+                          <DropdownMenuTrigger
+                            class="v2-composer-context-chip v2-composer-recall-chip"
+                            title={
+                              memoryRecallEnabled()
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
+                            }
+                            aria-label={
+                              memoryRecallEnabled()
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
+                            }
+                            aria-pressed={memoryRecallEnabled()}
+                            tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                            disabled={!isV2ContextPanelVisible()}
+                            oncapture:pointerdown={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              preserveV2ComposerContextFocus(event)
+                            }}
+                            oncapture:pointerup={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              if (completeV2ComposerContextTap(event)) {
+                                setIsV2RecallMenuOpen(!isV2RecallMenuOpen())
+                              }
+                            }}
+                            oncapture:pointercancel={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              cancelV2ComposerContextTap(event)
+                            }}
+                            oncapture:click={(
+                              event: MouseEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              if (event.detail === 0) return
+                              event.preventDefault()
+                              event.stopPropagation()
+                            }}
+                          >
+                            <V2Icon name="bookmark" />
+                            <span class="v2-composer-recall-label">
+                              Memory {memoryRecallEnabled() ? "on" : "off"}
+                            </span>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            onEscapeKeyDown={() => setIsV2ContextFocused(true)}
+                          >
+                            {recallMenuItems()}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        <button
+                          ref={v2ModelContextTriggerRef}
+                          type="button"
+                          class="v2-composer-context-chip v2-composer-model-chip"
+                          aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
+                          aria-expanded={
+                            isV2ContextMenuOpen() || isMobileModelPickerOpen()
+                          }
+                          aria-controls={
+                            isMobileModelPickerOpen()
+                              ? "v2-composer-model-picker"
+                              : "v2-composer-model-drawer"
+                          }
+                          tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                          disabled={!isV2ContextPanelVisible() || isUploading()}
+                          onClick={(event) => {
+                            if (event.detail === 0) {
+                              toggleV2ModelDrawer()
+                              return
+                            }
+                            event.preventDefault()
+                            event.stopPropagation()
+                          }}
+                          onPointerDown={(event) => {
+                            event.stopPropagation()
+                            if (isDesktopViewport()) {
+                              if (event.button !== 0) return
+                              event.preventDefault()
+                              vibrateLight()
+                              toggleV2ModelDrawer()
+                            } else {
+                              preserveV2ComposerContextFocus(event)
+                            }
+                          }}
+                          onPointerUp={(event) => {
+                            event.stopPropagation()
+                            if (
+                              !isDesktopViewport() &&
+                              completeV2ComposerContextTap(event)
+                            ) {
+                              toggleV2ModelDrawer()
+                            }
+                          }}
+                          onPointerCancel={(event) => {
+                            event.stopPropagation()
+                            cancelV2ComposerContextTap(event)
+                          }}
+                        >
+                          <Show
+                            when={
+                              !fusionActive() &&
+                              currentModelButtonState() === "ready" &&
+                              availableReasoningLevels().length > 0
+                            }
+                          >
+                            <span class="v2-composer-model-reasoning">
+                              {t(msg("Reasoning: {{level}}"), {
+                                level: currentReasoningLabel(),
+                              })}
+                            </span>
+                          </Show>
+                          <span
+                            class="v2-composer-model-logo"
+                            aria-hidden="true"
+                          >
+                            {getModelIcon(
+                              currentModelDisplayName(),
+                              currentModelDetails()?.provider as
+                                | Vendor
+                                | undefined,
+                              "size-4"
+                            ) ?? <Bot class="size-4" />}
+                          </span>
+                          <span class="v2-composer-model-name">
+                            {fusionActive()
+                              ? `Fusion · ${fusion.count()}`
+                              : currentModelDisplayName()}
+                          </span>
+                          <ChevronDown
+                            class="size-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </Show>
+                    </div>
+
+                    <div
+                      id="v2-composer-model-drawer"
+                      class="v2-composer-deck-panel v2-composer-model-drawer-panel"
+                      data-active={
+                        v2ComposerLayout() === "model" ? "true" : "false"
+                      }
+                      role="menu"
+                      aria-label="Model context options"
+                      aria-hidden={v2ComposerLayout() !== "model"}
+                    >
+                      <div class="v2-composer-model-drawer-section">
+                        <div class="v2-composer-context-menu-label">
+                          Reasoning effort
+                        </div>
+                        <div
+                          class="v2-composer-reasoning-options"
+                          role="group"
+                          aria-label="Reasoning effort"
+                        >
+                          <button
+                            type="button"
+                            role="menuitemradio"
+                            class="v2-composer-context-menu-item"
+                            aria-checked={currentReasoningEffort() === ""}
+                            tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                            onClick={() => {
+                              updateReasoningEffort("")
+                              closeV2ModelDrawer()
+                            }}
+                          >
+                            <span>Automatic</span>
+                            <Show when={currentReasoningEffort() === ""}>
+                              <V2Icon name="check" />
+                            </Show>
+                          </button>
+                          <For each={availableReasoningLevels()}>
+                            {(level) => (
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                class="v2-composer-context-menu-item"
+                                aria-checked={
+                                  currentReasoningEffort() === level.value
+                                }
+                                tabIndex={
+                                  v2ComposerLayout() === "model" ? 0 : -1
+                                }
+                                onClick={() => {
+                                  updateReasoningEffort(level.value)
+                                  closeV2ModelDrawer()
+                                }}
+                              >
+                                <span>{level.label}</span>
+                                <Show
+                                  when={
+                                    currentReasoningEffort() === level.value
+                                  }
+                                >
+                                  <V2Icon name="check" />
+                                </Show>
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </div>
+                      <div class="v2-composer-model-drawer-section v2-composer-model-identity-section">
+                        <div class="v2-composer-context-menu-label">Model</div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="v2-composer-context-menu-item v2-composer-model-choice"
+                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                          aria-label={t(msg("Choose model: {{model}}"), {
+                            model: currentModelLabel(),
+                          })}
+                          onClick={openV2ModelSwitch}
+                        >
+                          <span
+                            class="v2-composer-model-choice-logo"
+                            aria-hidden="true"
+                          >
+                            {getModelIcon(
+                              currentModelDisplayName(),
+                              currentModelDetails()?.provider as
+                                | Vendor
+                                | undefined,
+                              "size-5"
+                            ) ?? <Bot class="size-5" />}
+                          </span>
+                          <span class="v2-composer-model-choice-name">
+                            {currentModelDisplayName()}
+                          </span>
+                          <ChevronDown
+                            class="v2-composer-model-choice-chevron"
+                            aria-hidden="true"
+                          />
+                          <span class="v2-composer-menu-value">
+                            <T>Choose model</T>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      id="v2-composer-model-picker"
+                      ref={(element) => (mobileModelPickerRef = element)}
+                      class="v2-composer-deck-panel v2-composer-model-picker-panel"
+                      data-active={isMobileModelPickerOpen() ? "true" : "false"}
+                      aria-hidden={!isMobileModelPickerOpen()}
+                      inert={!isMobileModelPickerOpen()}
+                      tabIndex={-1}
+                      onFocusIn={() => setIsV2ContextFocused(true)}
+                    >
+                      <Show when={isMobileModelPickerMounted()}>
+                        <Suspense
+                          fallback={
+                            <div
+                              class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+                              role="status"
+                            >
+                              <Loader2 class="size-4 animate-spin" />
+                              <T>Loading models...</T>
+                            </div>
+                          }
+                        >
+                          <ModelSwitchModal
+                            isOpen={isMobileModelPickerOpen()}
+                            presentation="drawer"
+                            onClose={closeModelSwitch}
+                            returnFocusTo={modelSwitchReturnFocusTo()}
+                          />
+                        </Suspense>
+                      </Show>
+                    </div>
+
+                    <div
+                      class="v2-composer-deck-panel v2-composer-scroll-panel"
+                      data-active={
+                        v2ComposerLayout() === "scroll" ? "true" : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "scroll"}
+                    >
+                      <button
+                        type="button"
+                        data-testid="composer-scroll-to-bottom"
+                        class="v2-composer-context-chip v2-composer-scroll-chip"
+                        aria-label={
+                          visibleScrollToBottomControl()?.label ??
+                          "Jump to latest"
+                        }
+                        aria-describedby="composer-scroll-to-bottom-description"
+                        tabIndex={v2ComposerLayout() === "scroll" ? 0 : -1}
+                        disabled={v2ComposerLayout() !== "scroll"}
+                        onClick={() =>
+                          visibleScrollToBottomControl()?.activate()
+                        }
+                      >
+                        <ChevronDown size={16} aria-hidden="true" />
+                        <span>Jump to latest</span>
+                        <span
+                          id="composer-scroll-to-bottom-description"
+                          class="sr-only"
+                        >
+                          {visibleScrollToBottomControl()?.description}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+
                 <Show
                   when={!isVoiceRecording()}
                   fallback={
@@ -5759,7 +8179,11 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
 
                       <Show
-                        when={!shouldUseCompactMediaControls && hasCamera()}
+                        when={
+                          !codeComposerActive() &&
+                          !shouldUseCompactMediaControls() &&
+                          hasCamera()
+                        }
                       >
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -5777,7 +8201,7 @@ export default function SendMessage(props: SendMessageProps) {
                               }}
                               disabled={!!imageInputDisabledReason()}
                               aria-label={t(msg("Open camera"))}
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
                             >
                               <Camera class="h-5 w-5" />
@@ -5789,235 +8213,249 @@ export default function SendMessage(props: SendMessageProps) {
                         </Tooltip>
                       </Show>
 
-                      {/* Media dropdown menu */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
+                      {/* Code mode: chat-only media doors and the model picker
+                          step aside — a code task starts from text and
+                          mentions, its model comes from Settings → Ditto Code,
+                          and its workspace chip sits on the context deck. */}
+                      <Show when={!codeComposerActive()}>
+                        {/* Media/action menu. The three media sources come
+                            from the shared composer control, so this composer,
+                            a connector thread, and the private Ditto rail all
+                            offer the same doors in the same order. */}
+                        <div class="v2-composer-plus-slot">
+                          <ComposerAttachMenu
                             disabled={!!mediaInputDisabledReason()}
-                            aria-label={t(msg("Add media"))}
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
+                            disabledReason={mediaInputDisabledReason()}
+                            sourceDisabledReason={(source) =>
+                              source === "files"
+                                ? fileInputDisabledReason()
+                                : imageInputDisabledReason()
+                            }
+                            triggerLabel={t(msg("Add"))}
+                            triggerAriaLabel={t(msg("Add context or action"))}
+                            triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            filesAccept={documentPickerAccept()}
+                            onCamera={() => {
+                              if (isSimulator) return gate()
+                              if (rejectUnsupportedImageInput()) return
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onFiles={(picked) => void attachPickedFiles(picked)}
                           >
-                            <Paperclip class="h-5 w-5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <Show
-                            when={shouldUseCompactMediaControls && hasCamera()}
-                          >
+                            <Show when={hasAudioInput()}>
+                              <DropdownMenuItem
+                                onClick={startLiveMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <PhoneCall class="v2-icon" />
+                                <span>Live mode</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startMeetingMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <FileText class="v2-icon" />
+                                <span>Meeting mode</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startVoiceRecording}
+                                disabled={isUploading()}
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <V2Icon name="mic" />
+                                <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </Show>
                             <DropdownMenuItem
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                if (rejectUnsupportedImageInput()) return
-                                track("media", {
-                                  action: "view",
-                                  context: "camera",
-                                })
-                                props.onCameraOpen()
-                              }}
-                              disabled={!!imageInputDisabledReason()}
+                              onClick={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
-                              class="h-12"
+                              class="v2-composer-menu-item"
                             >
-                              <Camera class="mr-2 h-4 w-4" />
+                              <V2Icon name="check" />
                               <span>
-                                <T>Camera</T>
+                                <T>Create task</T>
                               </span>
                             </DropdownMenuItem>
-                          </Show>
-                          <DropdownMenuItem
-                            onClick={handleGalleryClick}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Image class="mr-2 h-4 w-4" />
-                            <span>
-                              <T>Photo</T>
-                            </span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={handleDocumentClick}
-                            disabled={!!fileInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <FileText class="mr-2 h-4 w-4" />
-                            <span>
-                              <T>Document</T>
-                            </span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={handleAudioClick}
-                            disabled={!!audioInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <AudioLines class="mr-2 h-4 w-4" />
-                            <span>
-                              <T>Audio</T>
-                            </span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                          </ComposerAttachMenu>
+                        </div>
 
-                      {/* Model switch button */}
-                      <div
-                        data-testid="model-button-slot"
-                        class={cn(
-                          "min-w-0",
-                          shouldAdaptPhoneModelButton()
-                            ? "flex-[0_1_auto]"
-                            : isPhoneComposer()
-                              ? "flex-1"
-                              : "flex-none"
-                        )}
-                        style={{ "max-width": modelButtonMaxWidth() }}
-                      >
-                        <Tooltip>
-                          <TooltipTrigger
-                            as="div"
-                            class={cn(
-                              "block max-w-full",
-                              shouldAdaptPhoneModelButton()
-                                ? "w-auto"
-                                : "w-full"
-                            )}
-                          >
-                            <Button
-                              variant="ghost"
-                              onClick={(event) => {
-                                openModelSwitch("inline", event.currentTarget)
-                              }}
-                              disabled={isUploading()}
-                              aria-label={currentModelAriaLabel()}
-                              aria-keyshortcuts={shortcutAriaKeyShortcuts(
-                                keyboardShortcut("switch-model"),
-                                isMac
-                              )}
+                        {/* Model switch button */}
+                        <div
+                          data-testid="model-button-slot"
+                          class={cn(
+                            "min-w-0",
+                            shouldAdaptPhoneModelButton()
+                              ? "flex-[0_1_auto]"
+                              : isPhoneComposer()
+                                ? "flex-1"
+                                : "flex-none"
+                          )}
+                          style={{ "max-width": modelButtonMaxWidth() }}
+                        >
+                          <Tooltip>
+                            <TooltipTrigger
+                              as="div"
                               class={cn(
-                                "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                                "block max-w-full",
                                 shouldAdaptPhoneModelButton()
-                                  ? "w-auto max-w-full px-2.5"
-                                  : "w-full px-3",
-                                currentModelButtonState() === "loading" &&
-                                  "text-muted-foreground",
-                                currentModelButtonState() === "error" &&
-                                  "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                                  ? "w-auto"
+                                  : "w-full"
                               )}
-                              onPointerDown={vibrateLight}
                             >
-                              <Show
-                                when={fusionActive()}
-                                fallback={
-                                  <>
-                                    <Switch>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() ===
-                                          "loading"
-                                        }
-                                      >
-                                        <Loader2
-                                          class="h-5 w-5 shrink-0 animate-spin"
-                                          aria-hidden="true"
-                                        />
-                                      </Match>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() === "error"
-                                        }
-                                      >
-                                        <AlertTriangle
-                                          class="h-5 w-5 shrink-0"
-                                          aria-hidden="true"
-                                        />
-                                      </Match>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() === "ready"
-                                        }
-                                      >
-                                        {getModelIcon(
-                                          currentModelLabel(),
-                                          currentModelDetails()?.provider as
-                                            | Vendor
-                                            | undefined,
-                                          "h-5 w-5 shrink-0"
-                                        ) ?? <Bot class="h-5 w-5 shrink-0" />}
-                                      </Match>
-                                    </Switch>
-                                    <span class="min-w-0 truncate">
-                                      {currentModelLabel()}
-                                    </span>
-                                  </>
-                                }
+                              <Button
+                                variant="ghost"
+                                onClick={(event) => {
+                                  openModelSwitch("inline", event.currentTarget)
+                                }}
+                                disabled={isUploading()}
+                                aria-label={currentModelAriaLabel()}
+                                aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                                  keyboardShortcut("switch-model"),
+                                  isMac
+                                )}
+                                class={cn(
+                                  "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                                  shouldAdaptPhoneModelButton()
+                                    ? "w-auto max-w-full px-2.5"
+                                    : "w-full px-3",
+                                  currentModelButtonState() === "loading" &&
+                                    "text-muted-foreground",
+                                  currentModelButtonState() === "error" &&
+                                    "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                                )}
+                                onPointerDown={vibrateLight}
                               >
-                                <Layers
-                                  class="h-5 w-5 shrink-0 text-primary"
-                                  aria-hidden="true"
-                                />
-                                <span class="min-w-0 truncate font-medium">
-                                  <T>
-                                    Fusion · <Var>{fusion.count()}</Var>
-                                  </T>
-                                </span>
-                              </Show>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {isUploading()
-                              ? t(msg("Uploading files..."))
-                              : currentModelTooltip()}
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
+                                <Show
+                                  when={fusionActive()}
+                                  fallback={
+                                    <>
+                                      <Switch>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "loading"
+                                          }
+                                        >
+                                          <Loader2
+                                            class="h-5 w-5 shrink-0 animate-spin"
+                                            aria-hidden="true"
+                                          />
+                                        </Match>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "error"
+                                          }
+                                        >
+                                          <AlertTriangle
+                                            class="h-5 w-5 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        </Match>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "ready"
+                                          }
+                                        >
+                                          {getModelIcon(
+                                            currentModelLabel(),
+                                            currentModelDetails()?.provider as
+                                              | Vendor
+                                              | undefined,
+                                            "h-5 w-5 shrink-0"
+                                          ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                                        </Match>
+                                      </Switch>
+                                      <span class="min-w-0 truncate">
+                                        {currentModelLabel()}
+                                      </span>
+                                    </>
+                                  }
+                                >
+                                  <Layers
+                                    class="h-5 w-5 shrink-0 text-primary"
+                                    aria-hidden="true"
+                                  />
+                                  <span class="min-w-0 truncate font-medium">
+                                    <T>
+                                      Fusion · <Var>{fusion.count()}</Var>
+                                    </T>
+                                  </span>
+                                </Show>
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {isUploading()
+                                ? t(msg("Uploading files..."))
+                                : currentModelTooltip()}
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </Show>
                     </div>
 
                     <div
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={toggleMemoryRecall}
-                            aria-label={
-                              memoryRecallEnabled()
-                                ? t(msg("Memory recall on"))
-                                : t(msg("Memory recall off"))
-                            }
-                            aria-pressed={memoryRecallEnabled()}
-                            class={cn(
-                              "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
-                              !memoryRecallEnabled() &&
-                                "text-muted-foreground/60 ring-dashed"
-                            )}
-                            onPointerDown={vibrateLight}
-                          >
-                            <Brain
-                              class={cn(
-                                "h-5 w-5",
-                                !memoryRecallEnabled() && "opacity-50"
-                              )}
-                              aria-hidden="true"
-                            />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
-                          {memoryRecallEnabled()
-                            ? t(MEMORY_RECALL_ON_MESSAGE)
-                            : t(MEMORY_RECALL_OFF_MESSAGE)}
-                        </TooltipContent>
-                      </Tooltip>
+                      <Show when={!codeComposerActive()}>
+                        <div class="v2-composer-memory-slot">
+                          <DropdownMenu placement="top-end">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger
+                                  aria-label={
+                                    memoryRecallEnabled()
+                                      ? t(msg("Memory recall on"))
+                                      : t(msg("Memory recall off"))
+                                  }
+                                  aria-pressed={memoryRecallEnabled()}
+                                  class={cn(
+                                    "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
+                                    !memoryRecallEnabled() &&
+                                      "text-muted-foreground/60 ring-dashed"
+                                  )}
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Brain
+                                    class={cn(
+                                      "h-5 w-5",
+                                      !memoryRecallEnabled() && "opacity-50"
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                                {memoryRecallEnabled()
+                                  ? t(MEMORY_RECALL_ON_MESSAGE)
+                                  : t(MEMORY_RECALL_OFF_MESSAGE)}
+                              </TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent>
+                              {recallMenuItems()}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </Show>
 
-                      <Show when={hasAudioInput()}>
+                      <Show when={hasAudioInput() && !codeComposerActive()}>
                         <Show
-                          when={shouldUseCompactMediaControls}
+                          when={shouldUseCompactMediaControls()}
                           fallback={
                             <>
                               <Tooltip>
@@ -6030,7 +8468,7 @@ export default function SendMessage(props: SendMessageProps) {
                                       isUploading() || isWaitingForResponse()
                                     }
                                     aria-label={t(msg("Live mode"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
                                     <PhoneCall class="h-5 w-5" />
@@ -6076,7 +8514,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
                                     aria-label={t(msg("Audio message"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
                                     <Mic class="h-5 w-5" />
@@ -6097,7 +8535,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 <DropdownMenuTrigger
                                   disabled={isUploading()}
                                   aria-label={t(msg("Voice options"))}
-                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                   onPointerDown={vibrateLight}
                                 >
                                   <Mic class="h-5 w-5" />
@@ -6152,100 +8590,167 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      {/* Send / Stop / Queue button. Stop only shows while the
-                        active agent streams AND the composer is empty; a typed
-                        follow-up during a stream turns Send into Queue (same
-                        icon, handleSubmit auto-enqueues). */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Show
-                            when={
-                              isVisibleAgentStreaming() && !composerHasText()
-                            }
-                            fallback={
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleSubmit()}
-                                disabled={
-                                  showSalesPitch() ||
-                                  isUploading() ||
-                                  isAuthLoading() ||
-                                  !!composerWriteBlockedReason()
+                      <Show when={!codeComposerActive()}>
+                        <div class="v2-composer-temporary-slot">
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              data-testid="composer-temporary-chat"
+                              classList={{ "is-active": isTemporaryContext() }}
+                              aria-label={t(msg("Temporary chat"))}
+                              aria-pressed={isTemporaryContext()}
+                              data-active={isTemporaryContext()}
+                              onClick={() => {
+                                // A toggle: on the surface already, pressing it
+                                // again returns to Chats instead of re-opening
+                                // what is already open.
+                                if (temporaryComposerActive()) {
+                                  track("temporary_chat", {
+                                    action: "close",
+                                    entry: "composer",
+                                  })
+                                  composerSurfaces.openNewChat()
+                                  return
                                 }
-                                aria-label={
-                                  isAuthLoading()
-                                    ? t(msg("Signing in..."))
-                                    : isUploading()
-                                      ? t(msg("Uploading files..."))
-                                      : composerWriteBlockedReason()
-                                        ? t(
-                                            msg(
-                                              "{{reason}}. Switch workspaces to send."
-                                            ),
-                                            {
-                                              reason:
-                                                composerWriteBlockedReason()!,
-                                            }
-                                          )
-                                        : shouldQueueSubmit()
-                                          ? t(msg("Queue message"))
-                                          : editingMessage()
-                                            ? t(msg("Save message edit"))
-                                            : t(msg("Send message"))
-                                }
-                                class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                onPointerDown={handleSendPointerDown}
-                              >
-                                <SendHorizonal class="h-5 w-5" />
-                              </Button>
-                            }
-                          >
-                            <Button
-                              variant="destructive"
-                              size="icon"
-                              onClick={handleStopGeneration}
-                              aria-label={t(msg("Stop generation"))}
-                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                                track("temporary_chat", {
+                                  action: "view",
+                                  entry: "composer",
+                                })
+                                props.onTemporaryChatOpen()
+                              }}
                               onPointerDown={vibrateLight}
                             >
-                              <Square class="h-5 w-5" />
-                            </Button>
+                              <V2Icon name="temporary-chat" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <T>Temporary chat. Not saved to memory.</T>
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </Show>
+
+                      {/* Keep Stop reachable beside a follow-up or file draft.
+                          An empty streaming composer retains its single Stop. */}
+                      <div
+                        class="v2-composer-send-slot"
+                        data-composer-mode={composerVisualMode()}
+                        data-has-separate-stop={
+                          showSeparateStop() ? "true" : undefined
+                        }
+                      >
+                        <div class="v2-composer-submit-actions flex items-center gap-2">
+                          <Show when={showSeparateStop()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                class="v2-composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
+                                aria-label={stopButtonLabel()}
+                                disabled={stoppingHere()}
+                                onClick={handleStopGeneration}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Square class="h-5 w-5" />
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <T>Stop generation</T>
+                              </TooltipContent>
+                            </Tooltip>
                           </Show>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <Switch fallback={<T>Send message</T>}>
-                            <Match when={showSalesPitch()}>
-                              <T>Buy credits or add an API key</T>
-                            </Match>
-                            <Match when={isAuthLoading()}>
-                              <T>Signing in...</T>
-                            </Match>
-                            <Match when={isUploading()}>
-                              <T>Uploading files...</T>
-                            </Match>
-                            <Match when={composerWriteBlockedReason()}>
-                              <T>
-                                <Var>{composerWriteBlockedReason()}</Var>.
-                                Switch workspaces to send.
-                              </T>
-                            </Match>
-                            <Match
-                              when={
-                                isVisibleAgentStreaming() && !composerHasText()
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              onClick={() => {
+                                if (showStopInSendSlot()) {
+                                  handleStopGeneration()
+                                  return
+                                }
+                                handleSubmit()
+                              }}
+                              disabled={
+                                (showStopInSendSlot() && stoppingHere()) ||
+                                (!showStopInSendSlot() &&
+                                  (showSalesPitch() ||
+                                    isUploading() ||
+                                    isAuthLoading() ||
+                                    !!composerWriteBlockedReason()))
                               }
+                              aria-label={
+                                showStopInSendSlot()
+                                  ? stopButtonLabel()
+                                  : isAuthLoading()
+                                    ? "Signing in..."
+                                    : isUploading()
+                                      ? "Uploading files..."
+                                      : composerWriteBlockedReason()
+                                        ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                        : shouldQueueSubmit()
+                                          ? "Queue message"
+                                          : editingMessage()
+                                            ? "Save message edit"
+                                            : "Send message"
+                              }
+                              class={cn(
+                                "v2-composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                showStopInSendSlot()
+                                  ? "bg-destructive text-destructive-foreground"
+                                  : "bg-card ring-1 ring-border",
+                                composerVisualMode() === "queue" &&
+                                  "flex-col gap-0"
+                              )}
+                              onPointerDown={(event) => {
+                                if (showStopInSendSlot()) {
+                                  vibrateLight()
+                                  return
+                                }
+                                handleSendPointerDown(event)
+                              }}
                             >
-                              <T>Stop generation</T>
-                            </Match>
-                            <Match when={shouldQueueSubmit()}>
-                              <T>Queue message</T>
-                            </Match>
-                            <Match when={editingMessage()}>
-                              <T>Save message edit</T>
-                            </Match>
-                          </Switch>
-                        </TooltipContent>
-                      </Tooltip>
+                              <Show
+                                when={showStopInSendSlot()}
+                                fallback={
+                                  <>
+                                    <V2Icon name="send" />
+                                    <Show
+                                      when={composerVisualMode() === "queue"}
+                                    >
+                                      <span
+                                        class="v2-composer-queue-label text-[10px] font-medium leading-none"
+                                        aria-hidden="true"
+                                      >
+                                        <T>Queue</T>
+                                      </span>
+                                    </Show>
+                                  </>
+                                }
+                              >
+                                <Square class="h-5 w-5" />
+                              </Show>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <Switch fallback={<T>Send message</T>}>
+                                <Match when={showStopInSendSlot()}>
+                                  <T>Stop generation</T>
+                                </Match>
+                                <Match when={showSalesPitch()}>
+                                  <T>Buy credits or add an API key</T>
+                                </Match>
+                                <Match when={isAuthLoading()}>
+                                  <T>Signing in...</T>
+                                </Match>
+                                <Match when={isUploading()}>
+                                  <T>Uploading files...</T>
+                                </Match>
+                                <Match when={shouldQueueSubmit()}>
+                                  <T>Queue message</T>
+                                </Match>
+                                <Match when={editingMessage()}>
+                                  <T>Save message edit</T>
+                                </Match>
+                              </Switch>
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </Show>
@@ -6379,13 +8884,13 @@ export default function SendMessage(props: SendMessageProps) {
               </For>
             </div>
           </Show>
-        </div>
+        </V2ComposerFrame>
       </div>
 
       {/* Lazily mount the model catalog modal only while open. When mounted
           while closed, its catalog queries can suspend during New Chat surface
           restoration and tear down the app-wide shell. */}
-      <Show when={isModelSwitchOpen()}>
+      <Show when={isModelSwitchOpen() && isDesktopViewport()}>
         <Suspense fallback={null}>
           <ModelSwitchModal
             isOpen
@@ -6396,4 +8901,14 @@ export default function SendMessage(props: SendMessageProps) {
       </Show>
     </div>
   )
+}
+
+// The attachment routing helpers moved to @/lib/attachmentRouting so the
+// connector composers can share them. Re-exported here because this module is
+// their established import site.
+export {
+  documentContentTypeFor,
+  routeAttachmentFiles,
+  type AttachmentRouting,
+  type AttachmentRoutingCapabilities,
 }

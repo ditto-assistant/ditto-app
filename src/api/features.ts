@@ -9,15 +9,29 @@ export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
 export const FLAG_DISCORD = "discord"
-export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
-// Gates the Connections tab and every connector route. Ships off; verified
-// @omniaura.ai staff get it via the backend's staff bypass.
-export const FLAG_CHAT_CONNECTORS = "chat_connectors"
-export const FLAG_TELEGRAM = "telegram"
 export const FLAG_WHATSAPP = "whatsapp"
+export const FLAG_GOOGLE_MESSAGES = "google_messages"
+export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
+// Gates the chat apps in Settings → Apps and every connector route. Ships off;
+// verified @omniaura.ai staff get it via the backend's staff bypass.
+export const FLAG_CHAT_CONNECTORS = "chat_connectors"
+// Gates SENDING from the native connector chat view (composer). Read + the
+// native view itself ride on chat_connectors; this one fails closed so the
+// composer shows its "Sending not enabled" state until rollout flips it.
+export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
+export const FLAG_TELEGRAM = "telegram"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"
+// Gates the durable notification inbox: agent jobs, chat turns finished while
+// you were elsewhere, friend requests, merge suggestions, graph transfers.
+// Ships off; with it off the app behaves exactly as it does today (the toasts
+// these events raise stay toasts, and the existing file-share path is
+// untouched — it predates this flag and is deliberately not gated by it).
+export const FLAG_NOTIFICATIONS = "notifications"
+// Gates the generated in-chat UI tool and the V2 Cards attention surface.
+// Backroom owns rollout; the frontend fails closed while flags are unresolved.
+export const FLAG_GEN_UI = "gen_ui"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

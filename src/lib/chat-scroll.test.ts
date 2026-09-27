@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   captureChatScrollState,
+  clearChatSurfaceReturn,
+  clearGestureBuffer,
   collapseGestureBuffer,
+  expandGestureBuffer,
+  measureRetainedGestureBuffer,
   readChatScrollMetrics,
+  rememberChatSurfaceDeparture,
   restoreChatScrollState,
+  setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  takeChatSurfaceReturn,
 } from "./chat-scroll"
 
 function createScrollContainer(state: {
@@ -319,5 +326,198 @@ describe("chat-scroll", () => {
     collapseGestureBuffer(list)
 
     expect(window.__dittoChatStreamReaderSnapshot).toBeNull()
+  })
+})
+
+describe("chat-scroll leave-and-return", () => {
+  const midHistory = { scrollTop: 700, scrollHeight: 2200, clientHeight: 600 }
+
+  afterEach(() => {
+    document.body.innerHTML = ""
+    setActiveChatFeedKey(null)
+    clearChatSurfaceReturn()
+  })
+
+  it("hands a mid-history departure back to the same feed, once", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    const resumed = takeChatSurfaceReturn("user-a:main:sim-history-long")
+    expect(resumed?.scrollTop).toBe(700)
+    // One-shot: the next mount of the same feed is an ordinary fresh load.
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
+  })
+
+  it("never hands a position to a different feed", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(takeChatSurfaceReturn("user-a:main:sim-images-gallery")).toBeNull()
+  })
+
+  it("never hands a position to another account with the same feed IDs", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(takeChatSurfaceReturn("user-b:main:sim-history-long")).toBeNull()
+  })
+
+  it("remembers nothing for a reader who was pinned to the bottom", () => {
+    createScrollContainer({
+      scrollTop: 1600,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+
+    rememberChatSurfaceDeparture()
+
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
+  })
+
+  it("forgets the position when a chat is explicitly selected", () => {
+    createScrollContainer({ ...midHistory })
+    setActiveChatFeedKey("user-a:main:sim-history-long")
+    rememberChatSurfaceDeparture()
+
+    clearChatSurfaceReturn()
+
+    expect(takeChatSurfaceReturn("user-a:main:sim-history-long")).toBeNull()
+  })
+})
+
+describe("gesture buffer sizing", () => {
+  afterEach(() => {
+    document.body.innerHTML = ""
+  })
+
+  function createList(
+    state: { scrollTop: number; scrollHeight: number; clientHeight: number },
+    lastRowBottom: number,
+    reserve = 72,
+    rowMarginBottom = 12
+  ) {
+    const container = createScrollContainer(state)
+    const list = document.createElement("div")
+    list.className = "messages-list"
+    list.style.setProperty("--chat-feed-bottom-reserve", `${reserve}px`)
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.style.marginBottom = `${rowMarginBottom}px`
+    row.getBoundingClientRect = () =>
+      ({
+        top: lastRowBottom - 100,
+        bottom: lastRowBottom,
+        height: 100,
+        left: 0,
+        right: 800,
+        width: 800,
+        x: 0,
+        y: lastRowBottom - 100,
+        toJSON: () => ({}),
+      }) as DOMRect
+    list.appendChild(row)
+    container.appendChild(list)
+    return { container, list, row }
+  }
+
+  it("expands the buffer to the scroll viewport height so a send can lift the prompt to the top", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const { list } = createList(
+      { scrollTop: 0, scrollHeight: 900, clientHeight: 656 },
+      400
+    )
+
+    expandGestureBuffer(list)
+
+    expect(list.style.getPropertyValue("--gesture-buffer")).toBe("656px")
+    raf.mockRestore()
+  })
+
+  it("never expands below the historical floor on a very short viewport", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const { list } = createList(
+      { scrollTop: 0, scrollHeight: 300, clientHeight: 200 },
+      100
+    )
+
+    expandGestureBuffer(list)
+
+    expect(list.style.getPropertyValue("--gesture-buffer")).toBe("320px")
+    raf.mockRestore()
+  })
+
+  it("retains exactly the empty space visible under a short last exchange", () => {
+    // Viewport 656 tall; the last row ends at 300, so 356px of the viewport is
+    // empty below it: minus the row margin (12) and the list reserve (72) that
+    // already occupy part of that gap, 272px of buffer keeps the screen as-is.
+    const { list } = createList(
+      { scrollTop: 1000, scrollHeight: 2000, clientHeight: 656 },
+      300
+    )
+
+    expect(measureRetainedGestureBuffer(list)).toBe(272)
+  })
+
+  it("retains nothing when the last exchange runs past the bottom of the viewport", () => {
+    const { list } = createList(
+      { scrollTop: 1000, scrollHeight: 2000, clientHeight: 656 },
+      900
+    )
+
+    expect(measureRetainedGestureBuffer(list)).toBe(0)
+  })
+
+  it("collapses to the retained height instead of 0px", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const { list } = createList(
+      { scrollTop: 1000, scrollHeight: 2000, clientHeight: 656 },
+      300
+    )
+
+    collapseGestureBuffer(list, { instant: true, retainPx: 272 })
+
+    expect(list.style.getPropertyValue("--gesture-buffer")).toBe("272px")
+    raf.mockRestore()
+  })
+
+  it("clears a retained buffer instantly on thread switch", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const { list } = createList(
+      { scrollTop: 0, scrollHeight: 900, clientHeight: 656 },
+      400
+    )
+    list.style.setProperty("--gesture-buffer", "272px")
+
+    clearGestureBuffer(list)
+
+    expect(list.style.getPropertyValue("--gesture-buffer")).toBe("0px")
+    raf.mockRestore()
   })
 })

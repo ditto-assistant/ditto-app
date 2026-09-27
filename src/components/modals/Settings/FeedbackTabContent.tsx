@@ -1,4 +1,4 @@
-import { Inbox, Megaphone, MessageSquareReply, Paperclip } from "lucide-solid"
+import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -14,6 +14,10 @@ import {
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import {
   useFeedbackReport,
   useFeedbackReports,
@@ -79,40 +83,35 @@ const FeedbackTabContent: Component = () => {
   const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
 
   return (
-    <div class="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 md:p-6">
-      <div class="rounded-lg border bg-card/80 p-5 shadow-sm">
-        <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <Megaphone class="h-5 w-5 text-primary" />
-          <T>Feedback</T>
-        </h2>
-        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+    <V2SettingsPage>
+      <V2SettingsIntro
+        title={<T>Feedback</T>}
+        description={
           <T>
-            Everything you've sent the Ditto team, with its ticket number and
-            where it stands. Ask Ditto in chat to file feedback, revise a draft,
-            or check on a ticket ("has the team looked at FB-3?").
+            Track your reports and replies from the Ditto team. Ask Ditto in
+            chat to report a problem or suggest an improvement.
+          </T>
+        }
+      />
+      <Show when={summary.isSuccess}>
+        <p class="mt-2 text-xs text-muted-foreground">
+          <T>
+            <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
+            drafts · <Var>{counts().resolved ?? 0}</Var> resolved
           </T>
         </p>
-        <Show when={summary.isSuccess}>
-          <p class="mt-2 text-xs text-muted-foreground">
-            <T>
-              <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
-              drafts · <Var>{counts().resolved ?? 0}</Var> resolved
-            </T>
-          </p>
-        </Show>
-      </div>
-
+      </Show>
       <div
-        class="flex flex-wrap gap-2"
-        role="tablist"
+        class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
+        role="group"
         aria-label={t(msg("Filter feedback"))}
       >
         <For each={FILTERS}>
           {(f) => (
             <Button
               size="sm"
-              role="tab"
-              aria-selected={filter() === f.id}
+              class="min-h-11 min-w-0 px-2"
+              aria-pressed={filter() === f.id}
               variant={filter() === f.id ? "default" : "outline"}
               onClick={() => setFilter(f.id)}
             >
@@ -157,7 +156,7 @@ const FeedbackTabContent: Component = () => {
                 <button
                   type="button"
                   class={cn(
-                    "flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex w-full min-w-0 flex-col gap-1.5 px-4 py-3 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     hasUnreadTeamReply(r) && "bg-primary/5"
                   )}
                   onClick={() => setSelectedId(r.id)}
@@ -183,8 +182,10 @@ const FeedbackTabContent: Component = () => {
                       </span>
                     </Show>
                   </div>
-                  <span class="truncate font-medium">{r.title}</span>
-                  <span class="line-clamp-1 text-sm text-muted-foreground">
+                  <span class="line-clamp-2 w-full break-words font-medium [overflow-wrap:anywhere]">
+                    {r.title}
+                  </span>
+                  <span class="line-clamp-2 w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
                     {r.summary}
                   </span>
                   <span class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -214,7 +215,7 @@ const FeedbackTabContent: Component = () => {
           if (!open) setSelectedId(undefined)
         }}
       />
-    </div>
+    </V2SettingsPage>
   )
 }
 

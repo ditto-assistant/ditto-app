@@ -2039,7 +2039,7 @@ const EndpointCard: Component<{
         return t(msg("Send one request through this endpoint first"))
       case "other-graph":
         return t(
-          msg("Switch to the Ditto this endpoint records into to manage it")
+          msg("Switch to the Space this endpoint records into to manage it")
         )
       default:
         return undefined
@@ -2279,8 +2279,8 @@ const EndpointCard: Component<{
         >
           <p class="text-xs text-muted-foreground">
             <T>
-              The Ditto this endpoint records into follows its agent: use the
-              agent menu's "Move to another Ditto" to change it.
+              The Space this endpoint records into follows its agent: use the
+              agent menu's "Move to another Space" to change it.
             </T>
           </p>
           <EndpointEditor endpoint={props.endpoint} />

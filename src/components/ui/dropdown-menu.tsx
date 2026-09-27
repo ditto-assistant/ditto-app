@@ -1,24 +1,17 @@
 import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-menu"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { ComponentProps, splitProps } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
 
-function DropdownMenu(props: {
-  children: JSX.Element
-  modal?: boolean
-  /**
-   * Popper placement, e.g. "top-end" for a trigger anchored to the bottom of
-   * the viewport. Lives on the root (not the content) in Kobalte.
-   */
-  placement?: ComponentProps<typeof DropdownMenuPrimitive>["placement"]
-}) {
-  return (
-    <DropdownMenuPrimitive modal={props.modal} placement={props.placement}>
-      {props.children}
-    </DropdownMenuPrimitive>
-  )
+/**
+ * Pass-through root. Kobalte takes popper `placement` here (not on the
+ * content), e.g. "top-end" for a trigger anchored to the bottom of the
+ * viewport, alongside controlled `open` / `onOpenChange`.
+ */
+function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
+  return <DropdownMenuPrimitive {...props} />
 }
 
 function DropdownMenuPortal(
@@ -55,7 +48,7 @@ function DropdownMenuContent(
       <DropdownMenuPrimitive.Content
         gapSize={local.gapSize ?? 4}
         class={cn(
-          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-paper ring-1 ring-border p-1.5",
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
           local.class
         )}
         {...rest}
@@ -229,15 +222,21 @@ function DropdownMenuSubContent(
 ) {
   const [local, rest] = splitProps(props, ["class", "children"])
   return (
-    <DropdownMenuPrimitive.SubContent
-      class={cn(
-        "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-paper ring-1 ring-border p-1.5",
-        local.class
-      )}
-      {...rest}
-    >
-      {local.children}
-    </DropdownMenuPrimitive.SubContent>
+    // Same portal as DropdownMenuContent, and for a second reason: the parent
+    // content is `overflow-x-hidden overflow-y-auto`, so a submenu rendered in
+    // place is clipped by it and positioned against that scroll box instead of
+    // the viewport. Left unportalled it lands off-screen next to a sidebar.
+    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
+      <DropdownMenuPrimitive.SubContent
+        class={cn(
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          local.class
+        )}
+        {...rest}
+      >
+        {local.children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   )
 }
 

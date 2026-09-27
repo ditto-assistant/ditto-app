@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { Route, Router } from "@solidjs/router"
 import { createSignal } from "solid-js"
@@ -92,7 +93,7 @@ vi.mock("sonner-solid", () => ({
 
 import ImportTabContent, { SessionSampleList } from "./ImportTabContent"
 import type { PassportJob } from "@/api/passport"
-import { ExportPassportCard } from "./PassportTabContent"
+import PassportTabContent, { ExportPassportCard } from "./PassportTabContent"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -130,6 +131,43 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("passport workspace safety", () => {
+  it("uses flat Settings groups and rows for export details and bundle contents", async () => {
+    const { container } = render(() => <PassportTabContent />)
+
+    await screen.findByText("100 B")
+
+    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(2)
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(container.querySelector(".grid.grid-cols-2")).toBeNull()
+
+    for (const label of ["Memories", "Subjects", "Links", "Approx. size"]) {
+      expect(screen.getByText(label).closest(".v2-settings-row")).not.toBeNull()
+    }
+
+    const contents = screen.getByRole("list", { name: "Passport contents" })
+    expect(within(contents).getAllByRole("listitem")).toHaveLength(5)
+    expect(
+      screen.getByRole("link", {
+        name: "Verify a passport without signing in",
+      })
+    ).toHaveAttribute("rel", "noopener noreferrer")
+  })
+
+  it("announces unavailable estimates through a danger-toned Settings row", async () => {
+    passportMocks.estimate.mockResolvedValueOnce({
+      err: new Error("Estimate service unavailable"),
+    })
+
+    render(() => <ExportPassportCard />)
+
+    const error = await screen.findByRole("alert")
+    expect(error).toHaveAttribute("data-tone", "danger")
+    expect(error).toHaveTextContent("Estimate service unavailable")
+    expect(
+      screen.getByRole("button", { name: "Download passport.zip" })
+    ).toBeDisabled()
+  })
+
   it("keeps a resolved export estimate through equivalent graph metadata refreshes", async () => {
     passportMocks.estimate.mockResolvedValue({
       ok: { memories: 2, subjects: 1, subject_links: 1, approx_bytes: 100 },
@@ -140,7 +178,7 @@ describe("passport workspace safety", () => {
     })
     await waitFor(() => expect(download).toBeEnabled())
     download.focus()
-    const stats = screen.getByText("Memories").closest("div.grid")
+    const stats = screen.getByText("Memories").closest(".v2-settings-row")
     const graph = activeGraph()
 
     setActiveGraph({ ...graph, label: "Main memory refreshed" })
@@ -149,7 +187,7 @@ describe("passport workspace safety", () => {
     expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
       download
     )
-    expect(screen.getByText("Memories").closest("div.grid")).toBe(stats)
+    expect(screen.getByText("Memories").closest(".v2-settings-row")).toBe(stats)
     expect(stats).toHaveTextContent("2")
     expect(document.activeElement).toBe(download)
   })

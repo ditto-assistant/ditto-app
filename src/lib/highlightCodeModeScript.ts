@@ -1,4 +1,5 @@
 import { javascriptLanguage } from "@codemirror/lang-javascript"
+import { jsonLanguage } from "@codemirror/lang-json"
 import { highlightTree, tagHighlighter, tags } from "@lezer/highlight"
 
 // Reuse the parser and theme tokens already used by CodeModeEditor, without
@@ -27,11 +28,14 @@ export interface CodeModeToken {
   className?: string
 }
 
-export function highlightCodeModeScript(source: string): CodeModeToken[] {
+function highlightWithParser(
+  source: string,
+  parser: typeof javascriptLanguage.parser
+): CodeModeToken[] {
   const plain = [{ text: source }]
   if (!source.trim() || source.length > 64 * 1024) return plain
   try {
-    const tree = javascriptLanguage.parser.parse(source)
+    const tree = parser.parse(source)
     let invalid = false
     tree.iterate({
       enter: (node) => {
@@ -54,4 +58,12 @@ export function highlightCodeModeScript(source: string): CodeModeToken[] {
   } catch {
     return plain
   }
+}
+
+export function highlightCodeModeScript(source: string): CodeModeToken[] {
+  return highlightWithParser(source, javascriptLanguage.parser)
+}
+
+export function highlightJsonOutput(source: string): CodeModeToken[] {
+  return highlightWithParser(source, jsonLanguage.parser)
 }

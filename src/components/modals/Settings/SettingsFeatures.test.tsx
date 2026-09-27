@@ -129,9 +129,6 @@ vi.mock("@/components/automations/CodeModeDocsSurface", () => ({
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => null,
 }))
-vi.mock("@/components/modals/Settings/ConnectionsTabContent", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => null,
 }))

@@ -49,6 +49,9 @@ const response = {
 
 vi.mock("lucide-solid", () => ({
   Code2: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => <svg {...props} />,
+  ChevronDown: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  ),
   ChevronRight: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
   ),
@@ -67,6 +70,7 @@ vi.mock("@/components/ui/input", () => ({
 vi.mock("@/i18n", () => ({
   msg: (value: string) => value,
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
+  Var: (props: { children: JSX.Element }) => <>{props.children}</>,
   useT: () => (value: string) => value,
 }))
 vi.mock("./JsCodeBlock", () => ({ JsCodeBlock: () => <pre>code example</pre> }))
@@ -114,6 +118,9 @@ describe("CodeModeDocsSurface query resets", () => {
     })
     client.setQueryData(["automation-tools", "code-mode-user"], response)
     renderSurface(client)
+    const disclosure = screen.getByText("Runtime and available tools")
+    expect(disclosure.closest("details")).not.toHaveAttribute("open")
+    fireEvent.click(disclosure)
 
     expect(
       await screen.findByText("tools.github.create_issue({ … })")
@@ -126,11 +133,16 @@ describe("CodeModeDocsSurface query resets", () => {
       defaultOptions: { queries: { retry: false } },
     })
     renderSurface(client)
+    fireEvent.click(screen.getByText("Runtime and available tools"))
 
     const signature = await screen.findByText(
       "tools.github.create_issue({ … })"
     )
     const originalCard = signature.closest("div")!
+    // The V2 reference renders collapsed rows, so the description only exists
+    // once a row is expanded — which is also the state that must survive a
+    // reset.
+    fireEvent.click(signature.closest("button")!)
     const filter = screen.getByPlaceholderText("Filter tools…")
     fireEvent.input(filter, { target: { value: "github" } })
     filter.focus()

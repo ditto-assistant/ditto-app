@@ -1,4 +1,11 @@
-import { Check, Loader2, Megaphone, Paperclip, Send, X } from "lucide-solid"
+import {
+  Check,
+  Loader2,
+  Megaphone,
+  Paperclip,
+  Send,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import {

@@ -1,0 +1,90 @@
+/// <reference lib="dom" />
+import { Route, Router } from "@solidjs/router"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  markConnectorOAuthComplete,
+  savePendingConnectorOAuth,
+} from "@/lib/connectorOAuth"
+import ConnectorOAuthCallback from "./ConnectorOAuthCallback"
+
+const mocks = vi.hoisted(() => ({ connectProvider: vi.fn() }))
+
+vi.mock("@/api/connectors", () => ({
+  connectProvider: mocks.connectProvider,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+}))
+
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+
+const CALLBACK_URL = "/connect/oauth/slack?code=code-1&state=state-1"
+
+const renderCallback = () =>
+  render(() => (
+    <Router url={CALLBACK_URL}>
+      <Route
+        path="/connect/oauth/:provider"
+        component={ConnectorOAuthCallback}
+      />
+      <Route path="*" component={() => <p>left the callback</p>} />
+    </Router>
+  ))
+
+describe("ConnectorOAuthCallback", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    window.history.pushState({}, "", CALLBACK_URL)
+  })
+
+  afterEach(() => {
+    cleanup()
+    window.history.pushState({}, "", "/")
+  })
+
+  it("exchanges the code and reports success", async () => {
+    savePendingConnectorOAuth("slack", { state: "encrypted-state" })
+    mocks.connectProvider.mockResolvedValue({
+      ok: { connection: { id: "c1", provider: "slack" } },
+    })
+
+    renderCallback()
+
+    await waitFor(() => expect(mocks.connectProvider).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy())
+  })
+
+  /**
+   * Regression: the pending challenge state is single-use, so a SECOND load of
+   * the same callback URL used to fall into the "incomplete or expired" branch
+   * and tell the user the connection had failed — on top of a connection the
+   * backend had already created. Reloading only reproduced the error, so the
+   * app read as permanently broken until you left it entirely.
+   */
+  it("does not report an already-exchanged authorization as expired", async () => {
+    markConnectorOAuthComplete("slack", "code-1")
+
+    renderCallback()
+
+    await waitFor(() => expect(screen.getByText(/Connected/)).toBeTruthy())
+    expect(screen.queryByText(/Couldn't finish connecting/)).toBeNull()
+    // Nothing is re-exchanged: the code is spent.
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+
+  it("still fails loudly for a genuinely stale authorization link", async () => {
+    markConnectorOAuthComplete("slack", "some-older-code")
+
+    renderCallback()
+
+    await waitFor(() =>
+      expect(screen.getByText(/Couldn't finish connecting/)).toBeTruthy()
+    )
+    expect(screen.getByText(/incomplete or expired/)).toBeTruthy()
+    expect(mocks.connectProvider).not.toHaveBeenCalled()
+  })
+})

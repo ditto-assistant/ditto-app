@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { isSearchCardSession } from "@/api/sessions"
 import { msg, T, useT, Var } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -30,6 +31,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { firstNameFromDisplayName } from "@/lib/displayName"
 
 const NewChat: Component = () => {
   const t = useT()
@@ -73,7 +75,7 @@ const NewChat: Component = () => {
   const firstName = createMemo(() => {
     const profile =
       userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
-    return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
+    return profile?.firstName || firstNameFromDisplayName(user()?.displayName)
   })
 
   const greeting = createMemo(() => {
@@ -112,7 +114,10 @@ const NewChat: Component = () => {
   // Only show the "Send to <agent>" pill once the user has named threads to
   // route between — for a brand-new user it's noise, so we hide it.
   const hasNamedThreads = createMemo(() =>
-    sessions().some((session) => (session.title ?? "").trim().length > 0)
+    sessions().some(
+      (session) =>
+        !isSearchCardSession(session) && (session.title ?? "").trim().length > 0
+    )
   )
 
   onMount(() => {
@@ -134,9 +139,9 @@ const NewChat: Component = () => {
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
-            src="/assets/originals/paperditto.svg"
+            src="/assets/brand-kit/svg/ditto-face.svg"
             alt={t(msg("Ditto face"))}
-            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
+            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-surface ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
             draggable={false}
           />
           <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
@@ -156,7 +161,7 @@ const NewChat: Component = () => {
                 <SquarePen class="ml-2 h-3.5 w-3.5 text-primary" />
                 <span class="text-sm font-semibold text-foreground">
                   <T>
-                    New thread in <Var>{pending().agentName}</Var>
+                    New chat in <Var>{pending().agentName}</Var>
                   </T>
                 </span>
                 <button
@@ -178,7 +183,7 @@ const NewChat: Component = () => {
         <Show when={hasNamedThreads() && !pendingAgentThread()}>
           <div class="space-y-4">
             <div class="new-chat-send-to-row flex justify-center">
-              <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
+              <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-surface">
                 <span class="pl-2.5 text-xs font-medium text-muted-foreground">
                   <T>Send to</T>
                 </span>

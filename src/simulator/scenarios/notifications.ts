@@ -1,0 +1,226 @@
+/**
+ * Notifications, served by the scenario simulator instead of the legacy
+ * if-chain: the first ditto-app resource ported to @omniaura/scenario-sim.
+ * State lives in the run's Store (collections "notifications" and
+ * "notificationPreferences"), so `scenario.state`, `scenario.events` and
+ * `scenario.reset` see and control it, and every mutation is logged.
+ */
+
+import {
+  json,
+  route,
+  type Route,
+  type SetupContext,
+} from "@omniaura/scenario-sim"
+
+export type SimulatorNotification = {
+  id: string
+  type: string
+  title: string
+  body: string
+  resourceType: string
+  resourceId: string
+  agentId: string
+  kgId: string
+  readAt: string
+  createdAt: string
+  read: boolean
+  metadata: Record<string, string>
+}
+
+export const simulatorNotificationSeed = (): SimulatorNotification[] => {
+  // Offsets from NOW, not from the fixed simulatorTimestamp: the panel renders
+  // "3m"/"2h" relative to the real clock, so a fixed base makes every row read
+  // "121d" and the relative-time formatting can't actually be reviewed.
+  const base = Date.now()
+  const at = (minutesAgo: number) =>
+    new Date(base - minutesAgo * 60_000).toISOString()
+  return [
+    {
+      id: "sim-notif-1",
+      type: "agent_job_completed",
+      title: "Refactor the parser",
+      body: "Your task finished.",
+      resourceType: "agent_job",
+      resourceId: "sim-job-001",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(3),
+      read: false,
+      metadata: {
+        kind: "agent_job_completed",
+        severity: "info",
+        href: "/agents?job=sim-job-001",
+      },
+    },
+    {
+      id: "sim-notif-turn",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "what's the weather in Tokyo",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-1",
+      agentId: "main",
+      kgId: "",
+      readAt: "",
+      createdAt: at(1),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
+      id: "sim-notif-2",
+      type: "friend_request",
+      title: "alex sent you a friend request",
+      body: "Accept to start sharing memories.",
+      resourceType: "friendship",
+      resourceId: "88",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(42),
+      read: false,
+      metadata: {
+        kind: "friend_request",
+        severity: "info",
+        href: "/settings/friends",
+        actorName: "alex",
+      },
+    },
+    {
+      id: "sim-notif-3",
+      type: "agent_job_failed",
+      title: "Nightly dependency bump",
+      body: "The runner exited before the build finished.",
+      resourceType: "agent_job",
+      resourceId: "sim-job-002",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(190),
+      read: false,
+      metadata: {
+        kind: "agent_job_failed",
+        severity: "warning",
+        href: "/agents?job=sim-job-002",
+      },
+    },
+    {
+      id: "sim-notif-4",
+      type: "folder_merge_suggested",
+      title: "File organization suggestions ready",
+      body: "Ditto found 2 ways to tidy your files.",
+      resourceType: "",
+      resourceId: "",
+      agentId: "",
+      kgId: "",
+      readAt: "",
+      createdAt: at(1500),
+      read: false,
+      metadata: {
+        kind: "folder_merge_suggested",
+        severity: "info",
+        href: "/files",
+      },
+    },
+    {
+      id: "sim-notif-5",
+      type: "file_shared",
+      title: "launch-plan.md",
+      body: '📎 sam shared "launch-plan.md" with you.',
+      resourceType: "agent_artifact",
+      resourceId: "sim-artifact-1",
+      agentId: "sim-agent-1",
+      kgId: "",
+      // Already read: proves a row read elsewhere does not light the badge.
+      readAt: at(2800),
+      createdAt: at(2880),
+      read: true,
+      metadata: {
+        kind: "file_shared",
+        severity: "info",
+        actorName: "sam",
+      },
+    },
+  ]
+}
+
+const COLLECTION = "notifications"
+const PREFS = "notificationPreferences"
+
+export function seedNotifications({ state }: Pick<SetupContext, "state">) {
+  for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
+  state.insert(PREFS, { id: "me", preferences: {} })
+}
+
+const list = (ctx: { state: SetupContext["state"] }) =>
+  ctx.state.list<SimulatorNotification & { id: string }>(COLLECTION, {
+    sort: (a, b) => b.createdAt.localeCompare(a.createdAt),
+  })
+
+export function notificationRoutes(): Route[] {
+  return [
+    route.get("/api/v5/notifications/unread-count", (ctx) =>
+      json({ count: list(ctx).filter((item) => !item.read).length })
+    ),
+    route.get("/api/v5/notifications/preferences", (ctx) =>
+      json({
+        preferences: {
+          ...((ctx.state.get(PREFS, "me")?.preferences as Record<
+            string,
+            boolean
+          >) ?? {}),
+        },
+      })
+    ),
+    route.put("/api/v5/notifications/preferences", async (ctx) => {
+      const next = await ctx.body<{ preferences?: Record<string, boolean> }>()
+      ctx.state.update(PREFS, "me", (cur) => ({
+        ...cur,
+        preferences: {
+          ...((cur.preferences as Record<string, boolean>) ?? {}),
+          ...(next.preferences ?? {}),
+        },
+      }))
+      return json({ ok: true })
+    }),
+    route.post("/api/v5/notifications/read-all", (ctx) => {
+      for (const item of list(ctx)) {
+        if (!item.read)
+          ctx.state.update(COLLECTION, item.id, {
+            read: true,
+            readAt: item.readAt || ctx.clock.iso(),
+          })
+      }
+      return json({ ok: true })
+    }),
+    route.post("/api/v5/notifications/:id/read", (ctx) => {
+      const id = ctx.params.id!
+      const current = ctx.state.get<SimulatorNotification & { id: string }>(
+        COLLECTION,
+        id
+      )
+      if (current)
+        ctx.state.update(COLLECTION, id, {
+          read: true,
+          readAt: current.readAt || ctx.clock.iso(),
+        })
+      return json({ id, read: true })
+    }),
+    route.delete("/api/v5/notifications/:id", (ctx) =>
+      ctx.state.remove(COLLECTION, ctx.params.id!)
+        ? json({ ok: true })
+        : json({ error: "not found" }, { status: 404 })
+    ),
+    route.get("/api/v5/notifications", (ctx) => {
+      const unreadOnly = /^true$/i.test(ctx.query.get("unreadOnly") ?? "")
+      const items = unreadOnly
+        ? list(ctx).filter((item) => !item.read)
+        : list(ctx)
+      return json({ items })
+    }),
+  ]
+}

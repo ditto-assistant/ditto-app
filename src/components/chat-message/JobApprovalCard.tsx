@@ -7,7 +7,7 @@ import {
   Loader2,
   Terminal,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
@@ -33,6 +33,11 @@ import {
   harnessOption,
 } from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
+import {
+  beginHarnessSetup,
+  rememberHarnessForJob,
+  selectedHarnessForJob,
+} from "@/lib/harnessSetupFlow"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -76,23 +81,6 @@ export const JobApprovalProposalSchema = z.object({
 })
 
 export type JobApprovalProposal = z.infer<typeof JobApprovalProposalSchema>
-
-export function parseJobApprovalProposal(
-  value: unknown
-): JobApprovalProposal | null {
-  const result = JobApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
-
-export function parseJobApprovalProposalOutput(
-  output: string
-): JobApprovalProposal | null {
-  try {
-    return parseJobApprovalProposal(JSON.parse(output))
-  } catch {
-    return null
-  }
-}
 
 function formatTimeout(seconds: number | undefined): string {
   if (!seconds || seconds <= 0) return "45 min"
@@ -150,7 +138,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // switch before approving. A BYO harness the user hasn't connected is shown
   // but disabled (deep-linkable in Settings → API Keys).
   const [harness, setHarness] = createSignal<HarnessId>(
-    harnessOption(props.proposal.harness).id
+    selectedHarnessForJob(
+      user()?.uid ?? "",
+      proposalKgID() ?? "",
+      props.proposal.jobId,
+      harnessOption(props.proposal.harness).id
+    )
   )
   // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
   // forces every job to Ditto Code, so the picker is hidden and the card never
@@ -202,6 +195,17 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     () => !keys.isPending && !harnessAvailable(harness())
   )
   const openHarnessConfig = () => {
+    const provider = harnessOption(harness()).keyProvider
+    const userId = user()?.uid
+    const kgID = proposalKgID()
+    if (!provider || !userId || kgID === undefined) return
+    beginHarnessSetup({
+      userId,
+      kgID,
+      jobId: props.proposal.jobId,
+      harness: harness(),
+      provider,
+    })
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
@@ -459,9 +463,16 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                     class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
                     aria-label={t(msg("Execution harness"))}
                     value={harness()}
-                    onChange={(e) =>
-                      setHarness(e.currentTarget.value as HarnessId)
-                    }
+                    onChange={(e) => {
+                      const selected = e.currentTarget.value as HarnessId
+                      setHarness(selected)
+                      rememberHarnessForJob(
+                        user()?.uid ?? "",
+                        proposalKgID() ?? "",
+                        props.proposal.jobId,
+                        selected
+                      )
+                    }}
                   >
                     <For each={HARNESSES}>
                       {(h) => (

@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   useDeleteRecipe,
+  usePreauthorizeRecipeStep,
   useRecipe,
   useRecipeRuns,
   useRunRecipeNow,
@@ -20,6 +21,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { RecipeForm } from "./RecipeForm"
+import { RecipeIssues } from "./RecipeIssues"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -81,6 +83,7 @@ export const RecipeDetail: Component<{
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
+  const preauthorize = usePreauthorizeRecipeStep()
 
   // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
   // the whole surface while the first fetch is pending.
@@ -189,6 +192,19 @@ export const RecipeDetail: Component<{
             recipe in a company workspace, ask Ditto from that workspace.
           </T>
         </p>
+
+        {/* What is certain to fail, and the one click that fixes it. */}
+        <RecipeIssues
+          issues={recipe().issues ?? []}
+          pending={preauthorize.isPending}
+          onAllow={(issue) =>
+            preauthorize.mutate({
+              recipeId: props.recipe.id,
+              stepId: issue.stepId,
+              tools: issue.tools,
+            })
+          }
+        />
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
         <Show when={showInputs()}>

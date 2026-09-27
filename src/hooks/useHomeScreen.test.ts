@@ -1,35 +1,65 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import {
+  agentTasksReturnSurface,
   autoOpenBrowser,
   browserOpen,
   closeBrowser,
+  filesReturnSurface,
+  getLastNavigationSpaceTab,
   mainSurface,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
+  requestAI,
+  requestArchive,
   requestBrowser,
+  requestConnections,
+  requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
+  requestFriends,
   requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
+  requestTemporaryChats,
+  returnFromAgentTasks,
   returnFromFiles,
   returnFromSettings,
   setMainSurface,
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 
 const resetHomeScreen = () => {
   setMainSurface("new-chat")
+  setSettingsSurfaceTab("general")
   requestSettings()
   returnFromSettings()
   requestFiles()
   returnFromFiles()
+  requestAgentTasks()
+  returnFromAgentTasks()
 }
 
 describe("useHomeScreen settings navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+  })
+  it("abandons an unsent thread on navigation and does not restore it on return", () => {
+    requestNewChat()
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    requestNewChat()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    requestSettings()
+    expect(pendingAgentThread()).toBeNull()
+    returnFromSettings()
+    expect(mainSurface()).toBe("new-chat")
+    expect(pendingAgentThread()).toBeNull()
   })
 
   it("returns from settings to the surface that opened it", () => {
@@ -75,6 +105,7 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("keyboard")).toBe("keyboard")
     expect(normalizeSettingsSurfaceTab("groups")).toBe("groups")
     expect(normalizeSettingsSurfaceTab("graphs")).toBe("groups")
+    expect(normalizeSettingsSurfaceTab("secrets")).toBe("secrets")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
 
@@ -90,6 +121,27 @@ describe("useHomeScreen settings navigation", () => {
 
   it("resolves the developer tab", () => {
     expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  })
+})
+
+describe("useHomeScreen V2 primary navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("opens Friends and Temporary Chats as first-class surfaces", () => {
+    requestFriends()
+    expect(mainSurface()).toBe("friends")
+
+    requestTemporaryChats()
+    expect(mainSurface()).toBe("temporary")
+  })
+
+  it("returns from Settings to a V2 destination", () => {
+    requestFriends()
+    requestSettings()
+    returnFromSettings()
+    expect(mainSurface()).toBe("friends")
   })
 })
 
@@ -152,7 +204,7 @@ describe("useHomeScreen files navigation", () => {
 
 describe("useHomeScreen browser navigation", () => {
   beforeEach(() => {
-    // Closed and re-armed: the state a fresh session starts in.
+    resetHomeScreen()
     closeBrowser()
     rearmBrowserAutoOpen()
   })
@@ -169,6 +221,69 @@ describe("useHomeScreen browser navigation", () => {
     closeBrowser()
     expect(browserOpen()).toBe(false)
     expect(mainSurface()).toBe("settings")
+  })
+})
+
+describe("useHomeScreen tasks navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("does not make Tasks the parent of ordinary folder navigation", () => {
+    requestFiles()
+    requestAgentTasks()
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    expect(mainSurface()).toBe("files")
+    expect(filesReturnSurface()).not.toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({
+      view: "list",
+      workspaceId: null,
+    })
+  })
+
+  it("returns from Tasks to the folder list instead of a retained editor", () => {
+    requestFiles()
+    requestAgentTasks()
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
+    expect(filesReturnSurface()).not.toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({ view: "list" })
+  })
+
+  it("keeps a task-output handoff nested and requests Projects explicitly", () => {
+    requestAgentTasks()
+    requestFiles({ view: "projects", workspaceId: "agent-9" })
+    expect(filesReturnSurface()).toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({
+      view: "projects",
+      workspaceId: "agent-9",
+    })
+    returnFromFiles()
+    expect(mainSurface()).toBe("agent-tasks")
+  })
+
+  it("returns from tasks to the surface that opened it", () => {
+    requestFiles()
+    requestAgentTasks()
+    expect(mainSurface()).toBe("agent-tasks")
+    expect(agentTasksReturnSurface()).toBe("files")
+
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
+
+    requestNewChat()
+    requestAgentTasks()
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("new-chat")
+  })
+
+  it("keeps the original return target when tasks is requested twice", () => {
+    requestFiles()
+    requestAgentTasks()
+    requestAgentTasks()
+
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
   })
 })
 
@@ -201,5 +316,60 @@ describe("useHomeScreen browser auto-open", () => {
     closeBrowser()
     requestBrowser()
     expect(browserOpen()).toBe(true)
+  })
+})
+
+describe("configuration destination ownership", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetHomeScreen()
+  })
+
+  it.each([
+    ["agents", "ai"],
+    ["workflows", "ai"],
+    ["models", "ai"],
+    ["apps", "connections"],
+    ["mcp", "connections"],
+    ["storage", "connections"],
+    ["general", "settings"],
+    ["preferences", "settings"],
+    ["friends", "friends"],
+    ["archived", "archived"],
+  ] as const)("opens legacy %s requests in %s", (tab, surface) => {
+    setSettingsSurfaceTab(tab)
+    requestSettings()
+    expect(mainSurface()).toBe(surface)
+  })
+
+  it("remembers each space independently", () => {
+    requestSettings("preferences")
+    requestAI("models")
+    requestConnections("storage")
+    expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
+    expect(getLastNavigationSpaceTab("ai")).toBe("models")
+    expect(getLastNavigationSpaceTab("connections")).toBe("storage")
+    requestAI()
+    expect(settingsSurfaceTab()).toBe("models")
+  })
+
+  it("rejects obsolete stored Settings ownership and cross-space requests", () => {
+    localStorage.setItem("settings:lastTab", "apps")
+    expect(getLastNavigationSpaceTab("settings")).toBe("general")
+    requestAI("storage")
+    expect(settingsSurfaceTab()).toBe("agents")
+    expect(mainSurface()).toBe("ai")
+  })
+
+  it("returns to the preceding configuration space and its selected tab", () => {
+    requestFiles()
+    requestAI()
+    requestConnections("mcp")
+    requestSettings("general")
+    returnFromSettings()
+    expect(mainSurface()).toBe("connections")
+    expect(settingsSurfaceTab()).toBe("mcp")
+    requestArchive()
+    expect(mainSurface()).toBe("archived")
   })
 })

@@ -1,0 +1,181 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  native: true,
+  ios: false,
+  physical: true,
+  toast: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn(),
+  island: vi.fn(),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.native,
+  isNativeIOSPlatform: () => mocks.ios,
+}))
+
+vi.mock("@/lib/activityIslandDevice", () => ({
+  activityIslandPresentationMode: () =>
+    mocks.physical ? "physical" : "software",
+}))
+
+vi.mock("@/lib/activityIslandNotifications", () => ({
+  enqueueActivityIslandNotification: mocks.island,
+  liquidActivityIslandAlertsEnabled: () => mocks.ios,
+}))
+
+vi.mock("sonner-solid", () => ({
+  toast: Object.assign(mocks.toast, {
+    warning: mocks.warning,
+    error: mocks.error,
+  }),
+}))
+
+import {
+  presentForegroundNotification,
+  resetForegroundNotificationsForTest,
+  setNativeNotificationAppActive,
+  suppressForegroundNotification,
+} from "./foregroundNotifications"
+import { setVisibleNotificationThread } from "./notificationPresence"
+
+describe("foreground native notification policy", () => {
+  beforeEach(() => {
+    resetForegroundNotificationsForTest()
+    setVisibleNotificationThread("", "")
+    mocks.native = true
+    mocks.ios = false
+    mocks.physical = true
+    vi.clearAllMocks()
+  })
+
+  it.each(["web", "android", "ios"])(
+    "suppresses the visible chat on %s, including delivery after navigating away",
+    (platform) => {
+      mocks.native = platform !== "web"
+      mocks.ios = platform === "ios"
+      setVisibleNotificationThread("graph-a", "main")
+      const completion = {
+        id: "visible-turn",
+        kind: "turn_completed",
+        title: "Ditto replied",
+        body: "Ready",
+        graphId: "graph-a",
+        sessionId: "main",
+      }
+      expect(presentForegroundNotification(completion)).toBe(false)
+      expect(mocks.toast).not.toHaveBeenCalled()
+      expect(mocks.island).not.toHaveBeenCalled()
+      setVisibleNotificationThread("", "")
+      expect(presentForegroundNotification(completion)).toBe(false)
+    }
+  )
+
+  it("renders during foreground startup before lifecycle state resolves", () => {
+    expect(
+      presentForegroundNotification({
+        id: "n-startup",
+        kind: "workflow_alert",
+        title: "Approval needed",
+        body: "Review the pending task.",
+      })
+    ).toBe(true)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a hidden web tab's completion eligible instead of treating it as witnessed", () => {
+    mocks.native = false
+    setVisibleNotificationThread("", "main")
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      expect(
+        presentForegroundNotification({
+          id: "hidden-web",
+          kind: "turn_completed",
+          title: "Reply",
+          body: "Ready",
+          graphId: "",
+          sessionId: "main",
+        })
+      ).toBe(true)
+      expect(mocks.toast).toHaveBeenCalledOnce()
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
+  it("keeps a backgrounded socket alert eligible for foreground redelivery", () => {
+    setNativeNotificationAppActive(false)
+    expect(
+      presentForegroundNotification({
+        id: "n-background",
+        kind: "agent_job_completed",
+        title: "Task finished",
+        body: "Ready when you are.",
+      })
+    ).toBe(false)
+    expect(mocks.toast).not.toHaveBeenCalled()
+
+    setNativeNotificationAppActive(true)
+    expect(
+      presentForegroundNotification({
+        id: "n-background",
+        kind: "agent_job_completed",
+        title: "Task finished",
+        body: "Ready when you are.",
+      })
+    ).toBe(true)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+
+  it("deduplicates a background alert when native delivery already showed it", () => {
+    setNativeNotificationAppActive(false)
+    suppressForegroundNotification("n-native-background")
+    setNativeNotificationAppActive(true)
+
+    expect(
+      presentForegroundNotification({
+        id: "n-native-background",
+        kind: "agent_job_failed",
+        title: "Task failed",
+        body: "Open Ditto for details.",
+      })
+    ).toBe(false)
+    expect(mocks.toast).not.toHaveBeenCalled()
+  })
+
+  it("renders once in-app while active and deduplicates FCM against WebSocket", () => {
+    setNativeNotificationAppActive(true)
+    const notification = {
+      id: "n-active",
+      kind: "agent_job_completed",
+      title: "Task finished",
+      body: "Ready when you are.",
+    }
+
+    expect(presentForegroundNotification(notification)).toBe(true)
+    expect(presentForegroundNotification(notification)).toBe(false)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+})
+
+it.each([true, false])(
+  "only delivers liquid alerts with a physical island (%s)",
+  (physical) => {
+    resetForegroundNotificationsForTest()
+    vi.clearAllMocks()
+    mocks.ios = true
+    mocks.physical = physical
+    presentForegroundNotification({
+      id: "hardware",
+      kind: "test",
+      title: "Ready",
+      body: "Done",
+    })
+    expect(mocks.island).toHaveBeenCalledTimes(physical ? 1 : 0)
+    expect(mocks.toast).toHaveBeenCalledTimes(physical ? 0 : 1)
+  }
+)

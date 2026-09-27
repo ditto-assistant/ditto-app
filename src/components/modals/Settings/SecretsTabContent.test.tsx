@@ -1,0 +1,189 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import SecretsTabContent from "./SecretsTabContent"
+
+const mocks = vi.hoisted(() => ({
+  showConfirmationDialog: vi.fn(),
+  deleteSecret: vi.fn(),
+  destroyVault: vi.fn(),
+  setupVault: vi.fn(),
+  track: vi.fn(),
+  state: {
+    configured: true,
+    unattendedAvailable: true,
+    secrets: [] as Array<Record<string, unknown>>,
+  },
+}))
+
+vi.mock("@/components/v2/V2AppIcons", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    RefreshCw: Icon,
+    Trash2: Icon,
+    Pencil: Icon,
+    Lock: Icon,
+    ShieldCheck: Icon,
+  }
+})
+vi.mock("sonner-solid", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: mocks.showConfirmationDialog,
+  }),
+}))
+
+const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
+  mutate: fn,
+  isPending: false,
+})
+
+vi.mock("@/hooks/useSecrets", () => ({
+  useSecretsKeyring: () => ({
+    data: {
+      configured: mocks.state.configured,
+      unattendedAvailable: mocks.state.unattendedAvailable,
+    },
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useSecretsList: () => ({
+    data: { secrets: mocks.state.secrets },
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useSecretGrants: () => ({
+    data: { grants: [] },
+    isPending: false,
+    isSuccess: true,
+  }),
+  useSecretsAccessLog: () => ({
+    data: { entries: [] },
+    isPending: false,
+    isSuccess: true,
+  }),
+  useBrowserLogins: () => ({
+    data: { logins: [] },
+    isPending: false,
+    isSuccess: true,
+  }),
+  useSecretsVocabulary: () => ({
+    data: {
+      surfaces: ["chat", "code_mode"],
+      tiers: ["standard", "sealed"],
+      accessModes: ["ask", "session", "always"],
+    },
+    isPending: false,
+    isSuccess: true,
+  }),
+  useDeleteSecret: () => idleMutation(mocks.deleteSecret),
+  useDestroyVault: () => idleMutation(mocks.destroyVault),
+  useSetupVault: () => idleMutation(mocks.setupVault),
+  useRotatePassphrase: () => idleMutation(vi.fn()),
+  useRecoverPassphrase: () => idleMutation(vi.fn()),
+  usePutSecret: () => idleMutation(vi.fn()),
+  usePatchSecret: () => idleMutation(vi.fn()),
+  useUnlockSecrets: () => idleMutation(vi.fn()),
+  useRevokeGrant: () => idleMutation(vi.fn()),
+  usePutBrowserLogin: () => idleMutation(vi.fn()),
+  useBindAutomationSecrets: () => idleMutation(vi.fn()),
+}))
+
+const secret = (over: Record<string, unknown> = {}) => ({
+  scope: "",
+  name: "STRIPE_KEY",
+  description: "",
+  valueHint: "sk_l…9f2c",
+  tier: "standard",
+  kind: "opaque",
+  accessMode: "ask",
+  allowedHosts: [],
+  allowedSurfaces: [],
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+  lastUsedAt: null,
+  ...over,
+})
+
+describe("SecretsTabContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.state.configured = true
+    mocks.state.unattendedAvailable = true
+    mocks.state.secrets = []
+  })
+
+  it("shows setup instead of an empty list when there is no vault", () => {
+    // A user with no vault cannot be shown a list, an unlock, or a rotate
+    // button, because none of them mean anything yet.
+    mocks.state.configured = false
+    render(() => <SecretsTabContent />)
+    expect(screen.getByText("Set up your secrets vault")).toBeInTheDocument()
+    expect(screen.queryByText("Active unlocks")).not.toBeInTheDocument()
+  })
+
+  it("never renders a secret's value, only its hint", () => {
+    mocks.state.secrets = [secret()]
+    render(() => <SecretsTabContent />)
+    expect(screen.getByText("STRIPE_KEY")).toBeInTheDocument()
+    expect(screen.getByText(/sk_l…9f2c/)).toBeInTheDocument()
+  })
+
+  it("keeps browser logins out of the opaque secrets list", () => {
+    // They have their own section; an Edit here would offer policy changes the
+    // backend refuses for a login.
+    mocks.state.secrets = [
+      secret(),
+      secret({ name: "GITHUB_LOGIN", kind: "browser_login" }),
+    ]
+    render(() => <SecretsTabContent />)
+    const rows = screen.getAllByText(/STRIPE_KEY|GITHUB_LOGIN/)
+    expect(rows.some((el) => el.textContent === "STRIPE_KEY")).toBe(true)
+    // GITHUB_LOGIN appears only in the logins section, which is empty here.
+    expect(screen.queryByLabelText("Edit access for GITHUB_LOGIN")).toBeNull()
+  })
+
+  it("says the vault is sealed when unattended access is unavailable", () => {
+    // The distinction matters: a sealed vault silently cannot run at 3am, and
+    // the user needs to know that before they schedule something.
+    mocks.state.unattendedAvailable = false
+    mocks.state.secrets = [secret({ tier: "sealed" })]
+    render(() => <SecretsTabContent />)
+    expect(screen.getByText(/Your vault is sealed/)).toBeInTheDocument()
+  })
+
+  it("asks for the passphrase before deleting a secret", async () => {
+    // Deletion is irreversible: the ciphertext is gone. The backend gates it on
+    // the passphrase, and the UI must not imply otherwise.
+    mocks.state.secrets = [secret()]
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
+    await waitFor(() =>
+      expect(screen.getByText("Delete this secret?")).toBeInTheDocument()
+    )
+    expect(mocks.deleteSecret).not.toHaveBeenCalled()
+  })
+
+  it("confirms before opening the destroy-vault passphrase prompt", () => {
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
+    expect(mocks.showConfirmationDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Destroy the vault?",
+        variant: "destructive",
+      })
+    )
+    // The passphrase prompt only opens after the confirmation is accepted.
+    expect(mocks.destroyVault).not.toHaveBeenCalled()
+  })
+})

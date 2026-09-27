@@ -1,0 +1,441 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { describe, expect, it } from "vitest"
+import { onGenUIResponse } from "@/lib/genUIEvents"
+import {
+  canOwnAttentionDeckSlot,
+  GENERATIVE_CARD_KINDS,
+  generativeCardMetadata,
+  genUICardSize,
+  latestGenerativeCardResult,
+  matchGenerativeCard,
+  renderGenerativeCard,
+  shouldQueueGenerativeCard,
+} from "./GenerativeCardRuntime"
+
+const longSection = (index: number) => ({
+  type: "facts" as const,
+  title: `Section ${index}`,
+  body: "",
+  items: [
+    {
+      id: `fact-${index}-a`,
+      label: `Fact ${index}A`,
+      value: "value",
+      description: "",
+      status: "ready",
+    },
+    {
+      id: `fact-${index}-b`,
+      label: `Fact ${index}B`,
+      value: "value",
+      description: "",
+      status: "ready",
+    },
+  ],
+})
+
+const longGenUICard = (sections = 3) => ({
+  ...genUICard("attention"),
+  uiId: "ui_long",
+  sections: Array.from({ length: sections }, (_, index) =>
+    longSection(index + 1)
+  ),
+})
+
+const genUICard = (placement?: "inline" | "attention") => ({
+  kind: "gen_ui",
+  version: "1",
+  uiId: "ui_board",
+  ...(placement ? { placement } : {}),
+  presentation: "review",
+  state: "approval",
+  eyebrow: "BOARD CALL",
+  title: "Review the brief",
+  summary: "Two changes need approval.",
+  sections: [
+    {
+      type: "checklist",
+      title: "Changes",
+      body: "",
+      items: [
+        {
+          id: "deck",
+          label: "Final deck",
+          value: "12 slides",
+          description: "Updated with the latest metrics",
+          status: "ready",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "approve",
+      label: "Approve",
+      kind: "respond",
+      response: "Approve the brief.",
+      style: "primary",
+    },
+  ],
+})
+
+describe("GenerativeCardRuntime", () => {
+  it("owns the complete supported card-kind registry", () => {
+    expect(GENERATIVE_CARD_KINDS).toEqual([
+      // backend#2125's general-purpose card, rendered through the A2UI catalog.
+      "gen_ui",
+      "ui_action",
+      "settings_proposal",
+      "workflow_approval_proposal",
+      "job_approval_proposal",
+      "automation_proposal",
+      "recipe_proposal",
+      "feedback_proposal",
+      "recipe_run_proposal",
+      "recipe_update_proposal",
+      "artifact_delete_proposal",
+      "capability_walkthrough",
+      "composio_action_proposal",
+    ])
+  })
+
+  it.each(GENERATIVE_CARD_KINDS)(
+    "matches wrapped %s results through the shared transport decoder",
+    (kind) => {
+      expect(matchGenerativeCard({ result: { output: { kind } } })).toEqual({
+        kind,
+        record: { kind },
+      })
+    }
+  )
+
+  it("leaves unknown tool results to the generic renderer", () => {
+    expect(matchGenerativeCard({ kind: "future_card" })).toBeNull()
+  })
+
+  it("marks every rendered card with the shared chat-card boundary", () => {
+    render(() =>
+      renderGenerativeCard({
+        kind: "ui_action",
+        title: "Review this setting",
+        action: { type: "open_setting", target: "general" },
+      })
+    )
+
+    const card = document.querySelector(
+      '.generative-card-runtime[data-generative-card-kind="ui_action"]'
+    )
+    expect(card).toBeInTheDocument()
+    expect(card).toHaveAttribute("data-chat-card", "generated")
+  })
+
+  it("derives deck labels without trusting a model to generate layout", () => {
+    const match = matchGenerativeCard({
+      kind: "job_approval_proposal",
+      prompt: "Prepare the board brief",
+      status: "awaiting_approval",
+    })
+    expect(match).not.toBeNull()
+    expect(generativeCardMetadata(match!)).toEqual({
+      eyebrow: "DITTO TASK",
+      title: "Prepare the board brief",
+      status: "Needs you",
+      complete: false,
+    })
+  })
+
+  it("renders a validated gen_ui object through the fixed adapter", () => {
+    render(() => renderGenerativeCard(genUICard(), { placement: "deck" }))
+
+    const card = document.querySelector(".v2-gen-ui-card")
+    expect(card).toHaveAttribute("data-gen-ui-presentation", "review")
+    expect(card).toHaveAttribute("aria-label", "Review the brief")
+    expect(document.body).toHaveTextContent("Final deck")
+  })
+
+  // Placement is the model's suggestion, not a routing decision. A card with a
+  // live decision goes to Cards regardless of what it calls itself, so the
+  // buttons live in one predictable place instead of wherever the model put
+  // them. This used to require placement === "attention".
+  it("queues gen_ui with a live decision whatever placement it declares", () => {
+    const unplaced = matchGenerativeCard(genUICard())
+    const inline = matchGenerativeCard(genUICard("inline"))
+
+    expect(unplaced).not.toBeNull()
+    expect(inline).not.toBeNull()
+    expect(shouldQueueGenerativeCard(unplaced!)).toBe(true)
+    expect(shouldQueueGenerativeCard(inline!)).toBe(true)
+  })
+
+  // The invariant that makes both dead receipts and double-rendering
+  // impossible. These two predicates are computed from one shared rule; if they
+  // are ever allowed to diverge again, this fails.
+  it("keeps chat presentation and deck ownership in lockstep for gen_ui", () => {
+    const cases = [
+      genUICard("attention"),
+      genUICard("inline"),
+      genUICard(),
+      { ...genUICard("attention"), state: "working" },
+      { ...genUICard("attention"), state: "complete" },
+      { ...genUICard("attention"), state: "failed" },
+      { ...genUICard("attention"), actions: [] },
+      { ...genUICard("inline"), actions: [] },
+    ]
+
+    for (const raw of cases) {
+      const match = matchGenerativeCard(raw)
+      expect(match).not.toBeNull()
+      expect({
+        state: (raw as { state?: string }).state,
+        queued: shouldQueueGenerativeCard(match!),
+      }).toEqual({
+        state: (raw as { state?: string }).state,
+        queued: canOwnAttentionDeckSlot(match!),
+      })
+    }
+  })
+
+  // Only gen_ui forwards onResponseSubmitted, so only gen_ui can tell the deck
+  // it is finished. Legacy approval cards must remain inline; replacing one
+  // with a receipt would hide its actions without creating a deck slot.
+  it("keeps legacy and unparseable cards out of the attention deck", () => {
+    const legacyApproval = matchGenerativeCard({
+      kind: "automation_proposal",
+      title: "Nightly digest",
+    })
+    expect(legacyApproval).not.toBeNull()
+    expect(shouldQueueGenerativeCard(legacyApproval!)).toBe(false)
+    expect(canOwnAttentionDeckSlot(legacyApproval!)).toBe(false)
+
+    const malformed = matchGenerativeCard({
+      kind: "gen_ui",
+      placement: "attention",
+      state: "approval",
+      title: "Truncated",
+    })
+    expect(malformed).not.toBeNull()
+    expect(canOwnAttentionDeckSlot(malformed!)).toBe(false)
+
+    const valid = matchGenerativeCard(genUICard("attention"))
+    expect(canOwnAttentionDeckSlot(valid!)).toBe(true)
+  })
+
+  it("queues every parseable gen_ui result, actionable or not", () => {
+    const attention = matchGenerativeCard(genUICard("attention"))
+
+    expect(attention).not.toBeNull()
+    expect(shouldQueueGenerativeCard(attention!)).toBe(true)
+
+    // Actionless and resolved cards belong in the drawer too: it is where the
+    // user looks for cards, and they now stay until dismissed by hand. The old
+    // exclusion existed because such a card could never call controls.resolve()
+    // and so held a badge nothing could clear — no longer true now that the
+    // drawer has an explicit dismiss and the count tracks the visible stack.
+    const informational = matchGenerativeCard({
+      ...genUICard("attention"),
+      state: "working",
+      actions: [],
+    })
+    expect(informational).not.toBeNull()
+    expect(shouldQueueGenerativeCard(informational!)).toBe(true)
+
+    const resolved = matchGenerativeCard({
+      ...genUICard("attention"),
+      state: "complete",
+    })
+    expect(shouldQueueGenerativeCard(resolved!)).toBe(true)
+
+    // Still excluded: payloads the runtime cannot parse into a card.
+    const malformed = matchGenerativeCard({ kind: "gen_ui", title: "Partial" })
+    expect(shouldQueueGenerativeCard(malformed!)).toBe(false)
+  })
+
+  // A compact card lives fully interactive inside the bubble — the user sees
+  // the card (and later, their answer) in the transcript itself.
+  it("renders a compact card fully inside the chat bubble", () => {
+    const match = matchGenerativeCard(genUICard("inline"))
+    expect(canOwnAttentionDeckSlot(match!)).toBe(true)
+    expect(genUICardSize(genUICard("inline"))).toBe("inline")
+
+    render(() =>
+      renderGenerativeCard(genUICard("inline"), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+
+    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-minimized")).toBeNull()
+  })
+
+  it("renders a compact actionless card inline too", () => {
+    const informational = { ...genUICard("attention"), actions: [] }
+    render(() =>
+      renderGenerativeCard(informational, {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-minimized")).toBeNull()
+  })
+
+  // A long card minimizes in chat: summary + Open, full card in the modal.
+  it("minimizes a long card to a summary that opens the modal", () => {
+    const long = longGenUICard()
+    expect(genUICardSize(long)).toBe("long")
+    render(() =>
+      renderGenerativeCard(long, {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    expect(minimized).toBeInTheDocument()
+    expect(document.querySelector(".v2-gen-ui-card")).toBeNull()
+    expect(minimized).toHaveTextContent("Open")
+  })
+
+  it("classifies an oversized card as huge (full-page modal)", () => {
+    const huge = longGenUICard(4)
+    expect(genUICardSize(huge)).toBe("huge")
+  })
+
+  it("lets an owning Search card render queued Gen UI inline", () => {
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "chat",
+        attentionDeckEnabled: false,
+      })
+    )
+
+    expect(document.querySelector(".v2-gen-ui-card")).toBeInTheDocument()
+    expect(document.querySelector(".v2-card-chat-receipt")).toBeNull()
+  })
+
+  it("keeps the full latest Gen UI output available for a Search card", () => {
+    const result = latestGenerativeCardResult([
+      [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "call-old",
+            output: JSON.stringify(genUICard("inline")),
+          },
+        },
+      ],
+      [
+        { type: "text", content: "I adapted the card." },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "call-latest",
+            output: JSON.stringify(genUICard("attention")),
+          },
+        },
+      ],
+    ])
+
+    expect(result?.toolCallId).toBe("call-latest")
+    expect(result?.match.kind).toBe("gen_ui")
+    expect(result?.output).toBe(JSON.stringify(genUICard("attention")))
+  })
+
+  it("pins a Search-card action to the session that rendered it", async () => {
+    let receivedSessionID = ""
+    const stop = onGenUIResponse(async (request) => {
+      receivedSessionID = request.sessionId ?? ""
+      return { status: "queued", turnID: "turn-search" }
+    })
+    render(() =>
+      renderGenerativeCard(genUICard("attention"), {
+        placement: "deck",
+        conversationThreadID: "search-session-42",
+      })
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    await waitFor(() => expect(receivedSessionID).toBe("search-session-42"))
+    stop()
+  })
+
+  it("fails closed before creating a Cards receipt for malformed gen_ui", () => {
+    expect(
+      renderGenerativeCard(
+        {
+          kind: "gen_ui",
+          title: "Unvalidated interface",
+          html: "<script>alert('no')</script>",
+        },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    ).toBeNull()
+  })
+})
+
+describe("minimized state signalling", () => {
+  // A settled look on a card that still needs a decision tells the opposite
+  // of what the card wants — the minimized block carries the state.
+  it("marks an unresolved long card as needing you", () => {
+    render(() =>
+      renderGenerativeCard(longGenUICard(), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+
+    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    expect(minimized).toHaveAttribute("data-state", "attention")
+    expect(document.body).toHaveTextContent("Needs you")
+  })
+
+  it("keeps the settled state for a finished long card", () => {
+    render(() =>
+      renderGenerativeCard(
+        { ...longGenUICard(), state: "complete" },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    )
+
+    const minimized = document.querySelector(".v2-gen-ui-minimized")
+    expect(minimized).toHaveAttribute("data-state", "complete")
+    expect(document.body).not.toHaveTextContent("Needs you")
+  })
+})
+
+describe("minimized copy matches what the card wants", () => {
+  // An informational card — progress, no actions — must not claim it wants a
+  // decision it has no way to accept.
+  it("does not claim an actionless long card needs you", () => {
+    render(() =>
+      renderGenerativeCard(
+        {
+          ...longGenUICard(),
+          state: "working",
+          title: "Indexing your workspace",
+          actions: [],
+        },
+        { placement: "chat", attentionDeckEnabled: true }
+      )
+    )
+
+    expect(document.body).not.toHaveTextContent("Needs you")
+    expect(document.querySelector(".v2-gen-ui-minimized")).toHaveAttribute(
+      "data-state",
+      "working"
+    )
+  })
+
+  it("still asks for a decision when a long card offers one", () => {
+    render(() =>
+      renderGenerativeCard(longGenUICard(), {
+        placement: "chat",
+        attentionDeckEnabled: true,
+      })
+    )
+    expect(document.body).toHaveTextContent("Needs you")
+  })
+})

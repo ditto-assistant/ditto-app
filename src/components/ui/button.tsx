@@ -67,6 +67,7 @@ function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
       as={local.as || "button"}
       type={local.as ? undefined : "button"}
       data-slot="button"
+      data-button-size={local.size || "default"}
       class={cn(
         buttonVariants({ variant: local.variant, size: local.size }),
         local.class || local.className

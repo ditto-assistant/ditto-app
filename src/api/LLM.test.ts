@@ -356,6 +356,18 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("serializes selected chat-app recall sources", async () => {
+    await promptFn({
+      input: [makeInput()],
+      memorySourceProviders: ["telegram", "slack"],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.memorySourceProviders).toEqual(["telegram", "slack"])
+  })
+
   it("serializes connected integration mentions for backend resolution", async () => {
     await promptFn({
       input: [{ type: "text", content: "Use @app:notion" }],
@@ -368,6 +380,58 @@ describe("prompt", () => {
     expect(body.contextMentions).toEqual([
       { type: "app", id: "notion", token: "@app:notion" },
     ])
+  })
+
+  it("serializes the validated A2UI action without reshaping it", async () => {
+    const a2uiAction = {
+      version: "v0.9" as const,
+      action: {
+        name: "respond" as const,
+        surfaceId: "ui_board",
+        sourceComponentId: "action-0",
+        timestamp: "2026-08-09T18:30:00.000Z",
+        context: {
+          actionId: "approve",
+          response: "Approve the board-call brief.",
+        },
+      },
+    }
+
+    await promptFn({ input: [makeInput()], a2uiAction })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.a2uiAction).toEqual(a2uiAction)
+  })
+
+  it("omits A2UI action metadata from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("a2uiAction")
+  })
+
+  it("serializes the typed temporary-chat surface context", async () => {
+    await promptFn({
+      input: [makeInput()],
+      surfaceContext: { kind: "temporary_chat", version: 1 },
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.surfaceContext).toEqual({
+      kind: "temporary_chat",
+      version: 1,
+    })
+  })
+
+  it("omits surface context from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("surfaceContext")
   })
 
   it("sends correct headers with auth token", async () => {
@@ -1373,5 +1437,34 @@ describe("prompt complex scenarios", () => {
     expect(body.input).toHaveLength(2)
     expect(body.input[0].type).toBe("text")
     expect(body.input[1].type).toBe("image")
+  })
+})
+
+describe("prompt concurrent-send refusal (HTTP 208)", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The backend's single-prompt lock answers 208 Already Reported — a
+  // success-class status. response.ok is TRUE for it, so without an explicit
+  // check the refusal looked like an opened stream with zero events and the
+  // send resolved as an EMPTY SUCCESS (Search rendered "no answer" while the
+  // first, superseded request streamed the real card). Observed on staging-7:
+  // "request aborted: already streaming" answered three of four rapid sends.
+  it("rejects with a human message instead of resolving empty", async () => {
+    simulateSSE([], { status: 208, ok: true, statusText: "Already Reported" })
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      /already answering/i
+    )
   })
 })

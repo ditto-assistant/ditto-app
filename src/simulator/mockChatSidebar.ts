@@ -1,7 +1,12 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { simulatorSessions, simulatorTimestamp } from "./mockChatState"
+import {
+  simulatorChatAgentRows,
+  simulatorSessionAgentId,
+  simulatorSessions,
+  simulatorTimestamp,
+} from "./mockChatState"
 
 export type MockChatSidebarResult = {
   handled: true
@@ -37,6 +42,11 @@ const BACKEND_PROVIDERS = new Set([
   "slack",
   "discord",
 ])
+/**
+ * Legacy mixed search retains its fixed page size. The agent directory has
+ * its own bounded agentLimit and never returns a recent/pinned chat page.
+ */
+export const MOCK_SIDEBAR_AGENT_SEARCH_LIMIT = 100
 const MAIN_KG_SCOPES = new Set(["", "user_memories_simulator"])
 const KNOWN_KG_SCOPES = new Set([
   "",
@@ -50,9 +60,13 @@ const KNOWN_KG_SCOPES = new Set([
 ])
 
 const readStates = new Map<string, SidebarReadState>()
+const sidebarRequests: Array<{ path: string; method: string }> = []
+
+export const simulatorSidebarRequests = () => [...sidebarRequests]
 
 export function resetMockChatSidebarState() {
   readStates.clear()
+  sidebarRequests.length = 0
 }
 
 export function handleMockChatSidebar(
@@ -65,6 +79,7 @@ export function handleMockChatSidebar(
     /^\/api\/v3\/users\/([^/]+)\/chat-sidebar(?:\/(.*))?$/
   )
   if (!match) return null
+  sidebarRequests.push({ path, method })
 
   const userId = decodeURIComponent(match[1] ?? "")
   if (userId !== SIMULATOR_USER_ID) {
@@ -96,7 +111,7 @@ export function handleMockChatSidebar(
             status: 200,
             body: {
               item: toSidebarItem(userId, kgID, item),
-              agents: agentsFor([item], kgID),
+              agents: agentsForRows([item], agentRegistry(userId, kgID)),
             },
           }
         : { handled: true, status: 404, body: { error: "item not found" } }
@@ -129,48 +144,120 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
   }
 }
 
-function scopedSessions(userId: string, kgID: string) {
-  if (!MAIN_KG_SCOPES.has(kgID)) return []
-  return simulatorSessions.filter((session) => session.status === "active")
+export function simulatorSessionsForGraph(kgID: string) {
+  const scope = MAIN_KG_SCOPES.has(kgID) ? "" : kgID
+  return simulatorSessions.filter((session) => {
+    const row = simulatorChatAgentRows.find(
+      (agent) => agent.id === simulatorSessionAgentId(session)
+    )
+    return (
+      String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
+      scope
+    )
+  })
+}
+
+function scopedSessions(_userId: string, kgID: string) {
+  return simulatorSessionsForGraph(kgID).filter(
+    (session) => session.status === "active"
+  )
 }
 
 function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const limit = limitParam(params, "limit", 50)
   const pinnedLimit = limitParam(params, "pinnedLimit", 10, 50)
-  const agentLimit = limitParam(params, "agentLimit", 50)
   const q = (params.get("q") ?? "").trim().toLowerCase()
   const provider = requestProviderParam(params.get("provider") ?? "")
-  const filtered = filterSessions(scopedSessions(userId, kgID), q, provider)
+  const agentId = (params.get("agentId") ?? "").trim()
+  const directory = params.get("view") === "agents"
+  if (params.has("view") && !directory) {
+    throw new ProviderRequestError({
+      error: "bad_view",
+      message: "unsupported view",
+    })
+  }
+  if ([...agentId].length > 512) {
+    throw new ProviderRequestError({
+      error: "bad_agent_id",
+      message: "agentId is too long",
+    })
+  }
+  if (
+    directory &&
+    ["router", "cursor", "pinnedCursor"].some((key) => params.has(key))
+  ) {
+    throw new ProviderRequestError({
+      error: "bad_request",
+      message: "agent directory requires agentCursor",
+    })
+  }
+  const scoped = scopedSessions(userId, kgID)
+  const registry = agentRegistry(userId, kgID)
+  const filtered = directory
+    ? []
+    : filterSessions(scoped, q, provider, registry).filter(
+        (session) => !agentId || simulatorSessionAgentId(session) === agentId
+      )
   const recent = sortSessions(filtered.filter((session) => !session.pinned))
   const pinned = sortSessions(filtered.filter((session) => session.pinned))
   const recentPage = pageByCursor(
     recent,
     params.get("cursor") ?? "",
-    cursorScope(userId, kgID, "recent", q, provider),
+    cursorScope(userId, kgID, "recent", q, provider, agentId),
     limit
   )
   const pinnedPage = pageByCursor(
     pinned,
     params.get("pinnedCursor") ?? "",
-    cursorScope(userId, kgID, "pinned", q, provider),
+    cursorScope(userId, kgID, "pinned", q, provider, agentId),
     pinnedLimit
   )
-  const agents = filterAgents(agentsFor(filtered, kgID), q, provider)
-  const agentPage = pageAgentsByCursor(
-    agents,
-    params.get("agentCursor") ?? "",
-    cursorScope(userId, kgID, "agents", q, provider),
-    agentLimit
+  // Mirrors chatSidebarAgentsForItems: the agents of the rows in THIS response,
+  // then — only when searching — one fixed-size page of matching agents across
+  // the scope, deduped against those. `agentCursor` pages that search alone.
+  const matchingAgents = filterAgents(
+    sortAgents([...registry.values()]),
+    q,
+    provider
+  ).filter((agent) => !agentId || agent.id === agentId)
+  const agents = agentsForRows(
+    [...recentPage.items, ...pinnedPage.items],
+    registry
   )
+  let agentNextCursor = ""
+  if ((q && !agentId) || directory) {
+    const searchPage = pageAgentsByCursor(
+      matchingAgents,
+      params.get("agentCursor") ?? "",
+      cursorScope(
+        userId,
+        kgID,
+        directory ? "directory" : "agents",
+        q,
+        provider,
+        agentId
+      ),
+      directory
+        ? limitParam(params, "agentLimit", 50)
+        : MOCK_SIDEBAR_AGENT_SEARCH_LIMIT
+    )
+    const added = new Set(agents.map((agent) => agent.id))
+    for (const agent of searchPage.items) {
+      if (added.has(agent.id)) continue
+      added.add(agent.id)
+      agents.push(agent)
+    }
+    agentNextCursor = searchPage.nextCursor
+  }
 
   return {
     items: recentPage.items.map((session) =>
       toSidebarItem(userId, kgID, session)
     ),
     nextCursor: recentPage.nextCursor,
-    agents: agentPage.items,
-    agentsTotal: agents.length,
-    agentNextCursor: agentPage.nextCursor,
+    agents,
+    agentsTotal: matchingAgents.length,
+    agentNextCursor,
     pinned: {
       items: pinnedPage.items.map((session) =>
         toSidebarItem(userId, kgID, session)
@@ -223,7 +310,7 @@ function sidebarCounts(userId: string, kgID: string) {
     pinnedTotal: sessions.filter((session) => session.pinned).length,
     unreadTotal,
     unreadMessages,
-    agentsTotal: agentsFor(sessions, kgID).length,
+    agentsTotal: agentRegistry(userId, kgID).size,
     providers: [...providerMap.values()].sort((a, b) =>
       a.provider.localeCompare(b.provider)
     ),
@@ -247,10 +334,11 @@ function sidebarUnread(userId: string, kgID: string, params: URLSearchParams) {
     cursorScope(userId, kgID, "unread", "", provider),
     limitParam(params, "limit", 50)
   )
+  const registry = agentRegistry(userId, kgID)
   return {
     items: page.items.map((session) => toSidebarItem(userId, kgID, session)),
-    agents: agentsFor(page.items, kgID),
-    agentsTotal: agentsFor(unread, kgID).length,
+    agents: agentsForRows(page.items, registry),
+    agentsTotal: agentsForRows(unread, registry).length,
     nextCursor: page.nextCursor,
     total: unread.length,
     unreadMessages: unread.reduce(
@@ -316,7 +404,7 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
     createdAt: safeIso(session.createdAt),
     updatedAt: safeIso(session.updatedAt),
     lastActivityAt: safeIso(session.updatedAt),
-    agentId: session.agentId ?? agentIdFor(session),
+    agentId: simulatorSessionAgentId(session),
     threadKind: session.threadKind,
     provider: providerFor(session),
     unread: state.unread,
@@ -325,41 +413,84 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
   }
 }
 
-function agentsFor(sessions: readonly Session[], kgID: string): ChatAgent[] {
-  const byId = new Map<string, ChatAgent>()
-  for (const session of sessions) {
-    const id = agentIdFor(session)
-    const existing = byId.get(id)
-    const activity = safeDate(session.updatedAt)
-    if (existing) {
-      existing.threadCount += 1
-      if (!existing.lastActivityAt || activity > existing.lastActivityAt)
-        existing.lastActivityAt = activity
-      continue
-    }
-    byId.set(id, {
+/**
+ * The scope's agents table: one agent per distinct stored `agentId`, plus the
+ * standalone agent rows no session names. Rows without an agent contribute
+ * nothing, as on the backend.
+ */
+export function simulatorChatAgentsForGraph(kgID = ""): ChatAgent[] {
+  return sortAgents([...agentRegistry(SIMULATOR_USER_ID, kgID).values()])
+}
+
+function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
+  const threadsByAgent = new Map<string, Session[]>()
+  for (const session of scopedSessions(userId, kgID)) {
+    const id = simulatorSessionAgentId(session)
+    if (!id) continue
+    const threads = threadsByAgent.get(id)
+    if (threads) threads.push(session)
+    else threadsByAgent.set(id, [session])
+  }
+  const rows = simulatorChatAgentRows.filter(
+    (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
+  )
+  const rowsById = new Map(rows.map((row) => [row.id, row]))
+  const registry = new Map<string, ChatAgent>()
+  for (const id of new Set([...threadsByAgent.keys(), ...rowsById.keys()])) {
+    const row = rowsById.get(id)
+    const threads = sortSessions(threadsByAgent.get(id) ?? [])
+    const mainThread = threads.find(
+      (session) =>
+        session.threadKind === "main" ||
+        (!session.threadKind && session.id === id)
+    )
+    const profile = mainThread ?? threads[0]
+    const activity = threads[0]
+      ? safeDate(threads[0].updatedAt)
+      : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
+    registry.set(id, {
       id,
-      kind: agentKindFor(session),
-      name: agentNameFor(session),
-      mainThreadId:
-        session.threadKind === "normal" && session.agentId
-          ? session.agentId
-          : session.id,
+      kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
+      name: row?.name ?? (profile ? agentNameFor(profile) : id),
+      mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
-      pinned: !!session.pinned,
-      threadCount: 1,
+      pinned: row?.pinned ?? !!mainThread?.pinned,
+      // A standalone agent still owns its (unloaded) main thread.
+      threadCount: Math.max(threads.length, 1),
       lastActivityAt: activity,
-      createdAt: safeDate(session.createdAt),
-      updatedAt: safeDate(session.updatedAt),
+      createdAt: safeDate(
+        threads.map((session) => safeIso(session.createdAt)).sort()[0] ??
+          simulatorTimestamp
+      ),
+      updatedAt: activity,
       metadata: {
-        ...(session.metadata ?? {}),
-        provider: providerFor(session),
+        ...(profile?.metadata ?? {}),
+        provider: profile ? providerFor(profile) : "ditto",
+        ...row?.metadata,
       },
-      connections: connectionsFor(session, id),
+      connections:
+        row?.connections ?? (profile ? connectionsFor(profile, id) : []),
     })
   }
-  return [...byId.values()].sort((a, b) => {
+  return registry
+}
+
+/** The agents of these rows only: each row's stored `agentId`, never invented. */
+function agentsForRows(
+  sessions: readonly Session[],
+  registry: ReadonlyMap<string, ChatAgent>
+): ChatAgent[] {
+  const byId = new Map<string, ChatAgent>()
+  for (const session of sessions) {
+    const agent = registry.get(simulatorSessionAgentId(session))
+    if (agent) byId.set(agent.id, agent)
+  }
+  return sortAgents([...byId.values()])
+}
+
+function sortAgents(agents: ChatAgent[]): ChatAgent[] {
+  return agents.sort((a, b) => {
     const am = a.lastActivityAt?.getTime() ?? 0
     const bm = b.lastActivityAt?.getTime() ?? 0
     return bm - am || b.id.localeCompare(a.id)
@@ -392,13 +523,14 @@ function connectionsFor(session: Session, agentId: string): AgentConnection[] {
 function filterSessions(
   sessions: readonly Session[],
   q: string,
-  provider: string
+  provider: string,
+  registry: ReadonlyMap<string, ChatAgent>
 ) {
   return sessions.filter((session) => {
     if (provider && providerFor(session).toLowerCase() !== provider)
       return false
     if (!q) return true
-    return searchableSessionText(session).includes(q)
+    return matchesSearch(searchableSessionFields(session, registry), q)
   })
 }
 
@@ -411,42 +543,69 @@ function filterAgents(
     const agentProvider = String(agent.metadata.provider ?? "").toLowerCase()
     if (provider && agentProvider !== provider) return false
     if (!q) return true
-    return [
-      agent.id,
-      agent.name,
-      agent.kind,
-      agent.mainThreadId,
-      agentProvider,
-      ...agent.connections.map((connection) =>
-        [connection.name, connection.refId, connection.kind].join(" ")
-      ),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q)
+    // Directory search includes the active connection identity shown in UI.
+    return matchesSearch(
+      [
+        truncate(agent.name, 512),
+        truncate(metadataText(agent.metadata, "description"), 512),
+        metadataText(agent.metadata, "provider"),
+        metadataText(agent.metadata, "source"),
+        ...agent.connections
+          .filter(
+            (connection) =>
+              !connection.revokedAt &&
+              (!connection.expiresAt ||
+                connection.expiresAt.getTime() > Date.now())
+          )
+          .map((connection) => connection.name),
+      ],
+      q
+    )
   })
 }
 
-function searchableSessionText(session: Session) {
-  const metadata = session.metadata ?? {}
+/**
+ * Exactly the columns ListChatSidebarThreads searches, at the widths its base
+ * CTE truncates them to: the title, the joined agent's name and description,
+ * and six metadata keys. Ids, providers, sources, logos, sender names and
+ * inference fields are returned but never searched, so they are not here.
+ */
+function searchableSessionFields(
+  session: Session,
+  registry: ReadonlyMap<string, ChatAgent>
+) {
+  const metadata = (session.metadata ?? {}) as Record<string, unknown>
+  const agent = registry.get(simulatorSessionAgentId(session))
   return [
-    session.id,
-    session.title,
-    session.type,
-    metadata.provider,
-    metadata.logoKey,
-    metadata.connector,
-    metadata.source,
-    metadata.chat,
-    metadata.contactName,
-    metadata.contactHandle,
-    metadata.latestSenderName,
-    metadata.inference?.slug,
-    metadata.inference?.harness,
+    truncate(session.title, 512),
+    agent?.name,
+    truncate(metadataText(metadata, "chat"), 256),
+    truncate(metadataText(metadata, "connector"), 128),
+    truncate(metadataText(metadata, "threadId"), 256),
+    truncate(metadataText(metadata, "threadKind"), 64),
+    truncate(
+      metadataText(metadata, "contactName") ?? metadataText(metadata, "chat"),
+      256
+    ),
+    truncate(metadataText(metadata, "contactHandle"), 256),
+    agent && truncate(metadataText(agent.metadata, "description"), 512),
   ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
+}
+
+function matchesSearch(fields: ReadonlyArray<string | undefined>, q: string) {
+  return fields.some((field) => !!field && field.toLowerCase().includes(q))
+}
+
+function metadataText(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string
+): string | undefined {
+  const value = metadata?.[key]
+  return value == null ? undefined : String(value)
+}
+
+function truncate(value: string | undefined, max: number) {
+  return value === undefined ? undefined : [...value].slice(0, max).join("")
 }
 
 function sortSessions(sessions: readonly Session[]) {
@@ -535,9 +694,11 @@ function cursorScope(
   kgID: string,
   lane: string,
   q = "",
-  provider = ""
+  provider = "",
+  agentId = ""
 ) {
-  return [userId, kgID, lane, q, provider].join(":")
+  const base = [userId, kgID, lane, q, provider].join(":")
+  return agentId ? `${base}:agent=${agentId}` : base
 }
 
 function isSessionAfterCursor(
@@ -576,8 +737,13 @@ function limitParam(
   max = 100
 ) {
   const raw = Number(params.get(key) ?? fallback)
-  if (!Number.isFinite(raw) || raw <= 0) return fallback
-  return Math.min(Math.floor(raw), max)
+  if (!Number.isInteger(raw) || raw <= 0) {
+    throw new ProviderRequestError({
+      error: "bad_limit",
+      message: `${key} must be a positive integer`,
+    })
+  }
+  return Math.min(raw, max)
 }
 
 function providerFor(session: Session) {
@@ -616,12 +782,6 @@ function normalizeProviderValue(value: string) {
   if (provider.includes("discord")) return "discord"
   if (provider.includes("googlemessages")) return "googlemessages"
   return null
-}
-
-function agentIdFor(session: Session) {
-  return (
-    session.agentId || session.metadata?.inference?.parentThreadId || session.id
-  )
 }
 
 function agentNameFor(session: Session) {

@@ -98,6 +98,40 @@ describe("InfiniteListSentinel", () => {
     expect(fetchNext).toHaveBeenCalledOnce()
   })
 
+  it("arms from the list's own scroller, not just the document", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "100px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          fetchNext={fetchNext}
+          label="chats"
+        />
+      </div>
+    ))
+
+    // The app shell is fixed and every surface scrolls an inner container, so
+    // `document` never fires a scroll event at all. The sentinel used to pick
+    // its listener target by asking which ancestor was ALREADY overflowing —
+    // at mount, before the list had been filled, which is never — and settled
+    // on the document. Auto-paging then never armed anywhere: on a phone the
+    // chats surface stopped at its first page, and the desktop rail, whose
+    // control is visually hidden, had no way to load older chats at all.
+    const scroller = screen.getByTestId("scroller")
+    // happy-dom lays nothing out, so say so explicitly: a container only
+    // counts as the list's scroller once it actually overflows.
+    Object.defineProperty(scroller, "scrollHeight", { value: 900 })
+    Object.defineProperty(scroller, "clientHeight", { value: 300 })
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledOnce()
+  })
+
   it("never starts a second page while one is in flight", async () => {
     const fetchNext = vi.fn()
     const [fetching, setFetching] = createSignal(false)
@@ -169,6 +203,28 @@ describe("InfiniteListSentinel", () => {
 
     // Also the path for a list too short to scroll at all: the button is the
     // only way to page, so it must work without any scroll having happened.
+    const button = screen.getByRole("button", { name: "Load older chats" })
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+  })
+
+  it("keeps a quiet sentinel operable but out of sight", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={() => false}
+        fetchNext={fetchNext}
+        label="chats"
+        quiet
+      />
+    ))
+
+    // Quiet hides the chrome (the whole container) without removing the
+    // control: keyboard, screen-reader, and too-short-to-scroll users still
+    // get a real, clickable button.
+    const container = document.querySelector("[data-infinite-sentinel]")
+    expect(container).toHaveClass("sr-only")
     const button = screen.getByRole("button", { name: "Load older chats" })
     await fireEvent.click(button)
     expect(fetchNext).toHaveBeenCalledOnce()

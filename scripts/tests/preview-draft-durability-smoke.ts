@@ -1,0 +1,362 @@
+/**
+ * Hosted-preview smoke for composer draft durability and update consent.
+ *
+ * The two things this proves cannot be proven anywhere else:
+ *
+ * - The simulator disables the PWA entirely and jsdom has no
+ *   `ServiceWorkerRegistration`, so nothing else in this repo exercises a real
+ *   service worker. Only a hosted build can show that a new deploy installs a
+ *   worker that WAITS and prompts instead of reloading the page out from under
+ *   someone mid-sentence.
+ * - A real page reload against a real backend is the case the draft store
+ *   exists for. A unit test's unmount/remount keeps the same JS context.
+ *
+ *   PREVIEW_URL=https://… QA_EMAIL=prN-hero@preview-test.heyditto.ai \
+ *   QA_PASSWORD=… bun scripts/tests/preview-draft-durability-smoke.ts
+ *
+ * Add `--await-deploy` to hold the session open and poll for a waiting service
+ * worker: start it, then push a commit to the PR, and it will assert that the
+ * new build appears as an update offer rather than a reload. Without the flag
+ * it runs only the draft checks and reports the update path as inconclusive.
+ *
+ * That commit must change the BUILT BUNDLE — `src/`, `public/`, `index.html`,
+ * `vite.config.ts`. Passing the preview workflow's path filter is NOT enough:
+ * `scripts/**.ts` and `AGENTS.md` trigger a rebuild whose precache manifest is
+ * unchanged, so workbox emits a byte-identical `sw.js`, the browser finds no
+ * update, and nothing installs or waits. Two successful builds of such a
+ * commit produced the SAME `sw.js` etag, which is how this was diagnosed —
+ * and diagnosed only after two wrong answers. The etag compared ACROSS builds
+ * is the identity check; a green build job is not.
+ *
+ * It never sends a message, to any surface — a preview's connected accounts can
+ * reach real people.
+ */
+import { type Browser, chromium, type Page } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
+
+const BASE = requiredEnv("PREVIEW_URL").replace(/\/$/, "")
+const EMAIL = requiredEnv("QA_EMAIL")
+const PASSWORD = requiredEnv("QA_PASSWORD")
+const AWAIT_DEPLOY = process.argv.includes("--await-deploy")
+/** How long to wait for a pushed commit to become a deployed service worker. */
+const DEPLOY_WAIT_MS = Number(process.env.DEPLOY_WAIT_MS ?? 15 * 60 * 1000)
+
+function requiredEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is required`)
+  return value
+}
+
+type State = "PASS" | "FAIL" | "INCONCLUSIVE"
+const results: Array<{ name: string; state: State; detail: string }> = []
+/**
+ * Collect rather than throw. A probe that asserts with an exception hides every
+ * check after the first failure, and an INCONCLUSIVE state keeps "the premise
+ * never held" from being reported as a product bug.
+ */
+const check = (name: string, state: State, detail = ""): void => {
+  results.push({ name, state, detail })
+  console.log(`${state.padEnd(13)} ${name}${detail ? " — " + detail : ""}`)
+}
+
+const composerOf = (page: Page) =>
+  page.locator('[data-testid="chat-composer-textarea"]').first()
+
+async function signIn(page: Page): Promise<string[]> {
+  const api: string[] = []
+  page.on("response", (response) => {
+    if (response.url().includes("/api/")) {
+      api.push(`${response.status()} ${new URL(response.url()).host}`)
+    }
+  })
+  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" })
+  await page.waitForSelector("#login-email", { timeout: 60_000 })
+  await page.fill("#login-email", EMAIL)
+  await page.fill("#login-password", PASSWORD)
+  await page
+    .getByRole("button", { name: "Sign in", exact: false })
+    .first()
+    .click()
+  // A fresh account lands on /onboarding: accept the terms, skip the rest.
+  await passOnboardingIfShown(page, { timeoutMs: 60_000 })
+  await page.waitForTimeout(4000)
+  await page.keyboard.press("Escape").catch(() => undefined)
+  return api
+}
+
+interface WorkerState {
+  supported: boolean
+  registrations: number
+  waiting: boolean
+  /**
+   * Whether a service worker is CONTROLLING this page. Load-bearing: a worker
+   * only enters the `waiting` state when an existing one controls clients. On
+   * a first-ever load the page is uncontrolled, so a new deploy's worker
+   * activates immediately and the update path is unobservable — which is
+   * exactly how a real capture was lost (the new sw.js was served for six
+   * minutes of polling and no waiting worker ever appeared).
+   */
+  controlled: boolean
+  active: Array<string | null>
+}
+
+const workerState = (page: Page): Promise<WorkerState> =>
+  page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) {
+      return {
+        supported: false,
+        registrations: 0,
+        waiting: false,
+        controlled: false,
+        active: [],
+      }
+    }
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    return {
+      supported: true,
+      registrations: registrations.length,
+      waiting: registrations.some((registration) => !!registration.waiting),
+      controlled: !!navigator.serviceWorker.controller,
+      active: registrations.map(
+        (registration) => registration.active?.state ?? null
+      ),
+    }
+  })
+
+/** Forces the update CHECK the service performs on an interval and on focus. */
+const askForUpdates = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    await Promise.all(
+      registrations.map((registration) =>
+        registration.update().catch(() => undefined)
+      )
+    )
+  })
+
+async function run(browser: Browser): Promise<void> {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const api = await signIn(page)
+  check(
+    "preview is talking to a real API",
+    api.some((entry) => entry.startsWith("2")) ? "PASS" : "FAIL",
+    `${api.length} /api/ responses, hosts ${[...new Set(api.map((e) => e.split(" ")[1]))].join(", ")}`
+  )
+
+  const composer = composerOf(page)
+  await composer.waitFor({ state: "visible", timeout: 60_000 })
+
+  const before = await workerState(page)
+  check(
+    "service worker is registered on the hosted build",
+    before.supported && before.registrations > 0 ? "PASS" : "FAIL",
+    JSON.stringify(before)
+  )
+
+  const draft = `unsent prompt that must survive a reload ${Date.now()}`
+  await composer.click()
+  // Start from an empty composer. This account's draft is DURABLE and survives
+  // between runs -- that is the feature under test -- so typing without
+  // clearing appends to whatever the last run left behind, and the equality
+  // check below then fails for entirely the wrong reason. Observed: a run
+  // inherited the previous run's draft and reported the composer as holding
+  // "...17892399" followed by a second copy of this same sentence. The
+  // concatenation was the feature working, not a regression.
+  await composer.fill("")
+  await page.waitForTimeout(600)
+  await composer.pressSequentially(draft, { delay: 12 })
+  // Deliberately inside the debounce: the local mirror must already be durable
+  // before any network write has been attempted.
+  await page.waitForTimeout(120)
+  const mirrored = await page.evaluate(() =>
+    Object.keys(localStorage).filter((key) =>
+      key.startsWith("ditto:composer-draft")
+    )
+  )
+  check(
+    "draft is mirrored locally before any network write",
+    mirrored.length > 0 ? "PASS" : "FAIL",
+    mirrored.join(", ")
+  )
+
+  let navigated = false
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigated = true
+  })
+
+  if (AWAIT_DEPLOY) {
+    // The page MUST be controlled by the current worker before we wait, or a
+    // new deploy's worker activates immediately instead of waiting and the
+    // update path cannot be observed at all. One reload after the first
+    // activation is what puts the page under the worker's control.
+    let controlled = (await workerState(page)).controlled
+    if (!controlled) {
+      console.log("page is not service-worker controlled yet; reloading once")
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await page.waitForTimeout(6_000)
+      await page.keyboard.press("Escape").catch(() => undefined)
+      await composerOf(page).waitFor({ state: "visible", timeout: 60_000 })
+      await page.waitForTimeout(2_000)
+      controlled = (await workerState(page)).controlled
+      // The reload cleared the composer's in-memory state, so retype.
+      const field = composerOf(page)
+      await field.click()
+      if ((await field.inputValue()) !== draft) {
+        await field.fill("")
+        await field.pressSequentially(draft, { delay: 8 })
+        await page.waitForTimeout(150)
+      }
+    }
+    check(
+      "page is under service-worker control before waiting for a deploy",
+      controlled ? "PASS" : "INCONCLUSIVE",
+      controlled ? "" : "an uncontrolled page cannot observe a waiting worker"
+    )
+    console.log(
+      `\nWaiting up to ${Math.round(DEPLOY_WAIT_MS / 60_000)}min for a new deploy — push to the PR now.\n`
+    )
+    const deadline = Date.now() + DEPLOY_WAIT_MS
+    let waiting = false
+    while (Date.now() < deadline && !waiting) {
+      await page.waitForTimeout(20_000)
+      await askForUpdates(page)
+      await page.waitForTimeout(3_000)
+      const observed = await workerState(page)
+      waiting = observed.waiting
+      if (!waiting) {
+        // Record `controlled` on EVERY observation, not just the precondition.
+        // If a future run reports no waiting worker, the log has to be able to
+        // answer "was the page ever controlled?" without a re-run — the first
+        // attempt at this capture lost six minutes of polling to exactly that
+        // question. Same reason the API check prints the host beside the count.
+        process.stdout.write(
+          `  no waiting worker yet — controlled=${observed.controlled} active=${observed.active.join(",")} (${Math.round((deadline - Date.now()) / 1000)}s left)\n`
+        )
+      }
+    }
+    if (!waiting) {
+      // Do NOT report this as "no new build appeared": that was the wrong
+      // conclusion the first time, and the served sw.js proved it wrong.
+      check(
+        "a new deploy becomes a waiting worker",
+        "INCONCLUSIVE",
+        "no waiting worker within the window — compare the served sw.js etag ACROSS builds before concluding anything; an identical etag means the worker never changed, so nothing could install or wait"
+      )
+    } else {
+      check("a new deploy becomes a waiting worker", "PASS")
+      // The whole point: the new build is ready and the page has NOT reloaded.
+      check(
+        "the page did not reload itself when the update arrived",
+        navigated ? "FAIL" : "PASS"
+      )
+      check(
+        "the draft is untouched while the update waits",
+        (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
+      )
+      const notice = page.getByText("A new version is available", {
+        exact: false,
+      })
+      check(
+        "the update is offered to the user",
+        (await notice.isVisible().catch(() => false)) ? "PASS" : "FAIL",
+        "looked for the update prompt"
+      )
+      // Defer, and confirm deferring is not overridden.
+      const later = page.getByRole("button", { name: "Later", exact: false })
+      if (await later.isVisible().catch(() => false)) {
+        await later.click()
+        navigated = false
+        await page.waitForTimeout(60_000)
+        check(
+          "a deferred update stays deferred for at least a minute",
+          navigated ? "FAIL" : "PASS"
+        )
+        check(
+          "the draft survives the deferral",
+          (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
+        )
+      }
+    }
+  } else {
+    await page.waitForTimeout(25_000)
+    check(
+      "no unprompted reload while composing (25s)",
+      navigated ? "FAIL" : "PASS"
+    )
+    check(
+      "a new deploy becomes a waiting worker",
+      "INCONCLUSIVE",
+      "run with --await-deploy and push a commit"
+    )
+  }
+
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await page.waitForTimeout(6_000)
+  await page.keyboard.press("Escape").catch(() => undefined)
+  const reloaded = composerOf(page)
+  await reloaded.waitFor({ state: "visible", timeout: 60_000 })
+  await page.waitForTimeout(3_500)
+  check(
+    "exact draft recovered after a real page reload",
+    (await reloaded.inputValue()) === draft ? "PASS" : "FAIL",
+    (await reloaded.inputValue()).slice(0, 50)
+  )
+
+  // A second browser context has no local mirror, so anything it shows came
+  // from the server.
+  const second = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  await signIn(second)
+  const secondComposer = composerOf(second)
+  const reachable = await secondComposer
+    .waitFor({ state: "visible", timeout: 60_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!reachable) {
+    check(
+      "draft reached the server",
+      "INCONCLUSIVE",
+      "composer never rendered in the second context"
+    )
+  } else {
+    await second.waitForTimeout(4_000)
+    check(
+      "draft reached the server (second context, no local mirror)",
+      (await secondComposer.inputValue()) === draft ? "PASS" : "FAIL",
+      (await secondComposer.inputValue()).slice(0, 50)
+    )
+  }
+
+  // Clearing must stay cleared across a reload — the tombstone — and it leaves
+  // the QA account tidy for the next run.
+  await reloaded.click()
+  await page.keyboard.press("ControlOrMeta+A")
+  await page.keyboard.press("Backspace")
+  await page.waitForTimeout(1_200)
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await page.waitForTimeout(6_000)
+  await page.keyboard.press("Escape").catch(() => undefined)
+  const cleared = composerOf(page)
+  await cleared.waitFor({ state: "visible", timeout: 60_000 })
+  await page.waitForTimeout(3_000)
+  check(
+    "a cleared draft stays cleared across a reload",
+    (await cleared.inputValue()) === "" ? "PASS" : "FAIL",
+    (await cleared.inputValue()).slice(0, 40)
+  )
+}
+
+const browser = await chromium.launch({ headless: true })
+try {
+  await run(browser)
+} finally {
+  await browser.close()
+}
+
+const failed = results.filter((result) => result.state === "FAIL")
+const inconclusive = results.filter((result) => result.state === "INCONCLUSIVE")
+console.log(
+  `\n${results.length - failed.length - inconclusive.length}/${results.length} passed, ${failed.length} failed, ${inconclusive.length} inconclusive`
+)
+if (failed.length > 0) process.exitCode = 1

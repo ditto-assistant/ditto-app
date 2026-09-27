@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest"
+import { presentationalSvg } from "./ConnectorLogo"
+
+describe("presentationalSvg", () => {
+  it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
+    const out = presentationalSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img"><path d="M0 0"/></svg>'
+    )
+    expect(out).not.toContain('role="img"')
+    expect(out).toContain('aria-hidden="true"')
+    expect(out).toContain('<path d="M0 0"/>')
+  })
+
+  it("hides a glyph that never carried a role", () => {
+    const out = presentationalSvg(
+      '<svg viewBox="0 0 24 24"><path d="M0 0"/></svg>'
+    )
+    expect(out).toContain('aria-hidden="true"')
+  })
+
+  it("handles a self-closing root", () => {
+    expect(presentationalSvg('<svg role="img"/>')).toBe(
+      '<svg aria-hidden="true"/>'
+    )
+  })
+
+  it("leaves an existing aria-hidden alone", () => {
+    const out = presentationalSvg(
+      '<svg aria-hidden="true" role="img"><path/></svg>'
+    )
+    expect(out.match(/aria-hidden/g)).toHaveLength(1)
+    expect(out).not.toContain("role=")
+  })
+
+  it("only rewrites the root element", () => {
+    const out = presentationalSvg(
+      '<svg role="img"><g role="presentation"><path/></g></svg>'
+    )
+    expect(out).toContain('<g role="presentation">')
+  })
+})

@@ -52,10 +52,7 @@ vi.mock("@/api/agentJobs", () => ({
   cancelAgentJob: vi.fn(),
 }))
 
-import {
-  JobApprovalCard,
-  parseJobApprovalProposalOutput,
-} from "./JobApprovalCard"
+import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -182,19 +179,17 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
 
   it("preserves DOCX edit source fields from the durable tool result", () => {
     expect(
-      parseJobApprovalProposalOutput(
-        JSON.stringify({
-          kind: "job_approval_proposal",
-          status: "awaiting_approval",
-          jobId: "docx-edit-1",
-          prompt: "Restyle the report",
-          executionKind: "docx",
-          sourceArtifactId: "artifact-123",
-          sourcePath: "reports/risk_status.docx",
-          baseRevision: 7,
-          kgID: "app_feedback_owner",
-        })
-      )
+      JobApprovalProposalSchema.parse({
+        kind: "job_approval_proposal",
+        status: "awaiting_approval",
+        jobId: "docx-edit-1",
+        prompt: "Restyle the report",
+        executionKind: "docx",
+        sourceArtifactId: "artifact-123",
+        sourcePath: "reports/risk_status.docx",
+        baseRevision: 7,
+        kgID: "app_feedback_owner",
+      })
     ).toMatchObject({
       jobId: "docx-edit-1",
       sourceArtifactId: "artifact-123",

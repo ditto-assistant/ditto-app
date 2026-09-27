@@ -1,5 +1,5 @@
 import type { Accessor } from "solid-js"
-import { toolApprovalPath, ToolApprovalSchema } from "@/api/toolApprovals"
+import { toolApprovalPath, ToolApprovalSchema } from "@/api/chatToolApprovals"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { hasErrorStatus } from "@/types/errors"
 

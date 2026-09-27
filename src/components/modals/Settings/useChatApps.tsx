@@ -1,0 +1,315 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { createEffect, createMemo, createResource } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  Connection,
+  Connector,
+  ConnectorCredentials,
+  connectProvider,
+  disconnectConnection,
+  listConnections,
+  listConnectors,
+} from "@/api/connectors"
+import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
+import { connectorProjectionRevision } from "@/api/chatSocket"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useDiscordStatus } from "@/hooks/useDiscord"
+import { useFeature } from "@/hooks/useFeatures"
+import { useSlackStatus } from "@/hooks/useSlack"
+import { msg, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
+import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
+import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
+
+// Apps whose Ditto bot lives inside the chat app itself, in the order they
+// appear. Everything else comes from the connector catalog, so a new
+// server-side adapter shows up here without a frontend change.
+const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
+  { id: "slack", kind: "slack", name: "Slack" },
+  { id: "discord", kind: "discord", name: "Discord" },
+]
+
+/**
+ * The chat-app half of Settings → Apps: the connector catalog, the user's live
+ * connections, and the Slack/Discord bot installs, merged into one entry per
+ * app plus the actions a row or dialog can take.
+ *
+ * A hook rather than a component because the list and the dialog need the same
+ * merged state, and the Apps tab renders them in different places.
+ */
+export function useChatApps() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const slackEnabled = useFeature(FLAG_SLACK)
+  const discordEnabled = useFeature(FLAG_DISCORD)
+  const slackStatus = useSlackStatus()
+  const discordStatus = useDiscordStatus()
+
+  // A list load that NEVER rejects. These fetchers used to `throw result.err`
+  // into their resources to mark them errored — but any read of an errored
+  // Solid resource (`.latest` included, when there is no prior value) re-throws
+  // inside whatever render touches it, and with no boundary short of the
+  // chat-level one, a single failed request replaced the whole settings surface
+  // with "Something went wrong — Reload Chat" (reported as: open Settings →
+  // Apps, screen flashes, then dies; reload, same thing). The resources now
+  // resolve to an outcome and the failure is surfaced as retryable state.
+  type ListOutcome<T> = { ok: T } | { err: Error }
+  const [connectorsResource, { refetch: refetchConnectors }] = createResource(
+    async (): Promise<ListOutcome<Connector[]>> => {
+      const result = await listConnectors()
+      return result.err ? { err: result.err } : { ok: result.ok }
+    }
+  )
+
+  const [connectionsResource, { refetch: refetchConnections }] = createResource(
+    async (): Promise<ListOutcome<Connection[]>> => {
+      const result = await listConnections()
+      return result.err ? { err: result.err } : { ok: result.ok }
+    }
+  )
+
+  let seenProjectionRevision = connectorProjectionRevision()
+  createEffect(() => {
+    const revision = connectorProjectionRevision()
+    if (revision === seenProjectionRevision) return
+    seenProjectionRevision = revision
+    void refetchConnections()
+  })
+
+  const unwrap = <T,>(outcome: ListOutcome<T> | undefined): T | null =>
+    outcome && "ok" in outcome ? outcome.ok : null
+
+  const connections = createMemo<Connection[]>((previous = []) => {
+    // `loading` is also true during a background refetch, and a failed refresh
+    // replaces `latest` with its error outcome. Keep the last good rows mounted
+    // in both cases so an open diagnostics dialog and its poll can recover.
+    const outcome = connectionsResource.latest
+    return outcome && "ok" in outcome ? outcome.ok : previous
+  }, [])
+
+  // Sessions own the Chats → Connections folders. Refresh them whenever the
+  // set or sync state of live connectors changes, including the initial Apps
+  // load for an already-paired account whose persisted sessions cache predates
+  // the import. A signature guard keeps diagnostics polling from repeatedly
+  // invalidating an unchanged sidebar.
+  let lastSessionsRefreshSignature = ""
+  createEffect(() => {
+    const signature = connections()
+      .filter((connection) => connection.status !== "disconnected")
+      .map(
+        (connection) =>
+          `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
+      )
+      .sort()
+      .join("|")
+    if (!signature || signature === lastSessionsRefreshSignature) return
+    lastSessionsRefreshSignature = signature
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+  })
+
+  // Map provider id to its LIVE connection, so a row knows whether to offer
+  // "Connect" or the connected state.
+  //
+  // Disconnecting is a soft delete server-side (status='disconnected',
+  // credentials cleared) so ingested memories and the message-count history
+  // survive, but the row keeps coming back from the list endpoint. Treating any
+  // row as live left a disconnected connector showing Sync/Disconnect instead
+  // of reverting to "Connect", making disconnect look like a no-op.
+  const connectionByProvider = createMemo(() => {
+    const map = new Map<string, Connection>()
+    for (const conn of connections()) {
+      if (conn.status === "disconnected") continue
+      if (!map.has(conn.provider)) map.set(conn.provider, conn)
+    }
+    return map
+  })
+
+  const allConnectors = createMemo<Connector[]>(() => {
+    if (connectorsResource.loading) return []
+    return unwrap(connectorsResource.latest) ?? []
+  })
+
+  /** The first failed list load, if either list errored. */
+  const listError = createMemo<Error | null>(() => {
+    if (connectorsResource.loading || connectionsResource.loading) return null
+    for (const resource of [connectorsResource, connectionsResource]) {
+      const outcome = resource.latest
+      if (outcome && "err" in outcome) return outcome.err
+    }
+    return null
+  })
+
+  const retryLists = () => {
+    void refetchConnectors()
+    void refetchConnections()
+  }
+
+  // Used by the open connection dialog only. Keep freshness scoped to the
+  // diagnostics surface instead of polling every Apps row in the background.
+  const refreshConnections = () => {
+    if (connectionsResource.loading) return
+    void refetchConnections()
+  }
+
+  const botInstallCount = (kind: BotKind): number => {
+    const status = kind === "slack" ? slackStatus : discordStatus
+    if (status.isLoading || status.isPending) return 0
+    return status.data?.installs?.length ?? 0
+  }
+
+  const botEnabled = (kind: BotKind): boolean =>
+    kind === "slack" ? slackEnabled() : discordEnabled()
+
+  /**
+   * One entry per chat app, each merging the app's bot half and its
+   * history-sync half. Bot-hosted apps lead (they are the ones users come here
+   * for), then the rest of the catalog in the order the backend advertises it.
+   */
+  const apps = createMemo<ChatApp[]>(() => {
+    const catalog = allConnectors()
+    const byId = new Map(catalog.map((connector) => [connector.id, connector]))
+    // A bot app leads the list even with no catalog entry (its bot is reason
+    // enough to show it); one without its flag only appears if the catalog
+    // advertises it, and then as sync-only.
+    const order = [
+      ...BOT_APPS.filter((bot) => byId.has(bot.id) || botEnabled(bot.kind)).map(
+        (bot) => bot.id
+      ),
+      ...catalog.map((connector) => connector.id),
+    ]
+
+    const seen = new Set<string>()
+    const entries: ChatApp[] = []
+    for (const id of order) {
+      if (seen.has(id)) continue
+      seen.add(id)
+
+      const connector = byId.get(id)
+      const connection = connectionByProvider().get(id)
+      const botApp = BOT_APPS.find((bot) => bot.id === id)
+      const bot = botApp && botEnabled(botApp.kind) ? botApp.kind : null
+      const installs = bot ? botInstallCount(bot) : 0
+
+      // A connector the backend hasn't wired a live client for yet. The bot half
+      // can still be live, so this only reads as "coming soon" when nothing is.
+      const comingSoon = !!connector?.comingSoon || connector?.enabled === false
+
+      entries.push({
+        id,
+        name: connector?.name ?? botApp?.name ?? id,
+        logoKey: connector?.logoKey || id,
+        description: connector?.description ?? "",
+        connector,
+        connection,
+        bot,
+        botInstalls: installs,
+        connected: !!connection || installs > 0,
+        needsAttention: connection?.status === "error",
+        comingSoon,
+      })
+    }
+    return entries
+  })
+
+  // Drives one round of the (possibly interactive) connect flow. Returns the
+  // next challenge to present, "done" when the connection is live, or "error"
+  // (toast already shown) so the form can let the user retry the same step.
+  const handleConnect = async (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ): Promise<ConnectStep> => {
+    track("connectors", { action: "connect_started", provider })
+    const result = await connectProvider(provider, creds, signal)
+    // A device-pairing poll may be cancelled when the user closes the form.
+    // Ignore its result entirely: no toast, refetch, or success side effect is
+    // allowed to resurrect a flow the user explicitly abandoned.
+    if (signal?.aborted) return { kind: "error" }
+    if (result.err) {
+      toast.error(
+        t(msg("Couldn't connect {{provider}}: {{error}}"), {
+          provider,
+          error: result.err.message,
+        })
+      )
+      return { kind: "error", error: result.err }
+    }
+    const challenge = result.ok.challenge
+    if (challenge) {
+      // An "oauth" challenge is a redirect, not an input: stash the encrypted
+      // state for the callback screen, then leave for the authorize page.
+      // Same-tab on purpose, since popups are unreliable on mobile and the
+      // callback lands the user back on this tab's Apps view.
+      if (challenge.kind === "oauth") {
+        savePendingConnectorOAuth(provider, { state: challenge.state })
+        window.location.href = challenge.prompt
+      }
+      return { kind: "challenge", challenge }
+    }
+    // Both fields are optional on ConnectOutcome: no challenge AND no connection
+    // means the flow neither advanced nor completed. Treating that as success
+    // would close the dialog and toast "Connected undefined" while nothing was
+    // actually persisted, leaving the user with no way to tell it had failed.
+    const conn = result.ok.connection
+    if (!conn) {
+      track("connectors", { action: "connect_failed", provider })
+      toast.error(
+        t(msg("Couldn't connect {{provider}}: no connection was returned."), {
+          provider,
+        })
+      )
+      return { kind: "error" }
+    }
+    track("connectors", { action: "connect_succeeded", provider })
+    toast.success(
+      t(msg("Connected {{name}}."), {
+        name: conn.displayName || conn.name || provider,
+      })
+    )
+    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    void refetchConnections()
+    return { kind: "done" }
+  }
+
+  const handleDisconnect = (conn: Connection) => {
+    const label = conn.displayName || conn.name || conn.provider
+    showConfirmationDialog({
+      title: t(msg("Disconnect {{name}}?"), { name: label }),
+      content: t(
+        msg(
+          "Ditto will stop reading from {{name}} and remove its agent. Your already-synced messages stay in your memory graph. You can reconnect anytime."
+        ),
+        { name: label }
+      ),
+      confirmLabel: t(msg("Disconnect")),
+      cancelLabel: t(msg("Cancel")),
+      onConfirm: () => {
+        void (async () => {
+          track("connectors", { action: "disconnect", provider: conn.provider })
+          const result = await disconnectConnection(conn.id)
+          if (result.err) {
+            toast.error(
+              t(msg("Couldn't disconnect: {{error}}"), {
+                error: result.err.message,
+              })
+            )
+            return
+          }
+          toast.success(t(msg("Disconnected {{name}}."), { name: label }))
+          void refetchConnections()
+        })()
+      },
+    })
+  }
+
+  return {
+    apps,
+    loading: () => connectorsResource.loading,
+    error: listError,
+    retryLists,
+    refreshConnections,
+    handleConnect,
+    handleDisconnect,
+  }
+}

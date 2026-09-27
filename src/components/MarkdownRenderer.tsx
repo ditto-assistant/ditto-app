@@ -31,6 +31,8 @@ const escapeHtml = (text: string) => {
   escapeDiv.textContent = text
   return escapeDiv.innerHTML
 }
+const escapeHtmlAttribute = (text: string) =>
+  escapeHtml(text).replace(/"/g, "&quot;")
 
 const normalizeCodeLanguage = (language?: string | null) => {
   const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
@@ -60,7 +62,7 @@ const extractQuotePlainText = (html: string) => {
 }
 
 const escapedSafeHtmlTagPattern =
-  /&lt;(\/?)(span|div|mark|b|strong|i|em|u|br)\b([^\n]*?)&gt;/gi
+  /&lt;(\/?)(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b([^\n]*?)&gt;/gi
 
 export const decodeEscapedSafeMarkdownHtml = (markdown: string) =>
   markdown.replace(
@@ -78,10 +80,49 @@ const styledHtmlTags = new Set([
   "I",
   "EM",
   "U",
+  "S",
+  "DEL",
+  "STRIKE",
   "BR",
+  "P",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "UL",
+  "OL",
+  "LI",
+  "BLOCKQUOTE",
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TR",
+  "TH",
+  "TD",
+  "HR",
+  "A",
+  "CODE",
+  "PRE",
 ])
 
-const stylableHtmlTags = new Set(["SPAN", "DIV", "MARK"])
+const stylableHtmlTags = new Set([
+  "SPAN",
+  "DIV",
+  "MARK",
+  "P",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "LI",
+  "BLOCKQUOTE",
+  "TH",
+  "TD",
+])
 
 const safeColorPattern =
   /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*[\d.]+(?:deg|rad|turn)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-z0-9-]+\)|currentColor)$/i
@@ -92,12 +133,53 @@ const safeGradientPattern =
 const safeLengthPattern =
   /^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)rem$|^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)em$|^(?:1[0-9]|2[0-4])px$/i
 
+// Document headings and the native font picker need larger type than inline
+// styling; keep the wider pixel range specific to font-size.
+const safeFontPixelSizePattern = /^(?:[89]|[1-8][0-9]|9[0-6])px$/i
+
+const safeFontFamilies = new Map([
+  ["arial", "Arial"],
+  ["georgia", "Georgia"],
+  ["courier new", '"Courier New"'],
+  ["system-ui", "system-ui"],
+  ["serif", "serif"],
+  ["sans-serif", "sans-serif"],
+  ["monospace", "monospace"],
+])
+
+const sanitizeFontFamily = (value: string): string | null => {
+  const families = value.split(",").map((family) => {
+    const normalized = family.trim().replace(/^(["'])(.*)\1$/, "$2")
+    return safeFontFamilies.get(normalized.toLowerCase())
+  })
+  return families.every(Boolean) ? families.join(", ") : null
+}
+
 const sanitizeStyleDeclaration = (property: string, value: string) => {
   const normalizedProperty = property.trim().toLowerCase()
   const normalizedValue = value.trim()
   const lowerValue = normalizedValue.toLowerCase()
 
   if (!normalizedValue || lowerValue.includes("url(")) return null
+
+  if (
+    normalizedProperty === "line-height" &&
+    /^(?:[12](?:\.\d+)?|3(?:\.0+)?)$/.test(normalizedValue)
+  ) {
+    return `line-height: ${Number(normalizedValue)}`
+  }
+
+  if (normalizedProperty === "font-family") {
+    const family = sanitizeFontFamily(normalizedValue)
+    return family ? `font-family: ${family}` : null
+  }
+
+  if (
+    normalizedProperty === "text-align" &&
+    ["left", "center", "right", "justify"].includes(lowerValue)
+  ) {
+    return `text-align: ${lowerValue}`
+  }
 
   if (
     ["color", "background-color"].includes(normalizedProperty) &&
@@ -131,7 +213,8 @@ const sanitizeStyleDeclaration = (property: string, value: string) => {
 
   if (
     normalizedProperty === "font-size" &&
-    safeLengthPattern.test(normalizedValue)
+    (safeLengthPattern.test(normalizedValue) ||
+      safeFontPixelSizePattern.test(normalizedValue))
   ) {
     return `${normalizedProperty}: ${normalizedValue}`
   }
@@ -188,26 +271,65 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     .map((child) => sanitizeStyledHtmlNode(child))
     .join("")
 
+  // Styled blocks can contain the same internal links as ordinary Markdown.
+  // Rebuild only canonical Ditto buttons, making repeated sanitization safe
+  // without accepting arbitrary button attributes or event handlers.
+  if (node.tagName === "BUTTON") {
+    const kind = node.dataset.dittoKind
+    const id = node.dataset.dittoId
+    if (["artifact", "memory", "subject"].includes(kind ?? "") && id) {
+      const label = node.querySelector("[data-ditto-link-label]")
+      return renderDittoLinkButton({
+        kind: kind as DittoLinkKind,
+        id,
+        agentId: kind === "artifact" ? node.dataset.agentid : undefined,
+        text: label
+          ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
+          : children,
+        title: node.getAttribute("title"),
+      })
+    }
+    return children
+  }
+
   if (!styledHtmlTags.has(node.tagName)) {
     return children
   }
 
   const tagName = node.tagName.toLowerCase()
-  if (tagName === "br") return "<br>"
+  if (tagName === "br" || tagName === "hr") return `<${tagName}>`
+
+  if (tagName === "a") {
+    const href = node.getAttribute("href") ?? ""
+    const title = node.getAttribute("title")
+    const dittoLink = parseDittoLink(href)
+    if (dittoLink) {
+      return renderDittoLinkButton({ ...dittoLink, text: children, title })
+    }
+    if (!href || !isSafeLinkHref(href)) return children
+    const titleAttribute = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+    return `<a href="${escapeHtmlAttribute(href)}" target="_blank" rel="noopener noreferrer"${titleAttribute}>${children}</a>`
+  }
 
   const style =
     stylableHtmlTags.has(node.tagName) && node.getAttribute("style")
       ? sanitizeInlineStyle(node.getAttribute("style") ?? "")
       : ""
-  const styleAttribute = style ? ` style="${escapeHtml(style)}"` : ""
+  const styleAttribute = style ? ` style="${escapeHtmlAttribute(style)}"` : ""
   const classAttribute =
     node.tagName === "DIV"
       ? ' class="markdown-html-block"'
-      : stylableHtmlTags.has(node.tagName)
+      : ["SPAN", "MARK"].includes(node.tagName)
         ? ' class="markdown-html-inline"'
         : ""
 
-  return `<${tagName}${classAttribute}${styleAttribute}>${children}</${tagName}>`
+  const start = node.tagName === "OL" ? node.getAttribute("start") : null
+  const startAttribute =
+    start && /^[1-9]\d*$/.test(start) && Number.isSafeInteger(Number(start))
+      ? ` start="${start}"`
+      : ""
+
+  return `<${tagName}${classAttribute}${styleAttribute}${startAttribute}>${children}</${tagName}>`
 }
 
 export const renderSafeStyledHtml = (html: string) => {
@@ -299,11 +421,11 @@ export const getAccessibleLinkText = (text: string) => {
 
 const dittoLinkIcons: Record<DittoLinkKind, string> = {
   artifact:
-    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="artifact-link-icon"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>',
+    '<svg data-v2-icon="doc" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="artifact-link-icon"><path d="M6.6 4.6 H14.2 L17.4 7.8 V19.4 H6.6 Z"/><path d="M14.2 4.6 V7.8 H17.4"/></svg>',
   memory:
-    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    '<svg data-v2-icon="bookmark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M6.6 4.6 H17.4 V19.4 L12 14.9 L6.6 19.4 Z"/></svg>',
   subject:
-    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>',
+    '<svg data-v2-icon="graph" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><rect x="9.75" y="3.3" width="4.5" height="4.5" fill="currentColor" stroke="none"/><rect x="3.5" y="16.2" width="4.5" height="4.5" fill="currentColor" stroke="none"/><rect x="16" y="16.2" width="4.5" height="4.5" fill="currentColor" stroke="none"/><path d="M10.7 7.8 L7 16.2 M13.3 7.8 L17 16.2 M8 18.45 H16"/></svg>',
 }
 
 const dittoLinkLabels: Record<DittoLinkKind, string> = {
@@ -335,10 +457,12 @@ export const renderDittoLinkButton = ({
   extraAttributes?: string
 }) => {
   const renderedText = renderLinkText(text)
-  const accessibleText = escapeHtml(getAccessibleLinkText(text))
-  const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-  const escapedId = escapeHtml(id)
-  const escapedAgent = agentId ? ` data-agentid="${escapeHtml(agentId)}"` : ""
+  const accessibleText = escapeHtmlAttribute(getAccessibleLinkText(text))
+  const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+  const escapedId = escapeHtmlAttribute(id)
+  const escapedAgent = agentId
+    ? ` data-agentid="${escapeHtmlAttribute(agentId)}"`
+    : ""
   const className = `${kind}-link-button ditto-link-button`
   const dataAttribute =
     kind === "memory"
@@ -376,6 +500,36 @@ function MarkdownFileMention(props: {
   return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
+// marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
+// without a scheme check, `[open](javascript:...)` becomes a live link (and the
+// same for data:, vbscript:, and any other script-capable scheme). Allowlist
+// the schemes we actually want; anything else renders as plain text.
+const allowedLinkSchemes = new Set(["http:", "https:", "mailto:"])
+const allowedImageSchemes = new Set(["http:", "https:"])
+
+const getUrlScheme = (url: string): string | null => {
+  try {
+    // new URL() normalizes the tab/newline obfuscations browsers tolerate
+    // ("jav\tascript:...") before we read the scheme.
+    return new URL(url).protocol
+  } catch {
+    // No parseable absolute scheme — a relative URL.
+    return null
+  }
+}
+
+/** True when the URL is relative or uses an allowlisted scheme. */
+export const isSafeUrl = (url: string, allowedSchemes: Set<string>) => {
+  const scheme = getUrlScheme(url)
+  return scheme === null || allowedSchemes.has(scheme)
+}
+
+export const isSafeLinkHref = (href: string) =>
+  isSafeUrl(href, allowedLinkSchemes)
+
+export const isSafeImageSrc = (src: string) =>
+  isSafeUrl(src, allowedImageSchemes)
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -393,7 +547,7 @@ marked.use({
         ${languageLabel}
         <div class="copy-button-container">
           <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
-            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
           </button>
         </div>
         <div class="code-container">
@@ -410,14 +564,14 @@ marked.use({
       const escapedQuote = escapeHtml(quoteText).replace(/"/g, "&quot;")
       return `<div class="blockquote-wrapper">
         <button class="quote-copy-button" data-code="${escapedQuote}" title="Copy quote" aria-label="Copy quote to clipboard">
-          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
         </button>
         <blockquote>${body}</blockquote>
       </div>`
     },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
-      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></span>`
+      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
     html({ text }: { text: string }) {
       return renderSafeStyledHtml(text)
@@ -465,6 +619,10 @@ marked.use({
           title,
         })
       }
+      // Disallowed schemes (javascript:, data:, ...) render as plain text.
+      if (!isSafeLinkHref(href ?? "")) {
+        return renderLinkText(text)
+      }
       // Regular links - open in new tab
       const escapedHref = href ? escapeHtml(href) : ""
       const renderedText = renderLinkText(text)
@@ -480,6 +638,10 @@ marked.use({
       title?: string | null
       text: string
     }) {
+      // Disallowed schemes render as the alt text instead of an <img>.
+      if (!isSafeImageSrc(href ?? "")) {
+        return text ? escapeHtml(text) : ""
+      }
       const escapedHref = href ? escapeHtml(href) : ""
       const escapedAlt = text ? escapeHtml(text) : ""
       const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
@@ -676,7 +838,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         const originalLabel =
           button.getAttribute("aria-label") ?? t(msg("Copy code to clipboard"))
         button.setAttribute("aria-label", t(msg("Copied!")))
-        button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+        button.innerHTML = `<svg data-v2-icon="check" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.75 12.5 L9.75 17.5 L19.25 6.5"/></svg>`
         button.classList.add("copied")
         setTimeout(() => {
           button.innerHTML = originalHTML

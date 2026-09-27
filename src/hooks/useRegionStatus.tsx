@@ -1,3 +1,4 @@
+import { untrack } from "solid-js"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { createQuery } from "@tanstack/solid-query"
@@ -76,19 +77,31 @@ export function useRegionStatus() {
   // render and wraps the whole app, so an isLoading-only guard let that read
   // suspend the app-wide <Suspense fallback={AppSkeleton}>, remounting the entire
   // shell on the home transition (#1845).
+  //
+  // The `.data` reads are also UNTRACKED (with `dataUpdatedAt` tracked in their
+  // place): after a persisted-cache boot, data is hydrated before the
+  // solid-query resource resolves, so a tracked first-render read registers
+  // RegionGate's position with the boundary wrapping the whole shell, and any
+  // later observer emission on this query would flash that boundary and remount
+  // #main-content.
   const settled = () => !query.isPending
+  const data = () => {
+    if (query.isPending) return undefined
+    void query.dataUpdatedAt
+    return untrack(() => query.data)
+  }
   return {
     /** True if user is in a Tier 1 blocked region */
     get isBlocked() {
-      return settled() ? (query.data?.blocked ?? false) : false
+      return settled() ? (data()?.blocked ?? false) : false
     },
     /** ISO country code of the user */
     get countryCode() {
-      return settled() ? (query.data?.countryCode ?? "") : ""
+      return settled() ? (data()?.countryCode ?? "") : ""
     },
     /** Optional notice for Tier 2 users with restricted models */
     get regionNotice() {
-      return settled() ? (query.data?.regionNotice ?? null) : null
+      return settled() ? (data()?.regionNotice ?? null) : null
     },
     /** True until region status data is available to read */
     get isLoading() {

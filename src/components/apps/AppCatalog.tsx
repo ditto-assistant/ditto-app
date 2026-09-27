@@ -4,13 +4,11 @@ import ConnectionAccountIdentity, {
   maskEmail,
 } from "./ConnectionAccountIdentity"
 import {
-  AlertCircle,
   ArrowDownAZ,
   BrainCircuit,
   BriefcaseBusiness,
   CalendarDays,
   ChartNoAxesColumnIncreasing,
-  CheckCircle2,
   ChevronDown,
   Clock3,
   Code2,
@@ -30,7 +28,6 @@ import {
   PanelsTopLeft,
   Pencil,
   Plus,
-  Search,
   Shapes,
   ShieldCheck,
   ShoppingCart,
@@ -47,6 +44,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   onCleanup,
   onMount,
   Show,
@@ -66,13 +64,31 @@ import {
   useDisconnectComposioApp,
   useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
+import {
+  clearComposioCallbackParam,
+  isComposioCallbackPage,
+  onComposioConnectionComplete,
+  openComposioConnectPopup,
+  resumeComposioBundleRun,
+  signalComposioConnectionComplete,
+} from "@/lib/composioConnectFlow"
+import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import AppIcon from "./AppIcon"
+import {
+  SettingsAppRow,
+  type SettingsAppStatus,
+  SettingsAppStatusPill,
+} from "../modals/Settings/SettingsAppShell"
 import ConnectorLogo from "../connectors/ConnectorLogo"
+import { V2DirectorySearch } from "../v2/V2DirectorySearch"
+import "../v2/V2StudioDirectories.css"
+import "../v2/V2StudioConnections.css"
 import {
   compareCatalogSearchResults,
   presentComposioApp,
@@ -94,6 +110,7 @@ import {
   DialogTitle,
 } from "../ui/dialog"
 
+export type ConnectionDirectoryView = "connected" | "browse" | "attention"
 type CatalogView = "list" | "cards"
 type StatusFilter = "" | ComposioAppConnectionStatus
 type CatalogIcon = Component<LucideProps>
@@ -105,19 +122,14 @@ export type NativeCatalogApp = {
   categories: string[]
   logoKey?: string
   connected: boolean
+  status?: SettingsAppStatus
+  /** Bundle issues are counted by their individual catalog services. */
+  attentionCountedInCatalog?: boolean
+  icon?: JSX.Element
   onManage: () => void
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
-const COMPOSIO_CONNECTION_COMPLETE_KEY = "apps:composio-connection-complete"
-const COMPOSIO_CALLBACK_PARAM = "composio_connection"
-const GOOGLE_WORKSPACE_TOOLKIT_SLUGS = new Set([
-  "gmail",
-  "googlecalendar",
-  "googledocs",
-  "googledrive",
-  "googlesheets",
-])
 const PAGE_SIZE = 50
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
@@ -145,13 +157,6 @@ const readView = (): CatalogView => {
   } catch {
     return "list"
   }
-}
-
-const statusLabel = (status: ComposioAppConnectionStatus) => {
-  if (status === "needs_attention") return "Needs attention"
-  if (status === "connecting") return "Connecting"
-  if (status === "connected") return "Connected"
-  return "Available"
 }
 
 type CatalogFilterOption = {
@@ -262,60 +267,94 @@ const CatalogFilterMenu: Component<{
   )
 }
 
+const settingsAppStatus = (
+  status: ComposioAppConnectionStatus
+): SettingsAppStatus => {
+  if (status === "needs_attention") return "attention"
+  if (status === "connecting") return "pending"
+  return status === "connected" ? "connected" : "available"
+}
+
 const AppStatus: Component<{
   status: ComposioAppConnectionStatus
   compact?: boolean
-}> = (props) => {
-  return (
-    <span
-      class={cn(
-        "inline-flex items-center gap-1 text-[11px] font-medium",
-        !props.compact && "rounded-full px-2 py-0.5",
-        props.status === "connected" &&
-          (props.compact
-            ? "text-[var(--status-positive)]"
-            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"),
-        props.status === "needs_attention" &&
-          (props.compact
-            ? "text-destructive"
-            : "bg-destructive/10 text-destructive"),
-        props.status === "connecting" &&
-          (props.compact ? "text-primary" : "bg-primary/10 text-primary"),
-        props.status === "available" &&
-          (props.compact
-            ? "text-muted-foreground"
-            : "bg-muted text-muted-foreground")
-      )}
-      aria-label={statusLabel(props.status)}
-    >
-      <Show when={props.status === "connected"}>
-        <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
-      </Show>
-      <Show when={props.status === "needs_attention"}>
-        <AlertCircle class="h-3 w-3" aria-hidden="true" />
-      </Show>
-      <Show when={props.status === "connecting"}>
-        <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
-      </Show>
-      {statusLabel(props.status)}
-    </span>
-  )
-}
+}> = (props) => (
+  <SettingsAppStatusPill
+    status={settingsAppStatus(props.status)}
+    compact={props.compact}
+    availableLabel={<T>Available</T>}
+  />
+)
 
 export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
   onComposioGoogleConnected?: () => void
+  embedded?: boolean
+  connectionDirectory?: boolean
+  nativePending?: boolean
+  nativeError?: boolean
+  onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
   const [query, setQuery] = createSignal("")
-  const [status, setStatus] = createSignal<StatusFilter>("")
+  const [status, setStatus] = createSignal<StatusFilter>(
+    props.connectionDirectory ? "connected" : ""
+  )
   const [category, setCategory] = createSignal("")
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
-  const [view, setViewSignal] = createSignal<CatalogView>(readView())
+  const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
+  const view = (): CatalogView =>
+    props.connectionDirectory
+      ? status() === ""
+        ? "cards"
+        : "list"
+      : storedView()
+  const directoryView = (): ConnectionDirectoryView =>
+    status() === "needs_attention"
+      ? "attention"
+      : status() === "connected"
+        ? "connected"
+        : "browse"
+  const setDirectoryView = (value: ConnectionDirectoryView) => {
+    setStatus(
+      value === "browse"
+        ? ""
+        : value === "attention"
+          ? "needs_attention"
+          : "connected"
+    )
+    props.onDirectoryViewChange?.(value)
+  }
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
+  const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
+  // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
+  let connectionReview: HTMLElement | undefined
+  let reviewTrigger: HTMLElement | undefined
+  const closeReview = () => {
+    setReviewApp(undefined)
+    queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
+  }
+  const reviewConnection = (app: ComposioApp) => {
+    reviewTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : undefined
+    setReviewApp(app)
+    queueMicrotask(() => {
+      connectionReview?.scrollIntoView?.({
+        block: "nearest",
+        behavior: "smooth",
+      })
+      connectionReview?.focus({ preventScroll: true })
+    })
+  }
+  createEffect(() => {
+    void authUser()?.uid
+    setReviewApp(undefined)
+  })
 
   createEffect(() => {
     const value = searchInput()
@@ -331,8 +370,110 @@ export const AppCatalog: Component<{
     sort: sort(),
     limit: PAGE_SIZE,
   }))
+  // The count is independent of search/category. Unfiltered requests share
+  // the existing catalog cache; Connected also fetches filtered problem rows
+  // so pagination and search include failed connections, not just healthy ones.
+  const attentionCatalog = useComposioApps(() => ({
+    status: "needs_attention",
+    limit: PAGE_SIZE,
+    enabled: !!props.connectionDirectory,
+  }))
+  const connectedIssues = useComposioApps(() => ({
+    query: query(),
+    category: category() || undefined,
+    status: "needs_attention",
+    sort: sort(),
+    limit: PAGE_SIZE,
+    enabled: !!props.connectionDirectory && directoryView() === "connected",
+  }))
+  const attentionData = useRetainedQueryData({
+    get isSuccess() {
+      return attentionCatalog.isSuccess && !attentionCatalog.isPlaceholderData
+    },
+    get data() {
+      return attentionCatalog.data
+    },
+    get error() {
+      return attentionCatalog.error
+    },
+  })
+  const [connectedIssuesKey, setConnectedIssuesKey] = createSignal("")
+  const issuesRequestKey = () => JSON.stringify([query(), category(), sort()])
+  const [issuesUpdatedAt, setIssuesUpdatedAt] = createSignal(0)
+  const issuesData = useRetainedQueryData({
+    get isSuccess() {
+      return connectedIssues.isSuccess && !connectedIssues.isPlaceholderData
+    },
+    get data() {
+      setConnectedIssuesKey(issuesRequestKey())
+      setIssuesUpdatedAt(connectedIssues.dataUpdatedAt ?? 0)
+      return connectedIssues.data
+    },
+    get error() {
+      return connectedIssues.error
+    },
+  })
+  const currentIssuesData = () =>
+    connectedIssuesKey() === issuesRequestKey() ? issuesData() : undefined
+  const showingConnectedIssues = () =>
+    !!props.connectionDirectory && directoryView() === "connected"
+  const issuePages = () =>
+    showingConnectedIssues() ? (currentIssuesData()?.pages ?? []) : []
+  const attentionCount = () =>
+    (attentionData()?.pages[0]?.total ?? 0) +
+    (props.nativeApps ?? []).filter(
+      (app) => app.status === "attention" && !app.attentionCountedInCatalog
+    ).length
+  const issueStatusPending = () =>
+    showingConnectedIssues() &&
+    currentIssuesData() === undefined &&
+    !connectedIssues.isError
+  const issueStatusError = () =>
+    !!props.connectionDirectory &&
+    (attentionCatalog.isError ||
+      (showingConnectedIssues() && connectedIssues.isError))
+  let connectedViewButton: HTMLButtonElement | undefined
+  let attentionViewButton: HTMLButtonElement | undefined
+  createEffect(() => {
+    if (
+      props.connectionDirectory &&
+      directoryView() === "attention" &&
+      attentionData() !== undefined &&
+      !attentionCatalog.isError &&
+      !props.nativePending &&
+      !props.nativeError &&
+      attentionCount() === 0
+    ) {
+      const restoreFocus =
+        document.activeElement === attentionViewButton ||
+        document.activeElement === document.body
+      setDirectoryView("connected")
+      if (restoreFocus) queueMicrotask(() => connectedViewButton?.focus())
+    }
+  })
+  const refreshCatalogs = () => {
+    void catalog.refetch()
+    if (!props.connectionDirectory) return
+    void attentionCatalog.refetch()
+    if (showingConnectedIssues()) void connectedIssues.refetch()
+  }
+  const hasNextPage = () =>
+    catalog.hasNextPage ||
+    (showingConnectedIssues() && connectedIssues.hasNextPage)
+  const fetchingNextPage = () =>
+    catalog.isFetchingNextPage ||
+    (showingConnectedIssues() && connectedIssues.isFetchingNextPage)
+  const loadMore = () => {
+    if (catalog.hasNextPage) void catalog.fetchNextPage()
+    if (showingConnectedIssues() && connectedIssues.hasNextPage)
+      void connectedIssues.fetchNextPage()
+  }
   const { user: authUser } = useAuth()
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
+  const requestKey = () =>
+    JSON.stringify([query(), status(), category(), featured(), sort()])
+  const [catalogDataKey, setCatalogDataKey] = createSignal(requestKey())
+  const [catalogUpdatedAt, setCatalogUpdatedAt] = createSignal(0)
   let catalogUID = authUser()?.uid
   let lastCatalogData: typeof catalog.data | undefined
   let catalogDataUID = catalogUID
@@ -359,6 +500,8 @@ export const AppCatalog: Component<{
       return
     lastCatalogData = data
     catalogDataUID = nextUID
+    setCatalogDataKey(requestKey())
+    setCatalogUpdatedAt(catalog.dataUpdatedAt ?? 0)
     setCatalogData(() => data)
   })
   const connect = useConnectComposioApp()
@@ -367,63 +510,61 @@ export const AppCatalog: Component<{
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
-    const refreshCatalog = (event: StorageEvent) => {
-      if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
-        const completedSlug = activeConnectionPopup?.slug
-        if (activeConnectionPopup) {
-          window.clearInterval(activeConnectionPopup.pollTimer)
-          releaseComposioAuthorization(
-            authUser()?.uid ?? "",
-            activeConnectionPopup.connectionId
-          )
-          activeConnectionPopup = undefined
-        }
-        void catalog.refetch()
-        if (
-          completedSlug &&
-          GOOGLE_WORKSPACE_TOOLKIT_SLUGS.has(completedSlug)
-        ) {
-          props.onComposioGoogleConnected?.()
-        }
+    const unsubscribe = onComposioConnectionComplete(() => {
+      const completedSlug = activeConnectionPopup?.slug
+      if (activeConnectionPopup) {
+        window.clearInterval(activeConnectionPopup.pollTimer)
+        releaseComposioAuthorization(
+          authUser()?.uid ?? "",
+          activeConnectionPopup.connectionId
+        )
+        activeConnectionPopup = undefined
       }
-    }
-    window.addEventListener("storage", refreshCatalog)
+      refreshCatalogs()
+      if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
+        props.onComposioGoogleConnected?.()
+      }
+    })
     onCleanup(() => {
-      window.removeEventListener("storage", refreshCatalog)
+      unsubscribe()
       if (!activeConnectionPopup) return
       window.clearInterval(activeConnectionPopup.pollTimer)
     })
 
-    const callback = new URL(window.location.href).searchParams.get(
-      COMPOSIO_CALLBACK_PARAM
-    )
-    if (callback !== "complete") return
+    if (!isComposioCallbackPage()) return
 
-    try {
-      localStorage.setItem(
-        COMPOSIO_CONNECTION_COMPLETE_KEY,
-        new Date().toISOString()
-      )
-    } catch {
-      // Refocusing the opener remains a status refresh fallback when storage
-      // is unavailable.
-    }
-    window.close()
-
-    // A normal browser tab cannot close itself. Leave it on the Apps page but
-    // remove the callback marker so refreshes do not repeat completion logic.
-    const cleanURL = new URL(window.location.href)
-    cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
-    window.history.replaceState(
-      window.history.state,
-      "",
-      `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
-    )
-    void catalog.refetch()
+    // This page load is the tail of a hosted flow, running inside the popup.
+    // Tell the opener, drop the marker so a refresh cannot replay it, then ask
+    // the bundle runner whether this window still owes another hosted flow.
+    // Only this window can answer that: once the popup reaches the provider,
+    // Cross-Origin-Opener-Policy stops the opener from navigating or closing
+    // it. The shell renders this surface only when signed in, so the client
+    // here can mint the next link.
+    signalComposioConnectionComplete()
+    clearComposioCallbackParam()
+    void resumeComposioBundleRun({
+      mintLink: async (slug) => {
+        const { redirectUrl } = await connect.mutateAsync({ slug })
+        return redirectUrl
+      },
+      navigate: (url) => {
+        window.location.href = url
+      },
+      close: () => window.close(),
+    }).then((run) => {
+      if (!run) window.close()
+      refreshCatalogs()
+    })
   })
 
+  const currentCatalogData = () =>
+    props.connectionDirectory && catalogDataKey() !== requestKey()
+      ? undefined
+      : catalogData()
   const pages = createMemo(() =>
-    authUser()?.uid === catalogDataUID ? (catalogData()?.pages ?? []) : []
+    authUser()?.uid === catalogDataUID
+      ? (currentCatalogData()?.pages ?? [])
+      : []
   )
   const appCache = new Map<string, ReturnType<typeof presentComposioApp>>()
   let appCacheUID = authUser()?.uid
@@ -433,11 +574,28 @@ export const AppCatalog: Component<{
       appCache.clear()
       appCacheUID = nextUID
     }
-    const presented = pages()
-      .flatMap((page) => page.apps)
+    const bySlug = new Map<string, ComposioApp>()
+    for (const app of issuePages().flatMap((page) => page.apps)) {
+      if (app.connectionStatus === "needs_attention") bySlug.set(app.slug, app)
+    }
+    // Keep the newest known status when two independently refreshed pages
+    // overlap. An older healthy snapshot must not hide a newly reported issue.
+    for (const app of pages().flatMap((page) => page.apps)) {
+      if (!bySlug.has(app.slug) || catalogUpdatedAt() > issuesUpdatedAt())
+        bySlug.set(app.slug, app)
+    }
+    const presented = [...bySlug.values()]
       // The backend omits these. Keep this guard so a stale client cache can
       // never surface a Ditto-internal setup queue to customers.
       .filter((app) => app.connectionStatus !== "setup_required")
+      .filter(
+        (app) =>
+          !props.connectionDirectory ||
+          !status() ||
+          app.connectionStatus === status() ||
+          (showingConnectedIssues() &&
+            app.connectionStatus === "needs_attention")
+      )
       .map(presentComposioApp)
       .map((app) => {
         const cached = appCache.get(app.slug)
@@ -472,10 +630,28 @@ export const AppCatalog: Component<{
         return false
       }
       if (status()) {
-        const nativeStatus = app.connected ? "connected" : "available"
-        if (status() !== nativeStatus) return false
+        const nativeStatus =
+          app.status === "attention"
+            ? "needs_attention"
+            : app.status === "pending"
+              ? "connecting"
+              : app.connected
+                ? "connected"
+                : "available"
+        if (
+          status() !== nativeStatus &&
+          !(showingConnectedIssues() && nativeStatus === "needs_attention")
+        )
+          return false
       }
-      if (category() && !app.categories.includes(category())) return false
+      if (
+        category() &&
+        !app.categories.some(
+          (value) =>
+            value.trim().toLowerCase() === category().trim().toLowerCase()
+        )
+      )
+        return false
       return true
     })
   })
@@ -485,20 +661,50 @@ export const AppCatalog: Component<{
     apps().find((app) => app.slug === managedAppSlug())
   )
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
-    const values = new Set(categories())
-    for (const app of props.nativeApps ?? []) {
-      for (const value of app.categories) values.add(value)
+    const values = new Map<string, string>()
+    // Keep the server's canonical filter value while folding native labels
+    // with different casing into the same category.
+    for (const raw of [
+      ...categories(),
+      ...issuePages().flatMap((page) => page.categories),
+      ...(props.nativeApps ?? []).flatMap((app) => app.categories),
+    ]) {
+      const value = raw.trim()
+      const key = value.toLowerCase()
+      if (key && !values.has(key)) values.set(key, value)
     }
     return [
       { value: "", label: t(msg("All categories")), icon: Shapes },
-      ...Array.from(values)
+      ...Array.from(values.values())
         .sort((left, right) => left.localeCompare(right))
-        .map((value) => ({ value, label: value, icon: categoryIcon(value) })),
+        .map((value) => ({
+          value,
+          label: value
+            .replace(/^ai\b/i, "AI")
+            .replace(/^./u, (first) => first.toLocaleUpperCase()),
+          icon: categoryIcon(value),
+        })),
     ]
   })
-  const visibleCount = createMemo(() => total() + nativeApps().length)
-  const catalogPending = () => catalogData() === undefined && catalog.isPending
-  const catalogError = () => catalogData() === undefined && catalog.isError
+  const visibleCount = createMemo(() => {
+    const issueSlugs = new Set(
+      issuePages().flatMap((page) => page.apps.map((app) => app.slug))
+    )
+    const overlap = new Set(
+      pages()
+        .flatMap((page) => page.apps)
+        .filter((app) => issueSlugs.has(app.slug))
+        .map((app) => app.slug)
+    ).size
+    return (
+      total() + nativeApps().length + (issuePages()[0]?.total ?? 0) - overlap
+    )
+  })
+  const catalogPending = () =>
+    currentCatalogData() === undefined &&
+    (catalog.isPending || catalog.isPlaceholderData)
+  const catalogError = () =>
+    currentCatalogData() === undefined && catalog.isError
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)
@@ -514,23 +720,15 @@ export const AppCatalog: Component<{
     // connected-account flow.
     if (app.noAuth || app.connectionStatus === "setup_required") return
 
-    // Create the window in the click event's synchronous call stack so browser
-    // popup blockers recognize it as user-initiated. The async mutation only
-    // decides where that already-open window navigates. Scope the name to this
-    // preview and toolkit so Chrome cannot reuse a stale OAuth window opened by
-    // another deployment.
-    const popupName = `ditto-composio-connect-${window.location.host}-${app.slug}`
-    const popup = window.open("", popupName, "popup,width=560,height=760")
+    // The window is created inside the click's own call stack so popup blockers
+    // recognize it as user-initiated; the async mutation only decides where
+    // that already-open window navigates.
+    const popup = openComposioConnectPopup(app.slug)
     if (!popup) {
       toast.error(
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })
       )
       return
-    }
-    try {
-      popup.opener = null
-    } catch {
-      // Some embedded browsers expose opener as read-only.
     }
 
     connect.mutate(
@@ -560,7 +758,7 @@ export const AppCatalog: Component<{
             // new account based only on popup closure: doing so can revoke a
             // completed connection. Refresh status instead; the backend hides
             // genuinely abandoned pending accounts after its bounded timeout.
-            void catalog.refetch()
+            refreshCatalogs()
           }, 250)
           activeConnectionPopup = flow
         },
@@ -614,122 +812,354 @@ export const AppCatalog: Component<{
   }
 
   return (
-    <section class="space-y-4" aria-labelledby="app-catalog-heading">
-      <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div class="space-y-1">
-          <h2
-            id="app-catalog-heading"
-            class="text-lg font-semibold tracking-tight"
+    <section
+      class="space-y-4 v2-studio-catalog"
+      data-directory={props.connectionDirectory ? "true" : undefined}
+      data-view={props.connectionDirectory ? directoryView() : view()}
+      aria-label={
+        props.connectionDirectory ? t(msg("Connection directory")) : undefined
+      }
+      aria-labelledby={
+        props.connectionDirectory ? undefined : "app-catalog-heading"
+      }
+    >
+      <Show when={!props.connectionDirectory}>
+        <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div class="space-y-1">
+            <h2
+              id="app-catalog-heading"
+              class="text-lg font-semibold tracking-tight"
+            >
+              <Show when={props.embedded} fallback={<T>Apps</T>}>
+                <T>App catalog</T>
+              </Show>
+            </h2>
+            <p class="max-w-2xl text-sm text-muted-foreground">
+              <Show
+                when={props.embedded}
+                fallback={
+                  <T>
+                    Connect the services you use so Ditto can work with your
+                    apps and accounts.
+                  </T>
+                }
+              >
+                <T>
+                  Connect more services, then ask Ditto to work across them.
+                </T>
+              </Show>
+            </p>
+          </div>
+          <div
+            class="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5"
+            role="radiogroup"
+            aria-label={t(msg("Catalog view"))}
           >
-            <T>Apps</T>
-          </h2>
-          <p class="max-w-2xl text-sm text-muted-foreground">
-            <T>
-              Connect the services you use, then ask Ditto to work across them.
-              The full catalog is available in Code Mode without filling every
-              conversation with tool schemas.
-            </T>
-          </p>
-        </div>
-        <div
-          class="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5"
-          role="radiogroup"
-          aria-label={t(msg("Catalog view"))}
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view() === "list"}
-            aria-label={t(msg("List view"))}
-            onClick={() => setView("list")}
-            class={cn(
-              "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              view() === "list" && "bg-background text-foreground shadow-xs"
-            )}
-          >
-            <List class="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view() === "cards"}
-            aria-label={t(msg("Card view"))}
-            onClick={() => setView("cards")}
-            class={cn(
-              "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              view() === "cards" && "bg-background text-foreground shadow-xs"
-            )}
-          >
-            <Grid2X2 class="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view() === "list"}
+              aria-label={t(msg("List view"))}
+              onClick={() => setView("list")}
+              class={cn(
+                "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view() === "list" && "bg-background text-foreground shadow-xs"
+              )}
+            >
+              <List class="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view() === "cards"}
+              aria-label={t(msg("Card view"))}
+              onClick={() => setView("cards")}
+              class={cn(
+                "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view() === "cards" && "bg-background text-foreground shadow-xs"
+              )}
+            >
+              <Grid2X2 class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+      </Show>
 
-      <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
-        <label class="relative min-w-0 flex-1">
-          <span class="sr-only">
-            <T>Search apps</T>
-          </span>
-          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            value={searchInput()}
-            onInput={(event) => setSearchInput(event.currentTarget.value)}
-            placeholder={t(msg("Search thousands of apps…"))}
-            class="h-11 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </label>
-        <Button
-          variant={featured() ? "secondary" : "outline"}
-          class="h-11 shrink-0 justify-center px-3 sm:min-w-28"
-          aria-pressed={featured()}
-          onClick={() => setFeatured((value) => !value)}
+      <Show when={props.connectionDirectory}>
+        <div
+          class="v2-connection-views flex flex-wrap gap-1"
+          role="group"
+          aria-label={t(msg("Connection views"))}
         >
-          <Star
-            class={cn("h-4 w-4", featured() && "fill-current")}
-            aria-hidden="true"
+          <For
+            each={
+              [
+                { id: "connected", label: t(msg("Connected")) },
+                { id: "browse", label: t(msg("Browse")) },
+              ] as const
+            }
+          >
+            {(item) => (
+              <button
+                type="button"
+                ref={(element) => {
+                  if (item.id === "connected") connectedViewButton = element
+                }}
+                aria-pressed={directoryView() === item.id}
+                onClick={() => setDirectoryView(item.id)}
+                class={cn(
+                  "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  directoryView() === item.id
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                {item.label}
+              </button>
+            )}
+          </For>
+          <Show when={attentionCount() > 0}>
+            <button
+              ref={(element) => {
+                attentionViewButton = element
+              }}
+              type="button"
+              aria-pressed={directoryView() === "attention"}
+              onClick={() => setDirectoryView("attention")}
+              class={cn(
+                "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                directoryView() === "attention"
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <T>
+                Needs attention (<Var>{attentionCount()}</Var>)
+              </T>
+            </button>
+          </Show>
+        </div>
+      </Show>
+
+      <div class="v2-connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
+        <V2DirectorySearch
+          value={searchInput()}
+          onInput={setSearchInput}
+          ariaLabel={
+            props.connectionDirectory
+              ? t(msg("Search connections"))
+              : t(msg("Search apps"))
+          }
+          placeholder={
+            props.connectionDirectory
+              ? t(msg("Search connections…"))
+              : t(msg("Search thousands of apps…"))
+          }
+          class="min-w-0 flex-1"
+        />
+        <Show when={!props.connectionDirectory}>
+          <Button
+            variant={featured() ? "secondary" : "outline"}
+            class="h-11 shrink-0 justify-center px-3 sm:min-w-28"
+            aria-pressed={featured()}
+            onClick={() => setFeatured((value) => !value)}
+          >
+            <Star
+              class={cn("h-4 w-4", featured() && "fill-current")}
+              aria-hidden="true"
+            />
+            <T>Featured</T>
+          </Button>
+          <CatalogFilterMenu
+            label={t(msg("Sort apps"))}
+            value={sort()}
+            options={SORT_OPTIONS}
+            onChange={(value) => setSort(value as ComposioCatalogSort)}
+            class="sm:w-44"
           />
-          <T>Featured</T>
-        </Button>
-        <CatalogFilterMenu
-          label={t(msg("Sort apps"))}
-          value={sort()}
-          options={SORT_OPTIONS}
-          onChange={(value) => setSort(value as ComposioCatalogSort)}
-          class="sm:w-44"
-        />
-        <CatalogFilterMenu
-          label={t(msg("Connection status"))}
-          value={status()}
-          options={STATUS_OPTIONS}
-          onChange={(value) => setStatus(value as StatusFilter)}
-          class="sm:w-44"
-        />
-        <CatalogFilterMenu
-          label={t(msg("App category"))}
-          value={category()}
-          options={categoryOptions()}
-          onChange={setCategory}
-          class="sm:w-56"
-        />
+          <CatalogFilterMenu
+            label={t(msg("Connection status"))}
+            value={status()}
+            options={STATUS_OPTIONS}
+            onChange={(value) => setStatus(value as StatusFilter)}
+            class="sm:w-44"
+          />
+        </Show>
+        <Show when={!props.connectionDirectory}>
+          <CatalogFilterMenu
+            label={t(msg("App category"))}
+            value={category()}
+            options={categoryOptions()}
+            onChange={setCategory}
+            class="sm:w-56"
+          />
+        </Show>
       </div>
 
+      <Show when={props.connectionDirectory}>
+        <div
+          class="v2-connection-category-chips"
+          role="group"
+          aria-label={t(msg("App category"))}
+        >
+          <For each={categoryOptions()}>
+            {(option) => (
+              <button
+                type="button"
+                aria-pressed={category() === option.value}
+                onClick={() => setCategory(option.value)}
+              >
+                {option.value ? option.label : t(msg("All"))}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={reviewApp()}>
+        {(app) => (
+          <section
+            ref={connectionReview}
+            class="v2-connection-capability-preview"
+            tabindex="-1"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation()
+                closeReview()
+              }
+            }}
+            aria-label={t(msg("Review {{name}} connection"), {
+              name: app().name,
+            })}
+          >
+            <div class="v2-connection-preview-heading">
+              <AppIcon url={app().iconUrl} alt="" class="h-10 w-10 shrink-0" />
+              <div class="v2-connection-preview-copy">
+                <h2>{app().name}</h2>
+                <p>
+                  <T>What this connection adds</T>
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                class="min-h-11 min-w-11"
+                onClick={closeReview}
+                aria-label={t(msg("Close connection details"))}
+              >
+                ×
+              </Button>
+            </div>
+            <p class="v2-connection-preview-description">{app().description}</p>
+            <div class="v2-connection-preview-facts">
+              <span>
+                <T>
+                  <Var>{app().toolCount}</Var> tools
+                </T>
+              </span>
+              <Show when={app().triggerCount > 0}>
+                <span>
+                  <T>
+                    <Var>{app().triggerCount}</Var> triggers
+                  </T>
+                </span>
+              </Show>
+              <For each={app().categories}>{(name) => <span>{name}</span>}</For>
+            </div>
+            <p class="v2-connection-preview-access">
+              <T>
+                Choose an account and review the requested access in the
+                connection window.
+              </T>
+            </p>
+            <Button
+              onClick={() => handleConnect(app())}
+              disabled={
+                connect.isPending && connect.variables?.slug === app().slug
+              }
+            >
+              <Show
+                when={
+                  !(connect.isPending && connect.variables?.slug === app().slug)
+                }
+                fallback={<T>Opening…</T>}
+              >
+                <T>
+                  Continue to <Var>{app().name}</Var>
+                </T>
+                <ExternalLink class="h-4 w-4" />
+              </Show>
+            </Button>
+          </section>
+        )}
+      </Show>
       <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
-          <Show when={!catalogPending()} fallback={<T>Loading app catalog…</T>}>
-            <T>
-              <Var>{visibleCount()}</Var> apps
-            </T>
+          <Show
+            when={!catalogPending() && !issueStatusPending()}
+            fallback={<T>Loading app catalog…</T>}
+          >
+            <Show
+              when={visibleCount() === 1}
+              fallback={
+                <T>
+                  <Var>{visibleCount()}</Var> apps
+                </T>
+              }
+            >
+              <T>1 app</T>
+            </Show>
           </Show>
         </p>
       </div>
 
       <Show
-        when={!catalogPending()}
+        when={
+          catalog.isError &&
+          (catalogData() !== undefined || nativeApps().length > 0)
+        }
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+          role="alert"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>Additional connections couldn't be refreshed.</T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            onClick={() => refreshCatalogs()}
+          >
+            <T>Retry catalog</T>
+          </Button>
+        </div>
+      </Show>
+
+      <Show when={issueStatusError()}>
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+          role="alert"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>Connection issues couldn't be refreshed.</T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            onClick={refreshCatalogs}
+          >
+            <T>Try again</T>
+          </Button>
+        </div>
+      </Show>
+
+      <Show
+        when={!catalogPending() || nativeApps().length > 0 || apps().length > 0}
         fallback={<CatalogSkeleton view={view()} />}
       >
         <Show
-          when={!catalogError()}
+          when={!catalogError() || nativeApps().length > 0 || apps().length > 0}
           fallback={
             <div
               class="rounded-lg border border-destructive/30 bg-destructive/5 p-4"
@@ -742,7 +1172,7 @@ export const AppCatalog: Component<{
                 variant="outline"
                 size="sm"
                 class="mt-3 min-h-11"
-                onClick={() => void catalog.refetch()}
+                onClick={() => refreshCatalogs()}
               >
                 <T>Try again</T>
               </Button>
@@ -750,33 +1180,157 @@ export const AppCatalog: Component<{
           }
         >
           <Show
-            when={nativeApps().length > 0 || apps().length > 0}
+            when={
+              nativeApps().length > 0 ||
+              apps().length > 0 ||
+              props.nativePending ||
+              issueStatusPending()
+            }
             fallback={
               <div class="rounded-lg border border-border py-10 text-center">
                 <p class="text-sm font-medium text-foreground">
-                  <T>No apps match these filters.</T>
+                  <Show
+                    when={props.connectionDirectory && !query() && !category()}
+                    fallback={<T>No apps match these filters.</T>}
+                  >
+                    {props.nativeError || issueStatusError() ? (
+                      <T>Some connection statuses are unavailable</T>
+                    ) : directoryView() === "connected" ? (
+                      <T>No connections yet</T>
+                    ) : directoryView() === "attention" ? (
+                      <T>No connections need attention</T>
+                    ) : (
+                      <T>No connections available</T>
+                    )}
+                  </Show>
                 </p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  <T>Try a different search, status, or category.</T>
+                  <Show
+                    when={
+                      props.connectionDirectory &&
+                      directoryView() === "connected" &&
+                      !query() &&
+                      !category()
+                    }
+                    fallback={
+                      props.connectionDirectory &&
+                      directoryView() === "attention" &&
+                      !query() &&
+                      !category() &&
+                      !props.nativeError ? (
+                        <T>Your loaded connections have no reported issues.</T>
+                      ) : (
+                        <T>Try a different search, status, or category.</T>
+                      )
+                    }
+                  >
+                    <T>Browse connections to add the services you use.</T>
+                  </Show>
                 </p>
+                <Show
+                  when={
+                    props.connectionDirectory &&
+                    directoryView() === "connected" &&
+                    !query() &&
+                    !category()
+                  }
+                >
+                  <Button
+                    class="mt-4 min-h-11"
+                    variant="outline"
+                    onClick={() => setDirectoryView("browse")}
+                  >
+                    <T>Browse connections</T>
+                  </Button>
+                </Show>
               </div>
             }
           >
             <div
               class={cn(
+                "v2-studio-catalog-results",
                 view() === "list"
                   ? "overflow-hidden rounded-lg border border-border divide-y divide-border"
                   : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
               )}
             >
+              <Show when={props.nativePending || issueStatusPending()}>
+                <div
+                  class="p-4"
+                  role="status"
+                  aria-label={t(msg("Loading connections"))}
+                >
+                  <Skeleton class="h-14 w-full" />
+                </div>
+              </Show>
               <For each={nativeApps()}>
-                {(app) => <NativeCatalogAppRow app={app} view={view()} />}
+                {(app) => (
+                  <Show
+                    when={props.connectionDirectory}
+                    fallback={<NativeCatalogAppRow app={app} view={view()} />}
+                  >
+                    <SettingsAppRow
+                      icon={
+                        app.icon ?? (
+                          <ConnectorLogo
+                            avatar
+                            logoKey={app.logoKey}
+                            provider={app.slug}
+                            size={22}
+                          />
+                        )
+                      }
+                      name={app.name}
+                      summary={
+                        <>
+                          {app.description}
+                          <Show when={app.status === "attention"}>
+                            <span class="block text-foreground min-[480px]:hidden">
+                              {app.attentionCountedInCatalog
+                                ? t(msg("Review connection"))
+                                : t(msg("Reconnect"))}
+                            </span>
+                          </Show>
+                        </>
+                      }
+                      action={
+                        <span
+                          class="v2-connection-action-label"
+                          aria-hidden="true"
+                        >
+                          {app.status === "attention"
+                            ? app.attentionCountedInCatalog
+                              ? t(msg("Review connection"))
+                              : t(msg("Reconnect"))
+                            : app.connected
+                              ? t(msg("Manage"))
+                              : t(msg("Set up"))}
+                        </span>
+                      }
+                      status={
+                        app.status ??
+                        (app.connected ? "connected" : "available")
+                      }
+                      ariaLabel={
+                        app.status === "attention"
+                          ? app.attentionCountedInCatalog
+                            ? t(msg("Review {{name}} connection"), {
+                                name: app.name,
+                              })
+                            : t(msg("Reconnect {{name}}"), { name: app.name })
+                          : undefined
+                      }
+                      onOpen={app.onManage}
+                    />
+                  </Show>
+                )}
               </For>
               <For each={apps()}>
                 {(app) => (
                   <CatalogApp
                     app={app}
                     view={view()}
+                    directory={props.connectionDirectory}
                     connecting={
                       connect.isPending && connect.variables?.slug === app.slug
                     }
@@ -784,7 +1338,11 @@ export const AppCatalog: Component<{
                       disconnect.isPending &&
                       disconnect.variables?.slug === app.slug
                     }
-                    onConnect={() => handleConnect(app)}
+                    onConnect={() =>
+                      props.connectionDirectory
+                        ? reviewConnection(app)
+                        : handleConnect(app)
+                    }
                     onManage={() => setManagedAppSlug(app.slug)}
                   />
                 )}
@@ -794,18 +1352,18 @@ export const AppCatalog: Component<{
         </Show>
       </Show>
 
-      <Show when={catalog.hasNextPage}>
+      <Show when={hasNextPage()}>
         <div class="flex justify-center">
           <Button
             variant="outline"
             class="min-h-11 min-w-32"
-            disabled={catalog.isFetchingNextPage}
-            onClick={() => void catalog.fetchNextPage()}
+            disabled={fetchingNextPage()}
+            onClick={loadMore}
           >
-            <Show when={catalog.isFetchingNextPage}>
+            <Show when={fetchingNextPage()}>
               <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
             </Show>
-            {catalog.isFetchingNextPage ? <T>Loading…</T> : <T>Load more</T>}
+            {fetchingNextPage() ? <T>Loading…</T> : <T>Load more</T>}
           </Button>
         </div>
       </Show>
@@ -941,12 +1499,35 @@ const NativeCatalogAppRow: Component<{
 const CatalogApp: Component<{
   app: ComposioApp
   view: CatalogView
+  directory?: boolean
   connecting: boolean
   disconnecting: boolean
   onConnect: () => void
   onManage: () => void
 }> = (props) => {
+  const t = useT()
   const connected = () => props.app.connectionStatus === "connected"
+  const needsAttention = () => props.app.connectionStatus === "needs_attention"
+  const issueReason = () => {
+    const reasons = new Set<string>()
+    for (const connection of props.app.connections) {
+      switch (connection.status) {
+        case "EXPIRED":
+          reasons.add(t(msg("Sign-in expired.")))
+          break
+        case "REVOKED":
+          reasons.add(t(msg("Access was revoked.")))
+          break
+        case "INACTIVE":
+          reasons.add(t(msg("Connection is inactive.")))
+          break
+        case "FAILED":
+          reasons.add(t(msg("Connection failed.")))
+          break
+      }
+    }
+    return [...reasons].join(" ") || t(msg("This connection needs review."))
+  }
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
     if (props.disconnecting) return "Updating…"
@@ -956,104 +1537,176 @@ const CatalogApp: Component<{
     return "Connect"
   }
 
+  const canConnect = () => !props.app.noAuth || connected()
+  const open = () =>
+    props.app.connections.length > 0 ? props.onManage() : props.onConnect()
+
   return (
-    <article
-      class={cn(
-        "group min-w-0 bg-background transition-colors hover:bg-muted/30",
-        props.view === "list"
-          ? "flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
-          : "flex min-h-44 flex-col rounded-xl p-3 outline-none ring-1 ring-transparent transition-[background-color,box-shadow] duration-150 hover:bg-muted/45 focus-within:bg-muted/45 focus-within:ring-ring/60"
-      )}
-    >
-      <div
-        class={cn(
-          "flex min-w-0 gap-3",
-          props.view === "list"
-            ? "flex-1 items-center"
-            : "flex-col items-start gap-2"
-        )}
-      >
-        <AppIcon
-          url={props.app.iconUrl}
-          alt=""
-          class={props.view === "list" ? "h-10 w-10" : "h-12 w-12 rounded-xl"}
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 class="truncate text-sm font-semibold text-foreground">
-              {props.app.name}
-            </h3>
-            <AppStatus
-              status={props.app.connectionStatus}
-              compact={props.view === "cards"}
-            />
-          </div>
-          <p
+    <Show
+      when={props.directory}
+      fallback={
+        <article
+          class={cn(
+            "group min-w-0 bg-background transition-colors hover:bg-muted/30",
+            props.view === "list"
+              ? "flex flex-col gap-3 p-3 sm:flex-row sm:items-center"
+              : "flex min-h-44 flex-col rounded-xl p-3 outline-none ring-1 ring-transparent transition-[background-color,box-shadow] duration-150 hover:bg-muted/45 focus-within:bg-muted/45 focus-within:ring-ring/60"
+          )}
+        >
+          <div
             class={cn(
-              "mt-0.5 text-xs text-muted-foreground",
+              "flex min-w-0 gap-3",
               props.view === "list"
-                ? "line-clamp-1 leading-5"
-                : "line-clamp-2 leading-4"
+                ? "flex-1 items-center"
+                : "flex-col items-start gap-2"
             )}
           >
-            {props.app.description}
-          </p>
-        </div>
-      </div>
-      <div
-        class={cn(
-          "flex items-center gap-3",
-          props.view === "list"
-            ? "justify-between sm:justify-end"
-            : "mt-auto justify-between pt-2"
-        )}
-      >
-        <span class="whitespace-nowrap text-[11px] text-muted-foreground">
-          <T>
-            <Var>{props.app.toolCount}</Var> tools
-          </T>
-        </span>
-        <Show when={!props.app.noAuth || connected()}>
-          <Button
-            variant={
-              props.view === "cards"
-                ? "secondary"
-                : props.app.connections.length > 0
-                  ? "ghost"
-                  : "outline"
-            }
-            size="sm"
-            class={cn(
-              "min-w-24",
-              props.view === "list"
-                ? "min-h-11"
-                : "h-8 rounded-full px-3 text-xs shadow-none",
-              props.app.connections.length > 0 && "text-foreground"
-            )}
-            disabled={busy() || props.app.connectionStatus === "connecting"}
-            onClick={() =>
-              props.app.connections.length > 0
-                ? props.onManage()
-                : props.onConnect()
-            }
-          >
-            <Show
-              when={busy()}
-              fallback={
-                props.app.connections.length > 0 ? (
-                  <Users class="h-4 w-4" />
-                ) : (
-                  <ExternalLink class="h-4 w-4" />
-                )
+            <AppIcon
+              url={props.app.iconUrl}
+              alt=""
+              class={
+                props.view === "list" ? "h-10 w-10" : "h-12 w-12 rounded-xl"
               }
-            >
-              <Loader2 class="h-4 w-4 animate-spin" />
+            />
+            <div class="min-w-0 flex-1">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 class="truncate text-sm font-semibold text-foreground">
+                  {props.app.name}
+                </h3>
+                <AppStatus
+                  status={props.app.connectionStatus}
+                  compact={props.view === "cards"}
+                />
+              </div>
+              <p
+                class={cn(
+                  "mt-0.5 text-xs text-muted-foreground",
+                  props.view === "list"
+                    ? "line-clamp-1 leading-5"
+                    : "line-clamp-2 leading-4"
+                )}
+              >
+                {props.app.description}
+              </p>
+            </div>
+          </div>
+          <div
+            class={cn(
+              "flex items-center gap-3",
+              props.view === "list"
+                ? "justify-between sm:justify-end"
+                : "mt-auto justify-between pt-2"
+            )}
+          >
+            <span class="whitespace-nowrap text-[11px] text-muted-foreground">
+              <T>
+                <Var>{props.app.toolCount}</Var> tools
+              </T>
+            </span>
+            <Show when={!props.app.noAuth || connected()}>
+              <Button
+                variant={
+                  props.view === "cards"
+                    ? "secondary"
+                    : props.app.connections.length > 0
+                      ? "ghost"
+                      : "outline"
+                }
+                size="sm"
+                class={cn(
+                  "min-w-24",
+                  props.view === "list"
+                    ? "min-h-11"
+                    : "h-8 rounded-full px-3 text-xs shadow-none",
+                  props.app.connections.length > 0 && "text-foreground"
+                )}
+                disabled={busy() || props.app.connectionStatus === "connecting"}
+                onClick={() =>
+                  props.app.connections.length > 0
+                    ? props.onManage()
+                    : props.onConnect()
+                }
+              >
+                <Show
+                  when={busy()}
+                  fallback={
+                    props.app.connections.length > 0 ? (
+                      <Users class="h-4 w-4" />
+                    ) : (
+                      <ExternalLink class="h-4 w-4" />
+                    )
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {actionLabel()}
+              </Button>
             </Show>
-            {actionLabel()}
-          </Button>
-        </Show>
-      </div>
-    </article>
+          </div>
+        </article>
+      }
+    >
+      <SettingsAppRow
+        icon={
+          <AppIcon url={props.app.iconUrl} alt="" class="v2-connection-logo" />
+        }
+        name={props.app.name}
+        summary={
+          <>
+            <Show when={props.app.connections.length > 0}>
+              <span class="v2-connection-account-summary block">
+                {props.app.connections
+                  .map((connection) =>
+                    connectionAccountName(
+                      connection,
+                      t(msg("Connected account"))
+                    )
+                  )
+                  .join(" · ")}
+              </span>
+            </Show>
+            <Show when={needsAttention()} fallback={props.app.description}>
+              <span class="block text-destructive">{issueReason()}</span>
+              <span class="block text-foreground min-[480px]:hidden">
+                <T>Review connection</T>
+              </span>
+            </Show>
+            <span class="block">
+              <T>
+                <Var>{props.app.toolCount}</Var> tools
+              </T>
+              <Show when={!canConnect()}>
+                {" · "}
+                <T>No sign-in required</T>
+              </Show>
+            </span>
+          </>
+        }
+        action={
+          <Show when={canConnect()}>
+            <span class="v2-connection-action-label" aria-hidden="true">
+              {needsAttention()
+                ? t(msg("Review connection"))
+                : props.app.connections.length > 0
+                  ? t(msg("Manage"))
+                  : t(msg("Connect"))}
+            </span>
+          </Show>
+        }
+        status={settingsAppStatus(props.app.connectionStatus)}
+        availableLabel={!canConnect() ? <T>Available</T> : undefined}
+        ariaLabel={
+          needsAttention()
+            ? t(msg("Review {{name}} connection"), { name: props.app.name })
+            : props.app.connections.length > 0
+              ? t(msg("Open {{name}}"), { name: props.app.name })
+              : t(msg("Connect {{name}}"), { name: props.app.name })
+        }
+        ariaHaspopup={props.app.connections.length > 0 ? "dialog" : false}
+        disabled={busy() || props.app.connectionStatus === "connecting"}
+        onOpen={canConnect() ? open : undefined}
+      />
+    </Show>
   )
 }
 
@@ -1076,21 +1729,21 @@ const AccountManagerDialog: Component<{
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-h-[min(48rem,calc(100dvh-2rem))] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader class="pr-8">
-          <div class="flex items-center gap-3 text-left">
+      <DialogContent class="max-h-[min(48rem,calc(100dvh-2rem))] min-w-0 overflow-y-auto p-4 sm:p-6 sm:max-w-2xl">
+        <DialogHeader>
+          <div class="flex min-w-0 items-start gap-3 text-left">
             <AppIcon
               url={props.app.iconUrl}
               alt=""
               class="h-11 w-11 shrink-0"
             />
-            <div class="min-w-0">
-              <DialogTitle class="truncate">
+            <div class="min-w-0 flex-1">
+              <DialogTitle class="break-words leading-snug [overflow-wrap:anywhere]">
                 <T>
                   Manage <Var>{props.app.name}</Var> accounts
                 </T>
               </DialogTitle>
-              <DialogDescription class="mt-1 text-pretty">
+              <DialogDescription class="mt-1 break-words text-pretty">
                 <T>
                   Connected accounts are identified automatically. Add another
                   whenever you need one; labels are optional.
@@ -1100,7 +1753,7 @@ const AccountManagerDialog: Component<{
           </div>
         </DialogHeader>
 
-        <div class="divide-y divide-border rounded-lg border border-border">
+        <div class="min-w-0 divide-y divide-border rounded-lg border border-border">
           <For each={props.app.connections}>
             {(connection, index) => (
               <ConnectionAccountRow
@@ -1123,7 +1776,7 @@ const AccountManagerDialog: Component<{
           </For>
         </div>
 
-        <div class="flex flex-col gap-3 rounded-lg bg-muted/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex min-w-0 flex-col gap-3 rounded-lg bg-muted/45 p-3 sm:p-4">
           <div>
             <h3 class="text-sm font-semibold text-foreground">
               <T>Add another account</T>
@@ -1134,7 +1787,7 @@ const AccountManagerDialog: Component<{
           </div>
           <Button
             type="button"
-            class="min-h-11 shrink-0"
+            class="h-auto min-h-11 max-w-full whitespace-normal break-words py-2 sm:self-start"
             disabled={atAccountLimit() || props.connecting}
             onClick={props.onAddAccount}
           >
@@ -1186,7 +1839,7 @@ const ConnectionAccountRow: Component<{
     connectionAccountName(props.connection, props.fallbackLabel)
 
   return (
-    <div class="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
+    <div class="flex min-w-0 flex-col gap-3 p-3">
       <ConnectionAccountIdentity
         connection={props.connection}
         fallbackLabel={props.fallbackLabel}
@@ -1209,7 +1862,20 @@ const ConnectionAccountRow: Component<{
           </label>
         </Show>
       </ConnectionAccountIdentity>
-      <div class="flex items-center justify-end gap-2">
+      <Show
+        when={["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
+          props.connection.status
+        )}
+      >
+        <p class="text-xs leading-5 text-muted-foreground" role="status">
+          <T>
+            This account can't be used. Restoring access to this saved
+            connection isn't available here yet. Adding another account below
+            starts a separate connection.
+          </T>
+        </p>
+      </Show>
+      <div class="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
         <Show
           when={editing()}
           fallback={
@@ -1217,7 +1883,7 @@ const ConnectionAccountRow: Component<{
               type="button"
               variant="ghost"
               size="sm"
-              class="min-h-10 text-muted-foreground"
+              class="h-auto min-h-11 max-w-full whitespace-normal py-2 text-muted-foreground"
               onClick={() => setEditing(true)}
             >
               <Pencil class="h-4 w-4" />
@@ -1231,7 +1897,7 @@ const ConnectionAccountRow: Component<{
             type="button"
             variant="ghost"
             size="sm"
-            class="min-h-10"
+            class="h-auto min-h-11 max-w-full whitespace-normal py-2"
             onClick={() => {
               setAlias(props.connection.label ?? "")
               setEditing(false)
@@ -1242,7 +1908,7 @@ const ConnectionAccountRow: Component<{
           <Button
             variant="outline"
             size="sm"
-            class="min-h-10"
+            class="h-auto min-h-11 max-w-full whitespace-normal py-2"
             disabled={!normalizedAlias() || !changed() || props.updating}
             onClick={() => {
               props.onSave(normalizedAlias())
@@ -1260,7 +1926,7 @@ const ConnectionAccountRow: Component<{
         <Button
           variant="ghost"
           size="sm"
-          class="min-h-10 text-muted-foreground hover:text-destructive"
+          class="h-auto min-h-11 max-w-full whitespace-normal py-2 text-muted-foreground hover:text-destructive"
           disabled={props.disconnecting}
           aria-label={t(msg("Disconnect {{account}}"), {
             account: accountName(),
@@ -1273,7 +1939,7 @@ const ConnectionAccountRow: Component<{
           >
             <Unplug class="h-4 w-4" />
           </Show>
-          <span class="hidden sm:inline">
+          <span>
             <T>Disconnect</T>
           </span>
         </Button>

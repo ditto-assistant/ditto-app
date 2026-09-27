@@ -284,16 +284,70 @@ export const scrollChatFeedToBottom = (
   )
 }
 
-const GESTURE_BUFFER_VALUE = "clamp(320px, 50vh, 640px)"
+const GESTURE_BUFFER_FALLBACK_VALUE = "clamp(320px, 50vh, 640px)"
+const GESTURE_BUFFER_MIN_PX = 320
 const GESTURE_BUFFER_COLLAPSE_FALLBACK_MS = 450
 
-/** Expand streaming gesture buffer instantly (no expand animation). */
+/**
+ * Expand the streaming gesture buffer instantly (no expand animation).
+ *
+ * The buffer is a full scroll-viewport tall: the send-time slide-up
+ * (`scrollPendingMessageIntoView`) can only lift the just-sent prompt to the
+ * top of the feed if there is that much scrollable room below it. A fixed
+ * `50vh` measured the window, not the feed, and on the V2 shell (header +
+ * composer outside the scroll view) it left the prompt stranded mid-screen.
+ */
 export const expandGestureBuffer = (listContainer: HTMLElement) => {
+  const scrollContainer = listContainer.closest(
+    DEFAULT_CHAT_SCROLL_SELECTOR
+  ) as HTMLElement | null
+  const viewportHeight = scrollContainer?.clientHeight ?? 0
+  const value =
+    viewportHeight > 0
+      ? `${Math.max(GESTURE_BUFFER_MIN_PX, Math.round(viewportHeight))}px`
+      : GESTURE_BUFFER_FALLBACK_VALUE
   listContainer.style.setProperty("transition", "none")
-  listContainer.style.setProperty("--gesture-buffer", GESTURE_BUFFER_VALUE)
+  listContainer.style.setProperty("--gesture-buffer", value)
   requestAnimationFrame(() => {
     listContainer.style.removeProperty("transition")
   })
+}
+
+/** Reset the gesture buffer to nothing with no animation (thread switch). */
+export const clearGestureBuffer = (listContainer: HTMLElement) => {
+  listContainer.style.setProperty("transition", "none")
+  listContainer.style.setProperty("--gesture-buffer", "0px")
+  requestAnimationFrame(() => {
+    listContainer.style.removeProperty("transition")
+  })
+}
+
+/**
+ * How much of the gesture buffer to keep after a stream ends so the last
+ * exchange stays exactly where the reader has it (ChatGPT keeps a viewport of
+ * min-height on the latest turn for the same reason). Measures the empty
+ * space currently visible between the last message and the bottom of the
+ * scroll viewport, minus the list's own bottom reserve; collapsing to that
+ * value changes nothing on screen, while collapsing to 0 would drag a short
+ * answer from the top of the feed down to the composer.
+ */
+export const measureRetainedGestureBuffer = (
+  listContainer: HTMLElement
+): number => {
+  const scrollContainer = listContainer.closest(
+    DEFAULT_CHAT_SCROLL_SELECTOR
+  ) as HTMLElement | null
+  const lastRow = listContainer.lastElementChild as HTMLElement | null
+  if (!scrollContainer || !lastRow) return 0
+  const containerRect = scrollContainer.getBoundingClientRect()
+  const rowRect = lastRow.getBoundingClientRect()
+  const listStyle = getComputedStyle(listContainer)
+  const reserve =
+    parseFloat(listStyle.getPropertyValue("--chat-feed-bottom-reserve")) || 0
+  const rowMarginBottom =
+    parseFloat(getComputedStyle(lastRow).marginBottom) || 0
+  const visibleGap = containerRect.bottom - rowRect.bottom
+  return Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve))
 }
 
 interface CollapseGestureBufferOptions {
@@ -309,6 +363,11 @@ interface CollapseGestureBufferOptions {
    * We collapse instantly and leave the reader exactly where they are.
    */
   userScrolled?: boolean
+  /**
+   * Buffer height (px) to keep instead of collapsing all the way to 0 — see
+   * `measureRetainedGestureBuffer`. Defaults to 0.
+   */
+  retainPx?: number
 }
 
 /**
@@ -337,11 +396,12 @@ export const collapseGestureBuffer = (
     hasExplicitReaderSnapshot ||
     readerMovedDuringStream ||
     shouldPreserveChatScroll(snapshot)
+  const collapsedValue = `${Math.max(0, Math.round(options.retainPx ?? 0))}px`
 
   if (instant) {
     const collapseInstantly = () => {
       listContainer.style.setProperty("transition", "none")
-      listContainer.style.setProperty("--gesture-buffer", "0px")
+      listContainer.style.setProperty("--gesture-buffer", collapsedValue)
       requestAnimationFrame(() => {
         listContainer.style.removeProperty("transition")
       })
@@ -367,7 +427,7 @@ export const collapseGestureBuffer = (
     return () => {}
   }
 
-  listContainer.style.setProperty("--gesture-buffer", "0px")
+  listContainer.style.setProperty("--gesture-buffer", collapsedValue)
   if (!scrollContainer) {
     clearChatStreamReaderSnapshot(explicitSnapshot)
     return () => {}
@@ -404,4 +464,63 @@ export const collapseGestureBuffer = (
     finish()
     clearChatStreamReaderSnapshot(explicitSnapshot)
   }
+}
+
+/* ------------------------------------------------------------------------ *
+ * Leave-and-return reading position
+ *
+ * V2 has no right-hand pane. Opening Folders/Social/Search/Settings swaps the
+ * whole main surface, which unmounts the transcript; coming back mounts a
+ * fresh one, and CustomScrollToBottom's fresh-load latch pins it to the newest
+ * message. That is right for *opening a chat* and wrong for *coming back to
+ * the one you were reading* — a glance at Folders threw a mid-thread reader
+ * back to the bottom of a long thread.
+ *
+ * So the departure is captured synchronously (while the container is still
+ * mounted and measurable) and handed back to the next mount of the same feed.
+ * Only a mid-history reader is remembered — `shouldPreserveChatScroll` — so a
+ * bottom-pinned or top-parked reader keeps today's behavior exactly.
+ *
+ * Selecting a chat stays an explicit "take me to the newest message": every
+ * setActiveThreadId call clears the memory (see useThreads).
+ * ------------------------------------------------------------------------ */
+
+let activeChatFeedKey: string | null = null
+let chatSurfaceReturn: { key: string; snapshot: ChatScrollSnapshot } | null =
+  null
+
+/** Identity of the mounted transcript, `${userID}:${kgID}:${threadId}`. */
+export const setActiveChatFeedKey = (key: string | null) => {
+  activeChatFeedKey = key
+}
+
+/**
+ * Remember where the reader was as the chat surface is left. Must run
+ * synchronously *before* the surface signal changes — a detached container
+ * measures as scrollTop 0.
+ */
+export const rememberChatSurfaceDeparture = () => {
+  const key = activeChatFeedKey
+  if (key === null) {
+    chatSurfaceReturn = null
+    return
+  }
+  const snapshot = captureChatScrollState()
+  chatSurfaceReturn = shouldPreserveChatScroll(snapshot)
+    ? { key, snapshot }
+    : null
+}
+
+/** Consume the remembered position when it belongs to `key`. */
+export const takeChatSurfaceReturn = (
+  key: string
+): ChatScrollSnapshot | null => {
+  const remembered = chatSurfaceReturn
+  chatSurfaceReturn = null
+  return remembered?.key === key ? remembered.snapshot : null
+}
+
+/** Forget it — an explicit chat selection always opens at the newest message. */
+export const clearChatSurfaceReturn = () => {
+  chatSurfaceReturn = null
 }

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import {
@@ -51,7 +51,16 @@ const newer: ThreadCompactionEntry = {
 }
 const entries = [newer, older]
 
-afterEach(() => cleanup())
+const motion = vi.hoisted(() => ({ reduced: false }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useReducedMotion: () => () => motion.reduced,
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  motion.reduced = false
+})
 
 describe("formatCompactedAt", () => {
   it("renders relative time and tolerates bad input", () => {
@@ -83,6 +92,281 @@ describe("CompactionMarker", () => {
 })
 
 describe("CompactionSummaryDialog", () => {
+  const pointer = (
+    target: HTMLElement,
+    type: string,
+    x: number,
+    y: number,
+    extra: Record<string, unknown> = {}
+  ) => {
+    const event = new Event(type, { bubbles: true })
+    Object.assign(event, {
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: x,
+      clientY: y,
+      ...extra,
+    })
+    fireEvent(target, event)
+  }
+  const swipe = (target: HTMLElement, from: number, to: number) => {
+    pointer(target, "pointerdown", from, 250)
+    pointer(target, "pointermove", to, 252)
+    pointer(target, "pointerup", to, 252)
+  }
+  const renderPager = (pages = entries, initial = "compaction:2") => {
+    const [activeKey, setActiveKey] = createSignal(initial)
+    const onChange = vi.fn(setActiveKey)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <CompactionSummaryDialog
+        open={open()}
+        onOpenChange={setOpen}
+        entries={pages}
+        activeKey={activeKey()}
+        onActiveKeyChange={onChange}
+      />
+    ))
+    return { onChange, setOpen }
+  }
+
+  it("swipes right to older and left to newer, resetting only the summary scroll", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const body = screen.getByTestId("compaction-summary-body")
+    body.scrollTop = 150
+    swipe(body, 100, 220)
+    expect(dialog).toHaveTextContent("Compaction 1 of 2")
+    expect(dialog).toHaveTextContent("Plan the Lisbon trip")
+    expect(body.scrollTop).toBe(0)
+    swipe(body, 220, 100)
+    expect(dialog).toHaveTextContent("Compaction 2 of 2")
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not wrap at either end", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    swipe(dialog, 220, 100)
+    expect(onChange).not.toHaveBeenCalled()
+    swipe(dialog, 100, 220)
+    swipe(dialog, 100, 220)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("tracks the finger, previews the adjacent page, then commits after settling", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    const track = screen.getByTestId("compaction-summary-track")
+    vi.useFakeTimers()
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 200, 250)
+    expect(track.style.transform).toBe("translate3d(100px, 0, 0)")
+    expect(track.style.transition).toBe("none")
+    const neighbor = screen.getByTestId("compaction-summary-neighbor")
+    expect(neighbor).toHaveTextContent("Plan the Lisbon trip")
+    expect(neighbor).toHaveAttribute("aria-hidden", "true")
+    expect(onChange).not.toHaveBeenCalled()
+    pointer(dialog, "pointerup", 200, 250)
+    expect(track.style.transform).toBe("translate3d(300px, 0, 0)")
+    expect(track.style.transition).toContain("220ms")
+    expect(onChange).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(260)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
+    expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
+    expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+  })
+
+  it("commits each of two rapid swipes instead of rewinding the settling page", async () => {
+    const latest = { ...newer, id: 3 }
+    const { onChange } = renderPager([latest, ...entries], "compaction:3")
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    const track = screen.getByTestId("compaction-summary-track")
+    vi.useFakeTimers()
+    swipe(dialog, 100, 200)
+    vi.advanceTimersByTime(100) // Second touch starts within the 220ms release.
+    expect(onChange).not.toHaveBeenCalled()
+    pointer(dialog, "pointerdown", 100, 250)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:2")
+    pointer(dialog, "pointermove", 200, 250)
+    expect(track.style.transform).toBe("translate3d(100px, 0, 0)")
+    expect(screen.getByTestId("compaction-summary-neighbor")).toHaveTextContent(
+      "Plan the Lisbon trip"
+    )
+    pointer(dialog, "pointerup", 200, 250)
+    // The first fallback timer must not prematurely finish the second release.
+    vi.advanceTimersByTime(160)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const settled = new Event("transitionend", { bubbles: true })
+    Object.assign(settled, { propertyName: "transform" })
+    fireEvent(track, settled)
+    expect(onChange.mock.calls).toEqual([["compaction:2"], ["compaction:1"]])
+    expect(dialog).toHaveTextContent("Compaction 1 of 3")
+    expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
+    vi.advanceTimersByTime(300)
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["short", "cancel", "edge", "close"])(
+    "settles a %s drag without navigation",
+    async (kind) => {
+      const { onChange, setOpen } = renderPager()
+      const dialog = await screen.findByTestId("compaction-summary-dialog")
+      Object.defineProperty(
+        screen.getByTestId("compaction-summary-viewport"),
+        "clientWidth",
+        { value: 300 }
+      )
+      const track = screen.getByTestId("compaction-summary-track")
+      vi.useFakeTimers()
+      const end = kind === "edge" ? 0 : kind === "short" ? 130 : 200
+      pointer(dialog, "pointerdown", 100, 250)
+      pointer(dialog, "pointermove", end, 250)
+      if (kind === "edge") {
+        const distance = Math.abs(
+          Number(track.style.transform.match(/translate3d\(([-\d.]+)px/)?.[1])
+        )
+        expect(distance).toBeGreaterThan(0)
+        expect(distance).toBeLessThan(32)
+        expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+      }
+      pointer(
+        dialog,
+        kind === "cancel" ? "pointercancel" : "pointerup",
+        end,
+        250
+      )
+      if (kind === "close") setOpen(false)
+      vi.advanceTimersByTime(300)
+      expect(onChange).not.toHaveBeenCalled()
+      if (kind === "close") setOpen(true)
+      expect(
+        screen.getByTestId("compaction-summary-track").style.transform
+      ).toBe("translate3d(0px, 0, 0)")
+    }
+  )
+
+  it("keeps paging without spatial motion when Reduce Motion is enabled", async () => {
+    motion.reduced = true
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    Object.defineProperty(
+      screen.getByTestId("compaction-summary-viewport"),
+      "clientWidth",
+      { value: 300 }
+    )
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 200, 250)
+    expect(screen.getByTestId("compaction-summary-track").style.transform).toBe(
+      "translate3d(0px, 0, 0)"
+    )
+    expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
+    pointer(dialog, "pointerup", 200, 250)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
+  })
+
+  it("survives implicit touch capture moving from a child to the dialog", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const body = screen.getByTestId("compaction-summary-body")
+    pointer(body, "pointerdown", 100, 250)
+    pointer(body, "lostpointercapture", 100, 250)
+    pointer(dialog, "pointermove", 220, 250)
+    pointer(dialog, "pointerup", 220, 250)
+    expect(onChange).toHaveBeenCalledWith("compaction:1")
+  })
+
+  it("does not page while selecting text", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(screen.getByTestId("compaction-summary-body"))
+    selection.addRange(range)
+    swipe(dialog, 100, 220)
+    expect(onChange).not.toHaveBeenCalled()
+    selection.removeAllRanges()
+  })
+
+  it("discards an unfinished gesture when the dialog closes", async () => {
+    const { onChange, setOpen } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 220, 250)
+    setOpen(false)
+    setOpen(true)
+    pointer(
+      await screen.findByTestId("compaction-summary-dialog"),
+      "pointerup",
+      220,
+      250
+    )
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "short",
+    "vertical",
+    "diagonal",
+    "cancel",
+    "lost capture",
+    "multitouch",
+    "mouse",
+    "backtrack",
+  ])("does not navigate for a %s gesture", async (kind) => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    pointer(
+      dialog,
+      "pointerdown",
+      100,
+      250,
+      kind === "mouse" ? { pointerType: "mouse" } : {}
+    )
+    if (kind === "vertical") pointer(dialog, "pointermove", 104, 280)
+    if (kind === "diagonal") pointer(dialog, "pointermove", 120, 270)
+    pointer(dialog, "pointermove", kind === "short" ? 130 : 220, 252)
+    if (kind === "cancel") pointer(dialog, "pointercancel", 220, 252)
+    if (kind === "lost capture") pointer(dialog, "lostpointercapture", 220, 252)
+    if (kind === "multitouch")
+      pointer(dialog, "pointerdown", 220, 252, {
+        pointerId: 2,
+        isPrimary: false,
+      })
+    pointer(
+      dialog,
+      "pointerup",
+      ["short", "backtrack"].includes(kind) ? 130 : 220,
+      252
+    )
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("ignores gestures on controls and keeps a single large close button", async () => {
+    const { onChange } = renderPager()
+    await screen.findByTestId("compaction-summary-dialog")
+    const close = screen.getByRole("button", { name: /^Close$/ })
+    expect(close).toHaveClass("h-11", "w-11", "top-3", "right-3")
+    expect(close.style.top).toBe("")
+    swipe(close, 100, 220)
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.click(close)
+    expect(
+      screen.queryByTestId("compaction-summary-dialog")
+    ).not.toBeInTheDocument()
+  })
+
   it("shows the requested pass and steps through the index", async () => {
     const onActiveKeyChange = vi.fn()
     render(() => (

@@ -222,6 +222,7 @@ export const ToolAccessMatrix: Component<{
 
       <Input
         placeholder={t(msg("Filter tools…"))}
+        aria-label={t(msg("Filter tools"))}
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
       />
@@ -263,9 +264,14 @@ export const ToolAccessMatrix: Component<{
                                   ? effAllowed()
                                   : allowedSet().has(tool.name)
                               }
+                              aria-label={t(msg("Allow {{tool}}"), {
+                                tool: tool.label,
+                              })}
                               onClick={stop}
                               onChange={() => toggleAllowed(tool.name)}
-                              title={t(msg("Allow this tool"))}
+                              title={t(msg("Allow {{tool}}"), {
+                                tool: tool.label,
+                              })}
                             />
                           </Show>
                           <span
@@ -294,6 +300,9 @@ export const ToolAccessMatrix: Component<{
                               type="checkbox"
                               class="h-3.5 w-3.5 rounded border-input accent-amber-500"
                               checked={autoSet().has(tool.name)}
+                              aria-label={t(msg("Auto-run {{tool}}"), {
+                                tool: tool.label,
+                              })}
                               onChange={() => toggleAuto(tool.name)}
                             />
                             <T>Auto-run</T>

@@ -75,12 +75,20 @@ import {
   isBackendPreviewScope,
   isBackroomPreviewScope,
   loadRoster,
+  missingRequiredFeatures,
   type ProvisionOutcome,
   prScope,
+  publicProvisionFailure,
   renderComment,
+  requiredPreviewFeatures,
+  reusablePreviewOutcomes,
   rosterCleanupUIDs,
   type RosterLookup,
 } from "./preview-test-accounts"
+import {
+  provisionConcurrently,
+  revalidateReadyAccounts,
+} from "./preview-account-provisioner"
 
 const LOCAL = process.argv.includes("--local")
 const DEFAULT_LOCAL_API = "http://localhost:3400"
@@ -414,7 +422,8 @@ async function adminClient(): Promise<AdminClient> {
 async function adminPost<T>(
   client: AdminClient,
   path: string,
-  body: unknown
+  body: unknown,
+  signal?: AbortSignal
 ): Promise<T> {
   const response = await fetch(
     IDENTITY_TOOLKIT + "/projects/" + client.projectId + path,
@@ -426,6 +435,7 @@ async function adminPost<T>(
         "X-Goog-User-Project": client.projectId,
       },
       body: JSON.stringify(body),
+      signal,
     }
   )
   const text = await response.text()
@@ -444,11 +454,17 @@ interface LookupResponse {
 /** Create the Firebase user with a deterministic uid, or refresh an existing one. */
 async function ensureFirebaseUser(
   client: AdminClient,
-  account: DerivedAccount
+  account: DerivedAccount,
+  signal?: AbortSignal
 ): Promise<string> {
-  const lookup = await adminPost<LookupResponse>(client, "/accounts:lookup", {
-    email: [account.email],
-  })
+  const lookup = await adminPost<LookupResponse>(
+    client,
+    "/accounts:lookup",
+    {
+      email: [account.email],
+    },
+    signal
+  )
   const existing = lookup.users?.[0]
   const profile = {
     email: account.email,
@@ -457,17 +473,27 @@ async function ensureFirebaseUser(
     displayName: account.displayName,
   }
   if (existing) {
-    await adminPost(client, "/accounts:update", {
-      localId: existing.localId,
-      disableUser: false,
-      ...profile,
-    })
+    await adminPost(
+      client,
+      "/accounts:update",
+      {
+        localId: existing.localId,
+        disableUser: false,
+        ...profile,
+      },
+      signal
+    )
     return existing.localId
   }
-  const created = await adminPost<{ localId?: string }>(client, "/accounts", {
-    localId: account.uid,
-    ...profile,
-  })
+  const created = await adminPost<{ localId?: string }>(
+    client,
+    "/accounts",
+    {
+      localId: account.uid,
+      ...profile,
+    },
+    signal
+  )
   return created.localId ?? account.uid
 }
 
@@ -487,8 +513,9 @@ async function deleteFirebaseUser(
 async function signIn(
   apiKey: string,
   email: string,
-  password: string
-): Promise<string> {
+  password: string,
+  signal?: AbortSignal
+): Promise<{ idToken: string; uid: string }> {
   const response = await fetch(
     IDENTITY_TOOLKIT +
       "/accounts:signInWithPassword?key=" +
@@ -500,6 +527,7 @@ async function signIn(
         Referer: process.env.FIREBASE_SIGN_IN_REFERER ?? SIGN_IN_REFERER,
       },
       body: JSON.stringify({ email, password, returnSecureToken: true }),
+      signal,
     }
   )
   const text = await response.text()
@@ -507,10 +535,10 @@ async function signIn(
     throw new Error(
       "sign-in failed for " + email + ": " + response.status + " " + text
     )
-  const json = JSON.parse(text) as { idToken?: string }
-  if (!json.idToken)
-    throw new Error("sign-in response for " + email + " had no idToken")
-  return json.idToken
+  const json = JSON.parse(text) as { idToken?: string; localId?: string }
+  if (!json.idToken || !json.localId)
+    throw new Error("sign-in response for " + email + " lacked identity")
+  return { idToken: json.idToken, uid: json.localId }
 }
 
 interface ProvisionResponse {
@@ -530,7 +558,8 @@ async function provision(
   idToken: string,
   uid: string,
   account: DerivedAccount,
-  scope: string
+  scope: string,
+  signal: AbortSignal
 ): Promise<ProvisionResponse | "unsupported"> {
   const body: Record<string, unknown> = {
     planTier: account.planTier,
@@ -566,7 +595,7 @@ async function provision(
         "X-Platform": "ci",
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10 * 60_000),
+      signal,
     }
   )
   const text = await response.text()
@@ -582,6 +611,44 @@ async function provision(
     return JSON.parse(text) as ProvisionResponse
   } catch {
     return "unsupported"
+  }
+}
+
+async function assertAppPreviewAccess(
+  apiURL: string,
+  idToken: string,
+  account: DerivedAccount,
+  requiredFeatures: readonly string[],
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch(apiURL + "/api/v5/features", {
+    headers: {
+      Authorization: "Bearer " + idToken,
+      "X-Email": account.email,
+      "X-Device-ID": DEVICE_ID,
+      "X-Platform": "ci",
+    },
+    signal: signal ?? AbortSignal.timeout(60_000),
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    throw new Error(
+      "feature access check failed: " + response.status + " " + text
+    )
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw new Error("feature access check returned invalid JSON")
+  }
+  const missing = missingRequiredFeatures(payload, requiredFeatures)
+  if (missing.length) {
+    throw new Error(
+      "account cannot enter the app; missing required feature(s): " +
+        missing.join(", ") +
+        ". Redeploy or rebase the preview backend onto current main"
+    )
   }
 }
 
@@ -728,6 +795,7 @@ async function seed() {
         ? backroomPreviewLoginURL(pr)
         : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
+  const backendSHA = process.env.BACKEND_SHA ?? ""
   const databaseMode = process.env.DATABASE_MODE || undefined
   // Before anything talks to the preview: a name this runner cannot resolve
   // fails every account identically and says nothing about why.
@@ -754,30 +822,113 @@ async function seed() {
   )
   const apiKey = required("FIREBASE_WEB_API_KEY")
   const admin = await adminClient()
-  const outcomes: ProvisionOutcome[] = []
-  for (const account of accounts) {
-    const outcome: ProvisionOutcome = {
-      handle: account.handle,
-      email: account.email,
-      uid: account.uid,
-      planTier: account.planTier,
-      status: "failed",
-    }
-    outcomes.push(outcome)
+  const target = commentTarget()
+  let priorOutcomes = new Map<string, ProvisionOutcome>()
+  if (target) {
     try {
-      const uid = await ensureFirebaseUser(admin, account)
+      const previous = await findStickyComment(
+        target.token,
+        target.repo,
+        target.pr
+      )
+      const state = previous?.body ? decodeCommentState(previous.body) : null
+      priorOutcomes = reusablePreviewOutcomes(state, {
+        pr,
+        scope,
+        backendSHA,
+        apiURL,
+        accounts,
+      })
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      log(
+        "preview-accounts: cannot read prior state; provisioning every persona"
+      )
+    }
+  }
+  // A shared lane can be restored from a fresh database at the SAME backend
+  // SHA. Check that each prior login still exists and that its V2 grant is
+  // present before trusting a ready result. Backroom-only scopes have no V2
+  // access gate to probe, so conservatively re-provision their ready accounts.
+  const requiredFeatures = requiredPreviewFeatures(scope)
+  let pending: DerivedAccount[]
+  if (requiredFeatures.length === 0) {
+    priorOutcomes.clear()
+    pending = accounts
+  } else {
+    const validated = await revalidateReadyAccounts(
+      accounts,
+      priorOutcomes,
+      async (account, signal) => {
+        // A ready account only needs a live login and backend grant check.
+        // Updating its Firebase password here revokes an active QA session on
+        // every workflow rerun, even when the deterministic password is unchanged.
+        // Failed logins become pending and are repaired by the provisioning path.
+        const session = await signIn(
+          apiKey,
+          account.email,
+          account.password,
+          signal
+        )
+        if (session.uid !== account.uid) throw new Error("Firebase UID changed")
+        await assertAppPreviewAccess(
+          apiURL,
+          session.idToken,
+          account,
+          requiredFeatures,
+          signal
+        )
+      }
+    )
+    priorOutcomes = validated.reusable
+    pending = validated.pending
+    for (const handle of validated.stale) {
+      log(handle + ": prior ready state is stale; re-provisioning")
+    }
+  }
+  for (const account of accounts) {
+    if (priorOutcomes.has(account.handle))
+      log(account.handle + ": reusing ready result from this backend revision")
+  }
+  const activeSteps = new Map<string, string>()
+  const attempts = await provisionConcurrently(
+    pending,
+    async (account, signal) => {
+      const outcome: ProvisionOutcome = {
+        handle: account.handle,
+        email: account.email,
+        uid: account.uid,
+        planTier: account.planTier,
+        status: "failed",
+      }
+      activeSteps.set(account.handle, "Firebase user setup")
+      const uid = await ensureFirebaseUser(admin, account, signal)
       outcome.uid = uid
-      const idToken = await signIn(apiKey, account.email, account.password)
-      const result = await provision(apiURL, idToken, uid, account, scope)
+      activeSteps.set(account.handle, "Firebase sign-in")
+      const session = await signIn(
+        apiKey,
+        account.email,
+        account.password,
+        signal
+      )
+      if (session.uid !== uid) throw new Error("Firebase UID changed")
+      activeSteps.set(account.handle, "Backend provisioning")
+      const result = await provision(
+        apiURL,
+        session.idToken,
+        uid,
+        account,
+        scope,
+        signal
+      )
       if (result === "unsupported") {
         outcome.status = "unsupported"
         log(
           account.handle +
             ": Firebase login ready; backend branch has no preview-test-account endpoint"
         )
-        continue
+        return outcome
       }
-      outcome.status = "ready"
       outcome.balance = result.balance
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
@@ -805,6 +956,18 @@ async function seed() {
         outcome.orgRole = result.orgRole
         outcome.orgSlug = result.orgSlug
       }
+      if (requiredFeatures.length) {
+        activeSteps.set(account.handle, "V2 access check")
+        await assertAppPreviewAccess(
+          apiURL,
+          session.idToken,
+          account,
+          requiredFeatures,
+          signal
+        )
+      }
+      activeSteps.delete(account.handle)
+      outcome.status = "ready"
       log(
         account.handle +
           ": ready as " +
@@ -812,24 +975,52 @@ async function seed() {
           " with balance " +
           result.balance
       )
-    } catch (error) {
-      outcome.error = error instanceof Error ? error.message : String(error)
-      log(account.handle + ": " + outcome.error)
+      return outcome
+    },
+    {
+      concurrency: Number(process.env.PREVIEW_ACCOUNT_CONCURRENCY ?? 3),
+      attempts: Number(process.env.PREVIEW_ACCOUNT_ATTEMPTS ?? 2),
+      timeoutMs: Number(process.env.PREVIEW_ACCOUNT_TIMEOUT_MS ?? 75_000),
+    }
+  )
+  const freshOutcomes = new Map<string, ProvisionOutcome>()
+  for (const attempt of attempts) {
+    if (attempt.value) {
+      freshOutcomes.set(attempt.item.handle, attempt.value)
+    } else {
+      const error = attempt.error?.message ?? "unknown provisioning error"
+      const outcome: ProvisionOutcome = {
+        handle: attempt.item.handle,
+        email: attempt.item.email,
+        uid: attempt.item.uid,
+        planTier: attempt.item.planTier,
+        status: "failed",
+        error: /timed out|abort/i.test(error)
+          ? (activeSteps.get(attempt.item.handle) ?? "Persona provisioning") +
+            " timed out"
+          : error,
+      }
+      freshOutcomes.set(attempt.item.handle, outcome)
+      log(attempt.item.handle + ": " + publicProvisionFailure(outcome.error))
     }
   }
+  const outcomes = accounts.map(
+    (account) =>
+      priorOutcomes.get(account.handle) ?? freshOutcomes.get(account.handle)!
+  )
   const comment = renderComment({
     pr,
     scope,
     apiURL,
     previewURL,
     backendBranch,
+    backendSHA,
     password: accounts[0].password,
     outcomes,
     loginURL,
     rosterSource,
     databaseMode,
   })
-  const target = commentTarget()
   if (!target) {
     writeCommentFallback(comment, "no token for the target PR")
   } else {

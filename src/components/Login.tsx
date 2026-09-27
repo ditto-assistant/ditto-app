@@ -34,6 +34,7 @@ import {
   type JSX,
   Match,
   onCleanup,
+  onMount,
   Show,
   Switch,
   untrack,
@@ -48,7 +49,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { DITTO_AVATAR } from "@/constants"
+import { V2Wordmark } from "@/components/v2/V2Brand"
+import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
@@ -59,11 +61,22 @@ import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth, listAccountSessions } from "@/lib/firebase"
 import {
+  beginGoogleRedirectSignIn,
+  completeGoogleRedirectSignIn,
+  hasPendingGoogleRedirect,
+  shouldFallbackGooglePopupToRedirect,
+  supportsGoogleRedirectHostname,
+} from "@/lib/googleAuthRedirect"
+import {
   clearPendingRedirect,
   getPendingRedirect,
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  firstNameFromDisplayName,
+  lastNameFromDisplayName,
+} from "@/lib/displayName"
 import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
 
 const VERIFICATION_MESSAGES = {
@@ -133,6 +146,7 @@ const Login = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const { user: authUser, signOut } = useAuth()
+  const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const [email, setEmail] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
@@ -147,13 +161,18 @@ const Login = () => {
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(
     location.pathname.endsWith("/signup")
   )
-  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [showRetypePassword, setShowRetypePassword] = createSignal(false)
   const [isSubmitting, setIsSubmitting] = createSignal(false)
   const [socialProviderLoading, setSocialProviderLoading] = createSignal<
     string | null
-  >(null)
+  >(pendingGoogleRedirect ? "google" : null)
+  const [isResolvingGoogleRedirect, setIsResolvingGoogleRedirect] =
+    createSignal(pendingGoogleRedirect)
+  const isAuthBusy = () =>
+    isSubmitting() ||
+    socialProviderLoading() !== null ||
+    isResolvingGoogleRedirect()
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -194,7 +213,13 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  const redirectTo = (): string => postLoginDestination
+  // A brand-new account headed nowhere in particular goes straight to setup,
+  // rather than painting the app shell and being redirected a beat later.
+  // Deep links (templates, invites, device claims) keep their destination;
+  // /onboarding's own gate still asks for the terms there if needed.
+  let freshAccountDestination = ""
+  const redirectTo = (): string =>
+    freshAccountDestination || postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -330,6 +355,14 @@ const Login = () => {
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = authUser()
+    if (
+      isResolvingGoogleRedirect() ||
+      isSubmitting() ||
+      socialProviderLoading() !== null ||
+      showTOS()
+    ) {
+      return
+    }
     if (canAccessAuthenticatedRoutes(currentUser)) {
       // Intent is being honored now — drop the stashed copy so it can't hijack a
       // later unrelated sign-in.
@@ -347,6 +380,7 @@ const Login = () => {
 
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     setIsSubmitting(true)
     try {
       const userCredential = await signInWithEmailAndPassword(
@@ -445,8 +479,8 @@ const Login = () => {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName: user.displayName?.split(" ")[0] || "",
-        lastName: user.displayName?.split(" ")[1] || "",
+        firstName: firstNameFromDisplayName(user.displayName),
+        lastName: lastNameFromDisplayName(user.displayName),
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
@@ -455,8 +489,10 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      setIsNewSocialUser(true)
-      setShowTOS(true)
+      // Terms, the handle and first-run setup are steps of /onboarding now;
+      // no Terms pop-up here before the account reaches it.
+      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      navigate(redirectTo())
       return
     }
 
@@ -642,18 +678,55 @@ const Login = () => {
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
+      if (method === "google" && shouldFallbackGooglePopupToRedirect(error)) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+          return
+        } catch (redirectError) {
+          handleSocialSignInError(redirectError, method)
+          return
+        }
+      }
       handleSocialSignInError(error, method)
     } finally {
       setSocialProviderLoading(null)
     }
   }
 
+  onMount(() => {
+    if (!pendingGoogleRedirect) return
+
+    void (async () => {
+      try {
+        const redirectedUser = await completeGoogleRedirectSignIn(auth)
+        if (!redirectedUser) {
+          throw new Error("Google sign-in did not return an account.")
+        }
+        await handlePostSocialSignIn(redirectedUser, "google")
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      } finally {
+        setIsResolvingGoogleRedirect(false)
+        setSocialProviderLoading(null)
+      }
+    })()
+  })
+
   // When another Ditto account is already signed in on this device the user
   // is adding one, so Google must show its account chooser instead of silently
   // reusing the browser's current Google session.
   const wantsAccountChooser = () => listAccountSessions().length > 0
 
+  const googleProvider = () => {
+    const provider = new GoogleAuthProvider()
+    const params: Record<string, string> = {}
+    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (Object.keys(params).length > 0) provider.setCustomParameters(params)
+    return provider
+  }
+
   const handleGoogleSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -689,15 +762,28 @@ const Login = () => {
         setSocialProviderLoading(null)
       }
     } else {
-      const provider = new GoogleAuthProvider()
-      if (wantsAccountChooser()) {
-        provider.setCustomParameters({ prompt: "select_account" })
+      const provider = googleProvider()
+      const { isMobile, isTablet } = getPlatformInfo()
+      if (
+        (isMobile || isTablet) &&
+        supportsGoogleRedirectHostname(window.location.hostname)
+      ) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+        } catch (error) {
+          handleSocialSignInError(error, "google")
+        } finally {
+          setSocialProviderLoading(null)
+        }
+        return
       }
+
       await handleSocialSignIn(provider, "google")
     }
   }
 
   const handleGithubSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -739,6 +825,7 @@ const Login = () => {
   }
 
   const handleTwitterSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("twitter")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -767,6 +854,7 @@ const Login = () => {
   }
 
   const handleAppleSignIn = async () => {
+    if (isAuthBusy()) return
     setSocialProviderLoading("apple")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -852,7 +940,7 @@ const Login = () => {
           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
           onClick={option.onClick}
           aria-label={option.ariaLabel}
-          disabled={isSubmitting() || socialProviderLoading() !== null}
+          disabled={isAuthBusy()}
         >
           <Dynamic component={option.icon} class="h-4 w-4" />
           {socialProviderLoading() === option.loadingKey
@@ -946,6 +1034,7 @@ const Login = () => {
 
   const handlePasswordReset = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     if (!email()) {
       toast.error(t(msg("Please enter your email address.")))
       return
@@ -989,6 +1078,7 @@ const Login = () => {
 
   const handleSignUpClick = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     // Validate form fields before creating account
     if (
       !email() ||
@@ -1076,20 +1166,18 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 py-[clamp(0.75rem,2dvh,1.5rem)] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
+      class="v2-auth-shell flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
-      <div class="my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
-        <div class="relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+      <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+        <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
           {/* Settings is unreachable before sign-in, so the language switcher
               has to live on this screen for anyone who lands in the wrong one. */}
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
-          <img
-            src={DITTO_AVATAR}
-            alt="Ditto"
-            class="mx-auto mb-[clamp(0.5rem,1.5dvh,1rem)] size-[clamp(2.5rem,7dvh,3.5rem)] rounded-md"
-          />
+          <div class="mb-5 flex justify-center text-foreground">
+            <V2Wordmark label="Ditto" />
+          </div>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail() ? (
               <T>Verify your email</T>
@@ -1244,7 +1332,7 @@ const Login = () => {
                     value={email()}
                     onInput={(e) => setEmail(e.currentTarget.value)}
                     autocomplete="email"
-                    disabled={isSubmitting()}
+                    disabled={isAuthBusy()}
                     class="h-11 rounded-md bg-input px-3 shadow-none"
                     required
                   />
@@ -1252,7 +1340,7 @@ const Login = () => {
                 <div class="pt-2">
                   <Button
                     type="submit"
-                    disabled={isSubmitting()}
+                    disabled={isAuthBusy()}
                     class="h-11 w-full rounded-md font-semibold"
                   >
                     {isSubmitting() ? (
@@ -1266,6 +1354,7 @@ const Login = () => {
               <Button
                 variant="ghost"
                 onClick={() => setIsPasswordReset(false)}
+                disabled={isAuthBusy()}
                 class="w-full"
               >
                 <T>Back to Sign In</T>
@@ -1289,9 +1378,7 @@ const Login = () => {
                         class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
                         onClick={enterEmailSignup}
                         aria-label={t(msg("Sign up with email"))}
-                        disabled={
-                          isSubmitting() || socialProviderLoading() !== null
-                        }
+                        disabled={isAuthBusy()}
                       >
                         <Mail class="h-4 w-4" />
                         <T>Email</T>
@@ -1334,7 +1421,7 @@ const Login = () => {
                             value={firstName()}
                             onInput={(e) => setFirstName(e.currentTarget.value)}
                             autocomplete="given-name"
-                            disabled={isSubmitting()}
+                            disabled={isAuthBusy()}
                             class="h-11 rounded-md bg-input px-3 shadow-none"
                             required
                           />
@@ -1353,7 +1440,7 @@ const Login = () => {
                             value={lastName()}
                             onInput={(e) => setLastName(e.currentTarget.value)}
                             autocomplete="family-name"
-                            disabled={isSubmitting()}
+                            disabled={isAuthBusy()}
                             class="h-11 rounded-md bg-input px-3 shadow-none"
                             required
                           />
@@ -1376,7 +1463,7 @@ const Login = () => {
                           value={email()}
                           onInput={(e) => setEmail(e.currentTarget.value)}
                           autocomplete="email"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           class="h-11 rounded-md bg-input px-3 shadow-none"
                           required
                         />
@@ -1395,7 +1482,7 @@ const Login = () => {
                             ? "new-password"
                             : "current-password"
                         }
-                        disabled={isSubmitting()}
+                        disabled={isAuthBusy()}
                         required
                       />
 
@@ -1413,7 +1500,7 @@ const Login = () => {
                             setShowRetypePassword(!showRetypePassword())
                           }
                           autoComplete="new-password"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           required
                         />
                       </Show>
@@ -1421,7 +1508,7 @@ const Login = () => {
                       <div class="pt-1 sm:pt-2">
                         <Button
                           type="submit"
-                          disabled={isSubmitting()}
+                          disabled={isAuthBusy()}
                           class="h-11 w-full rounded-md font-semibold"
                         >
                           {isSubmitting() ? (
@@ -1560,12 +1647,9 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewSocialUser(false)
           }
         }}
-        isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
-        }
+        isNewAccount={!isViewingTOS() && isCreatingAccount()}
         onAccept={handleSignUp}
       />
     </div>

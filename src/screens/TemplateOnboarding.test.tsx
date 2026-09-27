@@ -405,23 +405,35 @@ describe("TemplateOnboarding", () => {
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
-  it("sends a bare /onboarding visit to the app instead of a template", () => {
-    mocks.params.journey = undefined as unknown as string
-    mocks.params.template = undefined
-    render(() => <TemplateOnboarding />)
-    expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(
-      screen.queryByRole("button", { name: /Create agent/ })
-    ).not.toBeInTheDocument()
+  it("hands activation back to the onboarding flow when embedded", async () => {
+    const onActivated = vi.fn()
+    const ready = journey()
+    ready.data.requirements.forEach((r) => {
+      r.status = "connected"
+    })
+    mocks.journey = ready
+    render(() => <TemplateOnboarding embedded onActivated={onActivated} />)
+    fireEvent.click(screen.getByRole("button", { name: "Activate agent" }))
+    mocks.activate.mock.calls[0][1].onSuccess({
+      ...ready.data,
+      stage: "ready",
+      revision: 4,
+    })
+    await waitFor(() => expect(onActivated).toHaveBeenCalledOnce())
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(screen.queryByRole("main")).not.toBeInTheDocument()
   })
 
-  it("still renders the template when one is requested", () => {
-    mocks.params.journey = undefined as unknown as string
-    mocks.params.template = "google-docs-notion"
-    render(() => <TemplateOnboarding />)
-    expect(mocks.navigate).not.toHaveBeenCalledWith("/", { replace: true })
-    expect(
-      screen.getByRole("heading", { name: "Google Docs to Notion" })
-    ).toBeInTheDocument()
+  it("lets the onboarding flow decide where finish-later goes", async () => {
+    const onFinishLater = vi.fn()
+    render(() => <TemplateOnboarding embedded onFinishLater={onFinishLater} />)
+    fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    mocks.patch.mock.calls[0][1].onSuccess({
+      ...journey().data,
+      dismissed: true,
+      revision: 4,
+    })
+    await waitFor(() => expect(onFinishLater).toHaveBeenCalledOnce())
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 })

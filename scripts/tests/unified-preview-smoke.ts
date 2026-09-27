@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { chromium } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
 import {
   defaultOrgSlug,
   derivePassword,
@@ -67,6 +68,7 @@ const email = previewTestEmail(scope, account)
 const uid = previewTestUID(scope, account)
 const api = `https://pr-${pr}-api.heyditto.ai`
 const origin = (name: string) => `https://pr-${pr}-${name}.heyditto.ai`
+const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
 const output = "test-results/unified-preview"
 mkdirSync(output, { recursive: true })
 const checks: Array<{ service: string; status: string; detail?: string }> = []
@@ -100,30 +102,34 @@ await context.route("**/*", async (route) => {
   return route.continue()
 })
 try {
+  stage = "firebase preview redirect"
+  if (!firebasePreviewURL)
+    throw new Error("Raw Firebase preview URL was not passed to QA")
+  const rawPage = await context.newPage()
+  const rawLogin = new URL(
+    "/login?redirect=%2Fsettings%2Fapps",
+    firebasePreviewURL
+  )
+  await rawPage.goto(rawLogin.href)
+  await rawPage.waitForURL(origin("app") + "/login?redirect=%2Fsettings%2Fapps")
+  await rawPage.getByRole("heading", { name: "Sign in to Ditto" }).waitFor()
+  await rawPage.close()
+  checks.push({
+    service: "firebase preview redirect",
+    status: "pass",
+    detail:
+      "Raw Firebase PR link reaches the matching first-party sign-in origin",
+  })
+  stage = "app"
   await page.goto(origin("app") + "/login?redirect=%2Fsettings%2Fapps")
   await page.locator('input[type="email"]').fill(email)
   await page
     .locator('input[type="password"]')
     .fill(derivePassword(secret, scope))
   await page.getByRole("button", { name: /^sign in$/i }).click()
-  const heading = page.getByRole("heading", {
-    name: "Review before continuing",
-    exact: true,
-  })
-  if (
-    await heading
-      .waitFor({ state: "visible", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false)
-  ) {
-    // Normal visible onboarding only for the deterministic synthetic QA account.
-    const dialog = page.getByRole("dialog").filter({ has: heading })
-    await dialog.locator("#onboarding-combined-acknowledgement").check()
-    await dialog
-      .getByRole("button", { name: "Agree and Continue", exact: true })
-      .click()
-    await heading.waitFor({ state: "hidden" })
-  }
+  // A fresh account accepts the terms on /onboarding and, because it arrived
+  // on a deep link, returns straight to Settings → Apps.
+  await passOnboardingIfShown(page)
   await page.locator(".settings-apps-content").waitFor()
   // Wait for the normal app sign-in mirror; no bearer/session injection.
   const mirrored = await page.evaluate(

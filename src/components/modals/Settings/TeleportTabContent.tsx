@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-solid"
+import { useNavigate } from "@solidjs/router"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   formatTeleportBytes,
@@ -17,9 +18,11 @@ import {
   TELEPORT_CLI_SNIPPETS,
   TELEPORT_TIER,
   type TeleportCapsule,
+  type TeleportCloudSession,
   type TeleportHarness,
   type TeleportMirror,
   teleportMirrorLabel,
+  teleportSessionGraphAlias,
 } from "@/api/teleport"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,6 +36,8 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
+import { V2SettingsPage } from "@/components/v2/V2SettingsPrimitives"
+import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -235,7 +240,7 @@ const CapsuleCard: Component<{
           </For>
         </Show>
         <Show when={offloadReady()}>
-          <span class="text-xs text-emerald-600 dark:text-emerald-400">
+          <span class="text-xs text-[var(--v2-positive,var(--status-positive))]">
             <T>Safe to offload</T>
           </span>
         </Show>
@@ -256,6 +261,7 @@ const TeleportTabContent: Component = () => {
   const launchMutation = useLaunchTeleportCloudSession()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { setActiveThreadId } = useThreads()
+  const navigate = useNavigate()
   const modal = useModal()
   const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
 
@@ -308,11 +314,22 @@ const TeleportTabContent: Component = () => {
     setCloudCapsule(capsule)
   }
 
-  const openThread = (threadId: string) => {
+  const openThread = (session: TeleportCloudSession) => {
     if (modal.getModalState(ModalId.settings)) closeSettingsModal()
+    const graph = teleportSessionGraphAlias(session)
+    if (graph && !graphAliasMatches(activeGraphAlias(), graph)) {
+      // The thread is only readable in the graph that holds it. Navigating to
+      // its URL switches graph, surface and thread in one transaction; setting
+      // the thread under the current graph asks that graph for a thread it
+      // does not have ("You don't have access to that conversation").
+      navigate(
+        `/chat/${encodeURIComponent(session.threadId)}${graph === "main" ? "" : `?graph=${encodeURIComponent(graph)}`}`
+      )
+      return
+    }
     if (mainSurface() === "settings") returnFromSettings()
     setMainSurface("chat")
-    setActiveThreadId(threadId)
+    setActiveThreadId(session.threadId)
   }
 
   const launch = async () => {
@@ -328,7 +345,7 @@ const TeleportTabContent: Component = () => {
         },
       })
       setCloudCapsule(null)
-      if (session.threadId) openThread(session.threadId)
+      if (session.threadId) openThread(session)
     } catch {
       // The mutation already toasted the error.
     }
@@ -357,7 +374,7 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <div class="space-y-6">
+    <V2SettingsPage class="v2-teleport-settings-page grid-cols-1">
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />
@@ -365,7 +382,16 @@ const TeleportTabContent: Component = () => {
             <T>Teleport</T>
           </h2>
           <Show when={locked() && !unavailable()}>
-            <span class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
+            <span
+              class="flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                color: "var(--v2-warning, var(--status-warning))",
+                "border-color":
+                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 30%, transparent)",
+                "background-color":
+                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 8%, var(--v2-surface, var(--card)))",
+              }}
+            >
               <Lock class="h-3 w-3" /> {tierName()}
             </span>
           </Show>
@@ -389,7 +415,7 @@ const TeleportTabContent: Component = () => {
         </Show>
         <Show when={locked() && !unavailable()}>
           <p
-            class="text-sm text-amber-600 dark:text-amber-400"
+            class="text-sm text-muted-foreground"
             data-testid="teleport-locked-notice"
           >
             <T>
@@ -636,7 +662,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </V2SettingsPage>
   )
 }
 

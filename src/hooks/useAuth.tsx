@@ -40,6 +40,7 @@ import {
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
+import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
@@ -51,6 +52,7 @@ import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
+import { getDeviceID } from "@/lib/deviceId"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -312,6 +314,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
     })
   }
 
+  const unregisterNativeNotifications = async (action: string) => {
+    if (!Capacitor.isNativePlatform()) return
+    await unregisterNativeNotificationDevice(getDeviceID()).catch((err) => {
+      // Logout/account switching must still complete when the network is down.
+      // The token is also deleted locally by NativeNotificationsController,
+      // and an invalid-token response will eventually revoke the stale row.
+      console.warn(
+        `[notifications] Unable to unregister this device ${action}`,
+        err
+      )
+    })
+  }
+
   const addAccount = async () => {
     await logOutNativePurchases("before adding account")
     // iOS/Android use a singleton Capacitor FirebaseAuthentication bridge.
@@ -327,6 +342,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const switchAccount = async (accountID: string) => {
     if (accountID === activeAccountID()) return
+    await unregisterNativeNotifications("before account switch")
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
     setActiveAccountSession(accountID)
@@ -338,6 +354,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID = uidForAccount(accountID)
     if (removingActiveAccount) {
+      await unregisterNativeNotifications("while removing account")
       await logOutNativePurchases("while removing account")
     }
     await resetNativeAuthSession("while removing account")
@@ -357,6 +374,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
     if (Capacitor.isNativePlatform()) {
+      await unregisterNativeNotifications("during sign out")
       await logOutRevenueCatPurchases()
       await resetNativeAuthSession("during sign out")
     }
