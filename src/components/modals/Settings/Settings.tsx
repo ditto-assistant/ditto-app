@@ -41,6 +41,7 @@ import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEnd
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -258,6 +259,8 @@ function useSettingsContent(
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "referrals":
+        return <ReferralsTabContent />
       case "feedback":
         return <FeedbackTabContent />
       case "apps":
@@ -592,6 +595,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "usage"}>
                       {content.tabContent("usage")}
+                    </Match>
+                    <Match when={activeTab() === "referrals"}>
+                      {content.tabContent("referrals")}
                     </Match>
                     <Match when={activeTab() === "feedback"}>
                       {content.tabContent("feedback")}

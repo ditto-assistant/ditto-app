@@ -177,6 +177,25 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["byok", "provider key", "markup", "direct billing", "live mode"],
   },
   {
+    tab: "referrals",
+    category: "account",
+    summary:
+      "Share your invite link and earn Ditto credits when friends subscribe. Your friend gets credits on their first payment; you get part of your reward then, the rest at day 30 once they have used Ditto on 7 days and connected an app or imported memories, and a Stayed Bonus if they are still subscribed at day 90.",
+    exampleQueries: [
+      "how do I invite a friend",
+      "where is my referral link",
+      "how much do I earn for referrals",
+      "why is my referral still pending",
+    ],
+    howTo: [
+      "Open Settings → Referrals",
+      "Copy or share your invite link",
+      "Check each invite's status and the date of its next payout",
+    ],
+    keywords: ["referral", "invite", "refer", "credits", "stayed bonus"],
+    requires: ["referrals"],
+  },
+  {
     tab: "apps",
     category: "integrations",
     summary:
