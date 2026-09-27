@@ -17,8 +17,10 @@ export function useAgentTools() {
     },
     schema: AgentToolsResponseSchema,
     enabled: () => graph().ready && graph().canWrite,
+    // The picker keeps its settled tools while open. Refresh stale tools when
+    // the user returns to the modal instead of polling an idle form.
     staleTime: 30_000,
-    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   })
 }
 

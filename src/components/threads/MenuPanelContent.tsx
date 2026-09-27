@@ -83,7 +83,9 @@ const { modKey } = getPlatformInfo()
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const t = useT()
   const { setActiveThreadId } = useThreads()
-  const { count: runningJobCount } = useRunningJobCount()
+  const { count: runningJobCount } = useRunningJobCount(
+    () => mainSurface() === "agent-tasks"
+  )
   const { fileNotificationsUnreadCount } = useNotifications()
 
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)

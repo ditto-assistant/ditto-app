@@ -79,7 +79,12 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   )
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
-  const { count: runningJobCount } = useRunningJobCount()
+  const { count: runningJobCount } = useRunningJobCount(
+    () =>
+      mainSurface() !== "settings" &&
+      rightSidebarOpen() &&
+      rightPaneTab() === "agent-tasks"
+  )
   const { fileNotificationsUnreadCount } = useNotifications()
   const showRightSidebar = () =>
     mainSurface() !== "settings" && rightSidebarOpen()
@@ -104,8 +109,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     // switch swaps <Show> subtrees — both reflow the chat continuously, so a
     // one-shot RAF restore isn't enough: the frame-guard in
     // withScrollPreservationSync is what keeps the chat from jumping to top
-    // (this fires from a background poll, e.g. a job approved on another
-    // device, so the user is often mid-read when it triggers).
+    // (this can fire after a job cache update while the user is mid-read).
     withScrollPreservationSync(() => {
       setRightPaneTab("agent-tasks")
       if (!rightSidebarOpen()) {
