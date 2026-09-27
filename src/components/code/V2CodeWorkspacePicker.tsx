@@ -202,7 +202,9 @@ export function V2CodeWorkspacePicker(props: {
         url: project.repos[0]?.url ?? "",
         section: "project" as const,
         projectId: project.id,
-        repoUrls: project.repos.map((repo) => repo.url),
+        repoUrls: project.repos.map((repo) =>
+          repo.fullName ? `https://github.com/${repo.fullName}` : repo.url
+        ),
       }))
     if (q) return [...projectRows, ...built]
     const selected: RepoOption[] = props.value.repos

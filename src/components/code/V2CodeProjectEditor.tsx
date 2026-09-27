@@ -60,8 +60,11 @@ export function V2CodeProjectEditor(props: {
   const initial = project()
   const [name, setName] = createSignal(initial?.name ?? "")
   const [description, setDescription] = createSignal(initial?.description ?? "")
+  // Keep each repository's own spelling (the stored url is lower case).
+  const repoUrl = (repo: { url: string; fullName: string }) =>
+    repo.fullName ? `https://github.com/${repo.fullName}` : repo.url
   const [repos, setRepos] = createSignal<string[]>(
-    initial?.repos.map((repo) => repo.url) ?? []
+    initial?.repos.map(repoUrl) ?? []
   )
   const [resources, setResources] = createSignal<ProjectResource[]>(
     initial?.resources ?? []
@@ -140,8 +143,8 @@ export function V2CodeProjectEditor(props: {
       }
       if (
         !sameList(
-          repos(),
-          current.repos.map((repo) => repo.url)
+          repos().map((url) => repoRefFromUrl(url).key),
+          current.repos.map((repo) => repoRefFromUrl(repo.url).key)
         )
       ) {
         next = await setProjectRepos(current.id, repos())
