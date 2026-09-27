@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   data: undefined as unknown,
   isError: false,
   refetch: vi.fn(),
-  copy: vi.fn(async () => true),
+  copy: vi.fn(async (_text: string) => true),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
