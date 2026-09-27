@@ -318,3 +318,66 @@ describe("codeGateState", () => {
     }
   })
 })
+
+describe("groupCodeTasksByRepo with projects", () => {
+  const projects = new Map([
+    [
+      "p1",
+      {
+        id: "p1",
+        name: "backend + ditto-app",
+        repos: [
+          { url: "https://github.com/omniaura/backend" },
+          { url: "https://github.com/omniaura/ditto-app" },
+        ],
+      },
+    ],
+    [
+      "p2",
+      {
+        id: "p2",
+        name: "infra",
+        repos: [],
+        lastActivityAt: "2026-09-01T12:00:00.000Z",
+      },
+    ],
+  ])
+
+  it("groups a task under its project, others under their repository", () => {
+    const groups = groupCodeTasksByRepo(
+      [
+        job({
+          id: "a",
+          projectId: "p1",
+          repoUrl: "https://github.com/omniaura/backend",
+          updatedAt: "2026-09-03T00:00:00.000Z",
+        }),
+        job({
+          id: "b",
+          projectId: "unknown",
+          repoUrl: "https://github.com/omniaura/landing",
+          updatedAt: "2026-09-02T00:00:00.000Z",
+        }),
+        job({ id: "c", updatedAt: "2026-09-01T00:00:00.000Z" }),
+      ],
+      { sort: "recent", projects }
+    )
+    expect(groups.map((group) => group.repo.key)).toEqual([
+      "project:p1",
+      "omniaura/landing",
+      "project:p2",
+      NO_REPO_KEY,
+    ])
+    expect(groups[0].repo).toMatchObject({
+      fullName: "backend + ditto-app",
+      projectId: "p1",
+      repoUrls: [
+        "https://github.com/omniaura/backend",
+        "https://github.com/omniaura/ditto-app",
+      ],
+    })
+    expect(groups[0].tasks.map((task) => task.id)).toEqual(["a"])
+    // A listed project with no tasks still shows, as a one-click start.
+    expect(groups[2].tasks).toEqual([])
+  })
+})

@@ -1,0 +1,162 @@
+import "@/components/code/V2Code.css"
+import { useQuery } from "@tanstack/solid-query"
+import {
+  createEffect,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js"
+import { listAgentProjects, setAgentProjects } from "@/api/projects"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useProjects } from "@/hooks/useProjects"
+import { msg, T, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+
+/**
+ * "Projects…" for one Ditto: which of the space's projects this agent works
+ * with. A project can be attached to many agents and an agent to many
+ * projects; an attached project's repositories, files and apps become part of
+ * the agent's context in chat, within the agent's own tool allow-list.
+ */
+export function AgentProjectsDialog(props: {
+  agentId: string
+  agentName: string
+  onClose: () => void
+}): JSX.Element {
+  const t = useT()
+  const kg = useActiveGraphKgID()
+  const projects = useProjects()
+  const attached = useQuery(() => ({
+    queryKey: ["agent-projects", props.agentId, kg() ?? ""] as const,
+    queryFn: () => listAgentProjects(props.agentId, kg() || undefined),
+    enabled: kg() !== undefined,
+    retry: false,
+  }))
+  const [selected, setSelected] = createSignal<ReadonlySet<string> | null>(null)
+  const [saving, setSaving] = createSignal(false)
+
+  // Seed the checkboxes once from what is attached; the dialog edits a copy.
+  createEffect(() => {
+    if (attached.status !== "success" || selected()) return
+    const current = untrack(() => attached.data)
+    setSelected(new Set((current?.projects ?? []).map((project) => project.id)))
+  })
+
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current ?? [])
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  const save = async () => {
+    const ids = selected()
+    if (!ids || saving()) return
+    setSaving(true)
+    try {
+      await setAgentProjects(props.agentId, [...ids], kg() || undefined)
+      props.onClose()
+    } catch (err) {
+      notifyError(err, t, {
+        operation: t(msg("Couldn't update this Ditto's projects")),
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent class="max-w-md" data-testid="agent-projects-dialog">
+        <DialogHeader>
+          <DialogTitle>
+            <T>Projects</T>
+          </DialogTitle>
+          <DialogDescription>
+            {t(
+              msg(
+                "Choose the projects {{name}} works with. Their repositories, files and apps join its context in chat, within the tools it may use."
+              ),
+              { name: props.agentName }
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <Switch>
+          <Match when={attached.status === "error"}>
+            <p class="v2-code-repo-note" role="status">
+              <T>Couldn't load this Ditto's projects.</T>
+            </p>
+          </Match>
+          <Match when={!selected()}>
+            <p class="v2-code-repo-note" role="status">
+              <T>Loading projects…</T>
+            </p>
+          </Match>
+          <Match when={projects.projects().length === 0}>
+            <p class="v2-code-repo-note">
+              <T>
+                No projects in this space yet. Start a Ditto Code task in a
+                repository and it becomes a project.
+              </T>
+            </p>
+          </Match>
+          <Match when={true}>
+            <div class="v2-code-repo-list" role="group">
+              <For each={projects.projects()}>
+                {(project) => (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={selected()?.has(project.id) ?? false}
+                    class="v2-code-repo-option"
+                    classList={{
+                      "is-current": selected()?.has(project.id) ?? false,
+                    }}
+                    data-testid="agent-project-option"
+                    data-project-id={project.id}
+                    onClick={() => toggle(project.id)}
+                  >
+                    <span class="v2-code-repo-check" aria-hidden="true">
+                      <Show when={selected()?.has(project.id)}>✓</Show>
+                    </span>
+                    <span class="v2-code-repo-option-name">{project.name}</span>
+                    <span class="v2-code-repo-option-meta">
+                      {project.repos.map((repo) => repo.name).join(", ")}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+        </Switch>
+        <DialogFooter class="gap-2">
+          <Button variant="outline" onClick={() => props.onClose()}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            disabled={!selected() || saving()}
+            aria-busy={saving()}
+            onClick={() => void save()}
+            data-testid="agent-projects-save"
+          >
+            <T>Save</T>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

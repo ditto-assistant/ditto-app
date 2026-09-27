@@ -92,6 +92,12 @@ export function clearCodeTask(uid: string, kgID: string): void {
  */
 export interface CodeWorkspace {
   repos: string[]
+  /**
+   * The project picked in "Where am I working?" (its repositories are
+   * `repos`). Editing the repositories by hand leaves the project; the
+   * backend then files the task under the project for that exact set.
+   */
+  projectId?: string
 }
 
 const workspaceKey = (uid: string) =>
@@ -106,12 +112,16 @@ function loadCodeWorkspace(uid: string): CodeWorkspace {
   try {
     const raw = localStorage.getItem(workspaceKey(uid))
     if (raw) {
-      const parsed = JSON.parse(raw) as { repos?: unknown }
+      const parsed = JSON.parse(raw) as { repos?: unknown; projectId?: unknown }
       if (Array.isArray(parsed.repos)) {
         return {
           repos: parsed.repos.filter(
             (repo): repo is string => typeof repo === "string" && !!repo
           ),
+          projectId:
+            typeof parsed.projectId === "string" && parsed.projectId
+              ? parsed.projectId
+              : undefined,
         }
       }
     }
@@ -152,7 +162,9 @@ export function codeWorkspace(uid: string): CodeWorkspace {
 
 export function setCodeWorkspace(uid: string, workspace: CodeWorkspace): void {
   const repos = dedupeRepos(workspace.repos)
-  const next = { repos }
+  const next: CodeWorkspace = workspace.projectId
+    ? { repos, projectId: workspace.projectId }
+    : { repos }
   setWorkspaceState({ uid, workspace: next })
   persistCodeWorkspace(uid, next)
 }
@@ -179,16 +191,22 @@ let nonce = 0
 export const codeComposerFocusRequest = composerRequest
 
 /**
- * Start a new task, optionally in a repository (`null` keeps the composer's
- * current workspace). Leaves any open task so the composer is visible.
+ * Start a new task, optionally in a workspace: a repository URL (`""` for no
+ * repository) or a whole workspace such as a project. `null` keeps the
+ * composer's current workspace. Leaves any open task so the composer is
+ * visible.
  */
 export function startCodeTask(
   scope: { uid: string; kgID: string },
-  url: string | null = null
+  target: string | CodeWorkspace | null = null
 ): void {
   if (scope.uid) {
     clearCodeTask(scope.uid, scope.kgID)
-    if (url !== null) setCodeWorkspace(scope.uid, { repos: url ? [url] : [] })
+    if (typeof target === "string") {
+      setCodeWorkspace(scope.uid, { repos: target ? [target] : [] })
+    } else if (target) {
+      setCodeWorkspace(scope.uid, target)
+    }
   }
   nonce += 1
   setComposerRequest(nonce)

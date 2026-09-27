@@ -1,5 +1,6 @@
 import { createMemo, type JSX } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import { useProjects } from "@/hooks/useProjects"
 import { codeGithubReady } from "./codeComposer"
 import { codeTaskPrefs, codeWorkspace, setCodeWorkspace } from "./codeModeState"
 import { repoRefFromUrl } from "./codeTasks"
@@ -15,6 +16,7 @@ export function V2CodeComposerWorkspace(props: {
 }): JSX.Element {
   const { user } = useAuth()
   const uid = () => user()?.uid ?? ""
+  const projects = useProjects()
   const pinned = createMemo(() =>
     codeTaskPrefs(uid()).pinned.map((key) => {
       const ref = repoRefFromUrl(key)
@@ -23,8 +25,9 @@ export function V2CodeComposerWorkspace(props: {
   )
   return (
     <V2CodeWorkspacePicker
-      value={codeWorkspace(uid()).repos}
-      onChange={(repos) => setCodeWorkspace(uid(), { repos })}
+      value={codeWorkspace(uid())}
+      onChange={(workspace) => setCodeWorkspace(uid(), workspace)}
+      projects={projects.projects()}
       pinned={pinned()}
       githubReady={codeGithubReady()}
       triggerClass={props.triggerClass}

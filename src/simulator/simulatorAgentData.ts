@@ -329,7 +329,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
 // older Tasks folder into its detail view, which the existing harness
 // scenarios do not expect. Times are relative to boot so ages read naturally.
 
-function codeFixturesEnabled(): boolean {
+export function codeFixturesEnabled(): boolean {
   if (typeof window === "undefined") return false
   try {
     const flag = new URLSearchParams(window.location.search).get("simCodeTasks")
@@ -370,6 +370,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     prompt:
       "Add a Code page to the V2 shell: tasks grouped by repository, a repo picker and a start-a-task composer.",
     repoUrl: "https://github.com/omniaura/ditto-app",
+    projectId: "sim-project-app",
     harness: "claude-code",
     firstEventAt: ago(8),
     completedAt: null,
@@ -378,6 +379,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     title: "Fix the flaky sidebar drag test",
     prompt: "The mobile sidebar drag test fails one run in five. Find out why.",
     repoUrl: "https://github.com/omniaura/ditto-app.git",
+    projectId: "sim-project-app",
     output:
       "The drag settled on a stale animation frame. Awaited the transition end in the helper; 50 consecutive runs pass.",
   }),
@@ -386,6 +388,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     title: "Try Tailwind v4 container queries",
     prompt: "Prototype container queries for the files grid.",
     repoUrl: "https://github.com/omniaura/ditto-app",
+    projectId: "sim-project-app",
   }),
   codeTask("sim-code-backend-1", 12, {
     status: "awaiting_approval",
@@ -393,6 +396,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     prompt:
       "Add GET /github/installation that resolves the Ditto Code app installation and stores it.",
     repoUrl: "https://github.com/omniaura/backend",
+    projectId: "sim-project-backend",
     harness: "codex",
     startedAt: null,
     completedAt: null,
@@ -401,6 +405,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     title: "Paginate agent jobs past 50",
     prompt: "The jobs list stops at 50 rows. Add cursor pagination.",
     repoUrl: "https://github.com/omniaura/backend",
+    projectId: "sim-project-backend",
     output:
       "Added a created_at/id cursor and a next token; tests cover the boundary rows.",
   }),
@@ -409,6 +414,7 @@ const SIMULATOR_CODE_TASKS: AgentJob[] = [
     title: "Rotate Caddy certificates on prod-2",
     prompt: "Rotate the Caddy certificates on prod-2 and validate the config.",
     repoUrl: "https://github.com/omniaura/infra",
+    projectId: "sim-project-infra",
     errorMessage: "caddy validate failed: unknown directive 'tls_internal'",
   }),
   codeTask("sim-code-scratch-1", 60 * 30, {

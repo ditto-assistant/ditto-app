@@ -3,6 +3,7 @@ import { agentAutomationRoutes } from "./agentsAutomations"
 import { agentChatAgentRoutes } from "./agentsChatAgents"
 import { agentJobRoutes } from "./agentsJobs"
 import { agentMiscRoutes } from "./agentsMisc"
+import { agentProjectRoutes } from "./agentsProjects"
 import { agentRecipeRoutes } from "./agentsRecipes"
 import type { SimulatorRoute } from "./router"
 
@@ -18,4 +19,5 @@ export const agentRoutes: SimulatorRoute[] = [
   ...agentChatAgentRoutes,
   ...agentAccountRoutes,
   ...agentMiscRoutes,
+  ...agentProjectRoutes,
 ]

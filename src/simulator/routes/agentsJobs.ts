@@ -28,6 +28,7 @@ import {
   updateSimulatorAgentWorkflow,
 } from "../simulatorAgentData"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { resolveSimulatorProject } from "./agentsProjects"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
@@ -100,6 +101,8 @@ function createTask(fields: {
   model?: string
   harness?: string
   repoUrl?: string
+  repoUrls?: string[]
+  projectId?: string
   agentId?: string
   executionKind?: AgentJob["executionKind"]
   title?: string
@@ -116,6 +119,8 @@ function createTask(fields: {
       model: fields.model || "gpt-5.4-mini",
       harness: fields.harness ?? "",
       repoUrl: fields.repoUrl || null,
+      repoUrls: fields.repoUrls?.length ? fields.repoUrls : null,
+      projectId: fields.projectId || null,
       executionKind: fields.executionKind,
       status: fields.status ?? "pending",
     })
@@ -180,12 +185,26 @@ export const agentJobRoutes: SimulatorRoute[] = [
   route("POST", `${USER}/agent/jobs`, ({ body }) => {
     const prompt = text(body.prompt).trim()
     if (!prompt) return failure(400, "Describe the task first.")
+    // Like the backend: a task with repositories joins the project for that
+    // exact set (or the one it names).
+    const repoUrls = Array.isArray(body.repoUrls)
+      ? body.repoUrls.filter(
+          (entry): entry is string => typeof entry === "string"
+        )
+      : text(body.repoUrl)
+        ? [text(body.repoUrl)]
+        : []
+    const projectId =
+      text(body.projectId) ||
+      (repoUrls.length ? resolveSimulatorProject(repoUrls).id : "")
     const job = createTask({
       prompt,
       kgId: text(body.kgID),
       model: text(body.model),
       harness: text(body.harness),
       repoUrl: text(body.repoUrl),
+      repoUrls,
+      projectId,
     })
     return (
       runSimulatorAgentJob(job.id, taskPlan(prompt, text(body.harness))) ?? job

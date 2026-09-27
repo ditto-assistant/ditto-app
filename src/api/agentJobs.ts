@@ -43,6 +43,10 @@ export const AgentJobSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
   repoUrl: z.string().nullable().optional(),
+  // Every repository the task works in (multi-repository tasks), and the
+  // project it belongs to. Absent on backends that predate them.
+  repoUrls: z.array(z.string()).nullish(),
+  projectId: z.string().nullish(),
   output: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
   errorCode: z.string().nullable().optional(),
@@ -233,6 +237,9 @@ export interface CreateAgentJobPayload {
   // Every repository the task works in (Code mode's workspace). Backends that
   // predate multi-repo tasks read only repoUrl and the prompt.
   repoUrls?: string[]
+  // The project the task belongs to; the backend resolves one from the
+  // repositories when this is omitted.
+  projectId?: string
   // Structured @mentions, the same wire shape a chat message carries.
   contextMentions?: PromptContextMention[]
   // Execution harness (#1962); omitted = user default → ditto-code.

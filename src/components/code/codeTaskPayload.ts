@@ -39,10 +39,18 @@ export function buildCodeTaskPayload(input: {
   prompt: string
   contextMentions: readonly PromptContextMention[]
   workspace: readonly string[]
+  /** The project picked in the workspace chip, when one was. */
+  projectId?: string
   kgID: string
   repoUrlsSupported?: boolean
 }): CreateAgentJobPayload {
   const repos = codeTaskRepos(input.workspace, input.contextMentions)
+  // A mention that adds a repository makes this a different set than the
+  // picked project's; the backend files it under the project for the set.
+  const projectId =
+    input.projectId && repos.length === input.workspace.length
+      ? input.projectId
+      : undefined
   const prompt =
     repos.length > 1 && !input.repoUrlsSupported
       ? `${input.prompt}\n\nRepositories: ${repos.join(", ")}`
@@ -54,6 +62,7 @@ export function buildCodeTaskPayload(input: {
     repoUrls: repos.length > 0 ? repos : undefined,
     contextMentions:
       input.contextMentions.length > 0 ? [...input.contextMentions] : undefined,
+    ...(projectId ? { projectId } : {}),
     kgID: input.kgID,
   }
 }

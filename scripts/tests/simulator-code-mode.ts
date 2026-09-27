@@ -4,9 +4,10 @@
  *   bun run build:simulator && bun scripts/tests/start-simulator-preview.ts
  *   SIMULATOR_URL=<url> bun scripts/tests/simulator-code-mode.ts
  *
- * Covers the onboarding gate's states, repo grouping in the task panel, the
- * organize menu's one-list mode, and starting a task from the chat composer in
- * a multi-repository workspace ("Where am I working?").
+ * Covers the onboarding gate's states, project grouping in the task panel,
+ * the organize menu's one-list mode, starting a task from the chat composer in
+ * a multi-repository workspace ("Where am I working?"), picking a project, and
+ * renaming a project.
  */
 import { strict as assert } from "node:assert"
 import { chromium, type Page } from "playwright"
@@ -76,21 +77,23 @@ try {
   )
   assert.equal(await page.getByTestId("code-gate-install").count(), 0)
 
-  // Panel: tasks grouped by repository, the no-repo bucket last.
+  // Panel: tasks grouped by project (a project per repository set), the
+  // no-repo bucket last; a project with no tasks yet still shows.
   const panel = page.locator('nav[aria-label="Code tasks"]')
   const repoKeys = await panel
     .locator("[data-repo-key]")
     .evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-repo-key"))
     )
-  assert.deepEqual(repoKeys.slice(0, 3), [
-    "omniaura/ditto-app",
-    "omniaura/backend",
-    "omniaura/infra",
+  assert.deepEqual(repoKeys.slice(0, 4), [
+    "project:sim-project-app",
+    "project:sim-project-backend",
+    "project:sim-project-infra",
+    "project:sim-project-stack",
   ])
   assert.equal(repoKeys.at(-1), "__no-repo__")
   const appRows = panel.locator(
-    '[data-repo-key="omniaura/ditto-app"] [data-code-task-id]'
+    '[data-repo-key="project:sim-project-app"] [data-code-task-id]'
   )
   assert.equal(
     await appRows.count(),
@@ -102,8 +105,8 @@ try {
   await chooseGrouping(page, "One list")
   await panel.locator('section[aria-label="All code tasks"]').waitFor()
   assert.equal(await panel.locator("[data-repo-key]").count(), 0)
-  await chooseGrouping(page, "By repository")
-  await panel.locator('[data-repo-key="omniaura/backend"]').waitFor()
+  await chooseGrouping(page, "By project")
+  await panel.locator('[data-repo-key="project:sim-project-backend"]').waitFor()
 
   // Open a task, then go back.
   await appRows.first().click()
@@ -132,14 +135,20 @@ try {
   assert.match((await picker.textContent()) ?? "", /infra \+ 1 more/)
 
   // Start from the chat composer: Enter sends, the task opens and lands in
-  // its first repository's group, and the request names both repositories.
+  // the project for exactly those two repositories (created on demand).
   await composer.fill("Add a smoke test for Caddy")
   await composer.press("Enter")
   await panel
     .locator(
-      '[data-repo-key="omniaura/infra"] [data-code-task-id^="sim-created-"]'
+      '[data-repo-key^="project:sim-project-created-"] [data-code-task-id^="sim-created-"]'
     )
     .waitFor({ timeout: 30_000 })
+  assert.match(
+    (await panel
+      .locator('[data-repo-key^="project:sim-project-created-"]')
+      .getAttribute("aria-label")) ?? "",
+    /backend \+ infra/
+  )
   // The task opens in place of the start view. The simulator answers fetch
   // in-page (Playwright's request events never see it), so assert what the
   // launch carried through what the task shows: both repositories reach the
@@ -159,8 +168,40 @@ try {
   await page
     .getByTestId("chat-composer-textarea")
     .waitFor({ state: "detached", timeout: 10_000 })
+
+  // Pick a project: its repositories come with it and the chip names it.
+  await page.keyboard.press("Escape") // the prompt sheet opened above
+  await page.getByRole("button", { name: "Back to tasks", exact: true }).click()
+  await composer.waitFor()
+  await picker.click()
+  await page
+    .locator(
+      '[data-testid="code-workspace-project"][data-project-id="sim-project-stack"]'
+    )
+    .click()
+  assert.equal(
+    await picker.getAttribute("data-project-id"),
+    "sim-project-stack"
+  )
+  assert.equal(await picker.getAttribute("data-repo-count"), "2")
+  assert.match((await picker.textContent()) ?? "", /backend \+ ditto-app/)
+
+  // Edit project… renames it; the panel follows.
+  const stack = panel.locator('[data-repo-key="project:sim-project-stack"]')
+  await stack.hover()
+  await stack.getByRole("button", { name: /^Options for / }).click()
+  await page.getByTestId("code-project-edit").click()
+  const editor = page.getByTestId("code-project-editor")
+  await editor.getByLabel("Name").fill("Ditto platform")
+  await page.getByTestId("code-project-save").click()
+  await editor.waitFor({ state: "detached" })
+  await panel
+    .locator(
+      '[data-repo-key="project:sim-project-stack"][aria-label="Ditto platform"]'
+    )
+    .waitFor({ timeout: 10_000 })
   console.log(
-    "PASS code mode: gate, grouping, organize, open, multi-repo start from the chat composer"
+    "PASS code mode: gate, project grouping, organize, open, multi-repo start, pick and rename a project"
   )
 } finally {
   await browser.close()
