@@ -18,6 +18,9 @@ const mainSession = {
 const mockSetEditingSession = vi.fn()
 const mockOpenEditor = vi.fn()
 const mockTrack = vi.fn()
+const mockReturnFromSettings = vi.fn()
+const mockSurface = vi.hoisted(() => ({ current: "chat" }))
+const mockViewport = vi.hoisted(() => ({ widescreen: true }))
 
 vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: vi.fn(),
@@ -28,7 +31,7 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => true,
+  useMediaQuery: () => () => mockViewport.widescreen,
 }))
 
 vi.mock("@/hooks/useSettingsSidebar", () => ({
@@ -46,11 +49,12 @@ vi.mock("@/hooks/useThreads", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   isHomeVisible: () => false,
-  mainSurface: () => "chat",
+  mainSurface: () => mockSurface.current,
   requestFiles: vi.fn(),
   requestNewChat: vi.fn(),
   requestSettings: vi.fn(),
   returnFromFiles: vi.fn(),
+  returnFromSettings: mockReturnFromSettings,
   settingsSurfaceTab: () => "general",
 }))
 
@@ -97,6 +101,9 @@ describe("TopBar Main Agent settings", () => {
     mockSetEditingSession.mockClear()
     mockOpenEditor.mockClear()
     mockTrack.mockClear()
+    mockReturnFromSettings.mockClear()
+    mockSurface.current = "chat"
+    mockViewport.widescreen = true
   })
 
   it("opens the shared agent editor for the persisted Main Agent session", () => {
@@ -111,5 +118,34 @@ describe("TopBar Main Agent settings", () => {
       context: "main",
       entry: "topbar",
     })
+  })
+
+  it.each([true, false])(
+    "shows a visible Settings back button on widescreen=%s",
+    (widescreen) => {
+      mockSurface.current = "settings"
+      mockViewport.widescreen = widescreen
+      render(() => <TopBar />)
+
+      const back = screen.getByRole("button", {
+        name: "Back to previous screen",
+      })
+      expect(back.textContent).toContain("Back")
+      fireEvent.click(back)
+
+      expect(mockReturnFromSettings).toHaveBeenCalledOnce()
+      expect(mockTrack).toHaveBeenCalledWith("settings", {
+        action: "close",
+        context: "surface",
+        entry: "topbar_back",
+      })
+    }
+  )
+
+  it("does not show a Settings back button in chat", () => {
+    render(() => <TopBar />)
+    expect(
+      screen.queryByRole("button", { name: "Back to previous screen" })
+    ).toBeNull()
   })
 })

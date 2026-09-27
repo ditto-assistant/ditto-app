@@ -38,6 +38,7 @@ import {
   requestNewChat,
   requestSettings,
   returnFromFiles,
+  returnFromSettings,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
@@ -171,6 +172,15 @@ const TopBar: Component = () => {
   const handleFilesBack = () => {
     track("artifacts", { action: "close", entry: "mobile_topbar_back" })
     returnFromFiles()
+  }
+
+  const handleSettingsBack = () => {
+    track("settings", {
+      action: "close",
+      context: "surface",
+      entry: "topbar_back",
+    })
+    returnFromSettings()
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
@@ -453,9 +463,20 @@ const TopBar: Component = () => {
 
             {/* Right - files previewer button (desktop opens right pane, mobile opens files surface). */}
             <TopBarButtonGroup>
+              <Show when={showSettingsTopBarTitle()}>
+                <Button
+                  variant="ghost"
+                  onClick={handleSettingsBack}
+                  class="h-10 shrink-0 gap-1 px-2 text-primary"
+                  aria-label={t(msg("Back to previous screen"))}
+                >
+                  <ArrowLeft class="h-4 w-4" aria-hidden="true" />
+                  <T>Back</T>
+                </Button>
+              </Show>
               <Show
                 when={showFilesShortcut()}
-                fallback={<span aria-hidden="true" class="h-8 w-8" />}
+                fallback={!showSettingsTopBarTitle() && <span aria-hidden="true" class="h-8 w-8" />}
               >
                 <TopBarIconButton
                   icon={Briefcase}
