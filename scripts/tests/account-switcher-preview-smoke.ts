@@ -99,7 +99,7 @@ const friend = {
 }
 
 /** Firebase ID token claims, read without verification (the backend verifies). */
-function tokenUID(authorization: string | undefined): string {
+function tokenUID(authorization: string | null | undefined): string {
   const token = authorization?.replace(/^Bearer\s+/i, "") ?? ""
   const payload = token.split(".")[1]
   if (!payload) return ""

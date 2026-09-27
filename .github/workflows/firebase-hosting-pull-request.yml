@@ -274,8 +274,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
 
+      # Also serves the account switcher QA further down.
       - name: Install browser for unified preview QA
-        if: steps.backend_alias.outputs.kind == 'branch'
+        if: steps.backend_alias.outputs.kind == 'branch' || (steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true')
         run: bunx playwright install chromium
 
       - name: QA shared session across app and consoles
@@ -296,10 +297,6 @@ jobs:
           name: unified-preview-qa-${{ github.event.pull_request.number }}
           path: test-results/unified-preview
           if-no-files-found: ignore
-
-      - name: Install browser for account switcher QA
-        if: steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
-        run: bunx playwright install chromium
 
       # Two preview accounts on one consent request: sign in, Add account,
       # switch both ways, then Continue must authorize as the account shown.
