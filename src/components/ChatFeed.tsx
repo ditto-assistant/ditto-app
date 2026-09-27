@@ -2,6 +2,7 @@ import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type Component,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -64,6 +65,12 @@ import {
 } from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
+import { V2CodeTaskBar } from "@/components/code/V2CodeTaskBar"
+import {
+  codeThreadJobId,
+  isCodeThreadMetadata,
+  setActiveCodeThreadId,
+} from "@/lib/codeThreads"
 import { V2CodeSurface } from "@/components/code/V2CodeSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
@@ -297,6 +304,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Gen UI's.
   const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  // A Ditto Code task is a chat thread: it opens here, and the shell frames it
+  // as Code (rail, task list) while it is on screen. The task list knows a
+  // task's thread before the session list does; the thread's metadata covers
+  // a reload straight onto it.
+  const activeCodeTask = createMemo(() => {
+    if (mainSurface() !== "chat") return null
+    const id = activeThreadId()
+    if (!id) return null
+    const known = codeThreadJobId(id)
+    if (known) return { threadId: id, jobId: known }
+    const metadata = sessions().find((s) => s.id === id)?.metadata
+    if (!isCodeThreadMetadata(metadata)) return null
+    return { threadId: id, jobId: metadata?.codeTask?.jobId ?? "" }
+  })
+  // Synchronous, so the rail never paints Chats for a frame on the way in.
+  createComputed(() =>
+    setActiveCodeThreadId(activeCodeTask()?.threadId ?? null)
+  )
+  onCleanup(() => setActiveCodeThreadId(null))
   const filesDirectory = useV2FilesDirectory()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
@@ -1683,6 +1709,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       session={session()}
                       onBack={closeConnectorDittoChat}
                     />
+                  )}
+                </Show>
+                <Show when={activeCodeTask()?.jobId}>
+                  {(jobId) => (
+                    <Suspense fallback={null}>
+                      <V2CodeTaskBar jobId={jobId()} />
+                    </Suspense>
                   )}
                 </Show>
                 <CustomScrollToBottom

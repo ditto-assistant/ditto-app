@@ -83,6 +83,7 @@ import {
   mobileChatOwner,
 } from "./v2MobileChatNavigation"
 import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
+import { isDittoCodeSession } from "./dittoCodeFilter"
 import "./V2ChatContactsSidebar.css"
 
 import {
@@ -224,9 +225,11 @@ export default function V2ChatContactsSidebar(props: {
       : sessions()
     // MCP data sessions remain available inside their owning Ditto's detail
     // screen, but do not masquerade as ordinary chats in flat Recents/search.
+    // Ditto Code tasks live in Code, so Chats search never returns them.
+    const chats = loadedRows.filter((session) => !isDittoCodeSession(session))
     const rows = grouped()
-      ? loadedRows
-      : loadedRows.filter((session) => !isMCPSession(session))
+      ? chats
+      : chats.filter((session) => !isMCPSession(session))
     if (grouped() || isSearching()) return rows
     const ids = new Set(rows.map((row) => row.id))
     // Only chat agents fold into Main Ditto here, matching By agent. Connector

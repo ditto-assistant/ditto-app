@@ -32,6 +32,13 @@ export const FLAG_NOTIFICATIONS = "notifications"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
+// Ditto Code launches read `repoUrls` / `contextMentions` (no prompt fallback
+// needed), and this caller's code tasks run on Ditto Router as chat threads.
+export const FLAG_CODE_TASK_REPO_URLS = "code_task_repo_urls"
+export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
+// A code task's thread takes follow-ups through the chat queue (they run on
+// the task's VM); until then the app holds replies there.
+export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

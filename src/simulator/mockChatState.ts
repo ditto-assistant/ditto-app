@@ -1503,6 +1503,25 @@ export const deleteSimulatorConversation = (pairID: string) => {
   return false
 }
 
+/** Record a pair with structured parts (tool calls, results) on a thread. */
+export const addSimulatorPartsConversation = (
+  sessionId: string,
+  input: ContentV2[],
+  output: ContentV2[],
+  pairId = `sim-pair-${Date.now()}`
+) => {
+  const memory = makeSimulatorPartsMemory(
+    pairId,
+    input,
+    output,
+    new Date().toISOString()
+  )
+  const list = simulatorConversationsBySession.get(sessionId) ?? []
+  simulatorConversationsBySession.set(sessionId, [memory, ...list])
+  updateSimulatorSession(sessionId, {})
+  return memory
+}
+
 export const addSimulatorConversation = (
   sessionId: string | null | undefined,
   input: PromptV2Content[],

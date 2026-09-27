@@ -203,6 +203,52 @@ try {
   console.log(
     "PASS code mode: gate, project grouping, organize, open, multi-repo start, pick and rename a project"
   )
+  await page.context().close()
+
+  // Router code tasks (?simCodeRouter=1): a started task IS a chat thread. It
+  // opens on the chat surface — ChatFeed with the recorded run, the chat
+  // composer — framed as Code: the rail's Code panel and the task bar.
+  const routed = await openCode(
+    "simGitHub=ready&simCodeTasks=1&simCodeRouter=1"
+  )
+  const routedComposer = routed.getByTestId("chat-composer-textarea")
+  await routedComposer.fill("Add a smoke test for the router")
+  await routedComposer.press("Enter")
+  await routed.getByTestId("code-task-bar").waitFor({ timeout: 30_000 })
+  await routed
+    .locator(".messages-scroll-view")
+    .getByText("I'll look at the repository layout first.")
+    .waitFor({ timeout: 30_000 })
+  await routed
+    .locator(".messages-scroll-view")
+    .getByText(/opened a pull request/)
+    .waitFor()
+  assert.equal(
+    (await routed.locator('nav[aria-label="Code tasks"]').count()) > 0,
+    true,
+    "the rail keeps the Code panel while the task's thread is open"
+  )
+  // Follow-ups are held until the backend runs them on the task's VM.
+  await routed
+    .getByText("Follow-ups to code tasks are not available yet.")
+    .waitFor()
+  // Chats in the rail leaves the task for the chat directory (the task's
+  // thread belongs to Code: before, the rail stayed on Code). Whether the
+  // thread is listed among chats is covered by v2ChatContacts.test.ts — here
+  // it would sit inside a collapsed Router contact, so a row-text check could
+  // not tell.
+  await routed
+    .locator('nav[aria-label="Primary navigation"]')
+    .getByRole("link", { name: "Chats", exact: true })
+    .first()
+    .click()
+  await routed
+    .locator('nav[aria-label="Code tasks"]')
+    .waitFor({ state: "detached", timeout: 15_000 })
+  assert.equal(await routed.getByTestId("code-task-bar").count(), 0)
+  console.log(
+    "PASS code mode (Router): task opens as its chat thread, framed as Code"
+  )
 } finally {
   await browser.close()
 }
