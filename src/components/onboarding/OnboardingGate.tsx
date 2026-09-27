@@ -1,0 +1,94 @@
+import { useLocation, useNavigate } from "@solidjs/router"
+import { createEffect } from "solid-js"
+import { ConversationCountResponseSchema } from "@/api/userContent"
+import { useAuth } from "@/hooks/useAuth"
+import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import {
+  hasAcceptedCurrentTOS,
+  useTermsOfService,
+} from "@/hooks/useTermsOfService"
+import { effectiveOnboardingProfile } from "@/lib/onboardingLocalState"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { decideOnboardingGate } from "./onboardingGateDecision"
+
+const skipTOSForLocalTesting = () =>
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("skipTos") === "1"
+
+/**
+ * Sends accounts that still need setup to `/onboarding`.
+ *
+ * This replaces the Terms of Service modal and the "claim your handle" modal
+ * that HomeScreen used to open over the app. It renders nothing and decides
+ * only in effects, so no query read here can suspend the shell. It decides
+ * once per mount: after a decision to stay, nothing it observes later (a new
+ * conversation, a refetch) can yank someone out of the app mid-session.
+ */
+export default function OnboardingGate() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const tos = useTermsOfService()
+  const profile = useOnboardingProfile()
+
+  const needsCount = () => {
+    const uid = user()?.uid ?? ""
+    if (!uid || !profile.settled()) return false
+    return !effectiveOnboardingProfile(
+      uid,
+      profile.profile(),
+      profile.unavailable()
+    ).finished
+  }
+  // Self-scoped (personal Main) count; a Space switch cannot change it.
+  const count = useDittoQuery({
+    queryKey: "onboarding-conversation-count",
+    url: (uid) => `/api/v2/users/${uid}/conversation-count`,
+    schema: ConversationCountResponseSchema,
+    enabled: needsCount,
+    staleTime: 0,
+    retry: 1,
+  })
+
+  let decided = false
+  createEffect(() => {
+    if (decided) return
+    const uid = user()?.uid ?? ""
+    if (!uid) return
+    const skipTOS = skipTOSForLocalTesting()
+    const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
+    const effective = effectiveOnboardingProfile(
+      uid,
+      profile.profile(),
+      profile.unavailable()
+    )
+    const countValue = count.isSuccess
+      ? (untrackedQueryData(count)?.count ?? 0)
+      : count.isError
+        ? // Unknown history: never force setup on an account we cannot see.
+          1
+        : null
+    const decision = decideOnboardingGate({
+      tosKnown,
+      tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
+      profileSettled: profile.settled(),
+      finished: effective.finished,
+      conversationCount: countValue,
+      path: location.pathname,
+      search: location.search,
+    })
+    if (decision.kind === "wait") return
+    decided = true
+    if (decision.kind === "onboarding") {
+      navigate("/onboarding", { replace: true })
+    } else if (decision.kind === "terms") {
+      navigate(`/onboarding?return=${encodeURIComponent(decision.returnTo)}`, {
+        replace: true,
+      })
+    }
+  })
+
+  return null
+}

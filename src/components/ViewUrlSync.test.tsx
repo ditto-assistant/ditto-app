@@ -1,5 +1,5 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { batch, createEffect, createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import {
@@ -11,7 +11,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import ViewUrlSync from "./ViewUrlSync"
-import { shouldActivateV2Onboarding } from "@/components/v2/v2OnboardingState"
 import {
   showV2Cards,
   showV2Chat,
@@ -120,14 +119,16 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/", "/chat", "/chat/"])(
-    "opens %s as a local Main child draft on launch",
+    "opens %s as a local Main draft on launch",
     (path) => {
       setPathname(path)
       setSearch("")
       render(() => <ViewUrlSync />)
+      // Opened as Main: a child thread, unless Main is still unused.
       expect(pendingAgentThread()).toEqual({
         agentId: "main",
         agentName: "Main Ditto",
+        main: true,
       })
       expect(threadId()).toBeNull()
       expect(mainSurface()).toBe("new-chat")
@@ -272,26 +273,13 @@ describe("ViewUrlSync", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
-  it("lets an empty-Main user return to the agent directory without onboarding or a draft taking over", async () => {
+  it("lets an empty-Main user return to the agent directory without a draft taking over", async () => {
     setPathname("/chat")
     let surfaces!: ReturnType<typeof useSurfaceCoordinator>
     render(() => {
       surfaces = useSurfaceCoordinator()
-      createEffect(() => {
-        if (
-          shouldActivateV2Onboarding({
-            uid: "fresh-user",
-            isPersonalMain: !threadId() && !pendingAgentThread(),
-            surface: mainSurface(),
-            authPending: false,
-            historyPending: false,
-            historyError: false,
-            messageCount: 0,
-          })
-        ) {
-          setMainSurface("chat")
-        }
-      })
+      // An empty personal Main opened on the chat surface.
+      setMainSurface("chat")
       return <ViewUrlSync />
     })
     expect(mainSurface()).toBe("chat")

@@ -86,9 +86,10 @@ vi.mock("@/components/ChatFeedErrorBoundary", () => ({
 }))
 vi.mock("@/components/SendMessage", () => ({ default: () => null }))
 vi.mock("@/components/RemoteControlComposer", () => ({ default: () => null }))
-vi.mock("@/components/FreeUsernamePrompt", () => ({ default: () => null }))
 vi.mock("@/components/modals/CameraModal", () => ({ default: () => null }))
-vi.mock("@/components/OnboardingConsentDialog", () => ({ default: () => null }))
+vi.mock("@/components/onboarding/OnboardingGate", () => ({
+  default: () => null,
+}))
 
 beforeEach(() => {
   localStorage.clear()

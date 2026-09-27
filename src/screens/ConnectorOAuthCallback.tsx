@@ -11,6 +11,7 @@ import {
 } from "@/lib/connectorOAuth"
 import { nextConnectorChallengeSelection } from "@/lib/connectorChallengeSelection"
 import { track } from "@/lib/analytics"
+import { takeOnboardingReturn } from "@/lib/onboardingReturn"
 
 type Phase = "working" | "choose" | "done" | "error"
 
@@ -43,6 +44,14 @@ export default function ConnectorOAuthCallback() {
     new URLSearchParams(window.location.search).get("code") ?? ""
 
   const finishToConnections = () => {
+    // A trip that started in onboarding goes back to the step it came from.
+    // This screen can be mounted by the slim /connect shell, which has no
+    // /onboarding route, so leave with a real navigation.
+    const onboarding = takeOnboardingReturn()
+    if (onboarding) {
+      window.location.assign(onboarding)
+      return
+    }
     // Open the Settings surface directly on the Apps tab, so the user lands
     // looking at their new connection rather than at the home screen.
     setSettingsSurfaceTab("apps")

@@ -247,6 +247,17 @@ jobs:
         run: bunx playwright install chromium
       - name: Run friend search layout regression
         run: bun run test:friend-search-layout:ci
+      # A completely empty account through /onboarding and into the app. Real
+      # accounts all have data, so this is the path that regresses unseen.
+      - name: Run empty-account onboarding regression
+        run: bun run test:simulator-empty-account:ci
+      - name: Upload empty-account onboarding screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: empty-account-onboarding-${{ github.run_id }}
+          path: artifacts/onboarding/
+          if-no-files-found: warn
   simulator-scroll:
     needs: changes
     if: ${{ needs.changes.outputs.browser == 'true' }}
