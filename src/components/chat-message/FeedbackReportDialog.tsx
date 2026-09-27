@@ -28,7 +28,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  useAddFeedbackAttachment,
+  useAddFeedbackAttachments,
   useFeedbackMessages,
   useSendFeedbackFollowUp,
   useSetFeedbackAttachmentIncluded,
@@ -172,13 +172,45 @@ export const FeedbackAttachmentList: Component<{
   )
 }
 
+/** Attach one or more files to a report the user can still add to. */
+const FeedbackAttachButton: Component<{ report: FeedbackReport }> = (props) => {
+  const addFiles = useAddFeedbackAttachments()
+  let fileInput: HTMLInputElement | undefined
+  return (
+    <>
+      <input
+        ref={(el) => {
+          fileInput = el
+        }}
+        type="file"
+        multiple
+        class="hidden"
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? [])
+          if (files.length > 0) {
+            addFiles.mutate({ reportId: props.report.id, files })
+          }
+          e.currentTarget.value = ""
+        }}
+      />
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={addFiles.isPending}
+        onClick={() => fileInput?.click()}
+      >
+        <Paperclip size={14} />{" "}
+        {addFiles.isPending ? <T>Uploading…</T> : <T>Attach a file</T>}
+      </Button>
+    </>
+  )
+}
+
 const FeedbackThread: Component<{ report: FeedbackReport }> = (props) => {
   const t = useT()
   const messages = useFeedbackMessages(() => props.report.id)
   const sendFollowUp = useSendFeedbackFollowUp()
-  const addFile = useAddFeedbackAttachment()
   const [body, setBody] = createSignal("")
-  let fileInput: HTMLInputElement | undefined
   const canReply = () => isFeedbackOpen(props.report.status)
   const thread = () => (messages.isSuccess ? messages.data : [])
   const submit = async () => {
@@ -250,27 +282,6 @@ const FeedbackThread: Component<{ report: FeedbackReport }> = (props) => {
               >
                 <Loader2 size={14} class="animate-spin" /> <T>Sending…</T>
               </Show>
-            </Button>
-            <input
-              ref={(el) => {
-                fileInput = el
-              }}
-              type="file"
-              class="hidden"
-              onChange={(e) => {
-                const file = e.currentTarget.files?.[0]
-                if (file) addFile.mutate({ reportId: props.report.id, file })
-                e.currentTarget.value = ""
-              }}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={addFile.isPending}
-              onClick={() => fileInput?.click()}
-            >
-              <Paperclip size={14} />{" "}
-              {addFile.isPending ? <T>Uploading…</T> : <T>Attach a file</T>}
             </Button>
           </div>
         </div>
@@ -398,6 +409,13 @@ export const FeedbackReportDialog: Component<{
                     report={report()}
                     editable={isDraft()}
                   />
+                </div>
+              </Show>
+              {/* Drafts take attachments before they are sent, and sent
+                  reports keep taking them until the team closes them. */}
+              <Show when={isFeedbackOpen(report().status)}>
+                <div>
+                  <FeedbackAttachButton report={report()} />
                 </div>
               </Show>
               <Show when={!isDraft()}>

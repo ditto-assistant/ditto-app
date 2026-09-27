@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
-  addFeedbackAttachmentFile,
+  addFeedbackAttachmentFiles,
   createFeedbackReport,
   deleteFeedbackDraft,
+  type FeedbackAttachmentBatchResult,
   type FeedbackMessage,
   type FeedbackReport,
   type FeedbackReportSpec,
@@ -237,18 +238,27 @@ export function useSetFeedbackAttachmentIncluded() {
   }))
 }
 
-export function useAddFeedbackAttachment() {
+export function useAddFeedbackAttachments() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
-  return useMutation<unknown, Error, { reportId: string; file: File }>(() => ({
-    mutationFn: ({ reportId, file }) =>
-      addFeedbackAttachmentFile(user()!.uid, reportId, file),
-    onSuccess: (_, vars) => {
+  return useMutation<
+    FeedbackAttachmentBatchResult,
+    Error,
+    { reportId: string; files: File[] }
+  >(() => ({
+    mutationFn: ({ reportId, files }) =>
+      addFeedbackAttachmentFiles(user()!.uid, reportId, files),
+    onSuccess: (result, vars) => {
       void queryClient.invalidateQueries({
         queryKey: reportKey(user()?.uid, vars.reportId),
       })
-      toast.success(t(msg("File attached")))
+      if (result.tooLarge.length > 0) {
+        toast.error(
+          t(msg("Files over 25 MB can't be attached and were skipped"))
+        )
+      }
+      if (result.attached.length > 0) toast.success(t(msg("File attached")))
     },
     onError: (e) => toast.error(e.message || t(msg("Failed to attach file"))),
   }))

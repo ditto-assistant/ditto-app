@@ -172,9 +172,16 @@ export const FEEDBACK_CATEGORY_LABELS: Record<string, string> = {
   other: msg("Feedback"),
 }
 
+/**
+ * Whether the user can still add to a report: a draft they have not sent yet,
+ * or a sent report the team has not closed.
+ */
 export function isFeedbackOpen(status: string): boolean {
-  return status !== "draft" && status !== "resolved" && status !== "closed"
+  return status !== "resolved" && status !== "closed"
 }
+
+/** The largest file a report accepts. Anything bigger is refused up front. */
+export const FEEDBACK_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
 
 /**
  * File a feedback report with the Ditto team (legacy direct path). The backend
@@ -334,6 +341,62 @@ export async function addFeedbackAttachmentFile(
       },
     }
   )
+}
+
+export interface FeedbackAttachmentBatchResult {
+  attached: FeedbackAttachment[]
+  failed: { file: File; error: Error }[]
+  tooLarge: File[]
+}
+
+/**
+ * Attach several files to one report. Oversized files are skipped before any
+ * upload; each of the rest is uploaded and registered on its own, with one
+ * retry, so a single flaky upload does not fail the whole batch.
+ */
+export async function addFeedbackAttachmentFiles(
+  userId: string,
+  reportId: string,
+  files: File[]
+): Promise<FeedbackAttachmentBatchResult> {
+  const tooLarge = files.filter(
+    (file) => file.size > FEEDBACK_ATTACHMENT_MAX_BYTES
+  )
+  const accepted = files.filter(
+    (file) => file.size <= FEEDBACK_ATTACHMENT_MAX_BYTES
+  )
+  const settled = await Promise.allSettled(
+    accepted.map((file) =>
+      withOneRetry(() => addFeedbackAttachmentFile(userId, reportId, file))
+    )
+  )
+  const result: FeedbackAttachmentBatchResult = {
+    attached: [],
+    failed: [],
+    tooLarge,
+  }
+  settled.forEach((outcome, index) => {
+    if (outcome.status === "fulfilled") {
+      result.attached.push(outcome.value)
+      return
+    }
+    result.failed.push({
+      file: accepted[index],
+      error:
+        outcome.reason instanceof Error
+          ? outcome.reason
+          : new Error(String(outcome.reason)),
+    })
+  })
+  return result
+}
+
+async function withOneRetry<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch {
+    return run()
+  }
 }
 
 export function listFeedbackMessages(
