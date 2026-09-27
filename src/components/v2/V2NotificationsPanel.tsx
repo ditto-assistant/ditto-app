@@ -20,10 +20,12 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
+import { toast } from "sonner-solid"
 import {
   isV2NotificationUnread,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
+  removeV2Notification,
   toggleV2NotificationsPopover,
   type V2Notification,
   v2Notifications,
@@ -51,6 +53,13 @@ import {
   allowToolApproval,
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
+import { msg, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  errorPrimaryAction,
+  formatErrorDetails,
+  userFacingErrorFromEntry,
+} from "@/lib/errors"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —
@@ -91,6 +100,101 @@ const timeAgo = (timestamp: number): string => {
   return `${Math.floor(hours / 24)}d`
 }
 
+/**
+ * What an error entry opens to: the whole message, when and where it
+ * happened, the reference, and the same button the toast offered. Only the
+ * client-safe fields the entry holds — the drawer never had the raw error.
+ */
+const V2ErrorNotificationDetail: Component<{
+  entry: V2Notification
+  id: string
+}> = (props) => {
+  const t = useT()
+  const facts = () => props.entry.error
+  const when = () => new Date(props.entry.timestamp)
+  const ue = () => userFacingErrorFromEntry(props.entry)
+  const primary = () =>
+    errorPrimaryAction(ue(), t, { where: facts()?.where, when: when() })
+  const copyDetails = (): void => {
+    void copyTextToClipboard(
+      formatErrorDetails(ue(), { where: facts()?.where, when: when() })
+    ).then((copied) => {
+      if (copied) toast.success(t(msg("Error details copied")))
+    })
+  }
+  return (
+    <div class="v2-notification-error-detail" id={props.id}>
+      <p class="v2-notification-error-message">{props.entry.body}</p>
+      <dl class="v2-notification-error-facts">
+        <div>
+          <dt>{t(msg("When"))}</dt>
+          <dd>
+            <time datetime={when().toISOString()}>
+              {when().toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "medium",
+              })}
+            </time>
+          </dd>
+        </div>
+        <Show when={facts()?.where}>
+          {(where) => (
+            <div>
+              <dt>{t(msg("Where"))}</dt>
+              <dd>{where()}</dd>
+            </div>
+          )}
+        </Show>
+        <Show when={facts()?.ref}>
+          {(ref) => (
+            <div>
+              <dt>{t(msg("Reference"))}</dt>
+              <dd>
+                <code>{ref()}</code>
+              </dd>
+            </div>
+          )}
+        </Show>
+        <Show when={facts()?.code}>
+          {(code) => (
+            <div>
+              <dt>{t(msg("Code"))}</dt>
+              <dd>
+                <code>{code()}</code>
+              </dd>
+            </div>
+          )}
+        </Show>
+      </dl>
+      <div class="v2-notification-actions">
+        <Show when={primary()}>
+          {(action) => (
+            <button
+              type="button"
+              class="v2-notification-action is-primary"
+              onClick={() => {
+                // The fix (or the feedback draft) happens elsewhere in the
+                // app; get the drawer out of the way first.
+                toggleV2NotificationsPopover(false)
+                action().onClick()
+              }}
+            >
+              {action().label}
+            </button>
+          )}
+        </Show>
+        <button
+          type="button"
+          class="v2-notification-action"
+          onClick={copyDetails}
+        >
+          {t(msg("Copy details"))}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** Shared list body between the popover and the full-screen surface. */
 export const V2NotificationList: Component<{
   emptyHint?: string
@@ -103,6 +207,11 @@ export const V2NotificationList: Component<{
   // buttons on THAT row disable while it is in flight without freezing every
   // other pending approval in the list.
   const [decidingId, setDecidingId] = createSignal<string | null>(null)
+  // The error entry whose detail is open. One at a time, so the list stays a
+  // list rather than a wall of expanded panels.
+  const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
+    null
+  )
 
   const decide = (
     entry: V2Notification,
@@ -126,6 +235,13 @@ export const V2NotificationList: Component<{
     !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
 
   const activate = (entry: V2Notification): void => {
+    if (entry.error) {
+      // An error has nowhere to navigate to: its row opens in place, with the
+      // detail the toast had no room for. Opening it is reading it.
+      markV2NotificationSeen(entry.id)
+      setExpandedErrorId((open) => (open === entry.id ? null : entry.id))
+      return
+    }
     if (
       (entry.taskTarget || entry.fileSuggestionTarget) &&
       workspaceDirectory.isPending()
@@ -250,12 +366,15 @@ export const V2NotificationList: Component<{
         <For each={v2Notifications()}>
           {(entry) => {
             const Icon = kindIcon(entry)
+            const detailId = `v2-notification-detail-${entry.id.replace(/[^\w-]/g, "_")}`
+            const expanded = () =>
+              !!entry.error && expandedErrorId() === entry.id
             return (
               <li
                 class="v2-notification-item"
                 classList={{
-                  "is-dismissible": !!entry.serverId,
-                  "has-actions": !!entry.approvalId,
+                  "is-dismissible": !!entry.serverId || !!entry.error,
+                  "has-actions": !!entry.approvalId || expanded(),
                 }}
               >
                 <button
@@ -264,6 +383,8 @@ export const V2NotificationList: Component<{
                   data-kind={entry.kind}
                   data-severity={entry.severity ?? "info"}
                   data-unread={isV2NotificationUnread(entry.id)}
+                  aria-expanded={entry.error ? expanded() : undefined}
+                  aria-controls={expanded() ? detailId : undefined}
                   onClick={() => activate(entry)}
                 >
                   <span class="v2-notification-icon" aria-hidden="true">
@@ -311,16 +432,25 @@ export const V2NotificationList: Component<{
                     </button>
                   </div>
                 </Show>
-                {/* Dismiss is only offered for durable rows: a local entry
-                    (a Gen UI card awaiting an answer) is removed by answering
-                    it, and a dismiss button there would look like a way to
-                    decline that silently drops the card instead. */}
-                <Show when={entry.serverId}>
+                <Show when={expanded()}>
+                  <V2ErrorNotificationDetail entry={entry} id={detailId} />
+                </Show>
+                {/* Dismiss is only offered for durable rows and errors: a
+                    local entry (a Gen UI card awaiting an answer) is removed
+                    by answering it, and a dismiss button there would look like
+                    a way to decline that silently drops the card instead. An
+                    error has nothing to answer, so even its session-only copy
+                    (inbox off, or not filed yet) can be cleared. */}
+                <Show when={entry.serverId || entry.error}>
                   <button
                     type="button"
                     class="v2-notification-dismiss"
                     aria-label={`Dismiss: ${entry.title}`}
-                    onClick={() => props.onDismiss?.(entry)}
+                    onClick={() =>
+                      entry.serverId
+                        ? props.onDismiss?.(entry)
+                        : removeV2Notification(entry.id)
+                    }
                   >
                     <X aria-hidden="true" />
                   </button>

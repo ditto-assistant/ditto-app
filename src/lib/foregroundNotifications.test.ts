@@ -36,6 +36,7 @@ import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
   setNativeNotificationAppActive,
+  socketNotificationPresentsInForeground,
   suppressForegroundNotification,
 } from "./foregroundNotifications"
 import { setVisibleNotificationThread } from "./notificationPresence"
@@ -179,3 +180,14 @@ it.each([true, false])(
     expect(mocks.toast).toHaveBeenCalledTimes(physical ? 0 : 1)
   }
 )
+
+describe("socketNotificationPresentsInForeground", () => {
+  it("never pops an error entry: its own device already showed the toast", () => {
+    expect(socketNotificationPresentsInForeground("error")).toBe(false)
+    expect(socketNotificationPresentsInForeground("file_shared")).toBe(false)
+    expect(socketNotificationPresentsInForeground("friend_request")).toBe(false)
+    expect(socketNotificationPresentsInForeground("agent_job_failed")).toBe(
+      true
+    )
+  })
+})

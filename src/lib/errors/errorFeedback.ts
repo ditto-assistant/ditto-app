@@ -33,12 +33,13 @@ type Detail = ErrorFeedbackRequest & {
  */
 export function buildErrorFeedbackPrompt(
   error: UserFacingError,
-  where?: string
+  where?: string,
+  when?: Date
 ): string {
   return [
     `I ran into an error in the app: "${error.title}". Please draft a bug report for the Ditto team with file_feedback_for_team so I can review it before it's sent.`,
     "",
-    formatErrorDetails(error, { where }),
+    formatErrorDetails(error, { where, when }),
   ].join("\n")
 }
 
