@@ -4603,11 +4603,7 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
-.v2-notifications-filter:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
-}
-
+.v2-notifications-filter:hover,
 .v2-notifications-filter[aria-selected="true"] {
   background: var(--v2-control-hover);
   color: var(--v2-ink);
