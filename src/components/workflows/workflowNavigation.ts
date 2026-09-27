@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { requestAI } from "@/hooks/useHomeScreen"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 /**
  * A place inside the Workflows page that a surface outside it wants opened: a
@@ -24,8 +25,12 @@ const [pendingTarget, setPendingTarget] = createSignal<WorkflowTarget | null>(
 
 /** Open Customize → Workflows at `target`. */
 export function openWorkflowTarget(target: WorkflowTarget): void {
-  setPendingTarget({ ...target })
-  requestAI("workflows")
+  // Park the target only once leaving is approved: if an unsaved-changes
+  // guard declines, a parked target would fire the next time Workflows opens.
+  runAfterSurfaceLeave(() => {
+    setPendingTarget({ ...target })
+    requestAI("workflows")
+  })
 }
 
 /** The target waiting to be applied, for WorkflowsSurface to consume. */
