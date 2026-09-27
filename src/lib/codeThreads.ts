@@ -1,0 +1,102 @@
+import { createSignal, untrack } from "solid-js"
+
+/**
+ * Which chat threads are Ditto Code tasks.
+ *
+ * A Router code task is a chat thread: the harness in the task's VM talks to
+ * Ditto Router, which records the run into the thread, so the task opens on
+ * the chat surface — ChatFeed, the chat composer, the chat queue — like any
+ * conversation. Only the shell's framing differs: while a code thread is open
+ * the rail shows Code, and the thread gets its task bar.
+ *
+ * Two sources say a thread is a code task: the thread's own metadata
+ * (`codeTask`, or the Ditto Code endpoint's `inference.systemKind`), and the
+ * task list, which knows each task's thread before the session list has
+ * loaded it. This module has no other imports so the shell (v2Shell) can read
+ * it without a cycle.
+ */
+
+const STORAGE_KEY = "ditto:code-threads:v2"
+const MAX_REMEMBERED = 200
+
+/** A thread's latest known run: continuations add runs to one thread. */
+interface CodeThreadEntry {
+  jobId: string
+  /** The run's creation time (epoch ms); a newer run replaces an older one. */
+  at: number
+}
+
+function load(): Map<string, CodeThreadEntry> {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY)
+    const parsed = raw ? (JSON.parse(raw) as [string, CodeThreadEntry][]) : []
+    return new Map(Array.isArray(parsed) ? parsed : [])
+  } catch {
+    return new Map()
+  }
+}
+
+const [known, setKnown] =
+  createSignal<ReadonlyMap<string, CodeThreadEntry>>(load())
+
+/**
+ * Record that run `jobId` (created at `createdAt`) belongs to `threadId`.
+ * Only a newer run replaces the recorded one, and the registry is read
+ * untracked here, so callers may record from an effect that also reads it:
+ * with a thread's runs arriving in any order the entry settles on the newest
+ * instead of flipping between them.
+ */
+export function rememberCodeThread(
+  threadId: string,
+  jobId: string,
+  createdAt?: string | number | null
+): void {
+  if (!threadId || !jobId) return
+  const at =
+    typeof createdAt === "number" ? createdAt : Date.parse(createdAt ?? "") || 0
+  const current = untrack(known)
+  const existing = current.get(threadId)
+  if (existing && (existing.jobId === jobId || existing.at > at)) return
+  const next = new Map(current)
+  next.set(threadId, { jobId, at })
+  while (next.size > MAX_REMEMBERED) {
+    const oldest = next.keys().next().value
+    if (oldest === undefined) break
+    next.delete(oldest)
+  }
+  setKnown(next)
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...next]))
+  } catch {
+    // The in-memory registry still works without storage.
+  }
+}
+
+/** The thread's latest known run, when the app has seen one. */
+export function codeThreadJobId(threadId: string | null | undefined) {
+  return threadId ? known().get(threadId)?.jobId : undefined
+}
+
+/** The Ditto Code endpoint's system marker on inference thread metadata. */
+export const DITTO_CODE_SYSTEM_KIND = "ditto-code"
+
+interface CodeThreadMetadata {
+  codeTask?: { jobId?: string } | null
+  inference?: { systemKind?: string } | null
+}
+
+/** Whether a thread's metadata marks it as a Ditto Code thread. */
+export function isCodeThreadMetadata(
+  metadata: CodeThreadMetadata | null | undefined
+): boolean {
+  return (
+    !!metadata?.codeTask ||
+    metadata?.inference?.systemKind === DITTO_CODE_SYSTEM_KIND
+  )
+}
+
+// The code thread on screen, or null. ChatFeed owns the chat surface and sets
+// this; the shell reads it to put the rail on Code.
+const [active, setActive] = createSignal<string | null>(null)
+export const activeCodeThreadId = active
+export const setActiveCodeThreadId = setActive

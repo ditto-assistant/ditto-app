@@ -41,6 +41,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
+import { codeThreadJobId, isCodeThreadMetadata } from "@/lib/codeThreads"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
@@ -73,6 +74,10 @@ export default function HomeScreen() {
   )
   const isRouterSession = createMemo(() => {
     const meta = activeSession()?.metadata
+    // A Ditto Code task's thread is recorded by the Router but has no
+    // Remote Control placement: its run is a job, stopped from the task bar.
+    if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
+      return false
     return Boolean(
       meta?.inference?.session || meta?.kind === "inference_endpoint"
     )
