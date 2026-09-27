@@ -1808,6 +1808,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           canModerate={canModerateActiveGraph()}
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
+                          followStreamTail={
+                            !!parseInferenceContext(
+                              streamingAssistant()?.sourceContext
+                            )
+                          }
                           isSummarizing={liveMode.isSummarizing()}
                           compactions={threadCompaction.entries()}
                           liveCompaction={threadCompaction.live()}
@@ -1994,6 +1999,13 @@ interface MessagesListProps {
   canModerate?: boolean
   genUIEnabled: boolean
   isStreaming: boolean
+  /**
+   * The live turn is a recorded agent run streamed from Ditto Router (a Ditto
+   * Code task's harness): its activity grows at the bottom for minutes, so a
+   * reader at the bottom follows it like a log instead of the prompt being
+   * lifted to the top of the feed.
+   */
+  followStreamTail?: boolean
   isSummarizing: boolean
   compactions?: ThreadCompactionEntry[]
   liveCompaction?: LiveCompaction | null
@@ -2004,6 +2016,9 @@ interface MessagesListProps {
   // exchange; it must not carry over as dead space under another thread.
   resetKey: string
 }
+
+// How far above the bottom still counts as "at the bottom" for a followed run.
+const STREAM_TAIL_PIN_TOLERANCE_PX = 24
 
 const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -2021,6 +2036,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let readerWasAwayBeforeStream = false
   let streamScrollGuardActive = false
   let lastStreamScrollIntentAt = 0
+  let streamTailObserver: ResizeObserver | undefined
   const prefersReducedMotion = useReducedMotion()
   const PROGRAMMATIC_TOP_RESET_GRACE_MS = 120
   // The backend intentionally paces queued turns by one second. Keep the
@@ -2242,7 +2258,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
                 restoreWindowFrames: 45,
               })
             : undefined
-          expandGestureBuffer(containerRef)
+          // A followed run needs no room to lift a prompt into; the buffer
+          // would only put a viewport of blank space under the reader.
+          if (!props.followStreamTail) expandGestureBuffer(containerRef)
           if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
         } else if (wasStreaming) {
           clearCollapseTimer()
@@ -2277,6 +2295,65 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     )
   )
 
+  const disposeStreamTailObserver = () => {
+    streamTailObserver?.disconnect()
+    streamTailObserver = undefined
+  }
+
+  // Follow a live Router run: every time the feed grows (or the viewport
+  // shrinks), a reader who has not scrolled away by hand is moved to the new
+  // bottom. Scrolling up by hand
+  // stops the follow; coming back to the bottom (by hand or "Jump to latest")
+  // resumes it.
+  createEffect(
+    on(
+      () => props.isStreaming && !!props.followStreamTail,
+      (following) => {
+        disposeStreamTailObserver()
+        if (!following || !containerRef) return
+        const scrollContainer = getStreamScrollContainer()
+        if (!scrollContainer) return
+        // The run may take over a slot that opened as a plain send, whose
+        // stream start expanded the gesture buffer.
+        clearGestureBuffer(containerRef)
+        const pinToBottom = () => {
+          scrollChatFeedToBottom(scrollContainer)
+          streamScrollResetGuard?.remember()
+          lastScrollHeight = scrollContainer.scrollHeight
+        }
+        let lastScrollHeight = scrollContainer.scrollHeight
+        const observer = new ResizeObserver(() => {
+          const wasAtBottom =
+            lastScrollHeight -
+              scrollContainer.clientHeight -
+              scrollContainer.scrollTop <=
+            STREAM_TAIL_PIN_TOLERANCE_PX
+          lastScrollHeight = scrollContainer.scrollHeight
+          // Only the reader's own scrolling (wheel, touch, keys) stops the
+          // follow; a programmatic anchor restore elsewhere does not.
+          if (userScrollDuringStream && !wasAtBottom) return
+          // Back at the bottom is following again: a reader anchor kept from
+          // an earlier scroll-up must not pull them up on the next token.
+          userScrollDuringStream = false
+          streamReaderSnapshot = null
+          clearChatStreamReaderSnapshot()
+          pinToBottom()
+        })
+        streamTailObserver = observer
+        observer.observe(containerRef)
+        // The composer or queue panel growing shrinks the viewport too.
+        observer.observe(scrollContainer)
+        // Decide once the stream-start effect has classified the reader: one
+        // who was reading history, or scrolled while the send was starting,
+        // stays where they are.
+        queueMicrotask(() => {
+          if (streamTailObserver !== observer || userScrollDuringStream) return
+          pinToBottom()
+        })
+      }
+    )
+  )
+
   createEffect(
     on(
       () => [
@@ -2298,6 +2375,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     clearCollapseTimer()
     clearStreamGuardResetTimer()
     disposeStreamScrollResetGuard()
+    disposeStreamTailObserver()
     runCollapseCleanup()
   })
 

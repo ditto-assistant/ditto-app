@@ -52,6 +52,197 @@ async function chooseGrouping(page: Page, choice: string): Promise<void> {
   }
 }
 
+type FollowUpFrame = {
+  t: number
+  ids: string[]
+  copies: Record<string, number>
+  lastTrace: boolean
+  lastTools: number
+  streaming: number
+  dist: number
+}
+
+/**
+ * Follow-ups on a Router code task over the real agent-chat socket
+ * (`?simWs=1`): the composer sends `turn.submit`, the in-page server starts
+ * the continuation's Ditto Router turn (src/simulator/scenarios/agentChat.ts),
+ * which records the harness prompt wrapping what was typed and streams under
+ * its own ids. Sampled after every paint:
+ * - the typed follow-up is on screen once — the recorded turn replaces its
+ *   optimistic bubble (both used to stay until a reload), for a follow-up
+ *   that starts at once and for one queued behind a running turn;
+ * - a finished turn keeps its trace and tool rows through `stream.done`
+ *   (here the queue row's completion refetches at once and can hide a lost
+ *   trace; the scroll-harness scenario router-stream-follows-tail-keeps-trace
+ *   is the check that fails when it is lost);
+ * - a reader at the bottom follows each run.
+ */
+async function checkRouterFollowUps(viewport: {
+  width: number
+  height: number
+}) {
+  const context = await browser.newContext({ viewport })
+  const page = await context.newPage()
+  await page.goto(
+    `${BASE}/code?simGitHub=ready&simCodeTasks=1&simCodeRouter=1&simCodeFollowups=1&simWs=1`,
+    { timeout: 300_000 }
+  )
+  await page.waitForFunction(() => !!window.__dittoSimulator, null, {
+    timeout: 300_000,
+  })
+  await page.evaluate(() => window.__dittoSimulator!.openCode())
+  await page.locator('[data-main-surface="code"]').waitFor({ timeout: 60_000 })
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.fill("Add a smoke test for the router")
+  await composer.press("Enter")
+  await page.getByTestId("code-task-bar").waitFor({ timeout: 30_000 })
+  const feed = page.locator(".messages-scroll-view")
+  await feed.getByText(/opened a pull request/).waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(800)
+
+  const first = "Now make greet print the line in uppercase"
+  const second = "Then add a docstring to greet"
+  await page.evaluate(
+    (prompts) => {
+      const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+      const frames: FollowUpFrame[] = []
+      ;(
+        window as unknown as { __followUpFrames: FollowUpFrame[] }
+      ).__followUpFrames = frames
+      const TOOL_ROWS =
+        "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
+      // Sample after the frame's paint (rAF, then a task), skipping a sample
+      // when the DOM changed after the frame began: a socket frame handled in
+      // between would be measured before the rendering step lays it out.
+      let changedSinceFrame = false
+      new MutationObserver(() => {
+        changedSinceFrame = true
+      }).observe(view, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      })
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => {
+        if (changedSinceFrame) return
+        const rows = [...view.querySelectorAll<HTMLElement>(".message-pair")]
+        const last = rows[rows.length - 1]
+        const copies: Record<string, number> = {}
+        for (const prompt of prompts) {
+          copies[prompt] = rows.reduce(
+            (count, row) =>
+              count + ((row.textContent ?? "").split(prompt).length - 1),
+            0
+          )
+        }
+        frames.push({
+          t: performance.now(),
+          ids: rows.map((row) => row.getAttribute("data-message-id") ?? ""),
+          copies,
+          lastTrace: !!last?.querySelector(
+            "[data-testid=inference-trace-turn]"
+          ),
+          lastTools: last?.querySelectorAll(TOOL_ROWS).length ?? 0,
+          streaming: view.querySelectorAll('[data-streaming="true"]').length,
+          dist: view.scrollHeight - view.clientHeight - view.scrollTop,
+        })
+      }
+      const loop = () => {
+        if (frames.length > 40_000) return
+        changedSinceFrame = false
+        channel.port2.postMessage(0)
+        requestAnimationFrame(loop)
+      }
+      requestAnimationFrame(loop)
+    },
+    [first, second]
+  )
+
+  // One follow-up that starts at once, and one sent while it runs (queued).
+  await composer.fill(first)
+  await composer.press("Enter")
+  await feed
+    .locator('[data-message-id^="remote-router-stream"]')
+    .waitFor({ timeout: 30_000 })
+  await composer.fill(second)
+  await composer.press("Enter")
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '.messages-scroll-view [data-message-id^="router-pair"]'
+      ).length >= 2 &&
+      document.querySelectorAll('.messages-scroll-view [data-streaming="true"]')
+        .length === 0,
+    null,
+    { timeout: 60_000 }
+  )
+  await page.waitForTimeout(2_000)
+  const frames = await page.evaluate(
+    () =>
+      (window as unknown as { __followUpFrames: FollowUpFrame[] })
+        .__followUpFrames
+  )
+  const label = `${viewport.width}x${viewport.height}`
+  for (const prompt of [first, second]) {
+    const repeated = frames.filter((frame) => frame.copies[prompt] > 1)
+    assert.equal(
+      repeated.length,
+      0,
+      `[${label}] "${prompt}" was on screen twice in ${repeated.length} painted frame(s) (ids ${repeated[0]?.ids.join(",")})`
+    )
+    assert.equal(
+      frames[frames.length - 1].copies[prompt],
+      1,
+      `[${label}] "${prompt}" is not on screen exactly once after its run`
+    )
+  }
+  const leftover = frames[frames.length - 1].ids.filter((id) =>
+    id.startsWith("remote-")
+  )
+  assert.deepEqual(leftover, [], `[${label}] optimistic rows left behind`)
+  // A finished run keeps its trace and tool rows through stream.done: the
+  // same last row (or its swap from the live id to the recorded pair id),
+  // once nothing streams, never renders less than the frame before.
+  const dropped = frames.filter((frame, index) => {
+    const previous = frames[index - 1]
+    if (!previous || frame.streaming > 0) return false
+    const lastID = frame.ids[frame.ids.length - 1] ?? ""
+    const previousID = previous.ids[previous.ids.length - 1] ?? ""
+    const sameTurn =
+      lastID === previousID ||
+      (previousID.startsWith("remote-router-stream") &&
+        lastID.startsWith("router-pair") &&
+        frame.ids.length === previous.ids.length)
+    return (
+      sameTurn &&
+      /^(remote-router-stream|router-pair)/.test(lastID) &&
+      previous.lastTrace &&
+      previous.lastTools > 0 &&
+      (!frame.lastTrace || frame.lastTools < previous.lastTools)
+    )
+  })
+  assert.equal(
+    dropped.length,
+    0,
+    `[${label}] a finished run lost its trace or tool rows in ${dropped.length} painted frame(s)`
+  )
+  // A reader who never scrolled follows each run.
+  const live = frames.filter((frame) =>
+    (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-router-stream")
+  )
+  assert.ok(live.length > 0, `[${label}] no live Router turn was painted`)
+  const maxDist = Math.max(...live.map((frame) => frame.dist))
+  assert.ok(
+    maxDist <= 40,
+    `[${label}] a reader at the bottom was left ${Math.round(maxDist)}px above a live run`
+  )
+  console.log(
+    `PASS code mode (Router) ${label}: follow-ups replace their bubbles, finished runs keep their trace, the run is followed (frames=${frames.length}, live=${live.length}, maxDist=${Math.round(maxDist)})`
+  )
+  await context.close()
+}
+
 try {
   // Gate: disconnected → Connect; uninstalled → Install; ready → no card.
   const disconnected = await openCode("simGitHub=disconnected&simCodeTasks=1")
@@ -249,6 +440,10 @@ try {
   console.log(
     "PASS code mode (Router): task opens as its chat thread, framed as Code"
   )
+  await routed.context().close()
+
+  await checkRouterFollowUps({ width: 1440, height: 900 })
+  await checkRouterFollowUps({ width: 390, height: 844 })
 } finally {
   await browser.close()
 }
