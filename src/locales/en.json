@@ -5558,5 +5558,6 @@
   "Too many wrong passphrases. Wait a few minutes, or use your recovery code instead.": "Too many wrong passphrases. Wait a few minutes, or use your recovery code instead.",
   "Passphrase reset. Your recovery kit still works, so keep it somewhere safe.": "Passphrase reset. Your recovery kit still works, so keep it somewhere safe.",
   "Forgot it? Reset it here with your recovery code. Your secrets stay as they are; every active unlock is revoked.": "Forgot it? Reset it here with your recovery code. Your secrets stay as they are; every active unlock is revoked.",
-  "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit.": "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit."
+  "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit.": "That isn't your vault passphrase. Check it and try again. Forgot it? Reset it in Settings > Secrets with your recovery kit.",
+  "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit.": "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit."
 }
