@@ -31,7 +31,7 @@ trap 'exit 143' TERM
 VITE_SIMULATOR=true VITE_SIMULATOR_DEVTOOLS=true \
   SIMULATOR_BUILD_MODE=development SIMULATOR_PORT=0 \
   SIMULATOR_READY_FILE="$KEYBOARD_TEMP_DIR/ready" \
-  bun scripts/tests/start-simulator-preview.ts \
+  node --experimental-strip-types scripts/tests/start-simulator-preview.ts \
   >"$KEYBOARD_TEMP_DIR/ios-keyboard-server.log" 2>&1 &
 SIMULATOR_PID="$!"
 
