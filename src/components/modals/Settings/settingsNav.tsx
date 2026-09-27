@@ -5,7 +5,6 @@ import {
   Bell,
   BrainCircuit,
   CalendarClock,
-  Code2,
   CompaniesSettings,
   ConnectionsSettings,
   DangerZoneSettings,
