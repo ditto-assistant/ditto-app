@@ -290,7 +290,7 @@ export const RecipeDetail: Component<{
                       <p class="text-xs text-muted-foreground">
                         <T>
                           No runs yet. Click “Run now”, or ask Ditto in chat to
-                          run this recipe.
+                          run this workflow.
                         </T>
                       </p>
                     }

@@ -262,6 +262,17 @@ const WorkflowsSurface: Component = () => {
       { r: id ?? undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  // Moving between the list, a workflow's page and a run is a page change:
+  // start each at the top. Otherwise opening a run from a long page, or the new
+  // workflow after scrolling the editor, lands mid-page with its header hidden.
+  const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
+  createEffect(
+    on(
+      () => [selectedAutomationId(), selectedRecipeId(), selectedRunId()],
+      () => scrollRoot()?.scrollTo?.({ top: 0 }),
+      { defer: true }
+    )
+  )
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
   // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
@@ -697,7 +708,10 @@ const WorkflowsSurface: Component = () => {
       data-main-surface="workflows"
     >
       <div class="main-surface-body">
-        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div
+          ref={setScrollRoot}
+          class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6"
+        >
           <div class="mx-auto max-w-4xl">
             {/* Single-page creation takes precedence over everything. */}
             <Show
