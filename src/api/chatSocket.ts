@@ -195,12 +195,15 @@ export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
+/** `turn.steer`: fold a queued message into the running turn after its next tool call. */
+export const CHAT_QUEUE_STEER_CAPABILITY = "queue_steer_inline_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
   "turn.retry",
   "turn.cancel",
   "turn.promote",
+  "turn.steer",
   "turn.reorder",
   "queue.pause",
   "turn.edit.begin",
