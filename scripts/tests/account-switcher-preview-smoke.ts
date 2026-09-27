@@ -11,6 +11,10 @@
  *   4. Switch to hero and back to friend from the saved-accounts list.
  *   5. Continue → the authorize call carries friend's ID token, the backend
  *      accepts it, and the success screen renders.
+ *   6. Agent claim, Slack link and Discord link: nothing is sent on load; a
+ *      press is sent as the shown account; switching clears the error and the
+ *      next press is sent as the other account. The tokens are made up, so
+ *      the backend rejects them and nothing is linked or claimed.
  *
  * The consent request belongs to a client this run registers through the
  * backend's dynamic client registration, with a `cursor://` redirect: the
@@ -28,7 +32,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
-import { chromium, type Page } from "playwright"
+import { chromium, type Page, type Request } from "playwright"
 import {
   derivePassword,
   parseRoster,
@@ -278,6 +282,111 @@ try {
     status: "pass",
     detail: `authorize ${response.status()} with friend's ID token; success screen shown`,
   })
+
+  // Screens that used to act as soon as auth resolved. Each must wait for a
+  // press, send it as the account it shows, and drop its error on a switch.
+  const pressScreens = [
+    {
+      name: "agent claim",
+      id: "agent-claim",
+      path: "/agent/claim?t=",
+      endpoint: "/api/v5/agents/claim",
+      button: "Claim agent",
+    },
+    {
+      name: "Slack link",
+      id: "slack-link",
+      path: "/connect/slack-link?token=",
+      endpoint: "/api/v2/identity-links/consume",
+      button: "Link Slack to this account",
+    },
+    {
+      name: "Discord link",
+      id: "discord-link",
+      path: "/connect/discord-link?token=",
+      endpoint: "/api/v2/identity-links/consume",
+      button: "Link Discord to this account",
+    },
+  ]
+  let active = friend
+  let other = hero
+  for (const target of pressScreens) {
+    const isAction = (request: Request) =>
+      request.method() === "POST" &&
+      request.url().startsWith(api + target.endpoint)
+    const action = page.getByRole("button", {
+      name: target.button,
+      exact: true,
+    })
+    const pressAs = async (account: typeof hero): Promise<number> => {
+      const sent = page.waitForResponse((response) =>
+        isAction(response.request())
+      )
+      await action.click()
+      const response = await sent
+      const uid = tokenUID(
+        (await response.request().headerValue("authorization")) ?? undefined
+      )
+      if (uid !== account.uid)
+        throw new Error(
+          `${target.name} was sent as a different account than shown`
+        )
+      if (response.ok())
+        throw new Error(`${target.name} accepted a made-up token`)
+      await action.waitFor({ state: "detached" })
+      return response.status()
+    }
+
+    stage = `${target.name} waits for a press`
+    const early: string[] = []
+    const onRequest = (request: Request) => {
+      if (isAction(request)) early.push(request.url())
+    }
+    page.on("request", onRequest)
+    await page.goto(
+      new URL(`${target.path}pr${pr}-qa-${Date.now().toString(36)}`, previewURL)
+        .href
+    )
+    await chooser(page).filter({ hasText: active.email }).waitFor()
+    await action.waitFor()
+    await page.waitForTimeout(3_000)
+    page.off("request", onRequest)
+    if (early.length > 0)
+      throw new Error(`${target.name} called the API on load`)
+    await page.screenshot({ path: `${output}/${target.id}-idle.png` })
+    checks.push({
+      check: stage,
+      status: "pass",
+      detail: `shows ${active.email.split("@")[0]}; no request in 3s`,
+    })
+
+    stage = `${target.name} is sent as the shown account`
+    const firstStatus = await pressAs(active)
+    await page.screenshot({ path: `${output}/${target.id}-error.png` })
+    checks.push({
+      check: stage,
+      status: "pass",
+      detail: `HTTP ${firstStatus} with the shown account's ID token; error shown`,
+    })
+
+    stage = `${target.name} switch clears the error`
+    await chooser(page)
+      .getByRole("button", { name: /Switch account/ })
+      .click()
+    await page
+      .locator(`#${target.id}-account-chooser button`)
+      .filter({ hasText: other.email })
+      .click()
+    await chooser(page).filter({ hasText: other.email }).waitFor()
+    await action.waitFor()
+    const secondStatus = await pressAs(other)
+    checks.push({
+      check: stage,
+      status: "pass",
+      detail: `error cleared; next press HTTP ${secondStatus} as the new account`,
+    })
+    ;[active, other] = [other, active]
+  }
 } catch (error) {
   checks.push({
     check: stage,
