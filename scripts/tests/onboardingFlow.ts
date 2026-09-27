@@ -12,17 +12,23 @@ import type { Page } from "playwright"
  */
 export async function passOnboardingIfShown(
   page: Page,
-  options: { timeoutMs?: number } = {}
+  options: { timeoutMs?: number; graceMs?: number } = {}
 ): Promise<boolean> {
   const timeout = options.timeoutMs ?? 30_000
-  await page.waitForFunction(
-    () =>
-      !!document.querySelector("#main-content") ||
-      !!document.querySelector("[data-onboarding-step]"),
-    undefined,
-    { timeout }
-  )
-  if ((await page.locator("[data-onboarding-step]").count()) === 0) return false
+  // The app shell can paint before the onboarding gate has the answers it
+  // needs (terms status, onboarding record, history count) and redirects, so
+  // "#main-content is visible" is not "no onboarding". Leave the sign-in page,
+  // then give the gate a grace period to send the account to /onboarding.
+  await page.waitForURL((url) => !/^\/(login|signup)/.test(url.pathname), {
+    timeout,
+  })
+  const grace = options.graceMs ?? 12_000
+  const shown = await page
+    .locator("[data-onboarding-step]")
+    .waitFor({ state: "attached", timeout: grace })
+    .then(() => true)
+    .catch(() => false)
+  if (!shown) return false
 
   const acknowledgement = page.locator("#onboarding-combined-acknowledgement")
   const skip = page.getByTestId("onboarding-skip-setup")
