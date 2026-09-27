@@ -76,7 +76,12 @@ export const WorkflowTemplateGallery: Component<{
                       {(t) => (
                         <button
                           type="button"
-                          onClick={() => props.onPick(t)}
+                          onClick={() => {
+                            // Fold the gallery away so the seeded editor below
+                            // is what the person sees next.
+                            setOpen(false)
+                            props.onPick(t)
+                          }}
                           class="group flex items-start gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
                         >
                           <div class="min-w-0 flex-1">

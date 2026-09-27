@@ -105,11 +105,15 @@ export const RecipeDetail: Component<{
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
-    runNow.mutate({
-      id: props.recipe.id,
-      kgId: PERSONAL_MAIN_RECIPE_KG_ID,
-      inputs,
-    })
+    runNow.mutate(
+      {
+        id: props.recipe.id,
+        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        inputs,
+      },
+      // Land on the live run: watching it work is why Run now was pressed.
+      { onSuccess: (run) => props.onSelectRun(run.id) }
+    )
     setShowInputs(false)
   }
 
@@ -188,8 +192,8 @@ export const RecipeDetail: Component<{
         </div>
         <p class="text-xs text-muted-foreground">
           <T>
-            Scheduled and Settings runs execute in Personal Main. To run this
-            recipe in a company workspace, ask Ditto from that workspace.
+            Scheduled runs and runs started here use Personal Main. To run this
+            workflow in a company workspace, ask Ditto from that workspace.
           </T>
         </p>
 
