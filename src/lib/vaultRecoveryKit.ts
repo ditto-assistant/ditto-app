@@ -9,6 +9,22 @@ export async function recoveryQr(code: string): Promise<string> {
   })
 }
 
+/**
+ * The printed steps. Read weeks later by someone locked out, so they name the
+ * real place in the app — there is no screen called "vault recovery".
+ */
+export const RECOVERY_KIT_INSTRUCTIONS = [
+  "1. Save this PDF in a password manager, or print it and store it safely.",
+  "2. Forgot your passphrase? In Ditto, open Settings > Secrets >",
+  '   Change passphrase, then choose "Use my recovery code".',
+  "3. Scan the QR code and paste its text, or type the code above.",
+  "   The printed code wraps across lines; enter it without spaces.",
+  "Do not share this kit or upload it to an online QR scanner.",
+  "The QR code and printed text are two copies of the same secret.",
+  "Using this code does not use it up: keep this kit after a reset.",
+  "Ditto cannot show you this code again. Keep your passphrase safe too.",
+] as const
+
 /** One printable page. The QR contains plain text, never a link with a secret. */
 export async function recoveryPdf(
   code: string,
@@ -49,16 +65,7 @@ export async function recoveryPdf(
       font: mono,
     })
   )
-  const instructions = [
-    "1. Save this PDF in a password manager, or print it and store it safely.",
-    "2. If you forget your passphrase, open Ditto's vault recovery screen.",
-    "3. Scan the QR code and paste its text, or type the code above.",
-    "   The printed code wraps across lines; enter it without spaces.",
-    "Do not share this kit or upload it to an online QR scanner.",
-    "The QR code and printed text are two copies of the same secret.",
-    "Ditto cannot show you this code again. Keep your passphrase safe too.",
-  ]
-  instructions.forEach((line, index) =>
+  RECOVERY_KIT_INSTRUCTIONS.forEach((line, index) =>
     page.drawText(line, {
       x: 48,
       y: 290 - index * 23,

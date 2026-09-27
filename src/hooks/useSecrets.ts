@@ -28,6 +28,7 @@ import {
   type UnlockInput,
   unlockSecrets,
 } from "@/api/secrets"
+import { vaultErrorMessage } from "@/api/secretsErrors"
 import { toast } from "sonner-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -50,6 +51,11 @@ import { z } from "zod"
  * actionable ("incorrect secrets passphrase", "this secret is sealed", "a
  * secret of a different kind already uses that name"), and flattening them to
  * "Something went wrong" would strip exactly the part the user needs.
+ *
+ * The exception is the keyring itself (setup, change, recovery): there the
+ * server's message is wrong for the person reading it — a mistyped recovery
+ * code comes back as "incorrect secrets passphrase" — so those map status to
+ * copy via vaultErrorMessage.
  */
 
 const SECRETS_KEY = "secrets"
@@ -145,7 +151,7 @@ export function useSetupVault() {
       toast.success(t(msg("Secrets vault created")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't create your vault"))),
+      toast.error(vaultErrorMessage(error, "setup", t)),
   }))
 }
 
@@ -171,7 +177,7 @@ export function useRotatePassphrase() {
       )
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't change your passphrase"))),
+      toast.error(vaultErrorMessage(error, "rotate", t)),
   }))
 }
 
@@ -190,10 +196,19 @@ export function useRecoverPassphrase() {
     },
     onSuccess: () => {
       invalidate()
-      toast.success(t(msg("Passphrase reset")))
+      // The backend keeps the recovery wrapping on use, so the kit the user
+      // just typed from still works. Say so: otherwise the natural assumption
+      // is that it was spent and they are now unprotected.
+      toast.success(
+        t(
+          msg(
+            "Passphrase reset. Your recovery kit still works, so keep it somewhere safe."
+          )
+        )
+      )
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't reset your passphrase"))),
+      toast.error(vaultErrorMessage(error, "recover", t)),
   }))
 }
 

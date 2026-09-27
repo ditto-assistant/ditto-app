@@ -203,8 +203,8 @@ const SecretsTabContent: Component = () => {
                 </span>
                 <span class="v2-settings-row-description">
                   <T>
-                    Your secrets stay as they are. Every active unlock is
-                    revoked.
+                    Forgot it? Reset it here with your recovery code. Your
+                    secrets stay as they are; every active unlock is revoked.
                   </T>
                 </span>
               </span>

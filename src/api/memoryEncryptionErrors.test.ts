@@ -24,7 +24,8 @@ function problem(code: string, detail = "server detail", status = 400) {
 
 const CODES: Array<[string, RegExp]> = [
   ["vault_not_configured", /Set up your secrets vault first/],
-  ["bad_passphrase", /isn't your vault passphrase/],
+  // A wrong passphrase must also say where the way back in is.
+  ["bad_passphrase", /isn't your vault passphrase.*Settings > Secrets/],
   ["not_owner", /Only this graph's owner/],
   ["company_graph", /Company graphs can't be encrypted/],
   ["shared_graph", /Shared graphs can't be encrypted/],
