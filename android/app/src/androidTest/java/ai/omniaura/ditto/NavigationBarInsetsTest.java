@@ -17,6 +17,8 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.WebViewListener;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -91,6 +93,7 @@ public class NavigationBarInsetsTest {
             SystemClock.sleep(200);
             Bitmap screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
             assertNotNull(screenshot);
+            saveScreenshot(screenshot, "initial-theme.png");
             assertEquals("Navigation protection is opaque and matches the selected theme", color, screenshot.getPixel(sample[0], sample[1]));
             screenshot.recycle();
 
@@ -114,6 +117,7 @@ public class NavigationBarInsetsTest {
             SystemClock.sleep(200);
             screenshot = InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
             assertNotNull(screenshot);
+            saveScreenshot(screenshot, "contrasting-surface.png");
             assertEquals("Gesture navigation follows the surface; buttons retain the page color",
                 gesture[0] ? surfaceColor : color, screenshot.getPixel(sample[0], sample[1]));
             screenshot.recycle();
@@ -154,6 +158,15 @@ public class NavigationBarInsetsTest {
             assertKeyboardBounds(scenario);
         }
     }
+    private static void saveScreenshot(Bitmap screenshot, String name) throws Exception {
+        File directory = new File(InstrumentationRegistry.getInstrumentation().getTargetContext()
+            .getExternalFilesDir(null), "native-navigation");
+        assertTrue("Screenshot evidence directory must exist", directory.isDirectory() || directory.mkdirs());
+        try (FileOutputStream output = new FileOutputStream(new File(directory, name))) {
+            assertTrue("Screenshot evidence must be written", screenshot.compress(Bitmap.CompressFormat.PNG, 100, output));
+        }
+    }
+
     private static void assertNavigationVisible(ActivityScenario<MainActivity> scenario, boolean expected) {
         scenario.onActivity(activity -> assertEquals("Navigation visibility", expected,
             ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView())

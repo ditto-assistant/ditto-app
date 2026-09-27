@@ -4,8 +4,15 @@ set -euo pipefail
 # Run only on a disposable emulator. Build simulator assets, cap sync android,
 # and assembleDebug/assembleDebugAndroidTest before invoking this runner.
 mkdir -p artifacts/native-android
-trap 'adb logcat -d > artifacts/native-android/logcat.log 2>&1 || true' EXIT
+capture_evidence() {
+  adb logcat -d > artifacts/native-android/logcat.log 2>&1 || true
+  adb shell dumpsys window > artifacts/native-android/final-windows.txt 2>&1 || true
+  adb exec-out screencap -p > artifacts/native-android/final-screen.png 2>/dev/null || true
+  adb pull /sdcard/Android/data/ai.omniaura.ditto/files/native-navigation/ artifacts/native-android/ >/dev/null 2>&1 || true
+}
+trap capture_evidence EXIT
 adb wait-for-device
+python3 scripts/tests/prepare-native-android-emulator.py
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put system accelerometer_rotation 0
 # These are motion tests: the emulator action must not disable animations.
