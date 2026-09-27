@@ -280,6 +280,7 @@ import {
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
 import { useAgentTools } from "@/hooks/useAgentTools"
+import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -1634,21 +1635,38 @@ export default function SendMessage(props: SendMessageProps) {
   // The agent's tool allow-list decides which apps, MCP servers and repos a
   // mention may offer (see mentionToolPolicy). Only a restricted agent needs
   // the tool catalog, and only while a mention is open.
+  // The sidebar's copy of a thread carries no allow-list, so a thread's own
+  // policy is read from the thread while a mention is open (the main agent
+  // keeps every authorized tool).
+  const threadToolPolicy = useThreadToolPolicy(
+    () => activeThreadId() ?? null,
+    () => mentionActive() && !!activeThreadId()
+  )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
+    const fromThread = threadToolPolicy()
+    if (fromThread.status === "known") return fromThread.tools ?? undefined
     return threadSessions().find((session) => session.id === id)?.metadata
       ?.allowed_tools
   })
+  // An open thread's policy that is still loading offers no tool-backed
+  // targets yet: failing closed is the only answer that cannot be wrong.
+  const threadPolicyPending = () =>
+    mentionActive() &&
+    !!activeThreadId() &&
+    threadToolPolicy().status === "pending"
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
   const mentionPolicy = createMemo(() =>
-    mentionToolPolicy(
-      activeAllowedTools(),
-      agentToolCatalog.status === "success"
-        ? untrackedQueryData(agentToolCatalog)?.tools
-        : undefined
-    )
+    threadPolicyPending()
+      ? ({ kind: "pending" } as const)
+      : mentionToolPolicy(
+          activeAllowedTools(),
+          agentToolCatalog.status === "success"
+            ? untrackedQueryData(agentToolCatalog)?.tools
+            : undefined
+        )
   )
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
@@ -4514,9 +4532,12 @@ export default function SendMessage(props: SendMessageProps) {
       })
       if (result.status !== "started") return result
       // Clear only what was sent: text typed while the task was starting
-      // stays as the next draft.
-      if (codeComposerActive() && composerText() === text) {
-        setComposerText("")
+      // stays as the next draft. The task has usually opened by now, so this
+      // is no longer the start view; clear the new-task draft itself rather
+      // than whatever the composer shows.
+      if (codeTaskDraft() === text) {
+        setCodeTaskDraft("")
+        codeDraft.discard()
         setComposerMentions([])
       }
       return { status: "started" }

@@ -52,7 +52,10 @@ export function mentionToolPolicy(
   catalog: readonly AgentTool[] | undefined
 ): MentionToolPolicy {
   const allowed = new Set(
-    (allowedTools ?? []).map((name) => name.trim()).filter(Boolean)
+    (Array.isArray(allowedTools) ? allowedTools : [])
+      .filter((name): name is string => typeof name === "string")
+      .map((name) => name.trim())
+      .filter(Boolean)
   )
   // An empty list is the same as none (see SetAgentAllowedTools).
   if (allowed.size === 0) return { kind: "unrestricted" }
