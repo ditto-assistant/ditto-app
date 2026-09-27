@@ -49,6 +49,7 @@ import { planTierDisplayName } from "@/lib/planTierNames"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
+import { showDemoHandoff } from "@/simulator/demoHandoff"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -579,6 +580,13 @@ function V2AccountLanding(props: {
 
   const useAnotherAccount = async (): Promise<void> => {
     if (accountChangePending()) return
+    // The demo has one account and no sign-in page; leaving for /login would
+    // drop the visitor out of the demo.
+    if (import.meta.env.VITE_SIMULATOR) {
+      closeAccountSwitcher()
+      showDemoHandoff()
+      return
+    }
 
     setAccountError("")
     setAddingAccount(true)

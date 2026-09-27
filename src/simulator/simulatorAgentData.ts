@@ -122,7 +122,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       id: 1,
       jobId: "sim-job-001",
       eventType: "status_change",
-      payload: { status: "running", message: "Sandbox ready — cloning repo." },
+      payload: { status: "running", message: "Sandbox ready. Cloning repo." },
       createdAt: T0,
     },
     {
@@ -132,7 +132,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Read",
         content:
-          "AgentJobsList.tsx — traced how the list falls back when the jobs query errors.",
+          "AgentJobsList.tsx: traced how the list falls back when the jobs query errors.",
       },
       createdAt: "2026-06-07T18:00:40.000Z",
     },
@@ -143,7 +143,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "CombinedListView — ordered <Switch>: error → loading → empty → content, with a retry action on the error branch.",
+          "CombinedListView: ordered <Switch>: error → loading → empty → content, with a retry action on the error branch.",
       },
       createdAt: "2026-06-07T18:02:00.000Z",
     },
@@ -154,7 +154,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Run",
         content:
-          "bunx vitest run src/components/agent-tasks — 14 tests, 14 passed.",
+          "bunx vitest run src/components/agent-tasks: 14 tests, 14 passed.",
       },
       createdAt: "2026-06-07T18:03:30.000Z",
     },
@@ -184,7 +184,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Read",
         content:
-          "src/api/billingWebhook.ts — mapped the verify, decode, and apply paths and where they interleave.",
+          "src/api/billingWebhook.ts: mapped the verify, decode, and apply paths and where they interleave.",
       },
       createdAt: "2026-06-07T17:20:35.000Z",
     },
@@ -206,7 +206,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "billingWebhook.test.ts — table-driven tests covering all three stages plus the replayed-event case.",
+          "billingWebhook.test.ts: table-driven tests covering all three stages plus the replayed-event case.",
       },
       createdAt: "2026-06-07T17:25:05.000Z",
     },
@@ -217,7 +217,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Run",
         content:
-          "bunx vitest run src/api/billingWebhook.test.ts — 11 tests, 11 passed.",
+          "bunx vitest run src/api/billingWebhook.test.ts: 11 tests, 11 passed.",
       },
       createdAt: "2026-06-07T17:26:20.000Z",
     },
@@ -246,7 +246,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "agent_action",
       payload: {
         label: "Run",
-        content: "bunx knip — 23 unused exports across 11 files.",
+        content: "bunx knip: 23 unused exports across 11 files.",
       },
       createdAt: "2026-06-07T16:40:45.000Z",
     },
@@ -267,7 +267,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "agent_action",
       payload: {
         label: "Run",
-        content: "bunx knip && bun run typecheck — both clean.",
+        content: "bunx knip && bun run typecheck: both clean.",
       },
       createdAt: "2026-06-07T16:43:05.000Z",
     },
@@ -307,7 +307,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       payload: {
         label: "Edit",
         content:
-          "reports/release-notes-draft.md — grouped into Features / Fixes / Performance with user-facing notes.",
+          "reports/release-notes-draft.md: grouped into Features / Fixes / Performance with user-facing notes.",
       },
       createdAt: "2026-06-07T15:56:40.000Z",
     },
@@ -460,75 +460,308 @@ const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
   ],
 }
 
-// Tasks started from the simulator's own composer, newest first.
-const createdJobs: AgentJob[] = []
+/** Demo-started jobs (routes/agentsJobs.ts) carry this id prefix. */
+export const SIMULATOR_CREATED_JOB_PREFIX = "sim-created-job-"
 
+/** Created jobs first, then the opt-in code tasks, then the seeded jobs. */
 function allJobs(): AgentJob[] {
+  const created = SIMULATOR_AGENT_JOBS.filter((j) =>
+    j.id.startsWith(SIMULATOR_CREATED_JOB_PREFIX)
+  )
+  const seeded = SIMULATOR_AGENT_JOBS.filter(
+    (j) => !j.id.startsWith(SIMULATOR_CREATED_JOB_PREFIX)
+  )
   return [
-    ...createdJobs,
+    ...created,
     ...(codeFixturesEnabled() ? SIMULATOR_CODE_TASKS : []),
-    ...SIMULATOR_AGENT_JOBS,
+    ...seeded,
   ]
 }
 
-export const simulatorAgentJobList = (): AgentJobListResponse => {
-  const jobs = allJobs()
-  return { jobs: jobs.map((j) => ({ ...j })), total: jobs.length }
+/** The stored job a write should change, including visible code tasks. */
+const storedJob = (id: string): AgentJob | undefined =>
+  allJobs().find((j) => j.id === id)
+
+// --- Demo writes -------------------------------------------------------------
+// Jobs the demo starts (New Agent, an approval card, a workflow worker) run on
+// a short schedule: they read as `running` until their finish time and settle
+// on the next read, so the list and detail tick over without a timer. Handlers
+// live in src/simulator/routes/agentsJobs.ts.
+
+export interface SimulatorAgentJobStep {
+  label: string
+  content: string
 }
 
-export const simulatorAgentJobById = (id: string): AgentJob | undefined => {
-  const job = allJobs().find((j) => j.id === id)
-  return job ? { ...job } : undefined
+interface SimulatorAgentJobPlan {
+  finishAt: number
+  /** Set while paused: the time left on the run when it was paused. */
+  pausedRemainingMs: number | null
+  output: string
+  steps: SimulatorAgentJobStep[]
 }
 
-export const simulatorAgentJobEvents = (jobId: string): AgentJobEvent[] =>
-  (
-    SIMULATOR_AGENT_JOB_EVENTS[jobId] ??
-    SIMULATOR_CODE_TASK_EVENTS[jobId] ??
-    []
-  ).map((e) => ({ ...e }))
+const SIMULATOR_AGENT_WORKFLOWS: AgentWorkflow[] = []
+const plannedJobs = new Map<string, SimulatorAgentJobPlan>()
+const workflowSyntheses = new Map<string, string>()
+let nextEventId = 100
 
-/** `POST …/agent/jobs`: a direct run starts as a pending job. */
-export function createSimulatorAgentJob(body: unknown): AgentJob {
-  const input = (body ?? {}) as {
-    prompt?: string
-    repoUrl?: string
-    kgID?: string
-    billingMode?: string
-  }
-  const now = new Date().toISOString()
-  const job: AgentJob = {
+const nowISO = () => new Date().toISOString()
+
+export const makeSimulatorAgentJob = (
+  fields: Pick<AgentJob, "id" | "prompt"> & Partial<AgentJob>
+): AgentJob => {
+  const createdAt = fields.createdAt ?? nowISO()
+  return {
     ...baseJob,
-    id: `sim-created-${createdJobs.length + 1}-${Date.now().toString(36)}`,
-    kgId: input.kgID ?? "",
     status: "pending",
     harness: "",
-    prompt: input.prompt ?? "",
-    repoUrl: input.repoUrl ?? null,
-    billingMode: input.billingMode ?? "ditto_tokens",
     modelCalls: 0,
     inputTokens: 0,
     outputTokens: 0,
     totalTokens: 0,
     estimatedCostMillicents: 0,
     runtimeSeconds: 0,
-    createdAt: now,
+    attempt: 1,
     startedAt: null,
     completedAt: null,
-    updatedAt: now,
+    createdAt,
+    updatedAt: createdAt,
+    ...fields,
   }
-  createdJobs.unshift(job)
+}
+
+export function addSimulatorAgentJob(job: AgentJob): AgentJob {
+  SIMULATOR_AGENT_JOBS.unshift(job)
   return { ...job }
 }
 
-// Workflows are empty in the baseline scenario — the standalone jobs above are
-// enough to exercise the list. Tests that need a populated workflow can inject
-// one via a 200 override on the workflows endpoint.
-export const simulatorAgentWorkflowList = (): AgentWorkflowListResponse => ({
-  workflows: [],
-  total: 0,
-})
+export function updateSimulatorAgentJob(
+  id: string,
+  patch: Partial<AgentJob>
+): AgentJob | undefined {
+  const job = storedJob(id)
+  if (!job) return undefined
+  Object.assign(job, patch, { updatedAt: nowISO() })
+  return { ...job }
+}
+
+export function removeSimulatorAgentJob(id: string): boolean {
+  const store = SIMULATOR_AGENT_JOBS.some((j) => j.id === id)
+    ? SIMULATOR_AGENT_JOBS
+    : SIMULATOR_CODE_TASKS
+  const index = store.findIndex((j) => j.id === id)
+  if (index < 0) return false
+  store.splice(index, 1)
+  plannedJobs.delete(id)
+  delete SIMULATOR_AGENT_JOB_EVENTS[id]
+  return true
+}
+
+export function appendSimulatorAgentJobEvent(
+  jobId: string,
+  eventType: string,
+  payload: Record<string, unknown>,
+  createdAt = nowISO()
+): AgentJobEvent {
+  const event: AgentJobEvent = {
+    id: nextEventId++,
+    jobId,
+    eventType,
+    payload,
+    createdAt,
+  }
+  ;(SIMULATOR_AGENT_JOB_EVENTS[jobId] ??= []).push(event)
+  return { ...event }
+}
+
+/** Starts a job now and schedules its finish `durationMs` later. */
+export function runSimulatorAgentJob(
+  id: string,
+  plan: {
+    durationMs: number
+    output: string
+    firstStep: SimulatorAgentJobStep
+    steps: SimulatorAgentJobStep[]
+  }
+): AgentJob | undefined {
+  const startedAt = nowISO()
+  const job = updateSimulatorAgentJob(id, {
+    status: "running",
+    startedAt,
+    firstEventAt: startedAt,
+    cloudRunStatus: "RUNNING",
+  })
+  if (!job) return undefined
+  appendSimulatorAgentJobEvent(id, "status_change", {
+    status: "running",
+    message: "Sandbox ready. Starting the task.",
+  })
+  appendSimulatorAgentJobEvent(id, "agent_action", { ...plan.firstStep })
+  plannedJobs.set(id, {
+    finishAt: Date.now() + plan.durationMs,
+    pausedRemainingMs: null,
+    output: plan.output,
+    steps: plan.steps,
+  })
+  return job
+}
+
+export function pauseSimulatorAgentJob(id: string): boolean {
+  const plan = plannedJobs.get(id)
+  if (!plan || plan.pausedRemainingMs !== null) return false
+  plan.pausedRemainingMs = Math.max(0, plan.finishAt - Date.now())
+  appendSimulatorAgentJobEvent(id, "status", { label: "Paused" })
+  return true
+}
+
+export function resumeSimulatorAgentJob(id: string): boolean {
+  const plan = plannedJobs.get(id)
+  if (!plan || plan.pausedRemainingMs === null) return false
+  plan.finishAt = Date.now() + plan.pausedRemainingMs
+  plan.pausedRemainingMs = null
+  appendSimulatorAgentJobEvent(id, "status", { label: "Resumed" })
+  return true
+}
+
+export function cancelSimulatorAgentJob(id: string): AgentJob | undefined {
+  const job = storedJob(id)
+  if (!job) return undefined
+  plannedJobs.delete(id)
+  if (job.status === "cancelled") return { ...job }
+  const at = nowISO()
+  appendSimulatorAgentJobEvent(id, "status_change", {
+    from: job.status,
+    to: "cancelled",
+  })
+  return updateSimulatorAgentJob(id, {
+    status: "cancelled",
+    completedAt: at,
+    cloudRunStatus: null,
+  })
+}
+
+/** Finishes every scheduled job whose time has come. Reads call this first. */
+export function settleSimulatorAgentJobs(now = Date.now()) {
+  for (const [id, plan] of plannedJobs) {
+    if (plan.pausedRemainingMs !== null || now < plan.finishAt) continue
+    plannedJobs.delete(id)
+    const job = storedJob(id)
+    if (!job || job.status !== "running") continue
+    const finishedAt = new Date(plan.finishAt).toISOString()
+    for (const step of plan.steps)
+      appendSimulatorAgentJobEvent(id, "agent_action", { ...step }, finishedAt)
+    appendSimulatorAgentJobEvent(
+      id,
+      "status_change",
+      { from: "running", to: "completed" },
+      finishedAt
+    )
+    const calls = 4 + plan.steps.length * 2
+    Object.assign(job, {
+      status: "completed",
+      output: plan.output,
+      cloudRunStatus: "SUCCEEDED",
+      completedAt: finishedAt,
+      updatedAt: finishedAt,
+      runtimeSeconds: Math.max(
+        1,
+        Math.round(
+          (plan.finishAt - Date.parse(job.startedAt ?? job.createdAt)) / 1000
+        )
+      ),
+      modelCalls: calls,
+      inputTokens: calls * 1_800,
+      outputTokens: calls * 420,
+      totalTokens: calls * 2_220,
+      estimatedCostMillicents: calls * 35,
+    } satisfies Partial<AgentJob>)
+  }
+  for (const workflow of SIMULATOR_AGENT_WORKFLOWS) {
+    if (workflow.status !== "running" || workflow.jobIds.length === 0) continue
+    const jobs = workflow.jobIds.map((id) => storedJob(id))
+    if (!jobs.every((job) => job && job.status === "completed")) continue
+    const finishedAt = jobs
+      .map((job) => job?.completedAt ?? "")
+      .sort()
+      .at(-1)
+    Object.assign(workflow, {
+      status: "completed",
+      synthesisOutput: workflowSyntheses.get(workflow.id) ?? "",
+      actualMillicents: jobs.reduce(
+        (sum, job) => sum + (job?.estimatedCostMillicents ?? 0),
+        0
+      ),
+      actualInputTokens: jobs.reduce(
+        (sum, job) => sum + (job?.inputTokens ?? 0),
+        0
+      ),
+      actualOutputTokens: jobs.reduce(
+        (sum, job) => sum + (job?.outputTokens ?? 0),
+        0
+      ),
+      completedAt: finishedAt,
+      updatedAt: finishedAt ?? workflow.updatedAt,
+    } satisfies Partial<AgentWorkflow>)
+  }
+}
+
+export const simulatorAgentJobList = (): AgentJobListResponse => {
+  settleSimulatorAgentJobs()
+  const jobs = allJobs()
+  return { jobs: jobs.map((j) => ({ ...j })), total: jobs.length }
+}
+
+export const simulatorAgentJobById = (id: string): AgentJob | undefined => {
+  settleSimulatorAgentJobs()
+  const job = storedJob(id)
+  return job ? { ...job } : undefined
+}
+
+export const simulatorAgentJobEvents = (jobId: string): AgentJobEvent[] => {
+  settleSimulatorAgentJobs()
+  return (
+    SIMULATOR_AGENT_JOB_EVENTS[jobId] ??
+    SIMULATOR_CODE_TASK_EVENTS[jobId] ??
+    []
+  ).map((e) => ({ ...e }))
+}
+
+// Workflows are empty in the baseline scenario: the standalone jobs above are
+// enough to exercise the list. The New Agent modal's multi-agent plan adds one
+// (routes/agentsJobs.ts), and tests that need a populated workflow can still
+// inject one via a 200 override on the workflows endpoint.
+export const simulatorAgentWorkflowList = (): AgentWorkflowListResponse => {
+  settleSimulatorAgentJobs()
+  return {
+    workflows: SIMULATOR_AGENT_WORKFLOWS.map((w) => ({ ...w })),
+    total: SIMULATOR_AGENT_WORKFLOWS.length,
+  }
+}
 
 export const simulatorAgentWorkflowById = (
-  _id: string
-): AgentWorkflow | undefined => undefined
+  id: string
+): AgentWorkflow | undefined => {
+  settleSimulatorAgentJobs()
+  const workflow = SIMULATOR_AGENT_WORKFLOWS.find((w) => w.id === id)
+  return workflow ? { ...workflow } : undefined
+}
+
+export function addSimulatorAgentWorkflow(
+  workflow: AgentWorkflow,
+  synthesisOutput: string
+): AgentWorkflow {
+  SIMULATOR_AGENT_WORKFLOWS.unshift(workflow)
+  workflowSyntheses.set(workflow.id, synthesisOutput)
+  return { ...workflow }
+}
+
+export function updateSimulatorAgentWorkflow(
+  id: string,
+  patch: Partial<AgentWorkflow>
+): AgentWorkflow | undefined {
+  const workflow = SIMULATOR_AGENT_WORKFLOWS.find((w) => w.id === id)
+  if (!workflow) return undefined
+  Object.assign(workflow, patch, { updatedAt: nowISO() })
+  return { ...workflow }
+}

@@ -1262,7 +1262,7 @@ describe("Android moderation reveal", () => {
     vi.useFakeTimers()
     const get = renderProvider()
     const response =
-      "Hey Nick — good to hear from you again. Want another story tonight?"
+      "Hey Nick, good to hear from you again. Want another story tonight?"
     const usage = {
       pairID: "pair-1",
       model: "openai/gpt-4.1-nano",

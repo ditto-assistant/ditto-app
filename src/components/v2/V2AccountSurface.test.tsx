@@ -881,6 +881,43 @@ describe("V2AccountSurface", () => {
     )
   })
 
+  it("hands demo visitors off instead of leaving for sign-in", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    mocks.settingsTab = "general"
+    const navigateToAccountLogin = vi.fn()
+    const handoff = vi.fn()
+    window.addEventListener("ditto:demo:handoff", handoff)
+
+    try {
+      render(() => (
+        <V2ShellNavigationContext.Provider
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <V2AccountSurface
+            settingsSurface={<div>Account settings</div>}
+            navigateToAccountLogin={navigateToAccountLogin}
+          />
+        </V2ShellNavigationContext.Provider>
+      ))
+      const trigger = screen.getByRole("button", { name: /switch account/i })
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        screen.getByRole("menuitem", { name: "Add another account" })
+      )
+      await waitFor(() => expect(handoff).toHaveBeenCalledOnce())
+      expect(mocks.addAccount).not.toHaveBeenCalled()
+      expect(navigateToAccountLogin).not.toHaveBeenCalled()
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    } finally {
+      window.removeEventListener("ditto:demo:handoff", handoff)
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("keeps the chooser open and reports add-account failures", async () => {
     mocks.settingsTab = "general"
     mocks.addAccount.mockRejectedValueOnce(new Error("offline"))
