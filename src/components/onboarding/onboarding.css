@@ -22,6 +22,37 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
 
+/* "More below": a small nudge so the cue reads as motion, not decoration. */
+.onboarding-root .onboarding-more svg {
+  animation: onboarding-more-bob 1.6s ease-in-out infinite;
+}
+@keyframes onboarding-more-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+/* Pressing Agree before ticking the box shakes the agreement once. */
+.onboarding-root .onboarding-nudge {
+  animation: onboarding-nudge 360ms ease-in-out;
+}
+@keyframes onboarding-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .onboarding-root *,
   .onboarding-root *::before,

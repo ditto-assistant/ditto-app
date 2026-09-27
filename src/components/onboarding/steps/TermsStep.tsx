@@ -1,6 +1,6 @@
-import { useNavigate } from "@solidjs/router"
 import {
   Ban,
+  Check,
   ChevronDown,
   DoorOpen,
   FileText,
@@ -16,7 +16,6 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -122,15 +121,18 @@ export default function TermsStep(props: {
   onAccepted: () => void
 }) {
   const t = useT()
-  const navigate = useNavigate()
-  const { signOut, user } = useAuth()
-  const { showConfirmationDialog } = useConfirmationDialog()
+  const { user } = useAuth()
   const tosService = useTermsOfService()
   const aiDataConsent = useAIDataConsent()
   const [agreed, setAgreed] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [saveError, setSaveError] = createSignal<string | null>(null)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
+  // Set when "Agree and continue" is pressed before the box is ticked. The
+  // button stays pressable so it can point at what is missing, rather than
+  // sitting greyed out with no explanation.
+  const [nudge, setNudge] = createSignal(0)
+  let checkbox: HTMLInputElement | undefined
 
   const loading = () =>
     tosService.tosLoading ||
@@ -139,25 +141,16 @@ export default function TermsStep(props: {
 
   const toggle = (panel: "terms" | "ai") =>
     setOpenPanel((current) => (current === panel ? null : panel))
-
-  const decline = () => {
-    track("tos_declined", { new_account: props.updateOnly ? "false" : "true" })
-    showConfirmationDialog({
-      title: t(msg("Sign out?")),
-      content: t(
-        msg(
-          "Ditto needs you to accept the Terms of Service before you can use it. You can sign out instead and come back any time."
-        )
-      ),
-      confirmLabel: t(msg("Sign out")),
-      cancelLabel: t(msg("Keep reviewing")),
-      variant: "destructive",
-      onConfirm: async () => {
-        await signOut()
-        localStorage.clear()
-        navigate("/login")
-      },
-    })
+  // The agreement's "Terms of Service" opens the exact version being accepted,
+  // in place, rather than a website that may show a different one.
+  const showFullTerms = (event: MouseEvent) => {
+    event.preventDefault()
+    setOpenPanel("terms")
+    queueMicrotask(() =>
+      document
+        .getElementById("onboarding-full-terms")
+        ?.parentElement?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
   }
 
   const accept = async () => {
@@ -214,21 +207,99 @@ export default function TermsStep(props: {
           ? { label: <T>Continue</T>, onClick: props.onAccepted }
           : {
               label: <T>Agree and continue</T>,
-              onClick: () => void accept(),
-              disabled: loading() || !agreed(),
+              onClick: () => {
+                if (agreed()) return void accept()
+                setNudge((count) => count + 1)
+                checkbox?.focus()
+              },
+              disabled: loading(),
               busy: saving(),
+              // Outlined until the box is ticked, filled once it is: ticking
+              // visibly unlocks the step, and the button still explains
+              // itself if pressed early.
+              variant: agreed() ? "default" : "outline",
               testId: "onboarding-terms-accept",
             }
       }
-      secondary={
-        props.accepted
-          ? undefined
-          : {
-              label: <T>Decline</T>,
-              onClick: decline,
-              disabled: saving(),
-              variant: "ghost",
-            }
+      actionsLead={
+        props.accepted ? undefined : (
+          <div>
+            {/* Pinned with the button: the one thing this step needs from
+                you is never below the fold. */}
+            <label
+              for="onboarding-combined-acknowledgement"
+              data-terms-agreement
+              data-nudged={nudge() > 0 && !agreed() ? "" : undefined}
+              class={cn(
+                "group flex cursor-pointer items-start gap-3 rounded-xl border-2 border-border bg-muted/40 p-3 text-sm leading-5 transition-colors hover:border-foreground/30 has-[:checked]:border-primary has-[:checked]:bg-primary/5 sm:p-4",
+                nudge() > 0 &&
+                  !agreed() &&
+                  "onboarding-nudge border-destructive hover:border-destructive"
+              )}
+            >
+              <span class="relative mt-px flex h-6 w-6 shrink-0 items-center justify-center">
+                <input
+                  ref={checkbox}
+                  id="onboarding-combined-acknowledgement"
+                  type="checkbox"
+                  checked={agreed()}
+                  onChange={(event) => {
+                    setSaveError(null)
+                    setAgreed(event.currentTarget.checked)
+                  }}
+                  disabled={loading() || saving()}
+                  aria-describedby={
+                    nudge() > 0 && !agreed()
+                      ? "onboarding-terms-nudge"
+                      : undefined
+                  }
+                  class="peer h-6 w-6 cursor-pointer appearance-none rounded-md border-2 border-foreground/50 bg-background transition-colors checked:border-primary checked:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                <Check
+                  class="pointer-events-none absolute h-4 w-4 text-primary-foreground opacity-0 peer-checked:opacity-100"
+                  stroke-width={3}
+                  aria-hidden="true"
+                />
+              </span>
+              <span>
+                <T>I agree to the</T>{" "}
+                <button
+                  type="button"
+                  class="font-medium text-foreground underline underline-offset-4"
+                  onClick={showFullTerms}
+                >
+                  <T>Terms of Service</T>
+                </button>{" "}
+                <T>and</T>{" "}
+                <a
+                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-medium text-foreground underline underline-offset-4"
+                >
+                  <T>Privacy Policy</T>
+                </a>
+                <T>
+                  , and to Ditto sending my messages, uploads, voice and app
+                  context to AI providers to run the service.
+                </T>
+                <Show when={nudge() > 0 && !agreed()}>
+                  <span
+                    class="mt-1.5 block font-medium text-destructive"
+                    data-terms-nudge
+                  >
+                    <T>Tick the box to continue.</T>
+                  </span>
+                </Show>
+              </span>
+            </label>
+            <p id="onboarding-terms-nudge" role="status" class="sr-only">
+              <Show when={nudge() > 0 && !agreed()}>
+                <T>Tick the box to continue.</T>
+              </Show>
+            </p>
+          </div>
+        )
       }
     >
       <ul class="grid gap-x-8 gap-y-6 sm:grid-cols-2" role="list">
@@ -296,47 +367,11 @@ export default function TermsStep(props: {
         </Disclosure>
       </div>
 
-      <Show
-        when={!props.accepted}
-        fallback={
-          <p class="mt-8 flex items-center gap-2 text-sm text-muted-foreground">
-            <ShieldCheck class="h-4 w-4" aria-hidden="true" />
-            <T>You've accepted the current Terms of Service.</T>
-          </p>
-        }
-      >
-        <label
-          for="onboarding-combined-acknowledgement"
-          class="mt-8 flex cursor-pointer gap-3 rounded-xl border border-border p-4 text-sm leading-6 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30"
-        >
-          <input
-            id="onboarding-combined-acknowledgement"
-            type="checkbox"
-            checked={agreed()}
-            onChange={(event) => {
-              setSaveError(null)
-              setAgreed(event.currentTarget.checked)
-            }}
-            disabled={loading() || saving()}
-            class="mt-1 h-4 w-4 shrink-0 accent-primary"
-          />
-          <span>
-            <T>
-              I agree to the Terms of Service and consent to Ditto sending my
-              messages, uploads, voice data, and relevant app context to Ditto
-              and selected AI providers to provide the service, as described
-              here.
-            </T>{" "}
-            <a
-              href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium text-foreground underline underline-offset-4"
-            >
-              <T>Privacy Policy</T>
-            </a>
-          </span>
-        </label>
+      <Show when={props.accepted}>
+        <p class="mt-8 flex items-center gap-2 text-sm text-muted-foreground">
+          <ShieldCheck class="h-4 w-4" aria-hidden="true" />
+          <T>You've accepted the current Terms of Service.</T>
+        </p>
       </Show>
     </StepFrame>
   )

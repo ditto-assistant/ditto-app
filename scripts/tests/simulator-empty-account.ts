@@ -101,7 +101,36 @@ async function runGenericFlow(
   await shot(page, `${label}-01-terms`)
 
   const accept = page.getByTestId("onboarding-terms-accept")
-  assert(await accept.isDisabled(), "Agree is enabled before the checkbox")
+  const agreement = page.locator("[data-terms-agreement]")
+  // The agreement is pinned with the button, so both are on screen at once
+  // at every size, without scrolling.
+  for (const target of [agreement, accept]) {
+    const box = await target.boundingBox()
+    const viewport = page.viewportSize()!
+    assert(
+      box && box.y >= 0 && box.y + box.height <= viewport.height,
+      "the Terms agreement and Agree button must be visible without scrolling"
+    )
+  }
+  // A page that continues below the action bar says so, and stops saying so
+  // once you reach the end.
+  const overflows = await page
+    .locator("[data-onboarding-scroll]")
+    .evaluate((el) => el.scrollHeight - el.clientHeight > 24)
+  const cue = page.locator("[data-onboarding-more]")
+  if (overflows) {
+    await cue.waitFor({ state: "visible" })
+    await page
+      .locator("[data-onboarding-scroll]")
+      .evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+    await cue.waitFor({ state: "detached" })
+  } else {
+    assert.equal(await cue.count(), 0, "a 'More below' cue on a short page")
+  }
+  // Pressing Agree first points at the box instead of doing nothing.
+  await accept.click()
+  await page.locator("[data-terms-agreement][data-nudged]").waitFor()
+  assert.equal(await step(page), "terms", "Agree advanced without the box")
   await page.locator("#onboarding-combined-acknowledgement").check()
   await accept.click()
 
