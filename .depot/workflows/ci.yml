@@ -292,13 +292,16 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # each job reuses its own durable Playwright browser cache across PRs.
+  # stability uses a browser image; scroll retains its durable browser cache.
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.browser == 'true' }}
     # Keep the production harness on 4 vCPUs for concurrent browser startup.
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
+    # Keep the image version aligned with Playwright in bun.lock.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
     strategy:
       fail-fast: false
       matrix:
@@ -306,7 +309,7 @@ jobs:
         # nondeterministic; use direct runs for HMR investigations.
         simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
     steps:
       - name: Checkout
@@ -323,15 +326,6 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-      - name: Mount Playwright browser cache
-        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
-        with:
-          name: ditto-app-simulator-stability-${{ matrix.simulator_mode }}-playwright
-          path: /tmp/ditto-playwright-browsers
-      - name: Ensure Chromium is installed
-        run: bunx playwright install --only-shell chromium
-      - name: Install WebKit and its system dependencies
-        run: bunx playwright install --with-deps webkit
 
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
