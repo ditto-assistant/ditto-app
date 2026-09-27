@@ -173,37 +173,49 @@ for (const platform of ["android", "ios"] as const) {
               gap: number
               anchorOffset: number
             }[] = []
-            const started = performance.now()
-            await new Promise<void>((resolve) => {
-              const tick = () => {
-                const anchor = initial.id
-                  ? feed.querySelector<HTMLElement>(
-                      `[data-message-id="${initial.id}"]`
-                    )
-                  : null
-                const rect = footer.getBoundingClientRect()
-                const expectedHeight =
-                  fromHeight +
-                  (platform === "ios" ? (to === 844 ? 22 : -22) : 0) *
-                    ((rect.bottom - from) / (to - from))
-                frames.push({
-                  bottom: rect.bottom,
-                  heightError: Math.abs(rect.height - expectedHeight),
-                  shell: shell.getBoundingClientRect().bottom,
-                  focused: document.activeElement === input,
-                  sameInput: input === document.querySelector(selector),
-                  gap: feed.scrollHeight - feed.clientHeight - feed.scrollTop,
-                  anchorOffset: anchor
-                    ? anchor.getBoundingClientRect().top -
-                      feed.getBoundingClientRect().top
-                    : 0,
-                })
-                if (performance.now() - started < duration + 200)
-                  requestAnimationFrame(() => setTimeout(tick, 0))
-                else resolve()
+            // Timer layout reads can advance the animation before the app's
+            // ResizeObserver restores scroll intent. Sample its pre-paint phase
+            // after the already-registered app observer, preserving the same
+            // strict geometry, bottom-following and reader-anchor assertions.
+            let sampledFrameTime: number | undefined
+            const sample = () => {
+              const anchor = initial.id
+                ? feed.querySelector<HTMLElement>(
+                    `[data-message-id="${initial.id}"]`
+                  )
+                : null
+              const rect = footer.getBoundingClientRect()
+              const expectedHeight =
+                fromHeight +
+                (platform === "ios" ? (to === 844 ? 22 : -22) : 0) *
+                  ((rect.bottom - from) / (to - from))
+              const frame = {
+                bottom: rect.bottom,
+                heightError: Math.abs(rect.height - expectedHeight),
+                shell: shell.getBoundingClientRect().bottom,
+                focused: document.activeElement === input,
+                sameInput: input === document.querySelector(selector),
+                gap: feed.scrollHeight - feed.clientHeight - feed.scrollTop,
+                anchorOffset: anchor
+                  ? anchor.getBoundingClientRect().top -
+                    feed.getBoundingClientRect().top
+                  : 0,
               }
-              requestAnimationFrame(() => setTimeout(tick, 0))
-            })
+              const frameTime = Number(document.timeline.currentTime)
+              // Footer padding can cause another layout/observer round before
+              // this frame paints. Its final delivery is the visible state.
+              if (frameTime === sampledFrameTime)
+                frames[frames.length - 1] = frame
+              else frames.push(frame)
+              sampledFrameTime = frameTime
+            }
+            const observer = new ResizeObserver(sample)
+            observer.observe(feed)
+            await new Promise((resolve) => setTimeout(resolve, duration + 200))
+            observer.disconnect()
+            // Verify the settled endpoint after temporary positioning releases,
+            // including the case where no resize notification remains pending.
+            sample()
             return { frames, timeline }
           },
           { from, to, selector, initial, platform }
