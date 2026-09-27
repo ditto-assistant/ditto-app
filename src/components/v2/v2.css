@@ -8711,18 +8711,21 @@ button.v2-search-result {
   z-index: 120;
   width: 100%;
   height: 100dvh;
+  /* The viewport owner reserves the status bar. Document/header variants may
+     change their own padding without removing (or doubling) this clearance. */
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--v2-surface);
 }
 
 .v2-preview-bar {
   container: v2-file-preview / inline-size;
   display: flex;
-  min-height: calc(52px + env(safe-area-inset-top));
+  min-height: 52px;
   flex: none;
   align-items: center;
   gap: 4px;
   border-bottom: 1px solid var(--v2-line);
-  padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
+  padding: 4px 8px;
 }
 
 .v2-file-preview.is-fullscreen .v2-preview-bar {
