@@ -30,6 +30,7 @@ public class NavigationBarInsetsTest {
     @Test
     public void navigationAreaIsOutsideWebViewAndOpaque() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            NativeTestGeometry.awaitExpectedRotation(scenario);
             // Wait on native load completion: evaluating during a navigation
             // can lose its callback, and cold CI startup can exceed two seconds.
             CountDownLatch initialPage = new CountDownLatch(1);
@@ -42,6 +43,24 @@ public class NavigationBarInsetsTest {
                 if (webView.getUrl() != null && webView.getProgress() == 100) initialPage.countDown();
             });
             assertTrue("Initial Capacitor navigation must finish", initialPage.await(90, TimeUnit.SECONDS));
+            // onPageLoaded precedes the simulator's lazy imports and fonts.
+            // Replacing that document while Chromium is still bootstrapping it
+            // can abort its outstanding resource requests mid-initialization.
+            long appDeadline = SystemClock.uptimeMillis() + 90_000;
+            boolean appReady = false;
+            while (!appReady && SystemClock.uptimeMillis() < appDeadline) {
+                CountDownLatch checked = new CountDownLatch(1);
+                boolean[] result = {false};
+                scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
+                    "!!window.__dittoSimulator && !!document.querySelector('.composer-message-box-row textarea') && document.fonts.status === 'loaded'",
+                    value -> { result[0] = "true".equals(value); checked.countDown(); }
+                ));
+                assertTrue("Simulator readiness script must complete", checked.await(10, TimeUnit.SECONDS));
+                appReady = result[0];
+                if (!appReady) SystemClock.sleep(100);
+            }
+            assertTrue("Simulator and fonts must finish loading before fixture navigation", appReady);
+            android.util.Log.i("NavigationInsetsTest", "Simulator ready; navigating to native inset fixture");
             // Exercise the real activity/inset bridge with viewport-fit=cover,
             // without the app's asynchronous theme observer racing the colors
             // this native API test sets directly. The separate rendering test
@@ -59,6 +78,7 @@ public class NavigationBarInsetsTest {
                     "text/html", "UTF-8", null);
             });
             assertTrue("Native inset fixture must finish navigating", fixturePage.await(30, TimeUnit.SECONDS));
+            android.util.Log.i("NavigationInsetsTest", "Native inset fixture navigation completed");
             // Capacitor first detects viewport-fit=cover after the document loads.
             // Measuring before that would falsely pass its initial fitted layout.
             CountDownLatch ready = new CountDownLatch(1);
