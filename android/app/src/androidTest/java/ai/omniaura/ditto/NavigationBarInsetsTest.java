@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import com.getcapacitor.WebViewListener;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -27,21 +28,45 @@ public class NavigationBarInsetsTest {
     @Test
     public void navigationAreaIsOutsideWebViewAndOpaque() throws Exception {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            // Wait on native load completion: evaluating during a navigation
+            // can lose its callback, and cold CI startup can exceed two seconds.
+            CountDownLatch initialPage = new CountDownLatch(1);
+            scenario.onActivity(activity -> {
+                activity.getBridge().addWebViewListener(new WebViewListener() {
+                    @Override
+                    public void onPageLoaded(WebView webView) { initialPage.countDown(); }
+                });
+                WebView webView = activity.getBridge().getWebView();
+                if (webView.getUrl() != null && webView.getProgress() == 100) initialPage.countDown();
+            });
+            assertTrue("Initial Capacitor navigation must finish", initialPage.await(90, TimeUnit.SECONDS));
+            // Exercise the real activity/inset bridge with viewport-fit=cover,
+            // without the app's asynchronous theme observer racing the colors
+            // this native API test sets directly. The separate rendering test
+            // runs the full app and its real composer during keyboard motion.
+            CountDownLatch fixturePage = new CountDownLatch(1);
+            scenario.onActivity(activity -> {
+                activity.getBridge().addWebViewListener(new WebViewListener() {
+                    @Override
+                    public void onPageLoaded(WebView webView) { fixturePage.countDown(); }
+                });
+                activity.getBridge().getWebView().loadDataWithBaseURL(
+                    "https://localhost/native-insets-fixture",
+                    "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+                        + "<style>html,body{margin:0;height:100%;background:white}</style></head><body id='native-insets-fixture'></body></html>",
+                    "text/html", "UTF-8", null);
+            });
+            assertTrue("Native inset fixture must finish navigating", fixturePage.await(30, TimeUnit.SECONDS));
             // Capacitor first detects viewport-fit=cover after the document loads.
             // Measuring before that would falsely pass its initial fitted layout.
-            boolean ready = false;
-            for (int attempt = 0; attempt < 100 && !ready; attempt++) {
-                CountDownLatch latch = new CountDownLatch(1);
-                boolean[] loaded = {false};
-                scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
-                    "document.readyState === 'complete' && !!document.querySelector('meta[name=viewport]')",
-                    value -> { loaded[0] = "true".equals(value); latch.countDown(); }
-                ));
-                assertTrue(latch.await(2, TimeUnit.SECONDS));
-                ready = loaded[0];
-                if (!ready) SystemClock.sleep(100);
-            }
-            assertTrue("Web document must load before testing insets", ready);
+            CountDownLatch ready = new CountDownLatch(1);
+            boolean[] loaded = {false};
+            scenario.onActivity(activity -> activity.getBridge().getWebView().evaluateJavascript(
+                "document.readyState === 'complete' && !!document.querySelector('meta[name=viewport]') && !!document.getElementById('native-insets-fixture')",
+                value -> { loaded[0] = "true".equals(value); ready.countDown(); }
+            ));
+            assertTrue("Loaded fixture must answer JavaScript", ready.await(10, TimeUnit.SECONDS));
+            assertTrue("Viewport-fit fixture must load before testing insets", loaded[0]);
             SystemClock.sleep(1000);
 
             int color = Color.rgb(27, 54, 81);
