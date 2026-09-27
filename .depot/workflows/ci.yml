@@ -165,6 +165,12 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.14
+      # The simulator coverage probe runs under vitest, which needs a newer
+      # Node than the runners' system install.
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -173,6 +179,14 @@ jobs:
       # manifest is stale (prose/settingsNav changed without regenerating).
       - name: Check capability manifest is complete & up to date
         run: bun run capabilities:check
+      # Every request the app can make must be answered by the simulator
+      # (the heyditto.ai live demo) or allowlisted with a written reason in
+      # src/simulator/coverage-allowlist.json; naked fetch/WebSocket usage
+      # outside the fetch layer fails too. Prints inspected counts.
+      - name: Test the simulator coverage checker
+        run: bun test ./scripts/simulator-coverage
+      - name: Check simulator covers every app request
+        run: bun run check:simulator-coverage
   test:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}

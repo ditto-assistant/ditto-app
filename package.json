@@ -21,6 +21,7 @@
     "lint": "oxlint -c .oxlintrc.json",
     "lint:fix": "oxlint --fix",
     "lint:copy": "faircopy lint",
+    "check:simulator-coverage": "bun scripts/check-simulator-coverage.ts",
     "check": "oxlint && oxfmt --check",
     "check:fix": "oxlint --fix && oxfmt",
     "test": "vitest run",

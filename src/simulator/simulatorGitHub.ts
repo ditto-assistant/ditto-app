@@ -145,6 +145,12 @@ export function configureSimulatorGitHub(options: {
   if (options.installed !== undefined) installed = options.installed
 }
 
+/** A completed OAuth round trip (true) or a disconnect (false). */
+export function setSimulatorGitHubConnected(next: boolean): void {
+  connected = next
+  reauthorizationRequired = false
+}
+
 applyBootFlag()
 
 export function getSimulatorGitHubStatus(): GitHubStatus {

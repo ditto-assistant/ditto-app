@@ -81,6 +81,21 @@ function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
   return recipe
 }
 
+/** Recipe state shared with src/simulator/routes/agentsRecipes.ts. */
+export function findSimulatorRecipe(id: string) {
+  hydrate()
+  return recipes.get(id)
+}
+
+export function saveSimulatorRecipe(
+  recipe: ReturnType<typeof RecipeSchema.parse>
+) {
+  hydrate()
+  recipes.set(recipe.id, recipe)
+  persist()
+  return recipe
+}
+
 /** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
 export function handleMockRecipes(
   path: string,

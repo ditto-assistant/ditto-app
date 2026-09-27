@@ -570,7 +570,9 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
 
     setIsStartingWebCheckout(true)
     try {
-      await startTokenCheckout(amount)
+      // false: the simulator opened the demo handoff instead of leaving.
+      if ((await startTokenCheckout(amount)) === false)
+        setIsStartingWebCheckout(false)
     } catch (error) {
       toast.error(
         error instanceof Error

@@ -6,12 +6,15 @@ import { handleMockLibrary } from "./mockLibrary"
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
-import {
-  handleMockChatAgents,
-  simulatorPersonalSpaceKGs,
-} from "./mockChatAgents"
+import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
+import {
+  simulatorAgentAccountList,
+  simulatorAgentAccountThreads,
+} from "./routes/agentsAccounts"
+import { simulatorAutomationList } from "./routes/agentsAutomations"
+import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -33,7 +36,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders } from "./mockFetch"
+import { answeredByMockFetchLegacy, fetchWithDittoHeaders } from "./mockFetch"
 import {
   clearSimulatorProfileAvatar,
   getSimulatorProfileAvatarURL,
@@ -57,7 +60,6 @@ import {
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
-  createSimulatorAgentJob,
   simulatorAgentJobById,
   simulatorAgentJobEvents,
   simulatorAgentJobList,
@@ -66,6 +68,12 @@ import {
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
 import { isNewUserScenario } from "./simulatorScenario"
+import {
+  createSimulatorMcpServer,
+  listSimulatorMcpServers,
+} from "./routes/connectionsMcp"
+import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
+import { handleSimulatorRoutes } from "./routes"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -76,7 +84,7 @@ export interface FetchDittoAPIOptions {
 
 const instructionViews = new Map<string, InstructionView>()
 
-type SimulatorArtifact = {
+export type SimulatorArtifact = {
   id: string
   userId: string
   agentId: string
@@ -370,7 +378,9 @@ let simulatorArtifacts = [
           projectDir: "sim-chat-agent",
           projectType: "app",
           entrypoint: "index.html",
-          serviceUrl: "https://sim-chat-agent.example.test",
+          // Unpublish reads the service name off the URL the way it reads a
+          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal).
+          serviceUrl: "https://ditto-app-5c1a9e27.example.test",
         },
       }
     )
@@ -435,6 +445,16 @@ let simulatorArtifacts = [
   }),
 ]
 
+/** Artifact state shared with src/simulator/routes (bytes, project writes). */
+export const simulatorArtifactsSnapshot = (): readonly SimulatorArtifact[] =>
+  simulatorArtifacts
+
+export function updateSimulatorArtifacts(
+  update: (artifacts: SimulatorArtifact[]) => SimulatorArtifact[]
+) {
+  simulatorArtifacts = update(simulatorArtifacts)
+}
+
 function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
   const projectDir = (artifact.metadata as Record<string, unknown> | undefined)
     ?.projectDir
@@ -464,51 +484,6 @@ function simulatorArtifactMatchesKind(
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
-
-// A demo inference endpoint so Settings → Inference endpoints renders its
-// cards in the simulator. `both` billing showcases lowest-cost routing across
-// the caller's keys and Ditto's providers.
-const simInferenceEndpoint = {
-  id: "sim-endpoint-coding",
-  slug: "coding",
-  name: "Coding harness",
-  model: "anthropic/claude-sonnet-5",
-  kgId: "",
-  ownerUid: SIMULATOR_USER_ID,
-  systemPrompt: "",
-  streamGranularity: "tool",
-  spendPeriod: "monthly",
-  spendLimitTokens: null,
-  spentTokens: 0,
-  tools: [],
-  aliases: {},
-  modelRoutes: {},
-  modelMode: "default",
-  billingMode: "both",
-  routingMode: "cheap",
-  // Keep this company-owned so the expanded Developer settings scenario
-  // exercises the permission query that formerly collapsed the editor.
-  companyId: "sim-company",
-  createdByUid: SIMULATOR_USER_ID,
-  accessPolicy: null,
-  kindRoutes: {},
-  contextCompaction: "balanced",
-  providerOptions: {},
-  memoryDepth: 8,
-  maxToolRounds: 8,
-  recallEnabled: true,
-  recordEnabled: true,
-  recordTrace: true,
-  recordAttachments: true,
-  traceRetentionDays: 30,
-  toolCompression: true,
-  precompactAtTokens: 0,
-  resultCompression: "grouped",
-  status: "active",
-  activation: null,
-  createdAt: "2026-08-01T00:00:00.000Z",
-  updatedAt: "2026-09-06T00:00:00.000Z",
-}
 
 // A realistic non-zero savings summary so the SavingsCard shows the difference
 // the gateway makes. The card splits the wholesale provider_discount out of the
@@ -657,6 +632,9 @@ const simulatorFeatureFlagSeedKeys = [
   "discord",
   "whatsapp",
   "google_messages",
+  // Demo visitors are on Strong, below the company-creating plan; the
+  // temporary creation allowlist lets them reach "Create company" anyway.
+  "company_creation_whitelist",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -773,7 +751,7 @@ const simulatorCollections = [
   },
 ]
 
-const simulatorUser = {
+export const simulatorUser = {
   balance: 2500,
   email: SIMULATOR_EMAIL,
   firstName: "Maya",
@@ -849,7 +827,7 @@ const simulatorUsageBlocked = (): boolean =>
 
 let simulatorHandleClaimed = false
 
-const simulatorUserResponse = () => {
+export const simulatorUserResponse = () => {
   const base = {
     ...simulatorUser,
     avatarURL: getSimulatorProfileAvatarURL(),
@@ -885,7 +863,7 @@ type SimulatorFriendUser = {
 // Fixtures for the unified memory search the Search surface runs. Kept small
 // and deterministic so the harness can assert that subjects and memories both
 // render, not just settings matches.
-const simulatorSearchSubjects = [
+export const simulatorSearchSubjects = [
   {
     id: "subject-ditto-roadmap",
     subjectText: "Ditto roadmap",
@@ -903,7 +881,7 @@ const simulatorSearchSubjects = [
   },
 ]
 
-const simulatorSearchMemories: Array<
+export const simulatorSearchMemories: Array<
   Omit<Memory, "timestamp"> & { timestamp: string }
 > = [
   {
@@ -973,7 +951,7 @@ const simulatorSearchMemories: Array<
   },
 ]
 
-const simulatorFriendDirectory: Array<
+export const simulatorFriendDirectory: Array<
   SimulatorFriendUser & { email: string; avatarURL: string }
 > = [
   {
@@ -1371,116 +1349,6 @@ const simulatorGMModels = [
   },
 ]
 
-const simulatorNativeProviderModels = {
-  openai: [
-    {
-      id: "openai/gpt-5.6-luna",
-      canonicalSlug: "gpt-5.6-luna",
-      name: "GPT-5.6 Luna",
-      created: 1800000000,
-      description: "OpenAI simulator model available through BYOK.",
-      contextLength: 128000,
-      maxCompletionTokens: 32000,
-      inputModalities: ["text", "image", "file"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools", "reasoning"],
-      pricing: { prompt: "", completion: "", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: false,
-    },
-  ],
-  anthropic: [
-    {
-      id: "anthropic/claude-sonnet-4.6",
-      canonicalSlug: "claude-sonnet-4.6",
-      name: "Claude Sonnet 4.6",
-      created: 1800000000,
-      description: "Anthropic simulator model available through BYOK.",
-      contextLength: 200000,
-      maxCompletionTokens: 32000,
-      inputModalities: ["text", "image", "file"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools", "reasoning"],
-      pricing: { prompt: "", completion: "", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: false,
-    },
-  ],
-  chutes: [
-    {
-      id: "chutes/Qwen/Qwen3-32B-TEE",
-      canonicalSlug: "Qwen/Qwen3-32B-TEE",
-      name: "Qwen3 32B",
-      created: 1800000000,
-      description: "Chutes simulator model available through BYOK.",
-      contextLength: 128000,
-      maxCompletionTokens: 32000,
-      inputModalities: ["text"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools"],
-      pricing: { prompt: "", completion: "", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: false,
-    },
-  ],
-  engy: [
-    {
-      id: "engy/glm-5.2",
-      canonicalSlug: "glm-5.2",
-      name: "GLM 5.2",
-      created: 1800000000,
-      description:
-        "Engy simulator model available through Ditto billing or BYOK.",
-      contextLength: 208192,
-      maxCompletionTokens: 32000,
-      inputModalities: ["text"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools", "reasoning_effort"],
-      pricing: { prompt: "0.00000068", completion: "0.0000015", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: true,
-    },
-    {
-      id: "engy/qwen3.8-27b",
-      canonicalSlug: "qwen3.8-27b",
-      name: "Qwen3.8 27B",
-      created: 1800000000,
-      description: "Engy vision-capable simulator model.",
-      contextLength: 1000000,
-      maxCompletionTokens: 32000,
-      inputModalities: ["text", "image"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools", "reasoning_effort"],
-      pricing: { prompt: "0.000000045", completion: "0.00000032", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: true,
-    },
-  ],
-  "google-ai": [
-    {
-      id: "google-ai/gemini-2.5-flash",
-      canonicalSlug: "gemini-2.5-flash",
-      name: "Gemini 2.5 Flash",
-      created: 1800000000,
-      description: "Google AI Studio simulator model available through BYOK.",
-      contextLength: 1048576,
-      maxCompletionTokens: 65536,
-      inputModalities: ["text", "image", "file"],
-      outputModalities: ["text"],
-      supportedParameters: ["tools", "reasoning_effort"],
-      pricing: { prompt: "", completion: "", request: "" },
-      free: false,
-      recommended: false,
-      zeroDataRetentionSupported: false,
-    },
-  ],
-}
-
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
   openrouterName: "openai/gpt-5.6-luna",
@@ -1623,7 +1491,7 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
   ],
 })
 
-const simulatorTopSubjectMemories = [
+export const simulatorTopSubjectMemories = [
   makeSimulatorMemory(
     "sim-memory-graph-1",
     "What should we do before requesting restricted Drive scopes?",
@@ -1646,7 +1514,7 @@ const simulatorTopSubjectMemories = [
   ),
 ]
 
-const simulatorTopSubjectDetails = {
+export const simulatorTopSubjectDetails = {
   "sim-memory-graph-1": {
     id: "sim-memory-graph-1",
     firestorePairId: "sim-memory-graph-1",
@@ -1741,7 +1609,7 @@ const simulatorTopSubjectDetails = {
   },
 }
 
-const simulatorTopSubjects = [
+export const simulatorTopSubjects = [
   {
     id: "sim-subject-top",
     title: "Top Subjects",
@@ -1768,9 +1636,157 @@ const simulatorTopSubjects = [
   },
 ]
 
+// Memories saved by outside agents (MCP save_memory). The top-subjects feed
+// shows the first; routes/memory.ts lists and deletes the whole set.
+export const simulatorExternalMemories = [
+  {
+    id: "sim-external-memory-1",
+    content:
+      "Drive access rollout should stay staged: selected files first, folder workflows second, full search only after the verification packet is ready.",
+    source: "launch-notes",
+    sourceContext: "Founder Ops workspace",
+    description: "Drive access rollout guidance.",
+    timestamp: simulatorTimestamp,
+  },
+  {
+    id: "sim-external-memory-2",
+    content:
+      "Maya prefers design reviews on Tuesday mornings and wants Figma links posted in #design-crit a day ahead.",
+    source: "claude-code",
+    sourceContext: "Northstar design ops",
+    description: "Design review rhythm.",
+    timestamp: "2026-04-28T16:20:00.000Z",
+  },
+  {
+    id: "sim-external-memory-3",
+    content:
+      "Onboarding checklist v3 moved the workspace invite step before template selection; activation rose from 41% to 48% in the pilot cohort.",
+    source: "cursor",
+    sourceContext: "onboarding-experiments repo",
+    description: "Onboarding checklist result.",
+    timestamp: "2026-04-24T11:05:00.000Z",
+  },
+]
+
+// Graphs Maya subscribes to (Settings > Knowledge graphs). routes/memory.ts
+// appends on subscribe and removes on unsubscribe.
+export const simulatorKGSubscriptions = [
+  {
+    id: 81,
+    subscriberUserId: SIMULATOR_USER_ID,
+    graphUserId: "sim-graph-owner",
+    graphUsername: "minos",
+    graphFirstName: "Minos",
+    graphLastName: "Tester",
+    graphTitle: "Research workspace",
+    graphDescription: "Simulator subscription",
+    graphEnabled: true,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
 // Whole-graph insight report served by GET /insights/latest and an unscoped
 // POST /insights/generate.
-const simulatorInsightReport = {
+/**
+ * Feedback reports in the Settings -> Feedback list. routes/memory.ts files new
+ * reports into this list so a report sent from the demo shows up there.
+ */
+export type SimulatorFeedbackReport = Record<string, unknown> & {
+  id: string
+  status: string
+  ticketNumber: number
+  attachments: Array<Record<string, unknown>>
+  sourceToolCallId?: string
+}
+
+export const simulatorFeedbackReports: SimulatorFeedbackReport[] = [
+  {
+    id: "sim-feedback-1",
+    userId: SIMULATOR_USER_ID,
+    category: "bug",
+    status: "in_progress",
+    statusSource: "issue_sync",
+    title: "Voice input stops after a few seconds",
+    summary: "Recording ends by itself on iOS when the screen dims.",
+    userMessageQuote: "the mic keeps cutting out on my phone",
+    ticketNumber: 12,
+    draftRevision: 2,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    lastTeamReplyAt: simulatorTimestamp,
+    expectedBehavior: "Recording continues until I stop it.",
+    actualBehavior: "It stops after roughly three seconds.",
+    impact: "medium",
+    reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
+    attachments: [
+      {
+        id: "sim-feedback-att-1",
+        kind: "screenshot",
+        filename: "voice.png",
+        contentType: "image/png",
+        included: true,
+        addedBy: "agent",
+        url: "",
+      },
+    ],
+    engineering: { state: "in_progress", linkedCount: 1 },
+  },
+  {
+    id: "sim-feedback-2",
+    userId: SIMULATOR_USER_ID,
+    category: "feature",
+    status: "new",
+    statusSource: "system",
+    title: "Pin favourite Dittos to the top",
+    summary: "A way to keep three Dittos always visible in the sidebar.",
+    userMessageQuote: "let me pin my favourite dittos",
+    ticketNumber: 13,
+    draftRevision: 1,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    attachments: [],
+    engineering: { state: "untracked", linkedCount: 0 },
+  },
+  {
+    id: "sim-feedback-3",
+    userId: SIMULATOR_USER_ID,
+    category: "improvement",
+    status: "resolved",
+    statusSource: "issue_sync",
+    title: "Export includes archived memories",
+    summary: "The backup should skip archived memories by default.",
+    userMessageQuote: "my export has stuff I archived",
+    ticketNumber: 9,
+    draftRevision: 1,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    submittedAt: simulatorTimestamp,
+    lastTeamReplyAt: simulatorTimestamp,
+    attachments: [],
+    engineering: { state: "shipped", linkedCount: 1 },
+  },
+]
+
+const simulatorSharesToMe = [
+  {
+    id: 91,
+    graphUserId: "sim-sharer",
+    kgId: "shared_graph",
+    graphUsername: "ariadne",
+    graphFirstName: "Ariadne",
+    graphLastName: "Tester",
+    graphTitle: "Shared research",
+    graphDescription: "Simulator invitation",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+const simulatorDismissedSharesToMe = new Set<string>()
+
+export const simulatorInsightReport = {
   id: "sim-insight-1",
   kind: "periodic",
   title: "Your memory map is taking shape",
@@ -1817,7 +1833,7 @@ const simulatorInsightReport = {
 
 // A scoped report (time window + topic group) returned by a scoped
 // POST /insights/generate and surfaced in the history list.
-const simulatorScopedInsightReport = {
+export const simulatorScopedInsightReport = {
   id: "sim-insight-2",
   kind: "timeframe",
   title: "Your memories, early 2026",
@@ -2000,7 +2016,7 @@ let simulatorConnections: SimulatorConnection[] = [
     agentId: "sim-agent-slack",
     messageCount: 4821,
     lastSyncedAt: simulatorTimestamp,
-    lastError: "Slack token expired — reconnect to resume syncing.",
+    lastError: "Slack token expired. Reconnect to resume syncing.",
     logoKey: "slack",
     // The read-only branch of the native connector chat composer: canSend
     // false renders the disabled bar carrying this hint, and sendMode
@@ -2021,7 +2037,7 @@ let simulatorConnections: SimulatorConnection[] = [
     agentId: "sim-agent-telegram",
     messageCount: 1290,
     lastSyncedAt: simulatorTimestamp,
-    lastError: "Session expired — reconnect to keep syncing.",
+    lastError: "Session expired. Reconnect to keep syncing.",
     logoKey: "telegram",
     // Sends post from the user's own Telegram account.
     capabilities: { canSend: true, sendHint: "", sendMode: "user" },
@@ -2174,57 +2190,69 @@ const handleSimulatorRequest = (
     simulatorOnboardingJourney ??= simulatorJourney()
     return { handled: true, status: 200, body: simulatorOnboardingJourney }
   }
-  if (
-    method === "GET" &&
-    path === "/api/v5/onboarding/journeys/sim-onboarding-journey"
-  ) {
-    return simulatorOnboardingJourney
-      ? { handled: true, status: 200, body: simulatorOnboardingJourney }
-      : {
-          handled: true,
-          status: 404,
-          body: { message: "Journey not found", status: 404 },
-        }
-  }
-  if (
-    path === "/api/v5/onboarding/journeys/sim-onboarding-journey" &&
-    method === "PATCH"
-  ) {
-    const current = simulatorOnboardingJourney ?? simulatorJourney()
-    simulatorOnboardingJourney = {
-      ...current,
-      dismissed: Boolean((options.body as { dismissed?: boolean })?.dismissed),
-      revision: Number(current.revision) + 1,
-    }
-    return { handled: true, status: 200, body: simulatorOnboardingJourney }
-  }
-  const resolveOnboarding = path.match(
-    /^\/api\/v5\/onboarding\/journeys\/sim-onboarding-journey\/requirements\/([^/]+)\/resolve$/
+  // Any journey id is answered locally. Only the one simulated journey exists;
+  // other ids (a stale link, another account's journey) get a clean 404.
+  const onboardingJourneyMatch = path.match(
+    /^\/api\/v5\/onboarding\/journeys\/([^/?]+)(?:\/(activate)|\/requirements\/([^/]+)\/resolve)?$/
   )
-  if (method === "POST" && resolveOnboarding) {
-    const current = simulatorOnboardingJourney ?? simulatorJourney()
-    const slot = decodeURIComponent(resolveOnboarding[1])
-    const connectionId = String(
-      (options.body as { connectionId?: string })?.connectionId ?? ""
-    )
-    simulatorOnboardingJourney = {
-      ...current,
-      revision: Number(current.revision) + 1,
-      requirements: (
-        current.requirements as Array<Record<string, unknown>>
-      ).map((requirement) =>
-        requirement.id === slot
-          ? { ...requirement, status: "connected", connectionId }
-          : requirement
-      ),
-    }
-    return { handled: true, status: 200, body: simulatorOnboardingJourney }
-  }
+  const onboardingJourneyAction = onboardingJourneyMatch
+    ? onboardingJourneyMatch[2]
+      ? "activate"
+      : onboardingJourneyMatch[3]
+        ? "resolve"
+        : "journey"
+    : undefined
   if (
-    method === "POST" &&
-    path === "/api/v5/onboarding/journeys/sim-onboarding-journey/activate"
+    onboardingJourneyMatch &&
+    ((onboardingJourneyAction === "journey" &&
+      (method === "GET" || method === "PATCH")) ||
+      (onboardingJourneyAction !== "journey" && method === "POST"))
   ) {
-    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const journeyId = decodeURIComponent(onboardingJourneyMatch[1])
+    const current =
+      simulatorOnboardingJourney?.id === journeyId
+        ? simulatorOnboardingJourney
+        : journeyId === "sim-onboarding-journey" && method !== "GET"
+          ? simulatorJourney()
+          : undefined
+    if (!current) {
+      return {
+        handled: true,
+        status: 404,
+        body: { message: "Journey not found", status: 404 },
+      }
+    }
+    if (method === "GET") {
+      return { handled: true, status: 200, body: current }
+    }
+    if (method === "PATCH") {
+      simulatorOnboardingJourney = {
+        ...current,
+        dismissed: Boolean(
+          (options.body as { dismissed?: boolean })?.dismissed
+        ),
+        revision: Number(current.revision) + 1,
+      }
+      return { handled: true, status: 200, body: simulatorOnboardingJourney }
+    }
+    if (onboardingJourneyAction === "resolve") {
+      const slot = decodeURIComponent(onboardingJourneyMatch[3])
+      const connectionId = String(
+        (options.body as { connectionId?: string })?.connectionId ?? ""
+      )
+      simulatorOnboardingJourney = {
+        ...current,
+        revision: Number(current.revision) + 1,
+        requirements: (
+          current.requirements as Array<Record<string, unknown>>
+        ).map((requirement) =>
+          requirement.id === slot
+            ? { ...requirement, status: "connected", connectionId }
+            : requirement
+        ),
+      }
+      return { handled: true, status: 200, body: simulatorOnboardingJourney }
+    }
     const ready = (
       current.requirements as Array<Record<string, unknown>>
     ).every((requirement) => requirement.status === "connected")
@@ -2581,13 +2609,8 @@ const handleSimulatorRequest = (
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
     return { handled: true, status: 200, body: simulatorAgentJobList() }
   }
-  if (method === "POST" && /\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
-    return {
-      handled: true,
-      status: 201,
-      body: createSimulatorAgentJob(options.body),
-    }
-  }
+  // Starting a task (POST …/agent/jobs) is routes/agentsJobs.ts: it runs the
+  // job on a schedule so the list and detail tick over.
   const agentJobEventsMatch = path.match(
     /\/agent\/jobs\/([^/?]+)\/events(?:\?|$)/
   )
@@ -2971,104 +2994,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  const nativeProviderMatch = path.match(
-    /^\/api\/v5\/models\/(openai|anthropic|chutes|engy|google-ai)(?:\?|$)/
-  )
-  if (method === "GET" && nativeProviderMatch) {
-    const provider = nativeProviderMatch[1] as
-      | "openai"
-      | "anthropic"
-      | "chutes"
-      | "engy"
-      | "google-ai"
-    const params = new URLSearchParams(path.split("?")[1] ?? "")
-    const query = params.get("q")?.toLowerCase() ?? ""
-    const page = Number(params.get("page") || "1")
-    const pageSize = Number(params.get("pageSize") || "50")
-    const inputModality = params.get("inputModality")
-    const filteredModels = simulatorNativeProviderModels[provider].filter(
-      (model) => {
-        if (
-          query &&
-          !(
-            model.id.toLowerCase().includes(query) ||
-            model.name.toLowerCase().includes(query) ||
-            model.description.toLowerCase().includes(query)
-          )
-        ) {
-          return false
-        }
-        if (inputModality && !model.inputModalities.includes(inputModality)) {
-          return false
-        }
-        return true
-      }
-    )
-    const offset = (page - 1) * pageSize
-    const pageModels = filteredModels.slice(offset, offset + pageSize)
-    const label =
-      provider === "openai"
-        ? "OpenAI"
-        : provider === "anthropic"
-          ? "Anthropic"
-          : provider === "google-ai"
-            ? "Google AI Studio"
-            : provider === "engy"
-              ? "Engy"
-              : "Chutes"
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        models: pageModels,
-        recommendedModelIds: [],
-        filterOptions: {
-          providers: [{ id: provider, label, count: filteredModels.length }],
-          inputModalities: [
-            { id: "text", label: "Text", count: filteredModels.length },
-            {
-              id: "image",
-              label: "Image",
-              count: filteredModels.filter((model) =>
-                model.inputModalities.includes("image")
-              ).length,
-            },
-            {
-              id: "file",
-              label: "File",
-              count: filteredModels.filter((model) =>
-                model.inputModalities.includes("file")
-              ).length,
-            },
-          ].filter((option) => option.count > 0),
-          supportedParameters: [
-            { id: "tools", label: "Tools", count: filteredModels.length },
-          ],
-          flags: [
-            {
-              id: "image",
-              label: "Image input",
-              count: filteredModels.filter((model) =>
-                model.inputModalities.includes("image")
-              ).length,
-            },
-            {
-              id: "reasoning",
-              label: "Reasoning",
-              count: filteredModels.filter((model) =>
-                model.supportedParameters.includes("reasoning")
-              ).length,
-            },
-          ].filter((flag) => flag.count > 0),
-        },
-        page,
-        nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
-        prevPage: page > 1 ? page - 1 : 0,
-        pageSize,
-      },
-    }
-  }
-
   if (method === "GET" && path === "/api/v5/models/preferences") {
     return {
       handled: true,
@@ -3152,118 +3077,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  // Memories-tab KG selector data source. Nested company fixtures keep the
-  // picker hierarchy and graph-alias pending -> resolved transition testable.
-  if (method === "GET" && path === "/api/v5/knowledge-graphs") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        knowledgeGraphs: [
-          ...simulatorPersonalSpaceKGs.map((kgID) => {
-            const slug = kgID.slice("app_sim_".length)
-            return {
-              alias: slug,
-              kgID,
-              name: slug === "research" ? "Research" : "Writing",
-              appID: `sim-${slug}`,
-              graphSlug: slug,
-              graphPath: slug,
-              isMain: false,
-              isCompanyMain: false,
-              mode: "personal",
-              role: "owner",
-              owned: true,
-              canRead: true,
-              canWrite: true,
-            }
-          }),
-          {
-            alias: "main",
-            kgID: "user_memories_simulator",
-            isMain: true,
-            isCompanyMain: false,
-            appID: "",
-            graphSlug: "",
-            graphPath: "",
-            mode: "personal",
-            role: "owner",
-            owned: true,
-            canRead: true,
-            canWrite: true,
-          },
-          {
-            alias: "omniaura",
-            kgID: "app_omniaura_simulator",
-            isMain: false,
-            isCompanyMain: true,
-            appID: "omniaura",
-            graphSlug: "",
-            graphPath: "",
-            mode: "company",
-            role: "owner",
-            owned: true,
-            name: "Omni Aura graph",
-            canRead: true,
-            canWrite: true,
-            companyID: "sim-company",
-            companySlug: "omniaura",
-            companyName: "Omni Aura",
-          },
-          {
-            alias: "omniaura/ditto",
-            kgID: "app_ditto_simulator",
-            isMain: false,
-            isCompanyMain: false,
-            appID: "ditto",
-            graphSlug: "ditto",
-            graphPath: "ditto",
-            mode: "company",
-            role: "owner",
-            owned: true,
-            name: "ditto",
-            canRead: true,
-            canWrite: true,
-            companyID: "sim-company",
-            companySlug: "omniaura",
-            companyName: "Omni Aura",
-          },
-          {
-            alias: "omniaura/ditto/subnet",
-            kgID: "app_subnet_simulator",
-            isMain: false,
-            isCompanyMain: false,
-            appID: "subnet",
-            graphSlug: "subnet",
-            graphPath: "ditto/subnet",
-            mode: "company",
-            role: "owner",
-            owned: true,
-            name: "subnet",
-            canRead: true,
-            canWrite: true,
-            companyID: "sim-company",
-            companySlug: "omniaura",
-            companyName: "Omni Aura",
-          },
-          {
-            alias: "weather-app",
-            kgID: "app_weather_simulator",
-            isMain: false,
-            appID: "weather-app",
-            graphSlug: "",
-            mode: "personal",
-            role: "viewer",
-            owned: false,
-            name: "Weather app",
-            canRead: true,
-            canWrite: false,
-          },
-        ],
-      },
-    }
-  }
-
   if (method === "GET" && path === "/api/v5/passport/vendors") {
     return {
       handled: true,
@@ -3310,55 +3123,51 @@ const handleSimulatorRequest = (
       },
     }
   }
-  if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: path.includes("subscribers")
-        ? [
-            {
-              id: 71,
-              subscriberUserId: "sim-subscriber",
-              subscriberUsername: "atlas",
-              subscriberFirstName: "Atlas",
-              subscriberLastName: "Tester",
-              createdAt: simulatorTimestamp,
-              updatedAt: simulatorTimestamp,
-            },
-          ]
-        : [
-            {
-              id: 61,
-              ownerUserId: SIMULATOR_USER_ID,
-              friendUserId: "sim-friend",
-              friendUsername: "peyton",
-              friendFirstName: "Peyton",
-              friendLastName: "Tester",
-              status: "active",
-              createdAt: simulatorTimestamp,
-              updatedAt: simulatorTimestamp,
-            },
-          ],
-    }
-  }
-  if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
+  // Friend shares (owner side) live in routes/memory.ts so a share or revoke
+  // shows up in the next list read.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/subscribers/.test(path)) {
     return {
       handled: true,
       status: 200,
       body: [
         {
-          id: 91,
-          graphUserId: "sim-sharer",
-          kgId: "shared_graph",
-          graphUsername: "ariadne",
-          graphFirstName: "Ariadne",
-          graphLastName: "Tester",
-          graphTitle: "Shared research",
-          graphDescription: "Simulator invitation",
+          id: 71,
+          subscriberUserId: "sim-subscriber",
+          subscriberUsername: "atlas",
+          subscriberFirstName: "Atlas",
+          subscriberLastName: "Tester",
           createdAt: simulatorTimestamp,
           updatedAt: simulatorTimestamp,
         },
       ],
+    }
+  }
+  // Graphs friends shared with Maya. Dismissing one answers 204 like the
+  // backend and hides it; subscribing moves it to Subscribed Spaces.
+  const dismissMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me\/([^/?]+)\/dismiss(?:\?|$)/
+  )
+  if (dismissMatch && method === "POST") {
+    simulatorDismissedSharesToMe.add(
+      decodeURIComponent(dismissMatch[1]).replace(/^@/, "").toLowerCase()
+    )
+    return { handled: true, status: 204 }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me(?:\?|$)/.test(path)
+  ) {
+    const subscribed = new Set(
+      simulatorKGSubscriptions.map((graph) => graph.graphUsername)
+    )
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorSharesToMe.filter(
+        (share) =>
+          !simulatorDismissedSharesToMe.has(share.graphUsername) &&
+          !subscribed.has(share.graphUsername)
+      ),
     }
   }
   if (
@@ -3368,21 +3177,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: [
-        {
-          id: 81,
-          subscriberUserId: SIMULATOR_USER_ID,
-          graphUserId: "sim-graph-owner",
-          graphUsername: "minos",
-          graphFirstName: "Minos",
-          graphLastName: "Tester",
-          graphTitle: "Research workspace",
-          graphDescription: "Simulator subscription",
-          graphEnabled: true,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      ],
+      body: simulatorKGSubscriptions,
     }
   }
   if (path === "/api/v5/graphs/omniaura/shares") {
@@ -3419,13 +3214,6 @@ const handleSimulatorRequest = (
       return { handled: true, status: 200, body: next }
     }
   }
-  if (method === "GET" && /^\/api\/v5\/graphs\/[^/]+\/shares$/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: { shares: simulatorGraphShares },
-    }
-  }
   const graphShareDelete = path.match(
     /^\/api\/v5\/graphs\/omniaura\/shares\/([^/?]+)$/
   )
@@ -3445,47 +3233,18 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: {
-        automations: Array.from({ length: 18 }, (_, index) => ({
-          id: `sim-workflow-${index + 1}`,
-          userId: SIMULATOR_USER_ID,
-          kgId: "",
-          name: `Simulator workflow ${String(index + 1).padStart(2, "0")}`,
-          description: `Stable scheduled workflow row ${index + 1}`,
-          enabled: true,
-          status: "active",
-          triggerType: "cron",
-          cronExpr: `${index % 60} 9 * * *`,
-          timezone: "America/New_York",
-          executionMode: "agentic",
-          goal: `Summarize simulator project ${index + 1}`,
-          script: "",
-          model: "",
-          recipeId: "",
-          allowedTools: [],
-          autoApproveTools: [],
-          maxCostMillicents: 0,
-          timeoutSeconds: 180,
-          maxToolCalls: 64,
-          maxTurns: 8,
-          budgetMillicents: 0,
-          spentMillicents: 0,
-          maxRuns: 0,
-          runCount: index,
-          consecutiveFailures: 0,
-          disableOnFailureCount: 0,
-          concurrencyPolicy: "skip",
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        })),
-      },
+      body: { automations: simulatorAutomationList() },
     }
   }
   if (
     method === "GET" &&
     /^\/api\/v2\/users\/[^/]+\/recipe-actions(?:\?|$)/.test(path)
   ) {
-    return { handled: true, status: 200, body: { actions: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: { actions: simulatorPendingRecipeActions() },
+    }
   }
   if (
     method === "GET" &&
@@ -3525,281 +3284,14 @@ const handleSimulatorRequest = (
     }
   }
 
-  // Companies + member roster — the chat feed's sender-tag resolver (group-chat
-  // attribution on shared graphs) mounts these on the chat hot path. The
-  // simulator user has no companies, so sender tags stay off and the scroll
-  // harness never escapes to a real backend. MOST-SPECIFIC FIRST: members
-  // before any future bare /companies handlers.
-  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        members:
-          path === "/api/v5/companies/sim-company/members"
-            ? [
-                {
-                  id: "sim-member-owner",
-                  userUid: SIMULATOR_USER_ID,
-                  email: "owner@example.com",
-                  name: "Peyton",
-                  handle: "peyton",
-                  role: "owner",
-                  status: "active",
-                  createdAt: simulatorTimestamp,
-                },
-                {
-                  id: "sim-member-2",
-                  userUid: "sim-member-2",
-                  email: "maya@example.com",
-                  name: "Maya Chen",
-                  handle: "maya",
-                  role: "member",
-                  status: "active",
-                  createdAt: simulatorTimestamp,
-                },
-              ]
-            : [],
-      },
-    }
-  }
-  // Org inference (backend#2443): credits/usage cards on Settings → Usage and
-  // the per-key share list mount for the simulator's one company.
-  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/credits$/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        balanceTokens: 0,
-        balanceMillicents: 0,
-        allowances: [],
-        purchases: [],
-        canManage: true,
-      },
-    }
-  }
+  // Companies, members, credits, provider-key shares, domain joins and
+  // incoming invitations live in routes/workspaceState.ts (served by
+  // routes/workspaceCompanyRoutes.ts) so writes show up in every list.
   if (
     method === "GET" &&
     /^\/api\/v5\/companies\/[^/]+\/usage(?:\?|$)/.test(path)
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
-  }
-  if (method === "GET" && /^\/api\/v5\/keys\/[^/]+\/shares$/.test(path)) {
-    return { handled: true, status: 200, body: { shares: [] } }
-  }
-  if (method === "GET" && path === "/api/v5/companies") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        companies: [
-          {
-            id: "sim-company",
-            slug: "omniaura",
-            name: "Omni Aura",
-            description: "",
-            createdAt: simulatorTimestamp,
-            kind: "company",
-            mainKgID: "app_omniaura_simulator",
-            role: "owner",
-          },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/company-invitations") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        invitations: [
-          {
-            companyID: "sim-invited-company",
-            companySlug: "northstar",
-            companyName: "Northstar Labs",
-            role: "member",
-            inviterUsername: "alex",
-            inviterEmail: "alex@example.com",
-            createdAt: simulatorTimestamp,
-          },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/company-join-options") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        companies: [
-          {
-            id: "sim-join-company",
-            slug: "example-team",
-            name: "Example Team",
-            description: "Available through your verified domain",
-            autoJoinRole: "member",
-          },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/companies/sim-company/domains") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        domains: [
-          { id: "sim-domain-1", domain: "example.com", autoJoinRole: "member" },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/companies/sim-company/invites") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        invites: [
-          {
-            id: "sim-invite-1",
-            email: "pending@example.com",
-            role: "member",
-            status: "pending",
-            expiresAt: "2026-12-01T00:00:00.000Z",
-            acceptURL: "/companies/join/sim-pending",
-          },
-        ],
-      },
-    }
-  }
-  if (
-    method === "GET" &&
-    path === "/api/v5/companies/sim-company/mcp-connection-requests"
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        requests: [
-          {
-            id: "sim-mcp-request-1",
-            userUid: "sim-member-2",
-            requesterName: "Maya Chen",
-            requesterEmail: "maya@example.com",
-            mcpServerId: "sim-mcp",
-            mcpServerName: "Company Search",
-            mcpServerDescription: "Search shared memories",
-            status: "pending",
-            requestedAt: simulatorTimestamp,
-          },
-        ],
-      },
-    }
-  }
-  if (
-    method === "GET" &&
-    path === "/api/v5/companies/sim-company/invite-links"
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        links: [
-          {
-            id: "sim-link-1",
-            url: "/companies/join/sim-link",
-            token: "sim-link",
-            audience: "anyone",
-            allowedDomains: [],
-            allowedEmails: [],
-            role: "member",
-            useCount: 2,
-            createdAt: simulatorTimestamp,
-            expiresAt: "",
-            revokedAt: "",
-            active: true,
-          },
-        ],
-      },
-    }
-  }
-  if (
-    method === "GET" &&
-    path === "/api/v5/companies/sim-company/metrics/subscribers"
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        kgID: "app_omniaura_simulator",
-        currentSubscribers: 7,
-        series: [
-          { date: "2026-04-01", new: 2, cumulative: 2 },
-          { date: "2026-04-02", new: 5, cumulative: 7 },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/companies/sim-company/lifecycle") {
-    return {
-      handled: true,
-      status: 200,
-      body: { apps: 1, graphs: 1, keys: 0, members: 2, domains: 1 },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        graphs: [
-          {
-            appID: "omniaura",
-            kgID: "app_omniaura_simulator",
-            name: "Omni Aura graph",
-            kind: "graph",
-            role: "owner",
-            slug: "",
-            path: "",
-            isMain: true,
-          },
-        ],
-      },
-    }
-  }
-
-  if (method === "GET" && path === "/api/v5/graphs") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        graphs: [
-          {
-            appID: "sim-research",
-            kgID: "app_sim_research",
-            name: "Research",
-            kind: "graph",
-            role: "owner",
-            slug: "research",
-            path: "research",
-            isMain: false,
-          },
-          {
-            appID: "sim-writing",
-            kgID: "app_sim_writing",
-            name: "Writing",
-            kind: "graph",
-            role: "owner",
-            slug: "writing",
-            path: "writing",
-            isMain: false,
-          },
-        ],
-      },
-    }
-  }
-  if (method === "GET" && path === "/api/v5/graph-transfers/incoming") {
-    return { handled: true, status: 200, body: { transfers: [] } }
   }
   if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
@@ -3807,21 +3299,6 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/mcp/tools") {
     return { handled: true, status: 200, body: { tools: [] } }
   }
-  if (method === "GET" && path === "/api/v5/entitlements") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        tier: 3,
-        entitlements: [
-          { resource: "dedicated_graph", limit: 10, used: 1 },
-          { resource: "company", limit: 1, used: 1 },
-          { resource: "app", limit: 10, used: 0 },
-        ],
-      },
-    }
-  }
-
   // App Store surfaces. Two approved apps keep the cross-app workspace picker
   // testable without depending on seeded backend data.
   if (method === "GET" && path === "/api/v5/apps") {
@@ -4496,12 +3973,6 @@ const handleSimulatorRequest = (
   if (/^\/api\/v5\/admin\/apps\/[^/]+\/keys/.test(path)) {
     return { handled: true, status: 200, body: { keys: [] } }
   }
-  if (
-    method === "GET" &&
-    /^\/api\/v5\/admin\/apps\/[^/]+\/publish-request$/.test(path)
-  ) {
-    return { handled: true, status: 404, body: { error: "not found" } }
-  }
   if (/^\/api\/v5\/admin\/apps\/[^/]+\/invites$/.test(path)) {
     return { handled: true, status: 200, body: { invites: [] } }
   }
@@ -4512,29 +3983,6 @@ const handleSimulatorRequest = (
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }
-  // Bare apps list/create (least specific — checked last). The Developer tab's
-  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
-  // match the query-string variant too; the simulator account owns no apps for
-  // any company, which renders the "Create your first app" empty state.
-  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
-    if (method === "GET") {
-      return { handled: true, status: 200, body: { apps: [] } }
-    }
-    if (method === "POST") {
-      const body = (options.body ?? {}) as { name?: string }
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          appID: "sim-app-1",
-          name: body.name ?? "Sim App",
-          enabled: false,
-          createdAt: simulatorTimestamp,
-        },
-      }
-    }
-  }
-
   if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
     return {
       handled: true,
@@ -4953,19 +4401,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (path === "/api/v5/inference/endpoints") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        baseUrl: "https://router.heyditto.ai/v1",
-        endpoints: [simInferenceEndpoint],
-        limit: -1,
-        used: 1,
-      },
-    }
-  }
-
   if (path === "/api/v5/inference/tools") {
     return { handled: true, status: 200, body: { tools: [] } }
   }
@@ -5049,10 +4484,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/keys$/.test(path)) {
-    return { handled: true, status: 200, body: { keys: [] } }
-  }
-
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
     return {
       handled: true,
@@ -5093,36 +4524,22 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-account-1",
-            agentUserID: "agent-user-1",
-            agentCaller: "Research agent",
-            status: "active",
-            readonly: false,
-            readScope: "restricted",
-            claimedAt: simulatorTimestamp,
-            lastUsedAt: simulatorTimestamp,
-            threadGrantCount: 1,
-          },
-          {
-            id: "sim-account-2",
-            agentUserID: "agent-user-2",
-            agentCaller: "Writing agent",
-            status: "paused",
-            readonly: true,
-            readScope: "all",
-            claimedAt: simulatorTimestamp,
-            lastUsedAt: simulatorTimestamp,
-            threadGrantCount: 0,
-          },
-        ],
-      },
+      body: { agents: simulatorAgentAccountList() },
     }
   }
-  if (method === "GET" && /^\/api\/v5\/agents\/[^/]+\/threads$/.test(path)) {
-    return { handled: true, status: 200, body: { threadIds: ["main"] } }
+  const agentAccountThreadsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/threads$/
+  )
+  if (method === "GET" && agentAccountThreadsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        threadIds: simulatorAgentAccountThreads(
+          decodeURIComponent(agentAccountThreadsMatch[1])
+        ),
+      },
+    }
   }
 
   const instructionMatch = path.match(
@@ -5226,31 +4643,21 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (path === "/api/v2/mcp/keys") {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        keys: [
-          {
-            id: 44,
-            name: "Codex key",
-            createdAt: simulatorTimestamp,
-            lastUsedAt: simulatorTimestamp,
-            revokedAt: null,
-            expiresAt: null,
-            agentId: "sim-chat-agent",
-          },
-        ],
-      },
-    }
-  }
-
   if (path === "/api/v2/mcp/servers") {
+    if (method === "POST") {
+      const created = createSimulatorMcpServer(options.body)
+      return created
+        ? { handled: true, status: 200, body: created }
+        : {
+            handled: true,
+            status: 400,
+            body: { message: "Give the server a name", status: 400 },
+          }
+    }
     return {
       handled: true,
       status: 200,
-      body: { servers: [] },
+      body: { servers: listSimulatorMcpServers() },
     }
   }
 
@@ -5541,14 +4948,17 @@ const handleSimulatorRequest = (
         maxConnections: 10,
       },
     ]
-    const filtered = catalog.filter(
-      (app) =>
-        (!query ||
-          app.name.toLowerCase().includes(query) ||
-          app.description.toLowerCase().includes(query)) &&
-        (!status || app.connectionStatus === status) &&
-        (!category || app.categories.includes(category))
-    )
+    // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
+    const filtered = catalog
+      .map(withSimulatorComposioAliases)
+      .filter(
+        (app) =>
+          (!query ||
+            app.name.toLowerCase().includes(query) ||
+            app.description.toLowerCase().includes(query)) &&
+          (!status || app.connectionStatus === status) &&
+          (!category || app.categories.includes(category))
+      )
     return {
       handled: true,
       status: 200,
@@ -5670,18 +5080,9 @@ const handleSimulatorRequest = (
         memories: simulatorTopSubjectMemories.slice(0, memoryLimit),
         details: simulatorTopSubjectDetails,
         subjects: simulatorTopSubjects.slice(0, limit),
-        externalMemories: [
-          {
-            id: "sim-external-memory-1",
-            content:
-              "Drive access rollout should stay staged: selected files first, folder workflows second, full search only after the verification packet is ready.",
-            source: "launch-notes",
-            sourceContext: "Founder Ops workspace",
-            description: "Drive access rollout guidance.",
-            timestamp: simulatorTimestamp,
-            similarity: 0.72,
-          },
-        ],
+        externalMemories: simulatorExternalMemories
+          .slice(0, 1)
+          .map((memory) => ({ ...memory, similarity: 0.72 })),
       },
     }
   }
@@ -5891,7 +5292,10 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)
+  ) {
     return {
       handled: true,
       status: 200,
@@ -5915,7 +5319,10 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)
+  ) {
     return {
       handled: true,
       status: 200,
@@ -6739,8 +6146,12 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Share state for one file. A file inside a Space's folder carries ?kg=, so
+  // the query must not push this path onto the generic /artifacts/{id} handler
+  // below (which would answer a share read with the file and a share revoke by
+  // deleting the file).
   const artifactShareMatch = path.match(
-    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share$/
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share(?:\?|$)/
   )
   if (artifactShareMatch) {
     const agentId = decodeURIComponent(artifactShareMatch[1])
@@ -6969,75 +6380,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  const feedbackReports = [
-    {
-      id: "sim-feedback-1",
-      userId: SIMULATOR_USER_ID,
-      category: "bug",
-      status: "in_progress",
-      statusSource: "issue_sync",
-      title: "Voice input stops after a few seconds",
-      summary: "Recording ends by itself on iOS when the screen dims.",
-      userMessageQuote: "the mic keeps cutting out on my phone",
-      ticketNumber: 12,
-      draftRevision: 2,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      lastTeamReplyAt: simulatorTimestamp,
-      expectedBehavior: "Recording continues until I stop it.",
-      actualBehavior: "It stops after roughly three seconds.",
-      impact: "medium",
-      reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
-      attachments: [
-        {
-          id: "sim-feedback-att-1",
-          kind: "screenshot",
-          filename: "voice.png",
-          contentType: "image/png",
-          included: true,
-          addedBy: "agent",
-          url: "",
-        },
-      ],
-      engineering: { state: "in_progress", linkedCount: 1 },
-    },
-    {
-      id: "sim-feedback-2",
-      userId: SIMULATOR_USER_ID,
-      category: "feature",
-      status: "new",
-      statusSource: "system",
-      title: "Pin favourite Dittos to the top",
-      summary: "A way to keep three Dittos always visible in the sidebar.",
-      userMessageQuote: "let me pin my favourite dittos",
-      ticketNumber: 13,
-      draftRevision: 1,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      attachments: [],
-      engineering: { state: "untracked", linkedCount: 0 },
-    },
-    {
-      id: "sim-feedback-3",
-      userId: SIMULATOR_USER_ID,
-      category: "improvement",
-      status: "resolved",
-      statusSource: "issue_sync",
-      title: "Export includes archived memories",
-      summary: "The backup should skip archived memories by default.",
-      userMessageQuote: "my export has stuff I archived",
-      ticketNumber: 9,
-      draftRevision: 1,
-      createdAt: simulatorTimestamp,
-      updatedAt: simulatorTimestamp,
-      submittedAt: simulatorTimestamp,
-      lastTeamReplyAt: simulatorTimestamp,
-      attachments: [],
-      engineering: { state: "shipped", linkedCount: 1 },
-    },
-  ]
   const feedbackBase = `/api/v4/users/${SIMULATOR_USER_ID}/feedback-`
   if (path.startsWith(feedbackBase)) {
     const url = new URL(path, "http://sim")
@@ -7046,13 +6388,22 @@ const handleSimulatorRequest = (
       return {
         handled: true,
         status: 200,
-        body: { counts: { new: 1, in_progress: 1, resolved: 1 }, total: 3 },
+        body: {
+          counts: simulatorFeedbackReports.reduce<Record<string, number>>(
+            (counts, report) => ({
+              ...counts,
+              [report.status]: (counts[report.status] ?? 0) + 1,
+            }),
+            {}
+          ),
+          total: simulatorFeedbackReports.length,
+        },
       }
     }
     if (method === "GET" && rest === "reports") {
       const status = url.searchParams.get("status") ?? ""
       const open = new Set(["new", "triaging", "planned", "in_progress"])
-      const filtered = feedbackReports.filter((report) => {
+      const filtered = simulatorFeedbackReports.filter((report) => {
         if (!status) return true
         if (status === "open") return open.has(report.status)
         if (status === "closed") return !open.has(report.status)
@@ -7064,7 +6415,7 @@ const handleSimulatorRequest = (
       const ticket = Number(
         rest.slice("report-by-ticket/".length).replace(/^FB-/i, "")
       )
-      const report = feedbackReports.find(
+      const report = simulatorFeedbackReports.find(
         (entry) => entry.ticketNumber === ticket
       )
       return report
@@ -7072,11 +6423,21 @@ const handleSimulatorRequest = (
         : { handled: true, status: 404, body: { message: "no such ticket" } }
     }
     if (rest.startsWith("report-by-tool-call/")) {
-      return { handled: true, status: 404, body: { message: "not filed yet" } }
+      const toolCallId = decodeURIComponent(
+        rest.slice("report-by-tool-call/".length)
+      )
+      const filed = simulatorFeedbackReports.find(
+        (entry) => entry.sourceToolCallId === toolCallId
+      )
+      return filed
+        ? { handled: true, status: 200, body: filed }
+        : { handled: true, status: 404, body: { message: "not filed yet" } }
     }
     if (rest.startsWith("reports/")) {
       const [reportId, sub] = rest.slice("reports/".length).split("/")
-      const report = feedbackReports.find((entry) => entry.id === reportId)
+      const report = simulatorFeedbackReports.find(
+        (entry) => entry.id === reportId
+      )
       if (!report)
         return {
           handled: true,
@@ -7111,7 +6472,7 @@ const handleSimulatorRequest = (
                     reportId,
                     authorType: "human",
                     visibility: "user",
-                    body: "Thanks — we can reproduce this on iOS 26 and an engineer is on it.",
+                    body: "Thanks, we can reproduce this on iOS 26 and an engineer is on it.",
                     createdAt: simulatorTimestamp,
                   },
                 ]
@@ -7144,6 +6505,22 @@ const handleSimulatorRequest = (
       }
       return { handled: true, status: 200, body: report }
     }
+  }
+
+  // The declarative route table (src/simulator/routes/) answers here too, in
+  // the same synchronous pass as the legacy handlers above. Reaching it only
+  // through the mockFetch fallback adds several awaits, and that later answer
+  // painted a connector transcript at the top for one frame on a cold
+  // remount (simulator-scroll v2-connector-remount-paints-no-transient-position).
+  // Paths mockFetch answers with its own legacy handlers keep precedence.
+  if (
+    !answeredByMockFetchLegacy(
+      new URL(path, "https://sim.local").pathname,
+      method
+    )
+  ) {
+    const routed = handleSimulatorRoutes(path, method, options.body)
+    if (routed) return routed
   }
 
   return { handled: false }

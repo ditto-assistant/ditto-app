@@ -48,11 +48,20 @@ export function estimateTokenTopUpTokens(usd: number): number {
  *
  * Web only — native (Capacitor) builds must hand billing off to the external
  * browser and must not surface in-app Stripe checkout.
+ *
+ * Resolves true once the browser is leaving for Stripe. Simulator builds never
+ * post the form (the demo's CSP blocks it); they open the demo handoff and
+ * resolve false so the caller can clear its busy state.
  */
 export async function startTokenCheckout(
   usd: number = DEFAULT_TOKEN_TOPUP_USD
-): Promise<void> {
+): Promise<boolean> {
   const normalizedUsd = normalizeTokenTopUpUsd(usd)
+  if (import.meta.env.VITE_SIMULATOR) {
+    const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+    showDemoHandoff()
+    return false
+  }
   const result = await getToken()
   if (result.err || !result.ok) {
     throw result.err ?? new Error("You must be signed in to buy tokens")
@@ -85,4 +94,5 @@ export async function startTokenCheckout(
 
   document.body.appendChild(form)
   form.submit()
+  return true
 }

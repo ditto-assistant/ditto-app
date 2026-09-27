@@ -49,7 +49,9 @@ describe("canonical personally-owned Space Main simulator contract", () => {
     expect(
       (await fetchDittoAPI(path(), SessionSchema)).ok?.metadata?.description
     ).toBe("Local only")
-  })
+    // First test after vi.resetModules() pays the cold import of every
+    // simulator module, including the src/simulator/routes table.
+  }, 20_000)
 
   it("returns virtual canonical metadata for aliases without creating a session or agent", async () => {
     const { handleMockAgentSettings } = await import("./mockAgentSettings")
