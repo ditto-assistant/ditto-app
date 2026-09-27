@@ -1388,9 +1388,11 @@ import SendMessage, {
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
 import {
+  codeTaskDraft,
   registerCodeTaskStarter,
   setCodeTaskDraft,
 } from "@/components/code/codeComposer"
+import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestCode } from "@/hooks/useHomeScreen"
 
 // ============================================================================
@@ -9672,6 +9674,7 @@ describe("Temporary Chats composer text lifecycle", () => {
 describe("Code mode new-task composer", () => {
   afterEach(() => {
     setCodeTaskDraft("")
+    clearCodeTask("test-user-123", "")
     useSurfaceCoordinator().openNewChat()
   })
 
@@ -9718,6 +9721,30 @@ describe("Code mode new-task composer", () => {
 
     surfaces.openNewChat()
     expect(textarea.value).toBe("private chat draft")
+    unregister()
+  })
+
+  it("clears the new-task draft once the started task has opened", async () => {
+    // The real starter opens the task before resolving, so the composer is no
+    // longer on the start view when the draft is cleared.
+    const starter = vi.fn(async () => {
+      selectCodeTask({ uid: "test-user-123", kgID: "", jobId: "job-9" })
+      return { status: "started" as const, jobId: "job-9" }
+    })
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(codeTaskDraft()).toBe(""))
+
+    // Back on the start view, the box is empty — not the sent prompt.
+    clearCodeTask("test-user-123", "")
+    await waitFor(() => expect(textarea.value).toBe(""))
     unregister()
   })
 

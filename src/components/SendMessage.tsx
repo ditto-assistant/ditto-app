@@ -4514,9 +4514,12 @@ export default function SendMessage(props: SendMessageProps) {
       })
       if (result.status !== "started") return result
       // Clear only what was sent: text typed while the task was starting
-      // stays as the next draft.
-      if (codeComposerActive() && composerText() === text) {
-        setComposerText("")
+      // stays as the next draft. The task has usually opened by now, so this
+      // is no longer the start view; clear the new-task draft itself rather
+      // than whatever the composer shows.
+      if (codeTaskDraft() === text) {
+        setCodeTaskDraft("")
+        codeDraft.discard()
         setComposerMentions([])
       }
       return { status: "started" }
