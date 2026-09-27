@@ -78,7 +78,7 @@ function supportsQueueReorder(
   )
 }
 
-/** Whether the server can fold a queued message into the running turn. */
+/** Whether the server can steer: end the running turn at its next tool call and run a queued message next. */
 export function supportsInlineSteer(
   client: ChatSocketClient | null
 ): client is ChatSocketClient {

@@ -4034,9 +4034,10 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // Steer = deliver THIS queued message to the running turn right after its
-  // next tool call, without interrupting it. The server folds it in as a user
-  // message; if the turn ends first, the row is already next in line.
+  // Steer = run THIS queued message right after the running turn's next tool
+  // call. The server ends that turn cleanly at the boundary (everything it
+  // produced is kept) and the steered row runs next; if the turn ends first,
+  // the row is simply next in line.
   const steerQueuedMessageInline = async (row: ChatSocketEvent) => {
     if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
@@ -7135,7 +7136,7 @@ export default function SendMessage(props: SendMessageProps) {
                                             }
                                           >
                                             <Navigation class="h-4 w-4" />
-                                            <div class="flex flex-col">
+                                            <div class="flex flex-col items-start text-left">
                                               <T>Steer</T>
                                               <span class="text-xs text-muted-foreground">
                                                 <T>
