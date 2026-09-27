@@ -327,14 +327,16 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # both jobs reuse the shared host-level Playwright browser cache.
+  # stability uses a browser image; scroll retains the host browser cache.
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.browser == 'true' }}
-    # Same host setup as simulator-scroll: Chromium + system libs are
-    # provisioned once on the self-hosted runners and shared via the
-    # persistent PLAYWRIGHT_BROWSERS_PATH below.
+    # Browser binaries and system libraries are provided together by the image.
     runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    timeout-minutes: 30
+    # Keep the image version aligned with Playwright in bun.lock.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
     strategy:
       fail-fast: false
       matrix:
@@ -342,7 +344,7 @@ jobs:
         # nondeterministic; use direct runs for HMR investigations.
         simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
 
     steps:
@@ -362,13 +364,6 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-
-      # Idempotent: no-op when the host already has the matching browser cached.
-      - name: Ensure Chromium is installed
-        run: bunx playwright install chromium
-
-      - name: Install WebKit and its system dependencies
-        run: bunx playwright install --with-deps webkit
 
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
