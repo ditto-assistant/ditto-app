@@ -13,9 +13,8 @@
  * - Google Workspace is offered through Composio only, Telegram appears when
  *   the connector catalog lists it, and connecting an app moves the credit
  *   meter;
- * - the app it lands in shows no contradictory empty state and no phantom
- *   "New thread" beside an unused Main chat, and a reload does not re-enter
- *   setup;
+ * - the app it lands in shows no contradictory empty state, and a reload
+ *   does not re-enter setup;
  * - a template visitor (`?template=google-docs-notion`) gets the template's
  *   setup in place of the generic apps step.
  *
@@ -215,13 +214,6 @@ async function runGenericFlow(
       await nav.getByText("Your conversations will appear here.").count(),
       0,
       "The sidebar claims there are no conversations above the Ditto tree"
-    )
-    assert.equal(
-      await nav
-        .getByRole("button", { name: "New thread", exact: true })
-        .count(),
-      0,
-      "A phantom New thread sits beside the unused Main chat"
     )
   }
 
