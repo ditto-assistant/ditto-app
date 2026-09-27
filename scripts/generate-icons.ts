@@ -6,6 +6,7 @@ import {
 } from "@napi-rs/canvas"
 import { existsSync, mkdirSync, readFileSync } from "fs"
 import { dirname } from "path"
+import { deflateSync } from "zlib"
 import {
   APPLE_SPLASH_MARKER_END,
   APPLE_SPLASH_MARKER_START,
@@ -30,7 +31,10 @@ const dittoGlyphSource = `${brandDir}/ditto-glyph.svg`
 const dittoGlyphStatic = `${brandDir}/ditto-glyph-static.svg`
 const userAvatarSource = `${brandDir}/user-avatar.svg`
 const kitDir = "public/assets/brand-kit"
-const appIconSource = `${kitDir}/svg/ditto-app-icon-dark.svg`
+// The launch app icon is the kit's Tide tile: the sculptural D in Tide dark
+// paper-ink on Tide dark paper. Launcher backgrounds and maskable fields take
+// their colours from this file, never from a hand-typed hex.
+const appIconSource = `${kitDir}/svg/ditto-app-icon-tide-dark.svg`
 const symbolSource = `${kitDir}/svg/ditto-symbol-ink.svg`
 const wordmarkSource = `${kitDir}/svg/DITTO.svg`
 const themeTokens = JSON.parse(
@@ -265,6 +269,78 @@ const appIcon = (
     await drawAppIcon(context, size)
   })
 
+/**
+ * A maskable icon is cropped by the platform to as little as the inner circle
+ * of 80% diameter, which would clip the full-bleed kit composition. Redraw it
+ * on the icon's own field with the D sized so its whole bounding box sits
+ * inside that safe zone.
+ */
+const maskableIcon = (size: number, output: string): Promise<void> =>
+  writePng(size, size, output, async (context) => {
+    context.fillStyle = iconBackground
+    context.fillRect(0, 0, size, size)
+    await drawSymbol(context, size * 0.52, size / 2, size / 2, iconInk)
+  })
+
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+const crc32 = (bytes: Buffer): number => {
+  let c = 0xffffffff
+  for (const byte of bytes) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+const pngChunk = (type: string, data: Buffer): Buffer => {
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+
+/**
+ * App Store Connect rejects an app icon that carries an alpha channel
+ * (ITMS-90717), and the canvas encoder only writes RGBA. Re-encode the opaque
+ * render as 8-bit RGB, failing loudly if any pixel is not fully opaque.
+ */
+const opaqueAppIcon = async (size: number, output: string): Promise<void> => {
+  const canvas = createCanvas(size, size)
+  const context = canvas.getContext("2d")
+  await drawAppIcon(context, size)
+  const { data } = context.getImageData(0, 0, size, size)
+  const stride = 1 + size * 3
+  const rows = Buffer.alloc(size * stride)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const from = (y * size + x) * 4
+      if (data[from + 3] !== 255)
+        throw new Error(`${output}: the app icon must be fully opaque`)
+      const to = y * stride + 1 + x * 3
+      rows[to] = data[from]
+      rows[to + 1] = data[from + 1]
+      rows[to + 2] = data[from + 2]
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(size, 0)
+  header.writeUInt32BE(size, 4)
+  header.writeUInt8(8, 8) // bit depth
+  header.writeUInt8(2, 9) // colour type: RGB, no alpha
+  mkdirSync(dirname(output), { recursive: true })
+  await Bun.write(
+    output,
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      pngChunk("IHDR", header),
+      pngChunk("IDAT", deflateSync(rows, { level: 9 })),
+      pngChunk("IEND", Buffer.alloc(0)),
+    ])
+  )
+}
+
 const adaptiveForeground = (size: number, output: string): Promise<void> =>
   writePng(size, size, output, (context) =>
     // Android crops a 108dp layer to 72dp; the mark stays in its 66dp safe zone.
@@ -433,8 +509,8 @@ await Promise.all([
   appIcon(152, `${squareIconsDir}/apple-touch-icon-152x152.png`),
   appIcon(512, `${squareIconsDir}/ditto-icon-512x512.png`),
   appIcon(1024, `${squareIconsDir}/ditto-icon-square.png`),
-  appIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`),
-  appIcon(1024, `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`),
+  maskableIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`),
+  maskableIcon(1024, `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`),
   openGraphImage(`${squareIconsDir}/ditto-og-1200x630.png`),
   fieldIcon(192, `${placeholdersDir}/not-found-192.png`),
   fieldIcon(192, `${placeholdersDir}/image-loading-192.png`),
@@ -552,7 +628,7 @@ if (hasAndroid) {
 }
 
 if (hasIos) {
-  mobileJobs.push(appIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
+  mobileJobs.push(opaqueAppIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
   if (!iconsOnly) {
     for (const filename of [
       "splash-2732x2732.png",

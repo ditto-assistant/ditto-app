@@ -34,37 +34,37 @@ const pwaManifest = {
   background_color: "#f1f2f4",
   icons: [
     {
-      src: "icons/round/favicon-16x16.png?v=brand-kit-a22d0d4",
+      src: "icons/round/favicon-16x16.png?v=brand-kit-tide-v2026.09.10",
       sizes: "16x16",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-32x32.png?v=brand-kit-a22d0d4",
+      src: "icons/round/favicon-32x32.png?v=brand-kit-tide-v2026.09.10",
       sizes: "32x32",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-64x64.png?v=brand-kit-a22d0d4",
+      src: "icons/round/favicon-64x64.png?v=brand-kit-tide-v2026.09.10",
       sizes: "64x64",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/android-chrome-192x192.png?v=brand-kit-a22d0d4",
+      src: "icons/round/android-chrome-192x192.png?v=brand-kit-tide-v2026.09.10",
       sizes: "192x192",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/ditto-icon-512x512.png?v=brand-kit-a22d0d4",
+      src: "icons/round/ditto-icon-512x512.png?v=brand-kit-tide-v2026.09.10",
       sizes: "512x512",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/square/ditto-icon-maskable-512x512.png?v=brand-kit-a22d0d4",
+      src: "icons/square/ditto-icon-maskable-512x512.png?v=brand-kit-tide-v2026.09.10",
       sizes: "512x512",
       type: "image/png",
       purpose: "maskable",

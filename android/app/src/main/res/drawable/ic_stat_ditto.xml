@@ -4,10 +4,17 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Android masks status-bar icons to one color. Keep this deliberately
-         simple so the Ditto chat mark stays legible at 18–24 px. -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M12,2C6.48,2 2,6.03 2,11c0,2.24 0.91,4.28 2.42,5.85L3,22l5.3,-2.04C9.46,20.63 10.69,21 12,21c5.52,0 10,-4.03 10,-10S17.52,2 12,2zM7,10a1.25,1.25 0,1 0,0 2.5A1.25,1.25 0,0 0,7 10zM12,10a1.25,1.25 0,1 0,0 2.5A1.25,1.25 0,0 0,12 10zM17,10a1.25,1.25 0,1 0,0 2.5A1.25,1.25 0,0 0,17 10z" />
+    <!-- Android masks status-bar icons to one colour: the kit's sculptural D
+         (kit/svg/ditto-symbol-ink.svg) in white, its counter cut by evenOdd,
+         fitted to the 20dp live area of the 24dp icon. -->
+    <group
+        android:scaleX="0.227397"
+        android:scaleY="0.227397"
+        android:translateX="-0.055337"
+        android:translateY="0.521918">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M12,26C10,10 30,4 50,8C80,14 96,30 94,54C92,78 70,96 46,94C24,92 14,80 14,62ZM34,52a22,22 0,1 0,44,0a22,22 0,1 0,-44,0Z" />
+    </group>
 </vector>
