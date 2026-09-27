@@ -7,9 +7,9 @@ import type { Result } from "@/types/common"
 // (1B tokens = $1) and every timestamp is RFC3339 or null.
 
 export const REFERRALS_ME_PATH = "/api/v5/referrals/me"
-export const REFERRALS_CLAIM_PATH = "/api/v5/referrals/claim"
+const REFERRALS_CLAIM_PATH = "/api/v5/referrals/claim"
 
-export const REFERRAL_STATUSES = [
+const REFERRAL_STATUSES = [
   "attributed",
   "converted",
   "qualified",
@@ -27,7 +27,7 @@ export function isReferralStatus(value: string): value is ReferralStatus {
 // renders as "unknown" in one row instead of failing the whole page.
 const TimestampSchema = z.string().nullable().optional()
 
-export const ReferralRewardSchema = z.object({
+const ReferralRewardSchema = z.object({
   planTier: z.number(),
   planName: z.string().default(""),
   monthlyPriceCents: z.number().default(0),
@@ -37,7 +37,7 @@ export const ReferralRewardSchema = z.object({
   stayedTokens: z.number().default(0),
 })
 
-export const ReferralTotalsSchema = z.object({
+const ReferralTotalsSchema = z.object({
   earnedTokens: z.number().default(0),
   pendingTokens: z.number().default(0),
   attributed: z.number().default(0),
@@ -45,7 +45,7 @@ export const ReferralTotalsSchema = z.object({
   qualified: z.number().default(0),
 })
 
-export const ReferralSchema = z.object({
+const ReferralSchema = z.object({
   id: z.number(),
   status: z.string(),
   displayName: z.string().default(""),
@@ -59,13 +59,13 @@ export const ReferralSchema = z.object({
   pendingTokens: z.number().default(0),
 })
 
-export const ReferralOfferSchema = z.object({
+const ReferralOfferSchema = z.object({
   planTier: z.number(),
   planName: z.string().default(""),
   refereeTokens: z.number().default(0),
 })
 
-export const ReferredBySchema = z.object({
+const ReferredBySchema = z.object({
   inviter: z.string().default(""),
   status: z.string(),
   offer: z.array(ReferralOfferSchema).default([]),
@@ -94,7 +94,7 @@ export const ReferralClaimResponseSchema = z.object({
   inviter: z.string().default(""),
 })
 
-export const ReferralCodeInfoSchema = z.object({
+const ReferralCodeInfoSchema = z.object({
   valid: z.boolean(),
   inviter: z.string().default(""),
   offer: z.array(ReferralOfferSchema).default([]),

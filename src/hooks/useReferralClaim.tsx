@@ -18,7 +18,7 @@ import {
  * claim that raced ahead of it would be answered for an account that does not
  * exist yet.
  */
-export function useReferralClaim(): void {
+function useReferralClaim(): void {
   const { user } = useAuth()
   const userQuery = useUser()
   // One attempt per account and code per page load. A kept code (network or

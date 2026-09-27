@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
-export const REFERRALS_QUERY_KEY = "referrals"
+const REFERRALS_QUERY_KEY = "referrals"
 
 /**
  * The caller's referral link, rewards and referrals (GET /api/v5/referrals/me).
