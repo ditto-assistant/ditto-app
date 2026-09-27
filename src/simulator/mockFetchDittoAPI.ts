@@ -67,7 +67,11 @@ import {
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
-import { isNewUserScenario } from "./simulatorScenario"
+import { isEmptyAccountScenario, isNewUserScenario } from "./simulatorScenario"
+import {
+  isSimulatorComposioConnected,
+  recordSimulatorConnection,
+} from "./routes/onboarding"
 import {
   createSimulatorMcpServer,
   listSimulatorMcpServers,
@@ -482,8 +486,38 @@ function simulatorArtifactMatchesKind(
 }
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
-let simulatorTOSAccepted = true
+// The completely empty account has not accepted anything yet; onboarding asks.
+let simulatorTOSAccepted = !isEmptyAccountScenario()
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
+
+/** Google Workspace services the empty account's onboarding bundle offers. */
+const SIMULATOR_EMPTY_GOOGLE_APPS = [
+  ["gmail", "Gmail", "Read, draft, and send email from Ditto."],
+  ["googlecalendar", "Google Calendar", "See and schedule events."],
+  ["googledrive", "Google Drive", "Find and read files in Drive."],
+  ["googledocs", "Google Docs", "Read and write documents."],
+  ["googlesheets", "Google Sheets", "Read and update spreadsheets."],
+].map(([slug, name, description]) => ({
+  slug,
+  name,
+  description,
+  categories: ["Productivity"],
+  toolCount: 24,
+  triggerCount: 0,
+  authSchemes: ["OAUTH2"],
+  noAuth: false,
+  iconUrl: `https://assets.heyditto.ai/apps/${slug}.png`,
+  source: "composio" as const,
+  connections: [] as {
+    id: string
+    status: "ACTIVE" | "EXPIRED"
+    alias: string
+    label: string
+    identity: { email: string; name: string }
+  }[],
+  connectionStatus: "available" as const,
+  maxConnections: 10,
+}))
 
 // A realistic non-zero savings summary so the SavingsCard shows the difference
 // the gateway makes. The card splits the wholesale provider_discount out of the
@@ -534,18 +568,20 @@ let simulatorUserAcknowledgements: Array<{
   metadata?: Record<string, unknown>
   createdAt?: string
   updatedAt?: string
-}> = [
-  {
-    acknowledgementKey: `ai-data-sharing-consent:${simulatorAIDataConsentVersion}`,
-    metadata: {
-      version: simulatorAIDataConsentVersion,
-      acceptedAt: simulatorTimestamp,
-      surface: "simulator",
-    },
-    createdAt: simulatorTimestamp,
-    updatedAt: simulatorTimestamp,
-  },
-]
+}> = isEmptyAccountScenario()
+  ? []
+  : [
+      {
+        acknowledgementKey: `ai-data-sharing-consent:${simulatorAIDataConsentVersion}`,
+        metadata: {
+          version: simulatorAIDataConsentVersion,
+          acceptedAt: simulatorTimestamp,
+          surface: "simulator",
+        },
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    ]
 
 let simulatorBookmarks = [
   {
@@ -2003,66 +2039,68 @@ type SimulatorConnection = {
   }
 }
 
-let simulatorConnections: SimulatorConnection[] = [
-  {
-    id: "sim-connection-slack",
-    provider: "slack",
-    name: "omniaura",
-    displayName: "Omni Aura",
-    // Seeded in the NEEDS-ATTENTION state so the notification path has
-    // something to render; Settings -> Apps shows the matching label.
-    status: "error",
-    graphId: "app_slack_simulator",
-    agentId: "sim-agent-slack",
-    messageCount: 4821,
-    lastSyncedAt: simulatorTimestamp,
-    lastError: "Slack token expired. Reconnect to resume syncing.",
-    logoKey: "slack",
-    // The read-only branch of the native connector chat composer: canSend
-    // false renders the disabled bar carrying this hint, and sendMode
-    // "read_only" keeps the header status honest.
-    capabilities: {
-      canSend: false,
-      sendHint: "Reconnect Slack to enable sending",
-      sendMode: "read_only",
-    },
-  },
-  {
-    id: "sim-connection-telegram",
-    provider: "telegram",
-    name: "+15550100",
-    displayName: "Telegram (personal)",
-    status: "error",
-    graphId: "app_telegram_simulator",
-    agentId: "sim-agent-telegram",
-    messageCount: 1290,
-    lastSyncedAt: simulatorTimestamp,
-    lastError: "Session expired. Reconnect to keep syncing.",
-    logoKey: "telegram",
-    // Sends post from the user's own Telegram account.
-    capabilities: { canSend: true, sendHint: "", sendMode: "user" },
-  },
-  {
-    id: "sim-connection-discord",
-    provider: "discord",
-    name: "ditto-hq",
-    displayName: "Ditto HQ",
-    status: "active",
-    graphId: "app_discord_simulator",
-    agentId: "sim-agent-discord",
-    messageCount: 2210,
-    lastSyncedAt: simulatorTimestamp,
-    lastError: "",
-    logoKey: "discord",
-    // Discord sends go out through a bot webhook that posts as the user —
-    // the header status line labels that mechanism honestly.
-    capabilities: {
-      canSend: true,
-      sendHint: "Posts as you via a bot webhook",
-      sendMode: "webhook",
-    },
-  },
-]
+let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
+  ? []
+  : [
+      {
+        id: "sim-connection-slack",
+        provider: "slack",
+        name: "omniaura",
+        displayName: "Omni Aura",
+        // Seeded in the NEEDS-ATTENTION state so the notification path has
+        // something to render; Settings -> Apps shows the matching label.
+        status: "error",
+        graphId: "app_slack_simulator",
+        agentId: "sim-agent-slack",
+        messageCount: 4821,
+        lastSyncedAt: simulatorTimestamp,
+        lastError: "Slack token expired. Reconnect to resume syncing.",
+        logoKey: "slack",
+        // The read-only branch of the native connector chat composer: canSend
+        // false renders the disabled bar carrying this hint, and sendMode
+        // "read_only" keeps the header status honest.
+        capabilities: {
+          canSend: false,
+          sendHint: "Reconnect Slack to enable sending",
+          sendMode: "read_only",
+        },
+      },
+      {
+        id: "sim-connection-telegram",
+        provider: "telegram",
+        name: "+15550100",
+        displayName: "Telegram (personal)",
+        status: "error",
+        graphId: "app_telegram_simulator",
+        agentId: "sim-agent-telegram",
+        messageCount: 1290,
+        lastSyncedAt: simulatorTimestamp,
+        lastError: "Session expired. Reconnect to keep syncing.",
+        logoKey: "telegram",
+        // Sends post from the user's own Telegram account.
+        capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+      },
+      {
+        id: "sim-connection-discord",
+        provider: "discord",
+        name: "ditto-hq",
+        displayName: "Ditto HQ",
+        status: "active",
+        graphId: "app_discord_simulator",
+        agentId: "sim-agent-discord",
+        messageCount: 2210,
+        lastSyncedAt: simulatorTimestamp,
+        lastError: "",
+        logoKey: "discord",
+        // Discord sends go out through a bot webhook that posts as the user —
+        // the header status line labels that mechanism honestly.
+        capabilities: {
+          canSend: true,
+          sendHint: "Posts as you via a bot webhook",
+          sendMode: "webhook",
+        },
+      },
+    ]
 
 const simulatorConnectorUnread = new Map<string, number>([
   ["external:telegram-sim-1", 4],
@@ -3530,6 +3568,7 @@ const handleSimulatorRequest = (
       ...simulatorConnections.filter((entry) => entry.provider !== provider),
       connection,
     ]
+    recordSimulatorConnection("other", provider)
     return { handled: true, status: 200, body: { connection } }
   }
   const connectionSyncMatch = path.match(
@@ -4867,7 +4906,13 @@ const handleSimulatorRequest = (
     const query = (params.get("query") ?? "").toLowerCase()
     const status = params.get("status") ?? ""
     const category = params.get("category") ?? ""
-    const catalog = [
+    const slugs = new Set(
+      (params.get("slugs") ?? "")
+        .split(",")
+        .map((slug) => slug.trim())
+        .filter(Boolean)
+    )
+    const established = [
       {
         slug: "gmail",
         name: "Gmail",
@@ -4948,11 +4993,41 @@ const handleSimulatorRequest = (
         maxConnections: 10,
       },
     ]
+    // The empty account has connected nothing; it does see the Google
+    // Workspace services the onboarding bundle offers, and whatever it
+    // connects during the session reads back as connected.
+    const catalog = isEmptyAccountScenario()
+      ? [
+          ...SIMULATOR_EMPTY_GOOGLE_APPS,
+          ...established.filter((app) => app.slug !== "gmail"),
+        ].map((app) =>
+          isSimulatorComposioConnected(app.slug)
+            ? {
+                ...app,
+                connections: [
+                  {
+                    id: `sim-${app.slug}`,
+                    status: "ACTIVE" as const,
+                    alias: "new@example.com",
+                    label: "New account",
+                    identity: { email: "new@example.com", name: "New" },
+                  },
+                ],
+                connectionStatus: "connected" as const,
+              }
+            : {
+                ...app,
+                connections: [],
+                connectionStatus: "available" as const,
+              }
+        )
+      : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
     const filtered = catalog
       .map(withSimulatorComposioAliases)
       .filter(
         (app) =>
+          (!slugs.size || slugs.has(app.slug)) &&
           (!query ||
             app.name.toLowerCase().includes(query) ||
             app.description.toLowerCase().includes(query)) &&
@@ -4976,10 +5051,16 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (
-    method === "POST" &&
-    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connect$/.test(path)
-  ) {
+  const composioConnectMatch = path.match(
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/([^/]+)\/connect$/
+  )
+  if (method === "POST" && composioConnectMatch) {
+    // The hosted flow cannot run here; treat the sign-in as approved so a
+    // refetch shows the app connected and the onboarding meter moves.
+    recordSimulatorConnection(
+      "composio",
+      decodeURIComponent(composioConnectMatch[1])
+    )
     return {
       handled: true,
       status: 200,

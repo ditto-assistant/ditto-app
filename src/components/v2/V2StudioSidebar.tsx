@@ -1268,6 +1268,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     const expanded = () => expandedAgents().has(props.contact().id)
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
+    // A Ditto whose Main chat has never been used shows a virtual "Main chat"
+    // row. A draft aimed at that Ditto IS that chat as far as the person can
+    // tell, so it selects the Main chat row rather than adding a second,
+    // phantom "New thread" row beside it (the fresh-account sidebar used to
+    // show both).
+    const mainIsVirtual = () =>
+      props.contact().kind === "ditto" &&
+      props.contact().threads?.[0]?.id === null
     createEffect(
       on(pendingThread, (pending) => {
         if (pending && pending.agentId === props.contact().agentId)
@@ -1346,31 +1354,32 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </Show>
         </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
-          <Show when={ownsPendingThread()}>
+          <Show when={ownsPendingThread() && !mainIsVirtual()}>
             <PendingThreadRow />
           </Show>
-          <Show
-            when={
-              props.contact().kind === "ditto" &&
-              props.contact().threads?.[0]?.id === null
-            }
-          >
-            <button
-              type="button"
-              class="v2-studio-recent v2-studio-agent-main-chat"
-              onClick={() => {
-                if (props.contact().virtualMain)
-                  surfaces.openNewChat({
-                    agentId: props.contact().agentId ?? "main",
-                    agentName: props.contact().name,
-                  })
-                else surfaces.openMainAgent()
-                onNavigate?.()
-              }}
+          <Show when={mainIsVirtual()}>
+            <div
+              class="v2-studio-recent-row is-agent-thread"
+              classList={{ "is-selected": ownsPendingThread() }}
             >
-              <V2Icon name="chat" size={15} />
-              <span>Main chat</span>
-            </button>
+              <button
+                type="button"
+                class="v2-studio-recent v2-studio-agent-main-chat"
+                aria-current={ownsPendingThread() ? "page" : undefined}
+                onClick={() => {
+                  if (props.contact().virtualMain)
+                    surfaces.openNewChat({
+                      agentId: props.contact().agentId ?? "main",
+                      agentName: props.contact().name,
+                    })
+                  else surfaces.openMainAgent()
+                  onNavigate?.()
+                }}
+              >
+                <V2Icon name="chat" size={15} />
+                <span>Main chat</span>
+              </button>
+            </div>
           </Show>
           <Key each={threadsForAgent()} by="id">
             {(session) => (
@@ -1683,7 +1692,17 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         }}
       </For>
       <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
-        <Show when={!rows().length}>
+        <Show
+          when={
+            !rows().length &&
+            // The "all" and "apps" views always list the Ditto directory
+            // below (Ditto → Main Ditto → Main chat), so an empty-state line
+            // there sat above a populated tree and read as a contradiction on
+            // fresh accounts. Only the flat Recent list can be truly empty.
+            // Loading and errors still show everywhere.
+            (view() === "recent" || threads.isPending() || threads.isError())
+          }
+        >
           <p class="v2-studio-sidebar-status" role="status">
             {threads.isPending()
               ? "Loading chats…"

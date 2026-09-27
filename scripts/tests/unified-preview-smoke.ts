@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { chromium } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
 import {
   defaultOrgSlug,
   derivePassword,
@@ -126,24 +127,9 @@ try {
     .locator('input[type="password"]')
     .fill(derivePassword(secret, scope))
   await page.getByRole("button", { name: /^sign in$/i }).click()
-  const heading = page.getByRole("heading", {
-    name: "Review before continuing",
-    exact: true,
-  })
-  if (
-    await heading
-      .waitFor({ state: "visible", timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false)
-  ) {
-    // Normal visible onboarding only for the deterministic synthetic QA account.
-    const dialog = page.getByRole("dialog").filter({ has: heading })
-    await dialog.locator("#onboarding-combined-acknowledgement").check()
-    await dialog
-      .getByRole("button", { name: "Agree and Continue", exact: true })
-      .click()
-    await heading.waitFor({ state: "hidden" })
-  }
+  // A fresh account accepts the terms on /onboarding and, because it arrived
+  // on a deep link, returns straight to Settings → Apps.
+  await passOnboardingIfShown(page)
   await page.locator(".settings-apps-content").waitFor()
   // Wait for the normal app sign-in mirror; no bearer/session injection.
   const mirrored = await page.evaluate(

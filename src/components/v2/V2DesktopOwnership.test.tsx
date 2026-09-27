@@ -130,6 +130,14 @@ vi.mock("@/hooks/useWelcomeSuggestions", () => ({
   useWelcomeSuggestions: () => ({ data: undefined, isPending: true }),
 }))
 
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  useOnboardingProfile: () => ({
+    profile: () => ({ exists: false, steps: {}, completedAt: null }),
+    settled: () => false,
+    unavailable: () => false,
+  }),
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
     data: { balance: 2_500_000_000, firstName: "Alan" },

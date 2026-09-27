@@ -397,11 +397,19 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
     setSurface("new-chat")
-    expect(screen.getAllByRole("button", { name: "New thread" })).toHaveLength(
-      1
-    )
+    // Main Ditto has never been used here, so its virtual Main chat IS the
+    // draft's home: that row is selected instead of a phantom "New thread"
+    // beside it (the fresh-account sidebar used to show both).
+    expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+    const main = screen.getByRole("region", { name: "Main Ditto threads" })
+    expect(
+      within(main).getByRole("button", { name: "Main chat" })
+    ).toHaveAttribute("aria-current", "page")
     clearPendingAgentThread()
     expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+    expect(
+      within(main).getByRole("button", { name: "Main chat" })
+    ).not.toHaveAttribute("aria-current")
   })
   it("keeps Ditto creation available before the first saved chat", () => {
     mocks.rows = () => []
