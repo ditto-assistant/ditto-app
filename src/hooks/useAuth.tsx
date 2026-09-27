@@ -52,7 +52,6 @@ import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
-import { closeV2Door } from "@/hooks/useV2Waitlist"
 import { getDeviceID } from "@/lib/deviceId"
 
 type AuthContextType = {
@@ -371,11 +370,6 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const signOut = async () => {
     clearLogoutStorage()
-    // clearLogoutStorage already removes the key, but the door also holds an
-    // in-memory signal — without this the pre-auth gate would stay open in
-    // this tab and a signed-out visitor would land on the sign-in screen
-    // instead of the waitlist.
-    closeV2Door()
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 

@@ -47,16 +47,9 @@ describe("brand-kit wave material", () => {
     expect(waveSource).toContain('reducedMotion?.removeEventListener("change"')
   })
 
-  it("keeps the animated wave in the waitlist and the app drawer lightweight", () => {
+  it("keeps the app drawer lightweight", () => {
     // The mobile app menu is an opaque, interactive navigation surface. Its
-    // decorative canvas was removed to keep the drawer lightweight; the
-    // waitlist still uses the live wave component.
+    // decorative canvas was removed to keep the drawer lightweight.
     expect(shellSource).not.toContain("V2MobileSidebarWave")
-    const waitlist = readFileSync(
-      resolve("src/components/v2/V2WaitlistScreen.tsx"),
-      "utf8"
-    )
-    expect(waitlist).toContain("<V2MobileSidebarWave />")
-    expect(waitlist).not.toContain("wave-loop.webm")
   })
 })

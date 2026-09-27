@@ -135,8 +135,8 @@ export function installDevMainContentGuard(): void {
             "(1) a descendant suspended the app-wide <Suspense> — find the unguarded cold " +
             "query .data read (or one that re-keyed into pending), guard it at the source, or " +
             "add the missing inner boundary; (2) a gate above the shell swapped it out with a " +
-            "plain <Show>/<Switch> — e.g. useV2Access() answering 'resolving' again after a " +
-            "features reset. A gate must latch its last known answer rather than fall back to " +
+            "plain <Show>/<Switch> — e.g. a region gate answering 'resolving' again after a " +
+            "query reset. A gate must latch its last known answer rather than fall back to " +
             "its loading arm mid-session; untracking a .data read does nothing for that case. " +
             "See AGENTS.md.",
           report
