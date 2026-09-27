@@ -45,6 +45,11 @@ const OUT = process.env.ONBOARDING_ARTIFACTS ?? "artifacts/preview-onboarding"
 await mkdir(OUT, { recursive: true })
 
 const email = (handle: string) => `${SCOPE}-${handle}@preview-test.heyditto.ai`
+// Roster handles. Defaults match the default preview roster; override them to
+// run again on fresh accounts (see the PR-body roster override in AGENTS.md).
+const FRESH = process.env.QA_FRESH_HANDLE?.trim() || "free"
+const TEMPLATE = process.env.QA_TEMPLATE_HANDLE?.trim() || "friend"
+const ESTABLISHED = process.env.QA_ESTABLISHED_HANDLE?.trim() || "strong"
 
 async function idToken(handle: string): Promise<string> {
   const response = await fetch(
@@ -137,7 +142,7 @@ async function claimHandle(page: Page) {
 }
 
 async function freshAccount() {
-  const page = await signIn("free", "/")
+  const page = await signIn(FRESH, "/")
   await page.waitForURL(/\/onboarding/, { timeout: 30_000 })
   await page.screenshot({ path: `${OUT}/free-01-terms.png` })
   await acceptTerms(page)
@@ -149,10 +154,10 @@ async function freshAccount() {
 
   await waitForStep(page, "apps")
   await page.locator('[data-onboarding-app="github"]').waitFor()
-  const profileAtApps = await api<Profile>("free", "/api/v5/onboarding/profile")
-  if (profileAtApps.credits?.eligible) {
-    await page.getByText(/more free tokens/).waitFor()
-  }
+  const profileAtApps = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
+  // Accounts created today are inside the rewards window.
+  assert(profileAtApps.credits?.eligible, "new account is not credit-eligible")
+  await page.getByText(/more free tokens/).waitFor()
   // App icons load lazily; let them settle before the evidence screenshot.
   await page.waitForTimeout(2_000)
   await page.screenshot({ path: `${OUT}/free-02-apps.png` })
@@ -166,7 +171,12 @@ async function freshAccount() {
   await page.waitForURL((url) => !url.pathname.startsWith("/onboarding"))
   await page.waitForSelector("#main-content", { timeout: 30_000 })
 
-  const profile = await api<Profile>("free", "/api/v5/onboarding/profile")
+  // The app awaits the final write before leaving; allow for replication.
+  let profile = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
+  for (let attempt = 0; attempt < 10 && !profile.completedAt; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    profile = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
+  }
   assert(profile.exists, "no onboarding record was written")
   assert.equal(profile.role, "developer")
   for (const step of ["terms", "role", "handle"])
@@ -196,7 +206,7 @@ async function freshAccount() {
 
 async function templateVisitor() {
   const page = await signIn(
-    "friend",
+    TEMPLATE,
     "/onboarding?template=google-docs-notion&intent=docs-to-notion&utm_source=qa-smoke"
   )
   await acceptTerms(page)
@@ -210,14 +220,14 @@ async function templateVisitor() {
   await page.getByRole("heading", { name: /Connect the accounts/ }).waitFor()
   await page.screenshot({ path: `${OUT}/friend-01-template.png` })
   const journeys = await api<{ journeys: { templateId: string }[] }>(
-    "friend",
+    TEMPLATE,
     "/api/v5/onboarding/journeys"
   )
   assert(
     journeys.journeys.some((j) => j.templateId === "google-docs-notion"),
     "no template journey was created"
   )
-  const profile = await api<Profile>("friend", "/api/v5/onboarding/profile")
+  const profile = await api<Profile>(TEMPLATE, "/api/v5/onboarding/profile")
   assert.equal(profile.acquisition.template, "google-docs-notion")
   assert.equal(profile.acquisition.utm_source, "qa-smoke")
   await page.getByRole("button", { name: "I'll finish later" }).click()
@@ -227,7 +237,7 @@ async function templateVisitor() {
 }
 
 async function establishedAccount() {
-  const page = await signIn("strong", "/")
+  const page = await signIn(ESTABLISHED, "/")
   await page.waitForURL(/\/onboarding\?return=/, { timeout: 30_000 })
   assert.equal(
     await page.getByTestId("onboarding-skip-setup").count(),

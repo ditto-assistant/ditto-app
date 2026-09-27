@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -69,7 +75,13 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     settled: () => true,
     unavailable: () => false,
   }),
-  usePatchOnboardingProfile: () => ({ mutate: mocks.patch }),
+  usePatchOnboardingProfile: () => ({
+    mutate: mocks.patch,
+    mutateAsync: (patch: unknown) => {
+      mocks.patch(patch)
+      return Promise.resolve(patch)
+    },
+  }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
@@ -193,7 +205,7 @@ describe("OnboardingScreen", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument()
   })
 
-  it("walks terms → role → handle → apps → finish and records each answer", () => {
+  it("walks terms → role → handle → apps → finish and records each answer", async () => {
     render(() => <OnboardingScreen />)
     mocks.setTosAccepted(true)
     click("terms-next")
@@ -214,7 +226,9 @@ describe("OnboardingScreen", () => {
       completed: true,
       steps: { done: "completed" },
     })
-    expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+    )
   })
 
   it("offers developers the coding-agent step", () => {
@@ -273,11 +287,13 @@ describe("OnboardingScreen", () => {
     expect(mocks.patch).not.toHaveBeenCalled()
   })
 
-  it("lets a consented account skip the rest of setup", () => {
+  it("lets a consented account skip the rest of setup", async () => {
     mocks.setTosAccepted(true)
     render(() => <OnboardingScreen />)
     fireEvent.click(screen.getByTestId("onboarding-skip-setup"))
     expect(mocks.patch).toHaveBeenCalledWith({ dismissed: true })
-    expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
+    )
   })
 })

@@ -13,7 +13,10 @@ import {
   untrack,
 } from "solid-js"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
-import type { OnboardingRole } from "@/api/onboardingProfile"
+import type {
+  OnboardingProfilePatch,
+  OnboardingRole,
+} from "@/api/onboardingProfile"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoStepDots from "@/components/brand/DittoStepDots"
 import AgentStep from "@/components/onboarding/steps/AgentStep"
@@ -302,15 +305,27 @@ export default function OnboardingScreen() {
     clearOnboardingReturn()
     navigate(path, { replace: true })
   }
-  const finish = () => {
+  /**
+   * Write the final answer before leaving: the app the person lands in reads
+   * the same record, and a write still in flight when it loads is how a
+   * finished setup was offered again. The local mirror already holds the
+   * answer, so a slow or failing server never traps anyone here — after a
+   * short wait the person leaves regardless.
+   */
+  const saveThenLeave = async (
+    answer: OnboardingProfilePatch,
+    path: string
+  ) => {
     setFinishing(true)
-    patch.mutate({ completed: true, steps: { done: "completed" } })
-    leave("/")
+    await Promise.race([
+      patch.mutateAsync(answer).catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 4_000)),
+    ])
+    leave(path)
   }
-  const skipSetup = () => {
-    patch.mutate({ dismissed: true })
-    leave("/")
-  }
+  const finish = () =>
+    void saveThenLeave({ completed: true, steps: { done: "completed" } }, "/")
+  const skipSetup = () => void saveThenLeave({ dismissed: true }, "/")
 
   const onTermsAccepted = () => {
     if (mode() === "terms-only") {
@@ -337,10 +352,17 @@ export default function OnboardingScreen() {
     firstPrompt: () => templateData()?.firstPrompt ?? "",
     scope: journeyId,
   })
-  const openTemplateAgent = () => {
-    patch.mutate({ completed: true, steps: { done: "completed" } })
+  const openTemplateAgent = async () => {
+    setFinishing(true)
+    await Promise.race([
+      patch
+        .mutateAsync({ completed: true, steps: { done: "completed" } })
+        .catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 4_000)),
+    ])
     clearOnboardingReturn()
-    void opener.open()
+    await opener.open()
+    setFinishing(false)
   }
 
   const roleLabel = () =>
@@ -476,6 +498,7 @@ export default function OnboardingScreen() {
               type="button"
               class="min-h-10 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={skipSetup}
+              disabled={finishing()}
               data-testid="onboarding-skip-setup"
             >
               <T>Skip setup</T>
@@ -690,7 +713,7 @@ export default function OnboardingScreen() {
                                     templateData()?.agentName ??
                                     "Docs to Notion",
                                   opening: opener.opening(),
-                                  open: openTemplateAgent,
+                                  open: () => void openTemplateAgent(),
                                 }
                               : undefined
                           }
