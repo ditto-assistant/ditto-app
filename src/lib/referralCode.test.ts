@@ -127,7 +127,9 @@ describe("stored referral code", () => {
     const path = referralSignupPath()
     expect(path.startsWith("/signup?redirect=")).toBe(true)
     expect(
-      decodeURIComponent(new URLSearchParams(path.split("?")[1]).get("redirect") ?? "")
+      decodeURIComponent(
+        new URLSearchParams(path.split("?")[1]).get("redirect") ?? ""
+      )
     ).toBe("/onboarding?landing=referral")
   })
 })

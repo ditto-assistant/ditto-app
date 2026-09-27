@@ -236,7 +236,10 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
             />
           }
         >
-          <ul class="m-0 list-none border-t p-0" aria-label={t(msg("Referrals"))}>
+          <ul
+            class="m-0 list-none border-t p-0"
+            aria-label={t(msg("Referrals"))}
+          >
             <For each={props.me.referrals}>
               {(referral) => <ReferralRow referral={referral} />}
             </For>
@@ -274,7 +277,9 @@ const RewardTable: Component<{ rewards: ReferralReward[] }> = (props) => {
               <tr class="border-t" data-plan-tier={reward.planTier}>
                 <th scope="row" class="py-1.5 pr-3 font-medium">
                   {planTierDisplayName(reward.planTier, reward.planName)}
-                  <Show when={formatMonthlyPriceCents(reward.monthlyPriceCents)}>
+                  <Show
+                    when={formatMonthlyPriceCents(reward.monthlyPriceCents)}
+                  >
                     {(price) => (
                       <span class="block text-xs font-normal text-muted-foreground">
                         {price()}
@@ -316,7 +321,10 @@ const ReferralRow: Component<{ referral: Referral }> = (props) => {
       title={
         <span class="flex flex-wrap items-center gap-2">
           <span>{props.referral.displayName || t(msg("Invited friend"))}</span>
-          <Badge variant={copy().variant} data-referral-status={props.referral.status}>
+          <Badge
+            variant={copy().variant}
+            data-referral-status={props.referral.status}
+          >
             {t(copy().label)}
           </Badge>
         </span>

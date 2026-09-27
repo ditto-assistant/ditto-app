@@ -177,7 +177,9 @@ describe("ReferralsTabContent", () => {
     expect(legend).toHaveTextContent("$75.00")
     expect(legend).toHaveTextContent("+$18.75")
 
-    expect(screen.getByText(/40% of your reward right away/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/40% of your reward right away/)
+    ).toBeInTheDocument()
     expect(screen.getByText(/used Ditto on 7 days/)).toBeInTheDocument()
     expect(screen.getByText(/Stayed Bonus\./)).toBeInTheDocument()
 
@@ -245,7 +247,9 @@ describe("ReferralsTabContent", () => {
     expect(row("qualified")).toHaveTextContent("$15.00 earned")
     // settled rows have no next milestone and no pending amount.
     for (const status of ["stayed", "expired", "disqualified"]) {
-      expect(row(status)).not.toHaveTextContent(/Has until|Day 30 check|Stayed Bonus on/)
+      expect(row(status)).not.toHaveTextContent(
+        /Has until|Day 30 check|Stayed Bonus on/
+      )
       expect(row(status)).not.toHaveTextContent("pending")
     }
     expect(row("stayed")).toHaveTextContent("$4.69 earned")
@@ -257,9 +261,9 @@ describe("ReferralsTabContent", () => {
   it("renders an unknown future status without failing the list", () => {
     mocks.data = programme({ referrals: [referral("paused")] })
     renderTab()
-    expect(
-      screen.getByRole("list", { name: "Referrals" })
-    ).toHaveTextContent("Unknown")
+    expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
+      "Unknown"
+    )
   })
 
   it("copies the link", async () => {

@@ -27,7 +27,8 @@ export function useReferralClaim(): void {
 
   // `?ref=<code>` on any app URL. Read once at boot, before the router can
   // rewrite the location.
-  if (typeof window !== "undefined") captureReferralParam(window.location.search)
+  if (typeof window !== "undefined")
+    captureReferralParam(window.location.search)
 
   createEffect(() => {
     void storedCodeVersion()

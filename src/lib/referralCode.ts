@@ -58,7 +58,11 @@ export function getStoredReferralCode(now: number = Date.now()): string | null {
     const code = normalizeReferralCode(
       typeof value?.code === "string" ? value.code : ""
     )
-    if (!code || typeof value?.expiresAt !== "number" || now > value.expiresAt) {
+    if (
+      !code ||
+      typeof value?.expiresAt !== "number" ||
+      now > value.expiresAt
+    ) {
       localStorage.removeItem(KEY)
       return null
     }

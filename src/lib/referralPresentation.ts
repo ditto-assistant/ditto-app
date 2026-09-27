@@ -13,7 +13,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const ATTRIBUTION_WINDOW_DAYS = 90
 const STAYED_AFTER_DAYS = 90
 
-export type ReferralBadgeVariant = "outline" | "secondary" | "success" | "warning"
+export type ReferralBadgeVariant =
+  | "outline"
+  | "secondary"
+  | "success"
+  | "warning"
 
 type StatusCopy = {
   label: string
