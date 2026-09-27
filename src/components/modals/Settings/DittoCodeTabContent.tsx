@@ -42,9 +42,9 @@ import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 
-// The backend default Ditto Code model (agentjobs.AgentModel) used when the
-// user has not selected one. Kept in sync with the backend constant.
-const DEFAULT_DITTO_CODE_MODEL = "moonshotai/kimi-k2.7-code"
+// The visible model id for the backend Ditto Code fallback
+// (agentjobs.AgentModel), used when the user has not selected one.
+const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6-sol"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
