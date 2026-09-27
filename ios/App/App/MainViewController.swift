@@ -3,6 +3,7 @@ import UIKit
 
 class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     private var keyboardDismissTouchObserver: UITapGestureRecognizer?
+    private var keyboardOpeningAnimator: KeyboardOpeningAnimator?
 
     private func configureKeyboardDismissal(in view: UIView) {
         if let scrollView = view as? UIScrollView, scrollView.keyboardDismissMode != .interactive {
@@ -36,11 +37,14 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        keyboardOpeningAnimator?.prepare()
         if let webView { configureKeyboardDismissal(in: webView) }
     }
 
     override open func capacitorDidLoad() {
         super.capacitorDidLoad()
+
+        if let webView { keyboardOpeningAnimator = KeyboardOpeningAnimator(webView: webView) }
 
         // Message history scrolls in WebKit's descendant scroll views, so the
         // keyboard must follow their drags as well as drags on the outer view.

@@ -8,7 +8,7 @@ import CustomScrollToBottom, {
 const nativeIOS = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/lib/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/platform")>()),
-  isNativeIOSPlatform: () => nativeIOS.enabled,
+  isNativePlatform: () => nativeIOS.enabled,
 }))
 
 const rafQueue = new Map<number, FrameRequestCallback>()

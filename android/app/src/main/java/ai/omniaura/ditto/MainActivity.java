@@ -6,14 +6,23 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
+import android.view.Choreographer;
 import android.view.Window;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
+import android.webkit.WebView;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     // Android caps Back-gesture exclusion at 200dp per vertical edge. Keep one
@@ -27,6 +36,7 @@ public class MainActivity extends BridgeActivity {
     private Integer dittoNavigationSurfaceColor;
     private boolean dittoNavigationSurfaceDarkIcons;
     private boolean dittoGestureNavigation;
+    private boolean dittoKeyboardMotionEnabled;
     private View dittoSidebarGestureExclusionView;
     private final View.OnLayoutChangeListener dittoSidebarGestureExclusionLayoutListener =
         (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -39,6 +49,14 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoSystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageStarted(WebView webView) {
+                // A new document must opt in again; login and older bundles
+                // continue to use Capacitor's native resize behavior.
+                setDittoKeyboardMotionEnabled(false);
+            }
+        });
         installDittoSidebarGestureExclusion();
     }
 
@@ -72,6 +90,11 @@ public class MainActivity extends BridgeActivity {
         applyStoredDittoSystemBarTheme();
     }
 
+    public void setDittoKeyboardMotionEnabled(boolean enabled) {
+        dittoKeyboardMotionEnabled = enabled;
+        ViewCompat.requestApplyInsets(findViewById(android.R.id.content));
+    }
+
     private void installDittoNavigationBarInsets() {
         // This is outside the WebView's parent, where Capacitor owns its inset
         // listener. Reserve the real navigation area before it reaches either
@@ -80,18 +103,110 @@ public class MainActivity extends BridgeActivity {
         TypedValue background = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
         content.setBackgroundColor(background.data | 0xff000000);
+        Set<WindowInsetsAnimationCompat> imeAnimations = new HashSet<>();
+        int[] shownIme = {0};
+        int[] targetIme = {0};
+        int[] navigationBottom = {0};
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            targetIme[0] = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
             Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            navigationBottom[0] = navigation.bottom;
             Insets tappable = insets.getInsets(WindowInsetsCompat.Type.tappableElement());
             dittoGestureNavigation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 && navigation.bottom > 0 && tappable.bottom == 0;
             view.setPadding(navigation.left, 0, navigation.right, navigation.bottom);
             applyStoredDittoNavigationSurface();
-            // Also subtract this area from IME insets. Capacitor then reserves
-            // only the remaining keyboard height, rather than adding both.
-            return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
+            if (dittoKeyboardMotionEnabled && imeAnimations.isEmpty()) {
+                shownIme[0] = targetIme[0];
+                view.post(() -> {
+                    if (dittoKeyboardMotionEnabled && imeAnimations.isEmpty()) publishDittoKeyboardMotion(
+                        shownIme[0], shownIme[0], navigationBottom[0], null, System.currentTimeMillis());
+                });
+            }
+            if (!dittoKeyboardMotionEnabled) {
+                return insets.inset(navigation.left, 0, navigation.right, navigation.bottom);
+            }
+            // Keep the native viewport stable. Repeated native resizing makes
+            // Chromium paint the footer one or more frames behind the IME.
+            return new WindowInsetsCompat.Builder(insets.inset(navigation.left, 0, navigation.right, navigation.bottom))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                .setVisible(WindowInsetsCompat.Type.ime(), false)
+                .build();
         });
+        ViewCompat.setWindowInsetsAnimationCallback(content,
+            new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override
+                public void onPrepare(WindowInsetsAnimationCompat animation) {
+                    if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) imeAnimations.add(animation);
+                }
+
+                @Override
+                public WindowInsetsAnimationCompat.BoundsCompat onStart(WindowInsetsAnimationCompat animation,
+                    WindowInsetsAnimationCompat.BoundsCompat bounds) {
+                    if (dittoKeyboardMotionEnabled && (animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0) {
+                        // An interactively controlled IME has no fixed duration.
+                        if (animation.getDurationMillis() < 0) return bounds;
+                        int from = shownIme[0], to = targetIme[0], navigation = navigationBottom[0];
+                        // onStart precedes the system animator's first vsync. Use
+                        // that frame's clock, not notification/bridge receipt time.
+                        Choreographer.getInstance().postFrameCallback(frameTime -> {
+                            if (!dittoKeyboardMotionEnabled || !imeAnimations.contains(animation)) return;
+                            double startedAt = System.currentTimeMillis()
+                                - (System.nanoTime() - frameTime) / 1_000_000.0;
+                            publishDittoKeyboardMotion(from, to, navigation, animation, startedAt);
+                        });
+                    }
+                    return bounds;
+                }
+
+                @Override
+                public WindowInsetsCompat onProgress(WindowInsetsCompat insets,
+                    List<WindowInsetsAnimationCompat> runningAnimations) {
+                    shownIme[0] = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                    if (!dittoKeyboardMotionEnabled) return insets;
+                    for (WindowInsetsAnimationCompat animation : runningAnimations) {
+                        if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0
+                            && animation.getDurationMillis() < 0) {
+                            publishDittoKeyboardMotion(shownIme[0], shownIme[0], navigationBottom[0],
+                                null, System.currentTimeMillis());
+                            break;
+                        }
+                    }
+                    return new WindowInsetsCompat.Builder(insets)
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                        .setVisible(WindowInsetsCompat.Type.ime(), false).build();
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimationCompat animation) {
+                    if (imeAnimations.remove(animation) && imeAnimations.isEmpty()) ViewCompat.requestApplyInsets(content);
+                }
+            });
         ViewCompat.requestApplyInsets(content);
+    }
+
+    private void publishDittoKeyboardMotion(int fromIme, int toIme, int navigation,
+        WindowInsetsAnimationCompat animation, double startedAt) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        View web = getBridge().getWebView();
+        if (web.getHeight() <= 0) return;
+        long duration = animation == null ? 0 : Math.max(0, animation.getDurationMillis());
+        JSONArray heights = new JSONArray();
+        try {
+            for (int i = 0; i <= (duration > 0 ? 120 : 0); i++) {
+                float fraction = duration > 0 ? i / 120f : 1;
+                if (animation != null && animation.getInterpolator() != null) fraction = animation.getInterpolator().getInterpolation(fraction);
+                heights.put(web.getHeight() - Math.max(0, fromIme + (toIme - fromIme) * fraction - navigation));
+            }
+            JSONObject payload = new JSONObject()
+                .put("width", web.getWidth()).put("height", web.getHeight())
+                .put("heights", heights).put("duration", duration)
+                .put("startedAt", startedAt);
+            getBridge().getWebView().evaluateJavascript("window.__dittoKeyboardMotion=" + payload +
+                ";window.dispatchEvent(new Event('ditto:native-keyboard-motion'))", null);
+        } catch (org.json.JSONException error) {
+            android.util.Log.e("DittoKeyboard", "Could not publish keyboard animation", error);
+        }
     }
 
     private void installDittoSidebarGestureExclusion() {
