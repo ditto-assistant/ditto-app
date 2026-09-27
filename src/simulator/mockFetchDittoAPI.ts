@@ -10,6 +10,11 @@ import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
 import {
+  simulatorReferralClaim,
+  simulatorReferralCodeInfo,
+  simulatorReferralsMe,
+} from "./mockReferrals"
+import {
   simulatorAgentAccountList,
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
@@ -666,6 +671,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Demo visitors are on Strong, below the company-creating plan; the
   // temporary creation allowlist lets them reach "Create company" anyway.
   "company_creation_whitelist",
+  // Settings → Referrals, rendered from src/simulator/mockReferrals.ts.
+  "referrals",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -3399,6 +3406,24 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { features: resolvedSimulatorFeatures() },
+    }
+  }
+  // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
+  // and the public code lookup.
+  if (method === "GET" && path === "/api/v5/referrals/me") {
+    return { handled: true, status: 200, body: simulatorReferralsMe() }
+  }
+  if (method === "POST" && path === "/api/v5/referrals/claim") {
+    return { handled: true, status: 200, body: simulatorReferralClaim() }
+  }
+  {
+    const codeMatch = path.match(/^\/api\/v5\/referrals\/codes\/([^/?]+)/)
+    if (method === "GET" && codeMatch) {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorReferralCodeInfo(decodeURIComponent(codeMatch[1])),
+      }
     }
   }
 

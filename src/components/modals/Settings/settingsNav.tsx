@@ -25,6 +25,7 @@ import {
   Models,
   Rocket,
   UsageSettings,
+  UserPlus,
   Users,
   VoiceSettings,
 } from "@/components/v2/V2AppIcons"
@@ -33,6 +34,7 @@ import {
   FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
   FLAG_NOTIFICATIONS,
+  FLAG_REFERRALS,
 } from "@/api/features"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
@@ -81,6 +83,7 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
   developer: [FLAG_APPS],
   endpoints: [FLAG_APPS],
   notifications: [FLAG_NOTIFICATIONS],
+  referrals: [FLAG_REFERRALS],
 }
 
 export const settingsNavItems = (): SettingsNavItem[] => [
@@ -184,6 +187,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "byok",
       "provider key",
       "markup",
+    ],
+  },
+  {
+    id: "referrals",
+    label: msg("Referrals"),
+    pageTitle: msg("Referrals"),
+    icon: <UserPlus size={16} />,
+    section: "Account",
+    aliases: [
+      "referral",
+      "refer a friend",
+      "invite",
+      "invite friends",
+      "invite link",
+      "share ditto",
+      "earn credits",
+      "free credits",
     ],
   },
   {
