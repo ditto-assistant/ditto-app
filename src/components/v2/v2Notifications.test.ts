@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  clearableV2Notifications,
   fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
@@ -7,6 +8,7 @@ import {
   removeV2Notification,
   replaceV2ServerNotifications,
   resetV2NotificationsForTest,
+  setV2NotificationFilter,
   setV2NotificationReadSync,
   setV2NotificationScope,
   setV2VisibleThread,
@@ -650,5 +652,73 @@ describe("v2Notifications — parked workflow runs", () => {
     })
     expect(v2Notifications()).toHaveLength(1)
     expect(v2Notifications()[0].kind).toBe("workflow")
+  })
+})
+
+describe("v2Notifications filters", () => {
+  const seed = () => {
+    setV2NotificationScope("user-1")
+    upsertV2Notification({
+      id: "srv:read",
+      serverId: "read",
+      kind: "agent_job",
+      title: "Finished",
+      body: "",
+      timestamp: 1,
+      done: true,
+    })
+    upsertV2Notification({
+      id: "srv:new",
+      serverId: "new",
+      kind: "friend",
+      title: "Friend request",
+      body: "",
+      timestamp: 2,
+    })
+    upsertV2Notification({
+      id: "srv:approval",
+      serverId: "approval",
+      kind: "tool_approval",
+      title: "Approval needed: delete_repo",
+      body: "",
+      timestamp: 3,
+      approvalId: "appr-1",
+    })
+  }
+
+  it("unread shows only rows that still count as new", () => {
+    seed()
+    setV2NotificationFilter("unread")
+    expect(v2Notifications().map((entry) => entry.id)).toEqual([
+      "srv:approval",
+      "srv:new",
+    ])
+  })
+
+  it("approvals shows only the blocking kinds", () => {
+    seed()
+    setV2NotificationFilter("approvals")
+    expect(v2Notifications().map((entry) => entry.id)).toEqual(["srv:approval"])
+  })
+
+  it("switching accounts resets the filter", () => {
+    seed()
+    setV2NotificationFilter("approvals")
+    setV2NotificationScope("user-2")
+    upsertV2Notification({
+      id: "local",
+      kind: "system",
+      title: "Hello",
+      body: "",
+      timestamp: 4,
+    })
+    expect(v2Notifications()).toHaveLength(1)
+  })
+
+  it("never offers a pending approval for clearing, even once read", () => {
+    seed()
+    markAllV2NotificationsSeen()
+    const ids = clearableV2Notifications().map((entry) => entry.id)
+    expect(ids.sort()).toEqual(["srv:new", "srv:read"])
   })
 })

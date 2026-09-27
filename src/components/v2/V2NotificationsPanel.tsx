@@ -21,11 +21,15 @@ import {
   X,
 } from "lucide-solid"
 import {
+  clearableV2Notifications,
   isV2NotificationUnread,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
+  setV2NotificationFilter,
   toggleV2NotificationsPopover,
   type V2Notification,
+  type V2NotificationFilter,
+  v2NotificationFilter,
   v2Notifications,
   v2NotificationsPopoverOpen,
   v2UnreadNotificationCount,
@@ -81,14 +85,71 @@ const kindIcon = (entry: V2Notification) => {
   }
 }
 
-const timeAgo = (timestamp: number): string => {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+type FilterTab = { id: V2NotificationFilter; label: string }
+
+const FILTER_TABS: readonly FilterTab[] = [
+  { id: "all", label: "All" },
+  { id: "unread", label: "Unread" },
+  { id: "approvals", label: "Needs you" },
+]
+
+/** How often relative timestamps ("3m") re-render while a list is mounted. */
+const TIME_AGO_TICK_MS = 30_000
+
+const timeAgo = (timestamp: number, now: number): string => {
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
   if (seconds < 60) return "now"
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours}h`
   return `${Math.floor(hours / 24)}d`
+}
+
+/**
+ * Filter tabs plus "Clear read", shared by the popover and the full-screen
+ * surface. The filter lives in the store so switching between the two keeps
+ * the same slice on screen.
+ */
+export const V2NotificationToolbar: Component = () => {
+  const clearable = clearableV2Notifications()
+  const clearRead = (): void => {
+    for (const entry of clearable) {
+      if (entry.serverId) dismissV2Notification(entry.serverId)
+    }
+  }
+  return (
+    <div class="v2-notifications-toolbar">
+      <div
+        class="v2-notifications-filters"
+        role="tablist"
+        aria-label="Filter notifications"
+      >
+        <For each={FILTER_TABS}>
+          {(tab) => (
+            <button
+              type="button"
+              role="tab"
+              class="v2-notifications-filter"
+              aria-selected={v2NotificationFilter() === tab.id}
+              onClick={() => setV2NotificationFilter(tab.id)}
+            >
+              {tab.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={clearable.length > 0}>
+        <button
+          type="button"
+          class="v2-notifications-view-all"
+          onClick={clearRead}
+        >
+          Clear read
+        </button>
+      </Show>
+    </div>
+  )
 }
 
 /** Shared list body between the popover and the full-screen surface. */
@@ -103,6 +164,17 @@ export const V2NotificationList: Component<{
   // buttons on THAT row disable while it is in flight without freezing every
   // other pending approval in the list.
   const [decidingId, setDecidingId] = createSignal<string | null>(null)
+  // A row that said "now" when the drawer opened should not still say "now"
+  // ten minutes later. One shared clock per list keeps every row in step.
+  const [now, setNow] = createSignal(Date.now())
+  setInterval(() => setNow(Date.now()), TIME_AGO_TICK_MS)
+
+  const emptyTitle = (): string =>
+    v2NotificationFilter() === "all"
+      ? "You're all caught up"
+      : v2NotificationFilter() === "unread"
+        ? "Nothing unread"
+        : "Nothing is waiting on you"
 
   const decide = (
     entry: V2Notification,
@@ -237,7 +309,7 @@ export const V2NotificationList: Component<{
             <CircleCheck aria-hidden="true" />
           </span>
           <div class="v2-notifications-empty-copy">
-            <strong>You're all caught up</strong>
+            <strong>{emptyTitle()}</strong>
             <p>
               {props.emptyHint ??
                 "Agent updates, approvals, and connection changes appear here."}
@@ -273,8 +345,11 @@ export const V2NotificationList: Component<{
                     <strong>{entry.title}</strong>
                     <span>{entry.body}</span>
                   </span>
-                  <time class="v2-notification-time">
-                    {timeAgo(entry.timestamp)}
+                  <time
+                    class="v2-notification-time"
+                    datetime={new Date(entry.timestamp).toISOString()}
+                  >
+                    {timeAgo(entry.timestamp, now())}
                   </time>
                   {/* Unread is carried by more than the row tint: a dot the
                       screen reader announces, so "what's new" is not a
@@ -428,6 +503,7 @@ export const V2NotificationsPopover: Component = () => {
           </button>
         </div>
       </header>
+      <V2NotificationToolbar />
       <V2NotificationList
         onDismiss={(entry) =>
           entry.serverId && dismissV2Notification(entry.serverId)
@@ -467,6 +543,7 @@ export const V2NotificationsSurface: Component<{ onDone?: () => void }> = (
         </Show>
       </div>
     </header>
+    <V2NotificationToolbar />
     <V2NotificationList
       emptyHint="When Ditto has something for you — an agent finishing, a card to answer, a new connection — it appears here."
       onDismiss={(entry) =>

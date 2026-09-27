@@ -146,11 +146,19 @@ export function fileSuggestionTargetFromNotification(data: {
     : undefined
 }
 
+/**
+ * Which slice of the feed the center is showing. "approvals" collects the
+ * blocking kinds — held tool calls and paused workflow runs — because those
+ * are the rows that make no progress until someone answers them.
+ */
+export type V2NotificationFilter = "all" | "unread" | "approvals"
+
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
   new Map()
 )
 const [seenIds, setSeenIds] = createSignal<ReadonlySet<string>>(new Set())
 const [popoverOpen, setPopoverOpen] = createSignal(false)
+const [filter, setFilter] = createSignal<V2NotificationFilter>("all")
 
 /**
  * Pushes durable read-state to the server. Installed by the inbox hook rather
@@ -204,6 +212,7 @@ export function setV2NotificationScope(scope: string): void {
   setSeenIds(loadSeen(scope))
   setEntries(new Map())
   setPopoverOpen(false)
+  setFilter("all")
 }
 
 /**
@@ -289,9 +298,46 @@ export function removeV2Notification(id: string): void {
   })
 }
 
-export const v2Notifications = createMemo<V2Notification[]>(() =>
-  [...entries().values()].sort((a, b) => b.timestamp - a.timestamp)
-)
+function matchesV2NotificationFilter(
+  entry: V2Notification,
+  active: V2NotificationFilter
+): boolean {
+  switch (active) {
+    case "unread":
+      return !seenIds().has(entry.id) && !entry.done
+    case "approvals":
+      return entry.kind === "tool_approval" || entry.kind === "workflow"
+    default:
+      return true
+  }
+}
+
+export const v2Notifications = createMemo<V2Notification[]>(() => {
+  const active = filter()
+  return [...entries().values()]
+    .filter((entry) => matchesV2NotificationFilter(entry, active))
+    .sort((a, b) => b.timestamp - a.timestamp)
+})
+
+export const v2NotificationFilter = filter
+
+export function setV2NotificationFilter(next: V2NotificationFilter): void {
+  setFilter(next)
+}
+
+/**
+ * Durable rows the user has already read and can clear in one go. A pending
+ * approval is never included even once read: it is still a question waiting
+ * for an answer, and clearing it would drop the only in-place way to give one.
+ */
+export function clearableV2Notifications(): V2Notification[] {
+  return [...entries().values()].filter(
+    (entry) =>
+      !!entry.serverId &&
+      !entry.approvalId &&
+      (seenIds().has(entry.id) || !!entry.done)
+  )
+}
 
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
 export function isV2NotificationUnread(id: string): boolean {
@@ -535,4 +581,5 @@ export function resetV2NotificationsForTest(): void {
   setEntries(new Map())
   setSeenIds(new Set<string>())
   setPopoverOpen(false)
+  setFilter("all")
 }

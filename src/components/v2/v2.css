@@ -4575,6 +4575,49 @@ button.v2-search-result {
   outline-offset: 2px;
 }
 
+.v2-notifications-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+
+.v2-notifications-filters {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.v2-notifications-filter {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v2-notifications-filter:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notifications-filter[aria-selected="true"] {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-notifications-filter:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
 .v2-notifications-list {
   margin: 0;
   padding: 0 8px 10px;
