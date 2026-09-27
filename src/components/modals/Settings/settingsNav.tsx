@@ -279,22 +279,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    id: "code-mode",
-    label: msg("Code Mode"),
-    pageTitle: msg("Code Mode"),
-    icon: <Code2 size={16} />,
-    section: "Advanced",
-    aliases: [
-      "script",
-      "scripting",
-      "javascript",
-      "js",
-      "code mode",
-      "tools reference",
-      "sandbox",
-    ],
-  },
-  {
     id: "companies",
     label: msg("Companies"),
     pageTitle: msg("Companies"),

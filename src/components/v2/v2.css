@@ -12194,12 +12194,6 @@ html.dark .v2-mobile-sidebar-wave {
   .v2-usage-page {
     padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
-
-  .v2-settings-surface
-    [data-main-surface="code-mode"]
-    > .native-bottom-reachability-scroll {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
-  }
 }
 
 /* Luma-style scroll areas stay native and visible: a transparent track, a
@@ -12211,26 +12205,17 @@ html.dark .v2-mobile-sidebar-wave {
   scrollbar-width: thin;
 }
 
-/* Settings owns the only vertical scroller. Workflows and Code Mode are also
-   top-level surfaces elsewhere, where their internal scroller is correct, but
-   nesting it here creates two competing scroll containers. */
+/* Settings owns the only vertical scroller. Workflows is also a top-level
+   surface elsewhere, where its internal scroller is correct, but nesting it
+   here creates two competing scroll containers. */
 .v2-settings-panel-system
-  .settings-surface-scroll:is(
-    [data-settings-tab="workflows"],
-    [data-settings-tab="code-mode"]
-  )
+  .settings-surface-scroll[data-settings-tab="workflows"]
   .main-surface-shell,
 .v2-settings-panel-system
-  .settings-surface-scroll:is(
-    [data-settings-tab="workflows"],
-    [data-settings-tab="code-mode"]
-  )
+  .settings-surface-scroll[data-settings-tab="workflows"]
   .main-surface-body,
 .v2-settings-panel-system
-  .settings-surface-scroll:is(
-    [data-settings-tab="workflows"],
-    [data-settings-tab="code-mode"]
-  )
+  .settings-surface-scroll[data-settings-tab="workflows"]
   .native-bottom-reachability-scroll {
   height: auto !important;
   min-height: 0;
