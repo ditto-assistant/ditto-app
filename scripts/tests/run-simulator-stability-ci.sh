@@ -124,7 +124,7 @@ server_started_ms="$(now_ms)"
 SIMULATOR_HOST="$SIMULATOR_HOST" \
   SIMULATOR_PORT="$SIMULATOR_PORT" \
   SIMULATOR_READY_FILE="$SIMULATOR_READY_FILE" \
-  bun scripts/tests/start-simulator-preview.ts \
+  node --experimental-strip-types scripts/tests/start-simulator-preview.ts \
   >"$SIMULATOR_LOG_FILE" 2>&1 &
 SIMULATOR_PID="$!"
 
