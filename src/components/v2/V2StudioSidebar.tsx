@@ -1696,7 +1696,17 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         }}
       </For>
       <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
-        <Show when={!rows().length}>
+        <Show
+          when={
+            !rows().length &&
+            // The "all" and "apps" views always list the Ditto directory
+            // below (Ditto → Main Ditto → Main chat), so an empty-state line
+            // there sat above a populated tree and read as a contradiction on
+            // fresh accounts. Only the flat Recent list can be truly empty.
+            // Loading and errors still show everywhere.
+            (view() === "recent" || threads.isPending() || threads.isError())
+          }
+        >
           <p class="v2-studio-sidebar-status" role="status">
             {threads.isPending()
               ? "Loading chats…"

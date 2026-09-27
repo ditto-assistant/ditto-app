@@ -32,6 +32,7 @@
  * reach real people.
  */
 import { type Browser, chromium, type Page } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
 
 const BASE = requiredEnv("PREVIEW_URL").replace(/\/$/, "")
 const EMAIL = requiredEnv("QA_EMAIL")
@@ -76,23 +77,8 @@ async function signIn(page: Page): Promise<string[]> {
     .getByRole("button", { name: "Sign in", exact: false })
     .first()
     .click()
-  // The combined terms + AI-notice gate. The checkbox must be ticked first:
-  // until it is, the button is disabled and the portal intercepts every later
-  // click, which reads as "the composer is not there".
-  const acknowledgement = page.locator("#onboarding-combined-acknowledgement")
-  const gated = await acknowledgement
-    .waitFor({ state: "visible", timeout: 30_000 })
-    .then(() => true)
-    .catch(() => false)
-  if (gated) {
-    await acknowledgement.click({ force: true })
-    await page.waitForTimeout(400)
-    await page
-      .locator("#modal-root")
-      .getByRole("button", { name: "Agree and Continue", exact: false })
-      .first()
-      .click({ timeout: 15_000 })
-  }
+  // A fresh account lands on /onboarding: accept the terms, skip the rest.
+  await passOnboardingIfShown(page, { timeoutMs: 60_000 })
   await page.waitForTimeout(4000)
   await page.keyboard.press("Escape").catch(() => undefined)
   return api

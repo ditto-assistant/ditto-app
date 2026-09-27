@@ -1078,7 +1078,33 @@ export async function runAgentChatShortPage(page: Page) {
   }
 }
 
-/** Empty personal Main onboarding must not consume an agent-targeted draft. */
+/**
+ * A fresh account lands on `/onboarding` first. Chat-surface scenarios skip
+ * setup the way a person would, then measure the app itself.
+ */
+export async function leaveOnboardingIfShown(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector("#main-content") ||
+      !!document.querySelector("[data-onboarding-step]")
+  )
+  if ((await page.locator("[data-onboarding-step]").count()) === 0) return
+  const skip = page.getByTestId("onboarding-skip-setup")
+  await skip.waitFor({ state: "visible", timeout: 30_000 })
+  await skip.click()
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator &&
+      !!document.querySelector("#main-content") &&
+      !document.querySelector("[data-onboarding-step]")
+  )
+}
+
+/**
+ * First-run setup must never consume an agent-targeted draft on a fresh
+ * account. Setup is its own route now, so the check is that nothing pulls the
+ * account back into it once skipped, and that personal Main stays empty.
+ */
 export async function runNewUserAgentChatCreation(page: Page) {
   assert(
     await page.evaluate(
@@ -1086,6 +1112,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
     ),
     "This scenario requires an isolated, cold new-user context"
   )
+  await leaveOnboardingIfShown(page)
   const openDirectory = async () => {
     // Fresh mobile Main retains onboarding underneath the sole drawer directory.
     await directory(page)
@@ -1100,9 +1127,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
       await page.locator('[data-main-surface="files"]').waitFor()
     }
     await page.evaluate(() => window.__dittoSimulator!.openMainThread())
-    await page
-      .getByRole("region", { name: "New account setup", exact: true })
-      .waitFor({ state: "visible" })
+    await page.locator(".messages-scroll-view").waitFor({ state: "attached" })
   }
   const createdChats = []
   for (const agent of [
@@ -1119,8 +1144,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
       count: 1,
     },
   ]) {
-    // Explicitly activate empty personal Main first: the onboarding projection
-    // must remain enabled here, and must disappear only for the scoped draft.
+    // Open empty personal Main first, then leave it for the agent's draft.
     await openEmptyPersonalMain()
     if ((page.viewportSize()?.width ?? 1440) < 1280) {
       await page
@@ -1132,18 +1156,16 @@ export async function runNewUserAgentChatCreation(page: Page) {
       await root(page)
         .getByRole("region", { name: "Main Ditto details", exact: true })
         .waitFor({ state: "visible" })
-      // Let the onboarding effect run: a transient directory paint is not a
-      // pass if it immediately redirects this empty account back into Main.
+      // A transient directory paint is not a pass if the empty account is
+      // immediately redirected back into Main or into setup.
       await page.waitForTimeout(400)
       assert(
         await root(page).isVisible(),
         "Back to Main Ditto chats redirected an empty account to Main"
       )
       assert(
-        !(await page
-          .getByRole("region", { name: "New account setup", exact: true })
-          .isVisible()),
-        "Underlying onboarding remained accessible through the modal drawer"
+        (await page.locator("[data-onboarding-step]").count()) === 0,
+        "A skipped setup pulled the empty account back into onboarding"
       )
     }
     await openDirectory()
@@ -1175,7 +1197,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await page.waitForTimeout(400)
     assert(
       await heading.isVisible(),
-      "Empty Main onboarding consumed the agent-targeted new-chat surface"
+      "Something replaced the agent-targeted new-chat surface"
     )
     await composer.fill(draft)
     await page.waitForTimeout(250)
@@ -1185,10 +1207,8 @@ export async function runNewUserAgentChatCreation(page: Page) {
       "Scoped draft disappeared while its target settled"
     )
     assert(
-      (await page
-        .getByRole("region", { name: "New account setup", exact: true })
-        .count()) === 0,
-      "Personal Main onboarding leaked into the scoped composer"
+      (await page.locator("[data-onboarding-step]").count()) === 0,
+      "Onboarding took over the scoped composer"
     )
     assert(
       (await page.evaluate(() => window.__dittoSimulator!.activeChat()))
@@ -1238,7 +1258,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
       pendingHeadingPreserved: true,
     })
   }
-  return { createdChats, emptyMainOnboardingPreserved: true }
+  return { createdChats, skippedSetupStayedSkipped: true }
 }
 
 export async function runAgentChatCreation(page: Page) {
@@ -2048,28 +2068,16 @@ if (import.meta.main) {
           waitUntil: "domcontentloaded",
         })
         if (id === "new-user-creation") {
-          await page.waitForFunction(
-            () =>
-              !!window.__dittoSimulator &&
-              !!document.querySelector("#main-content")
-          )
+          await leaveOnboardingIfShown(page)
           if ((page.viewportSize()?.width ?? 1440) < 1024) {
-            // Fresh accounts can first show the handle prompt. Dismiss only
-            // that real overlay before measuring the narrow startup draft.
-            const heading = page.getByRole("heading", {
-              name: "New chat in Main Ditto",
-              exact: true,
-            })
-            const handlePrompt = page.getByRole("dialog", {
-              name: "Claim your free Ditto handle",
-              exact: true,
-            })
-            await heading.or(handlePrompt).first().waitFor()
-            if (await handlePrompt.isVisible()) {
-              await page.keyboard.press("Escape")
-              await handlePrompt.waitFor({ state: "detached" })
-            }
-            await heading.waitFor()
+            // The handle is asked inside onboarding now; no modal can sit
+            // over the narrow startup draft.
+            await page
+              .getByRole("heading", {
+                name: "New chat in Main Ditto",
+                exact: true,
+              })
+              .waitFor()
           }
         } else {
           await directory(page)

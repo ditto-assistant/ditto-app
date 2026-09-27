@@ -55,15 +55,26 @@ export function simulatorRealSocketRequested(): boolean {
   }
 }
 
+/**
+ * `?scenario=` is shared with the ACCOUNT scenarios (`new-user`, `empty`; see
+ * simulatorScenario.ts). Only a name this engine defines selects a socket
+ * scenario; anything else would make the engine throw "unknown default
+ * scenario" and take the whole simulator down.
+ */
+function requestedSocketScenario(): string | null {
+  const requested = new URLSearchParams(window.location.search).get("scenario")
+  return requested && dittoScenarios.some((s) => s.name === requested)
+    ? requested
+    : null
+}
+
 export function installDittoScenarioSim(): DittoSim | null {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined")
     return null
   if (installed) return installed
   installed = installBrowserSimulator({
     scenarios: dittoScenarios,
-    defaultScenario:
-      new URLSearchParams(window.location.search).get("scenario") ??
-      "agent-chat-live",
+    defaultScenario: requestedSocketScenario() ?? "agent-chat-live",
     origin: window.location.origin,
     run: "default",
     match: (url) => url.pathname === AGENT_CHAT_WS_PATH,

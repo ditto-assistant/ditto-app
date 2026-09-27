@@ -3,8 +3,6 @@ import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/v2/V2AppIcons"
-import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
-import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
@@ -119,9 +117,6 @@ const CARD_ADAPTERS = [
       onSubmitted={context.onResponseSubmitted}
       onItemActivate={context.onItemActivate}
     />
-  )),
-  defineCardAdapter("onboarding_setup", V2OnboardingSetupSchema, (setup) => (
-    <V2OnboardingDeck setup={setup} />
   )),
   defineCardAdapter("ui_action", UIActionSchema, (action) => (
     <UIActionCard action={action} />

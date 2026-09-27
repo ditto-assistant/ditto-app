@@ -14,20 +14,15 @@ import { toast } from "sonner-solid"
 import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
-import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
-import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
+import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
 import V2Shell from "@/components/v2/V2Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import {
-  v2OnboardingOwnsHandlePrompt,
-  v2OnboardingStateRevision,
-} from "@/components/v2/v2OnboardingState"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -63,7 +58,6 @@ export default function HomeScreen() {
   const activeGraph = useActiveGraphState()
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
-  const setShowTOS = tosCheck.setShowTOS
   const aiDataConsent = useAIDataConsent()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
@@ -210,13 +204,6 @@ export default function HomeScreen() {
     aiDataConsent.isPromptOpen() ||
     aiDataConsent.isLoading() ||
     !aiDataConsent.hasAccepted()
-
-  const blockUsernamePrompt = () => {
-    // Re-read on every deck resolution so the modal takes over the instant the
-    // onboarding card stops owning the handle question.
-    v2OnboardingStateRevision()
-    return v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") || consentPending()
-  }
 
   const handleNativeCameraOpen = async () => {
     if (isCapturingNativeCamera()) return
@@ -375,13 +362,14 @@ export default function HomeScreen() {
         onCapture={handleCaptureImage}
       />
 
-      <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
+      {/* Terms, the handle and first-run setup live on /onboarding now; the
+          gate sends accounts that still need them there instead of stacking
+          modals over the app. */}
+      <OnboardingGate />
 
       <NativeNotificationPermissionPrompt
         enabled={!!user()?.uid && !consentPending()}
       />
-
-      <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>
   )
 }

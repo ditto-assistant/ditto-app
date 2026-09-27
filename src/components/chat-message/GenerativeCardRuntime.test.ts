@@ -84,7 +84,6 @@ describe("GenerativeCardRuntime", () => {
     expect(GENERATIVE_CARD_KINDS).toEqual([
       // backend#2125's general-purpose card, rendered through the A2UI catalog.
       "gen_ui",
-      "onboarding_setup",
       "ui_action",
       "settings_proposal",
       "workflow_approval_proposal",
@@ -112,19 +111,6 @@ describe("GenerativeCardRuntime", () => {
 
   it("leaves unknown tool results to the generic renderer", () => {
     expect(matchGenerativeCard({ kind: "future_card" })).toBeNull()
-  })
-
-  it("recognizes onboarding setup as a normal generative tool result", () => {
-    expect(
-      matchGenerativeCard({
-        kind: "onboarding_setup",
-        version: "v1",
-        cards: [],
-      })
-    ).toEqual({
-      kind: "onboarding_setup",
-      record: { kind: "onboarding_setup", version: "v1", cards: [] },
-    })
   })
 
   it("marks every rendered card with the shared chat-card boundary", () => {

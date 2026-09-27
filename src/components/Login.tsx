@@ -162,7 +162,6 @@ const Login = () => {
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(
     location.pathname.endsWith("/signup")
   )
-  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [showRetypePassword, setShowRetypePassword] = createSignal(false)
   const [isSubmitting, setIsSubmitting] = createSignal(false)
@@ -215,7 +214,13 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  const redirectTo = (): string => postLoginDestination
+  // A brand-new account headed nowhere in particular goes straight to setup,
+  // rather than painting the app shell and being redirected a beat later.
+  // Deep links (templates, invites, device claims) keep their destination;
+  // /onboarding's own gate still asks for the terms there if needed.
+  let freshAccountDestination = ""
+  const redirectTo = (): string =>
+    freshAccountDestination || postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -355,7 +360,6 @@ const Login = () => {
       isResolvingGoogleRedirect() ||
       isSubmitting() ||
       socialProviderLoading() !== null ||
-      isNewSocialUser() ||
       showTOS()
     ) {
       return
@@ -486,8 +490,10 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      setIsNewSocialUser(true)
-      setShowTOS(true)
+      // Terms, the handle and first-run setup are steps of /onboarding now;
+      // no Terms pop-up here before the account reaches it.
+      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      navigate(redirectTo())
       return
     }
 
@@ -1644,12 +1650,9 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewSocialUser(false)
           }
         }}
-        isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
-        }
+        isNewAccount={!isViewingTOS() && isCreatingAccount()}
         onAccept={handleSignUp}
       />
     </div>
