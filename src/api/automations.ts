@@ -128,7 +128,17 @@ export const ProposedActionSchema = z.object({
   toolName: z.string(),
   args: z.unknown().optional(),
   summary: z.string().default(""),
-  status: z.enum(["pending", "applied", "rejected", "expired"]),
+  // Mirrors automation_proposed_actions.status. 'applying' is an Apply in
+  // flight; 'failed' is an approved (or auto-applied) call the tool refused.
+  // Omitting them failed validation for a whole run that contained one.
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "rejected",
+    "expired",
+    "failed",
+  ]),
   result: z.unknown().optional(),
   createdAt: z.string(),
   resolvedAt: z.string().nullable().optional(),
