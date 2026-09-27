@@ -77,6 +77,13 @@ cleanup() {
 
   if [[ -n "$SIMULATOR_PID" ]] && kill -0 "$SIMULATOR_PID" 2>/dev/null; then
     kill "$SIMULATOR_PID" 2>/dev/null || true
+    # Vite can keep waiting for open requests after a failed browser probe.
+    # Preserve the test result and artifacts instead of hanging in teardown.
+    for _ in {1..50}; do
+      if ! kill -0 "$SIMULATOR_PID" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+    kill -KILL "$SIMULATOR_PID" 2>/dev/null || true
     wait "$SIMULATOR_PID" 2>/dev/null || true
   fi
   mkdir -p artifacts
@@ -90,6 +97,7 @@ cleanup() {
   if [[ "$REMOVE_SIMULATOR_LOG" == true ]]; then
     rm -f "$SIMULATOR_LOG_FILE"
   fi
+  exit "$exit_code"
 }
 
 dump_log() {
@@ -99,6 +107,8 @@ dump_log() {
 }
 
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ "$SIMULATOR_BUILD_MODE" == "development" ]]; then
   export VITE_SIMULATOR=true
