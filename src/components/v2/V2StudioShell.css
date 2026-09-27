@@ -869,6 +869,90 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Settings / Customize: "Space › Section ⌄" in the bar's title slot, the
+   same in both sidebar states. The section is the switcher. */
+.v2-settings-header-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.v2-settings-header-space {
+  flex: none;
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+.v2-settings-header-separator {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-settings-header-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.v2-settings-header-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-settings-header-trigger > .v2-icon {
+  flex: none;
+  color: var(--v2-muted);
+  transition: transform 140ms ease;
+}
+.v2-settings-header-trigger:hover,
+.v2-settings-header-trigger[data-expanded] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-settings-header-trigger[data-expanded] > .v2-icon {
+  transform: rotate(180deg);
+}
+.v2-settings-header-trigger:focus-visible {
+  outline: 2px solid var(--v2-studio-accent, var(--v2-ink));
+  outline-offset: 1px;
+}
+.v2-settings-header-menu {
+  min-width: 232px;
+  max-height: min(70vh, 560px);
+}
+.v2-settings-header-menu .v2-settings-header-menu-label {
+  padding: 8px 8px 4px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-settings-header-menu .v2-settings-header-menu-item {
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.v2-settings-header-menu .v2-studio-settings-link-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
+}
+.v2-settings-header-menu .v2-studio-settings-link-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-settings-header-trigger > .v2-icon {
+    transition: none;
+  }
+}
 .v2-studio-shell .v2-connector-chat-header {
   display: none;
 }
@@ -1904,10 +1988,34 @@ html[data-interface-input="keyboard"]
     min-height: 0;
     /* First icon shares the 48px top bar's centre line. */
     padding: 4px 0 10px;
-    border-right: 1px solid var(--v2-line);
+    /* The same stroke as the stage's edge, so the rail's divider can be the
+       seam on its own once the panel folds. */
+    border-right: 1px solid var(--v2-bar-border);
   }
-  .v2-studio-sidebar.is-railed.is-collapsed .v2-studio-rail {
-    border-right: 0;
+  /* Folding the panel must not touch the rail: same x, height, divider and
+     square corner in both states. Without this the legacy collapsed padding
+     pushed the 56px rail 6px into a 56px track (and a horizontal scrollbar
+     under it), and the sidebar's rounded corner moved onto the rail. */
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-railed.is-collapsed {
+    padding-inline: 0;
+    overflow-x: hidden;
+  }
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only .v2-desktop-sidebar {
+    border-radius: 0;
+  }
+  /* The rail's divider is the seam while folded: the stage's own edge and
+     the outer curve belong to the panel and stand down. The header's concave
+     join steps one pixel left to land on the rail's stroke. */
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only::after,
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    .v2-shell-stage::before {
+    display: none;
+  }
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    :is(.v2-shell-header, .v2-studio-header-card)::after {
+    left: -1px;
   }
   .v2-studio-rail-spacer {
     flex: 1;
@@ -2015,6 +2123,31 @@ html[data-interface-input="keyboard"]
   }
   .v2-studio-panel-home[hidden] {
     display: none;
+  }
+  /* New chat and the chats organize menu share one row (Code's New task row
+     does the same). The menu arrives through a portal wrapper. */
+  .v2-studio-panel-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .v2-studio-panel-toolbar > .v2-studio-create {
+    flex: 1;
+    min-width: 0;
+  }
+  .v2-studio-panel-toolbar > div {
+    display: contents;
+  }
+  .v2-studio-panel-toolbar .v2-studio-section-action {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+  .v2-studio-panel-toolbar .v2-studio-section-action > .v2-icon {
+    width: 16px;
+    height: 16px;
   }
   .v2-studio-panel .v2-studio-sidebar-scroll {
     margin-top: 8px;

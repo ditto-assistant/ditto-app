@@ -547,27 +547,24 @@ describe("Studio sidebar live navigation", () => {
       '"view":"recent"'
     )
   })
-  it("keeps the organize menu on the chats section whether or not chats are pinned", async () => {
-    // The desktop context panel is itself named "Chats", so find the chats
-    // section inside its scroll area.
-    const chatsSection = () =>
-      within(
-        document.querySelector<HTMLElement>(".v2-studio-sidebar-scroll")!
-      ).getByRole("region", { name: "Chats" })
+  it("keeps the organize menu beside New chat, whether or not chats are pinned", async () => {
+    // Desktop panel: like Code's New task row, the menu is always visible in
+    // the New chat row rather than on a hover-only section header.
+    const toolbar = () =>
+      document.querySelector<HTMLElement>(".v2-studio-panel-toolbar")!
     render(() => <V2StudioSidebar />)
-    const chats = chatsSection()
     expect(
-      within(chats).getByRole("button", { name: "Chat navigation options" })
+      within(toolbar()).getByRole("button", { name: "New chat" })
     ).toBeInTheDocument()
+    expect(
+      within(toolbar()).getByRole("button", { name: "Chat navigation options" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole("button", { name: "Chat navigation options" })
+    ).toHaveLength(1)
     const pinned = screen.getByRole("region", { name: "Pinned" })
     expect(
       within(pinned).queryByRole("button", { name: "Chat navigation options" })
-    ).toBeNull()
-    expect(
-      within(screen.getByRole("region", { name: "Slack" })).queryByRole(
-        "button",
-        { name: "Chat navigation options" }
-      )
     ).toBeNull()
     cleanup()
 
@@ -575,16 +572,22 @@ describe("Studio sidebar live navigation", () => {
     render(() => <V2StudioSidebar />)
     expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull()
     expect(
-      within(chatsSection()).getByRole("button", {
+      within(toolbar()).getByRole("button", {
         name: "Chat navigation options",
       })
     ).toBeInTheDocument()
     expect(
-      within(screen.getByRole("region", { name: "Ditto" })).queryByRole(
-        "button",
-        { name: "Chat navigation options" }
-      )
-    ).toBeNull()
+      screen.getAllByRole("button", { name: "Chat navigation options" })
+    ).toHaveLength(1)
+  })
+  it("keeps the organize menu on the chats section in the phone drawer", () => {
+    render(() => <V2StudioSidebar mobile />)
+    const chats = within(
+      document.querySelector<HTMLElement>(".v2-studio-sidebar-scroll")!
+    ).getByRole("region", { name: "Chats" })
+    expect(
+      within(chats).getByRole("button", { name: "Chat navigation options" })
+    ).toBeInTheDocument()
   })
   it("folds a section and remembers it across a remount", async () => {
     render(() => <V2StudioSidebar />)

@@ -16,6 +16,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import { isMCPSession, type Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
@@ -317,6 +318,7 @@ function V2StudioRailedSidebar(props: {
     destination() === "ai" || destination() === "connections"
   const filesActive = () => destination() === "files"
   const codeActive = () => destination() === "code"
+  const [chatOptionsSlot, setChatOptionsSlot] = createSignal<HTMLElement>()
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
@@ -433,20 +435,27 @@ function V2StudioRailedSidebar(props: {
           class="v2-studio-panel-home"
           hidden={settingsActive() || customizeActive() || codeActive()}
         >
-          <button
-            type="button"
-            class="v2-studio-create"
-            title={t(msg("New chat"))}
-            onClick={() => navigate(() => surfaces.openNewChat())}
+          {/* Like Code's "New task": the list's organize menu sits beside
+              New chat, always visible, rather than on a hover-only header. */}
+          <div
+            class="v2-studio-panel-toolbar"
+            ref={(element) => setChatOptionsSlot(element)}
           >
-            <V2Icon name="chat-plus" />
-            <span>
-              <T>New chat</T>
-            </span>
-            <kbd class="v2-studio-shortcut" aria-hidden="true">
-              {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
-            </kbd>
-          </button>
+            <button
+              type="button"
+              class="v2-studio-create"
+              title={t(msg("New chat"))}
+              onClick={() => navigate(() => surfaces.openNewChat())}
+            >
+              <V2Icon name="chat-plus" />
+              <span>
+                <T>New chat</T>
+              </span>
+              <kbd class="v2-studio-shortcut" aria-hidden="true">
+                {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
+              </kbd>
+            </button>
+          </div>
           <div class="v2-studio-sidebar-scroll">
             <Show when={filesActive()}>
               <Suspense
@@ -472,7 +481,12 @@ function V2StudioRailedSidebar(props: {
                 <Show
                   when={mainSurface() === "temporary"}
                   fallback={
-                    <V2StudioRecentChats onNavigate={props.onNavigate} />
+                    <V2StudioRecentChats
+                      onNavigate={props.onNavigate}
+                      optionsMount={() =>
+                        filesActive() ? undefined : chatOptionsSlot()
+                      }
+                    />
                   }
                 >
                   <button
@@ -701,7 +715,11 @@ function TelegramConversationAvatar(props: {
   )
 }
 
-function V2StudioRecentChats(props: { onNavigate?: () => void }) {
+function V2StudioRecentChats(props: {
+  onNavigate?: () => void
+  /** Desktop panel: render the organize menu here instead of the header. */
+  optionsMount?: () => HTMLElement | undefined
+}) {
   const t = useT()
   const onNavigate = props.onNavigate
   const threads = useThreads()
@@ -1682,7 +1700,18 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           )
         }}
       </For>
-      <Section id="chats" label={chatsLabel()} actions={<ChatOptions />}>
+      <Show when={props.optionsMount?.()}>
+        {(mount) => (
+          <Portal mount={mount()}>
+            <ChatOptions />
+          </Portal>
+        )}
+      </Show>
+      <Section
+        id="chats"
+        label={chatsLabel()}
+        actions={props.optionsMount ? undefined : <ChatOptions />}
+      >
         <Show when={!rows().length}>
           <p class="v2-studio-sidebar-status" role="status">
             {threads.isPending()
