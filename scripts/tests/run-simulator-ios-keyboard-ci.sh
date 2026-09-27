@@ -52,4 +52,4 @@ bun scripts/tests/warm-ios-keyboard-simulator.ts 2>&1 | tee "$KEYBOARD_TEMP_DIR/
 bun run test:simulator-ios-launch-keyboard 2>&1 | tee "$KEYBOARD_TEMP_DIR/ios-keyboard-launch.log"
 bun run test:simulator-ios-keyboard-motion 2>&1 | tee "$KEYBOARD_TEMP_DIR/ios-keyboard-motion.log"
 bun run test:simulator-native-keyboard-opening 2>&1 | tee "$KEYBOARD_TEMP_DIR/native-keyboard-opening.log"
-bun scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee "$KEYBOARD_TEMP_DIR/file-preview-safe-area.log"
+node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee "$KEYBOARD_TEMP_DIR/file-preview-safe-area.log"

@@ -167,4 +167,4 @@ grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
 # Also cover minified production CSS; the keyboard wrapper covers Vite's
 # development CSS delivery separately.
 SIMULATOR_URL="$SIMULATOR_URL" \
-  bun scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee -a "$HARNESS_REPORT"
+  node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee -a "$HARNESS_REPORT"
