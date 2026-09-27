@@ -12,8 +12,17 @@ import type { RecipeWriteSpec } from "@/api/recipes"
 //   2. End-to-end action flows — the same gather→reason pattern feeds a
 //      Ditto Code job (execute_agent_job) that actually RUNS work in a repo
 //      (upgrade deps, add tests, build a prototype, open a PR). That coding step
-//      is gated, so it parks for the user's approval before it runs — the
-//      recipe's value is the precise, context-rich prompt it assembles for it.
+//      is gated, so it is an agentic step that parks for the user's approval
+//      before it runs — the recipe's value is the precise, context-rich prompt
+//      it assembles for it.
+//
+// Every template must run quickly and never fail on approval:
+//   - every agentic step names a minimal allowedTools (empty means EVERY tool);
+//   - a script step that calls a gated tool (read_links) pre-authorizes it in
+//     autoApproveTools and lists every tool it calls in allowedTools;
+//   - nothing ships a literal placeholder: what the user must supply is a
+//     declared input (with a default where one makes sense).
+// recipeTemplates.invariants.test.ts enforces all three.
 //
 // Invariant: never two script steps in a row. All up-front collection collapses
 // into a single gatherStep (one goja run returning a named bucket per source),
@@ -27,16 +36,71 @@ export interface RecipeTemplate {
 }
 
 // Small helpers to keep the specs readable.
+
+// jsQuery turns a query template into a JS expression. `{name}` placeholders
+// become the declared input `context.inputs.name`, so a template never ships a
+// literal "<your topic>" into a real search — the user supplies it (or its
+// default) when the workflow runs.
+const jsQuery = (q: string): string => {
+  const parts = q.split(/\{(\w+)\}/)
+  const exprs: string[] = []
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) exprs.push(`context.inputs.${part}`)
+    else if (part) exprs.push(JSON.stringify(part))
+  })
+  return exprs.length ? exprs.join(" + ") : '""'
+}
+const jsQueries = (qs: string[]): string => `[${qs.map(jsQuery).join(", ")}]`
+
+// The tools a reasoning-only agentic step may use. An EMPTY allowedTools means
+// "every connected tool", which sends every schema on every turn (slow, and it
+// can overflow the context), so a step that only reasons over what earlier
+// steps gathered still gets an explicit, minimal list.
+const REASON_ONLY = ["search_memories"]
+
+// Common inputs, declared once so the templates agree on names and defaults.
+const topicInput = (
+  description = "What to research",
+  fallback = "AI agents"
+) => ({
+  name: "topic",
+  type: "string" as const,
+  required: false,
+  default: fallback,
+  description,
+})
+const nicheInput = {
+  name: "niche",
+  type: "string" as const,
+  required: false,
+  default: "AI and software",
+  description: "The niche or audience you write for",
+}
+const repoUrlInput = {
+  name: "repo_url",
+  type: "string" as const,
+  required: true,
+  description: "Repository to work in, e.g. https://github.com/owner/repo",
+}
+const repoInput = {
+  name: "repo",
+  type: "string" as const,
+  required: true,
+  description: 'GitHub repository as "owner/repo"',
+}
+
 const fetchWeb = (queries: string[], outputKey: string) => ({
   name: "Search the web",
   kind: "script" as const,
-  script: `const results = tools.search_web({ queries: ${JSON.stringify(queries)} })\nreturn results`,
+  allowedTools: ["search_web"],
+  script: `const results = tools.search_web({ queries: ${jsQueries(queries)} })\nreturn results`,
   outputKey,
 })
 const fetchMemories = (queries: string[], outputKey: string) => ({
   name: "Fetch relevant memories",
   kind: "script" as const,
-  script: `const found = tools.search_memories({ queries: ${JSON.stringify(queries)} })\nreturn found`,
+  allowedTools: ["search_memories"],
+  script: `const found = tools.search_memories({ queries: ${jsQueries(queries)} })\nreturn found`,
   outputKey,
 })
 const saveArtifact = (
@@ -49,40 +113,66 @@ const saveArtifact = (
   return {
     name,
     kind: "script" as const,
+    allowedTools: ["save_artifact"],
     // Timestamp the filename so re-running the recipe never collides with an
     // already-saved artifact (save_artifact rejects a duplicate path).
     script: `const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst p = "${base}-" + stamp + ".md"\ntools.save_artifact({ path: p, title: "${title} (" + stamp.slice(0, 10) + ")", content: context.${fromKey} })\nreturn "saved " + p`,
     inputMapping: { [fromKey]: fromKey },
   }
 }
-// dittoCodeJob builds a script step that dispatches a Ditto Code agent job — the
+// dittoCodeJob builds the step that dispatches a Ditto Code agent job — the
 // sandboxed coding harness that runs commands, edits files, and opens PRs.
-// promptExpr is a raw JS expression (it may concatenate context.<key> from an
-// earlier step). The job is a gated action, so when the recipe runs unattended
-// it parks for the user's approval before executing.
+//
+// It is an AGENTIC step on purpose. execute_agent_job needs approval, and a
+// script step cannot pause to ask: the backend refuses to save a script that
+// calls it without pre-authorizing it. Pre-authorizing would let a template
+// open PRs in a repo unattended, which none of these templates' users asked
+// for. An agentic step instead parks the call as an approval, so the recipe
+// assembles a precise prompt and the user decides whether it runs.
 const dittoCodeJob = (
   name: string,
-  promptExpr: string,
-  opts: { repoUrl?: string; fromKey?: string; outputKey?: string } = {}
+  instruction: string,
+  opts: {
+    // true → repo_url comes from inputs.repo_url; a string → that sentence.
+    repo?: boolean | string
+    fromKey?: string
+    outputKey?: string
+    condition?: {
+      key: string
+      op: "not_equals"
+      value: string
+      otherwise: "stop"
+    }
+  } = {}
 ) => {
-  const args = opts.repoUrl
-    ? `{ prompt: ${promptExpr}, repo_url: "${opts.repoUrl}" }`
-    : `{ prompt: ${promptExpr} }`
+  const append = opts.fromKey
+    ? ` Append the full text of ${opts.fromKey} (from the previous step) to the end of that prompt, unchanged.`
+    : ""
+  const repo =
+    typeof opts.repo === "string"
+      ? ` ${opts.repo}`
+      : opts.repo
+        ? " Set repo_url to inputs.repo_url."
+        : ""
   const step: {
     name: string
-    kind: "script"
-    script: string
+    kind: "agentic"
+    goal: string
+    allowedTools: string[]
     onError: "continue"
     outputKey?: string
     inputMapping?: Record<string, string>
+    condition?: (typeof opts)["condition"]
   } = {
     name,
-    kind: "script",
-    script: `const job = tools.execute_agent_job(${args})\nreturn job`,
+    kind: "agentic",
+    goal: `Dispatch one Ditto Code job: call execute_agent_job exactly once, with prompt set to the instruction below.${append}${repo} Do not do the work yourself and do not call any other tool. Return the job result.\n\nInstruction: ${instruction}`,
+    allowedTools: ["execute_agent_job"],
     onError: "continue",
   }
   if (opts.outputKey) step.outputKey = opts.outputKey
   if (opts.fromKey) step.inputMapping = { [opts.fromKey]: opts.fromKey }
+  if (opts.condition) step.condition = opts.condition
   return step
 }
 
@@ -92,6 +182,11 @@ const dittoCodeJob = (
 // returns a single object with a named bucket per source that the next (agentic)
 // step reasons over. Keeping this as one goja run avoids the overhead of
 // sequential script steps.
+//
+// Reading links (read_links) needs approval, and a script cannot pause to ask,
+// so a gather step that reads the web pre-authorizes exactly that tool — the
+// same thing the chat workflow synthesizer proposes. allowedTools lists every
+// tool the script calls, which is also what the pre-authorization must sit in.
 const gatherStep = (g: {
   outputKey: string
   name?: string
@@ -101,9 +196,13 @@ const gatherStep = (g: {
   subjects?: Record<string, string[]>
 }) => {
   const lines: string[] = ["const out = {}"]
+  const allowedTools: string[] = []
+  const autoApproveTools: string[] = []
   if (g.web) {
+    allowedTools.push("search_web", "read_links")
+    autoApproveTools.push("read_links")
     lines.push(
-      `const results = tools.search_web({ queries: ${JSON.stringify(g.web)} })`,
+      `const results = tools.search_web({ queries: ${jsQueries(g.web)} })`,
       "const urls = []",
       "const push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }",
       "for (const r of (Array.isArray(results) ? results : [])) { if (Array.isArray(r)) r.forEach(push); else push(r) }",
@@ -111,20 +210,22 @@ const gatherStep = (g: {
     )
   }
   for (const [k, q] of Object.entries(g.memory ?? {})) {
-    lines.push(
-      `out.${k} = tools.search_memories({ queries: ${JSON.stringify(q)} })`
-    )
+    if (!allowedTools.includes("search_memories"))
+      allowedTools.push("search_memories")
+    lines.push(`out.${k} = tools.search_memories({ queries: ${jsQueries(q)} })`)
   }
   for (const [k, q] of Object.entries(g.subjects ?? {})) {
-    lines.push(
-      `out.${k} = tools.search_subjects({ queries: ${JSON.stringify(q)} })`
-    )
+    if (!allowedTools.includes("search_subjects"))
+      allowedTools.push("search_subjects")
+    lines.push(`out.${k} = tools.search_subjects({ queries: ${jsQueries(q)} })`)
   }
   lines.push("return out")
   return {
     name: g.name ?? "Gather context",
     kind: "script" as const,
     script: lines.join("\n"),
+    allowedTools,
+    ...(autoApproveTools.length ? { autoApproveTools } : {}),
     outputKey: g.outputKey,
   }
 }
@@ -146,7 +247,9 @@ const saveAndRemember = (opts: {
     'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")',
     `tools.save_artifact({ path: "${base}-" + stamp + ".md", title: "${opts.title} (" + stamp.slice(0, 10) + ")", content: context.${opts.fromKey} })`,
   ]
+  const allowedTools = ["save_artifact"]
   if (opts.remember) {
+    allowedTools.push("save_memory")
     lines.push(
       `tools.save_memory({ content: context.${opts.fromKey}, source_context: "${opts.remember}" })`
     )
@@ -156,6 +259,7 @@ const saveAndRemember = (opts: {
     name: opts.name ?? "Save the result",
     kind: "script" as const,
     script: lines.join("\n"),
+    allowedTools,
     inputMapping: { [opts.fromKey]: opts.fromKey },
   }
 }
@@ -194,6 +298,8 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "gather",
           name: "Gather & read sources",
           kind: "script",
+          allowedTools: ["search_web", "read_links"],
+          autoApproveTools: ["read_links"],
           script:
             'const q = context.inputs.topic\nconst results = tools.search_web({ queries: [q, q + " overview", q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nconst pages = urls.length ? tools.read_links({ urls: urls.slice(0, 8) }) : []\nreturn { pages: pages, count: urls.length }',
           outputKey: "gathered",
@@ -203,6 +309,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "deep",
           name: "Deep dive",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write a thorough, well-structured deep dive on the requested topic (inputs.topic) from the fetched sources (gathered.pages): background, current state, key players, trade-offs, and what to watch next. Cite links.",
           // Distinct output keys: the two branches are mutually exclusive, but a
           // shared output key still trips the concurrent-write guard. Save reads
@@ -213,6 +320,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "quick",
           name: "Quick summary",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write a tight 5-bullet summary of the requested topic (inputs.topic) from the fetched sources (gathered.pages), most important first, each with a link.",
           outputKey: "quickBrief",
         },
@@ -275,6 +383,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "draft",
           name: "Draft",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write a clear, engaging ~250-word piece on the requested topic (inputs.topic). If prior feedback exists (context.feedback), revise the piece to address every point.",
           outputKey: "draft",
         },
@@ -282,6 +391,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "review",
           name: "Critique",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Critique the draft (context.draft) for clarity, accuracy, and engagement. If it is genuinely strong, reply with exactly the word APPROVED. Otherwise list 2–3 concrete, specific fixes.",
           outputKey: "feedback",
         },
@@ -357,6 +467,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "weave",
           name: "Weave the digest",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Combine the per-subtopic findings (context.findings) into one coherent digest: a short intro, then a section per subtopic. Keep every link.",
           outputKey: "digest",
         },
@@ -435,6 +546,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "merge",
           name: "Merge the results",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Combine the per-agent results (context.results) into one report: a short summary of what was done overall, then a section per assignment with its findings. Call out any contradictions between agents explicitly.",
           outputKey: "report",
         },
@@ -478,6 +590,8 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "web",
           name: "Search the web",
           kind: "script",
+          allowedTools: ["search_web", "read_links"],
+          autoApproveTools: ["read_links"],
           script:
             'const q = context.plan.topic\nconst results = tools.search_web({ queries: [q, q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nreturn urls.length ? tools.read_links({ urls: urls.slice(0, 6) }) : []',
           outputKey: "web",
@@ -494,6 +608,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           key: "brief",
           name: "Synthesize the brief",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write a concise brief on the topic, combining fresh web sources (web) with my own notes (mem). Call out where they agree or conflict, and keep links.",
           outputKey: "brief",
         },
@@ -544,6 +659,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Triage against our stack",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From the fetched advisories (gathered.pages) and my stack notes (gathered.stack), list only the vulnerabilities likely to affect what I actually run. For each: severity, the affected component, and the exact remediation step. If nothing is relevant, say so plainly.",
           outputKey: "report",
         },
@@ -578,6 +694,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Summarize the signal",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From these full sources, summarize the 5 most notable items for a senior engineer — a new release, breaking change, or RFC. One or two sentences each, most impactful first, and include the link.",
           outputKey: "radar",
         },
@@ -607,6 +724,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Draft the standup",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Draft a crisp daily standup from these notes with three sections — Yesterday, Today, Blockers — as short bullets. Omit anything unclear rather than guessing.",
           outputKey: "standup",
         },
@@ -635,25 +753,25 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Scope one task",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Pick ONE small, well-scoped, low-risk task from these notes and write a precise implementation prompt for a coding agent: exactly what to change, acceptance criteria, and constraints. If nothing is clearly safe and small, return only the word SKIP.",
           outputKey: "taskPrompt",
         },
-        {
-          name: "Dispatch the coding agent",
-          kind: "script",
-          // First-class control flow: this step only runs when the scoping
-          // step found something safe (it returns SKIP otherwise).
-          condition: {
-            key: "taskPrompt",
-            op: "not_equals",
-            value: "SKIP",
-            otherwise: "stop",
-          },
-          script:
-            "const job = tools.execute_agent_job({ prompt: context.taskPrompt })\nreturn job",
-          inputMapping: { taskPrompt: "taskPrompt" },
-          onError: "continue",
-        },
+        // First-class control flow: this step only runs when the scoping step
+        // found something safe (it returns SKIP otherwise).
+        dittoCodeJob(
+          "Dispatch the coding agent",
+          "Implement exactly the task described in the prompt below.",
+          {
+            fromKey: "taskPrompt",
+            condition: {
+              key: "taskPrompt",
+              op: "not_equals",
+              value: "SKIP",
+              otherwise: "stop",
+            },
+          }
+        ),
       ],
     },
   },
@@ -666,24 +784,35 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Dependency upgrade PR",
       description: "Plan a dependency bump and open a tested PR",
+      inputSchema: [
+        {
+          name: "stack",
+          type: "string",
+          required: false,
+          default: "TypeScript, React, and Node.js",
+          description: "Your main languages and frameworks",
+        },
+        repoUrlInput,
+      ],
       steps: [
         fetchWeb(
           [
-            "latest stable versions and breaking changes for the main dependencies in <your stack>",
-            "migration guides for recent major releases of <key dependency>",
+            "latest stable versions and breaking changes for the main dependencies in {stack}",
+            "migration guides for recent major releases in {stack}",
           ],
           "releases"
         ),
         {
           name: "Draft the upgrade plan",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Draft a safe, ordered dependency-upgrade plan from this: which packages to bump, in what order, the known breaking changes to handle, and how to verify. Keep it concrete and actionable.",
           outputKey: "plan",
         },
         dittoCodeJob(
           "Open the upgrade PR",
-          '"Repository https://github.com/<owner>/<repo>. Apply this dependency-upgrade plan: " + context.plan + " Work on a new branch, run the full test suite, fix any breakage you can, and open a pull request that summarizes the changes and any remaining risks."',
-          { repoUrl: "https://github.com/<owner>/<repo>", fromKey: "plan" }
+          "Apply the dependency-upgrade plan below. Work on a new branch, run the full test suite, fix any breakage you can, and open a pull request that summarizes the changes and any remaining risks. Plan:",
+          { repo: true, fromKey: "plan" }
         ),
       ],
     },
@@ -696,15 +825,17 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Nightly repo maintenance",
       description: "Automated housekeeping PR + a saved log",
+      inputSchema: [repoUrlInput],
       steps: [
         dittoCodeJob(
           "Run the maintenance sweep",
-          '"In repository https://github.com/<owner>/<repo>: update lockfiles to the latest compatible versions, run the linter with --fix, format the code, and run the test suite. If anything changed and the tests pass, open a chore pull request; otherwise report that the repo is already clean."',
-          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+          "Update lockfiles to the latest compatible versions, run the linter with --fix, format the code, and run the test suite. If anything changed and the tests pass, open a chore pull request; otherwise report that the repo is already clean.",
+          { repo: true, outputKey: "job" }
         ),
         {
           name: "Summarize the run",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Summarize what the maintenance job did in a few bullets: what changed, whether the tests passed, and whether a PR was opened. Flag anything that needs a human.",
           outputKey: "summary",
         },
@@ -725,15 +856,17 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Test coverage booster",
       description: "Add tests to weak spots and open a PR",
+      inputSchema: [repoUrlInput],
       steps: [
         dittoCodeJob(
           "Add missing tests",
-          '"In repository https://github.com/<owner>/<repo>: find the most important untested or under-tested modules, add focused unit tests for them, make sure the whole suite passes, and open a pull request. Do not change production behavior."',
-          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+          "Find the most important untested or under-tested modules, add focused unit tests for them, make sure the whole suite passes, and open a pull request. Do not change production behavior.",
+          { repo: true, outputKey: "job" }
         ),
         {
           name: "Report the impact",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From this job result, summarize which modules got new tests and the likely coverage impact, and flag anything risky worth a closer review.",
           outputKey: "report",
         },
@@ -772,6 +905,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Extract implications",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From the full coverage (gathered.pages) and our roadmap notes (gathered.roadmap), summarize what changed for our competitors and the market this week and the implications for us — 3 to 5 bullets, each ending with the 'so what' and whether it should change a priority.",
           outputKey: "brief",
         },
@@ -811,6 +945,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Cluster into themes",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Using both the raw feedback (gathered.feedback) and the discovered subjects (gathered.themes), cluster the feedback into themes. For each theme: a title, roughly how often it appears, 1-2 representative quotes, and the underlying requested outcome. End with the top 3 priorities and a recommended next step for each.",
           outputKey: "themes",
         },
@@ -844,6 +979,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Write the notes",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write user-facing release notes from the shipped items (gathered.shipped), matching the tone of our previous notes (gathered.style). Group into New, Improved, and Fixed. Friendly and concise, no internal jargon or ticket numbers.",
           outputKey: "notes",
         },
@@ -877,12 +1013,13 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Write a build spec",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Pick the most promising idea and write a tight build spec for a clickable prototype: the core user flow, the screens, and the key interactions. Keep scope to something buildable in one pass.",
           outputKey: "spec",
         },
         dittoCodeJob(
           "Build the prototype",
-          '"Build a working, self-contained web prototype for this feature and make it runnable with a README. Spec: " + context.spec + " Use a simple modern stack. If a git repo is connected, open a pull request; otherwise return the code and how to run it."',
+          "Build a working, self-contained web prototype for the feature specified below and make it runnable with a README. Use a simple modern stack. If a git repo is connected, open a pull request; otherwise return the code and how to run it. Spec:",
           { fromKey: "spec", outputKey: "job" }
         ),
       ],
@@ -896,23 +1033,38 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Competitive teardown to prototype",
       description: "Teardown a rival feature and build a better one",
+      inputSchema: [
+        {
+          name: "competitor",
+          type: "string",
+          required: true,
+          description: "The competitor whose feature to study",
+        },
+        {
+          name: "feature",
+          type: "string",
+          required: true,
+          description: "The feature to tear down",
+        },
+      ],
       steps: [
         fetchWeb(
           [
-            "how <competitor>'s <feature> works, in detail",
-            "user complaints and gaps in <competitor>'s <feature>",
+            "how {competitor}'s {feature} works, in detail",
+            "user complaints and gaps in {competitor}'s {feature}",
           ],
           "research"
         ),
         {
           name: "Teardown + our spec",
           kind: "agentic",
-          goal: "From this research, write a short teardown of the competitor's feature and a spec for a better version we could build — what to match, what to improve, and the core user flow.",
+          allowedTools: [...REASON_ONLY],
+          goal: "From this research, write a short teardown of the competitor's feature (inputs.competitor, inputs.feature) and a spec for a better version we could build — what to match, what to improve, and the core user flow.",
           outputKey: "spec",
         },
         dittoCodeJob(
           "Prototype our version",
-          '"Build a working prototype of this improved feature, runnable with a README. Spec: " + context.spec',
+          "Build a working prototype of the improved feature specified below, runnable with a README. Spec:",
           { fromKey: "spec", outputKey: "job" }
         ),
       ],
@@ -926,21 +1078,36 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Market & competitor deep-dive",
       description: "Gather broadly, read deeply, synthesize one strategy memo",
+      inputSchema: [
+        {
+          name: "competitor",
+          type: "string",
+          required: true,
+          description: "The competitor to size up",
+        },
+        {
+          name: "market",
+          type: "string",
+          required: true,
+          description: "The market or category you compete in",
+        },
+      ],
       steps: [
         gatherStep({
           name: "Search & read the market",
           outputKey: "gathered",
           web: [
-            "<competitor> product launches, pricing, and positioning",
-            "<market/category> trends and new entrants this quarter",
-            "customer sentiment and reviews for <competitor>",
+            "{competitor} product launches, pricing, and positioning",
+            "{market} trends and new entrants this quarter",
+            "customer sentiment and reviews for {competitor}",
           ],
           readLimit: 8,
         }),
         {
           name: "Write the strategy memo",
           kind: "agentic",
-          goal: "From these full sources, write a strategy memo: the competitive landscape, where <competitor> is strong vs. exposed, the 3 clearest opportunities for us, and a recommended next move. Ground each claim in the sources.",
+          allowedTools: [...REASON_ONLY],
+          goal: "From these full sources, write a strategy memo: the competitive landscape, where the competitor (inputs.competitor) is strong vs. exposed, the 3 clearest opportunities for us, and a recommended next move. Ground each claim in the sources.",
           outputKey: "memo",
         },
         saveAndRemember({
@@ -964,23 +1131,25 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Deep research briefing",
       description:
         "Search, read sources, blend prior notes, synthesize once, save + remember",
+      inputSchema: [topicInput()],
       steps: [
         gatherStep({
           name: "Search, read sources & recall notes",
           outputKey: "gathered",
           web: [
-            "latest developments in <your topic> this week",
-            "expert analysis and primary sources on <your topic>",
+            "latest developments in {topic} this week",
+            "expert analysis and primary sources on {topic}",
           ],
           readLimit: 6,
           memory: {
-            priorNotes: ["<your topic>", "my prior notes on <your topic>"],
+            priorNotes: ["{topic}", "my prior notes on {topic}"],
           },
         }),
         {
           name: "Synthesize the briefing",
           kind: "agentic",
-          goal: "Using the full source texts (gathered.pages) and my prior notes (gathered.priorNotes), write a briefing on <your topic>: a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), how this updates or contradicts my prior notes, and 2 open questions. This is the only reasoning step — be thorough.",
+          allowedTools: [...REASON_ONLY],
+          goal: "Using the full source texts (gathered.pages) and my prior notes (gathered.priorNotes), write a briefing on the topic (inputs.topic): a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), how this updates or contradicts my prior notes, and 2 open questions. This is the only reasoning step — be thorough.",
           outputKey: "briefing",
         },
         saveAndRemember({
@@ -1001,19 +1170,21 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Topic deep-scan",
       description: "Annotated scan of the state of the art on a topic",
+      inputSchema: [topicInput()],
       steps: [
         gatherStep({
           name: "Search & read the sources",
           outputKey: "gathered",
           web: [
-            "state of the art in <your topic>",
-            "recent breakthroughs and debates in <your topic>",
+            "state of the art in {topic}",
+            "recent breakthroughs and debates in {topic}",
           ],
           readLimit: 6,
         }),
         {
           name: "Annotate the findings",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From these full sources, write an annotated scan: the key findings (each with a source link), where there is consensus vs. active debate, and 3 open questions worth exploring next.",
           outputKey: "scan",
         },
@@ -1034,20 +1205,29 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Company brief",
       description: "One-page brief on a company or market",
+      inputSchema: [
+        {
+          name: "company",
+          type: "string",
+          required: true,
+          description: "The company or market to brief on",
+        },
+      ],
       steps: [
         gatherStep({
           name: "Search & read the coverage",
           outputKey: "gathered",
           web: [
-            "<company> latest news, funding, and product moves",
-            "<company> market position and main competitors",
+            "{company} latest news, funding, and product moves",
+            "{company} market position and main competitors",
           ],
           readLimit: 6,
         }),
         {
           name: "Write the brief",
           kind: "agentic",
-          goal: "From these full sources, write a one-page brief: a short overview, notable recent signals, strengths and risks, and what to watch next. Neutral and evidence-based, citing sources.",
+          allowedTools: [...REASON_ONLY],
+          goal: "From these full sources, write a one-page brief on the company or market (inputs.company): a short overview, notable recent signals, strengths and risks, and what to watch next. Neutral and evidence-based, citing sources.",
           outputKey: "brief",
         },
         saveAndRemember({
@@ -1072,13 +1252,24 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     spec: {
       name: "Ranked link scoreboard",
       description: "Score, rank, and save the best links on a topic — free",
+      inputSchema: [
+        topicInput("What to find links about"),
+        {
+          name: "keywords",
+          type: "array",
+          required: false,
+          default: ["open source", "benchmark"],
+          description: "Titles containing these words score higher",
+        },
+      ],
       steps: [
         {
           name: "Search, score, rank & save",
           kind: "script",
           script: `// Tune the queries, keywords, and weights — the ranking is yours.
-const queries = ["<your topic> breakthroughs", "<your topic> best writing this week"]
-const keywords = ["<keyword you care about>", "<another keyword>"]
+const topic = context.inputs.topic
+const queries = [topic + " breakthroughs", topic + " best writing this week"]
+const keywords = Array.isArray(context.inputs.keywords) ? context.inputs.keywords : []
 const results = tools.search_web({ queries: queries })
 const flat = []
 for (const r of (Array.isArray(results) ? results : [])) {
@@ -1120,15 +1311,17 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
     spec: {
       name: "Run a data-analysis job",
       description: "Execute an analysis repo and report the findings",
+      inputSchema: [repoUrlInput],
       steps: [
         dittoCodeJob(
           "Run the analysis",
-          '"Clone repository https://github.com/<owner>/<repo>, run the data-analysis pipeline (or the notebook in the analysis/ directory) against the latest data, and save the resulting charts and a summary of results into the workspace."',
-          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+          "Clone the repository, run the data-analysis pipeline (or the notebook in the analysis/ directory) against the latest data, and save the resulting charts and a summary of results into the workspace.",
+          { repo: true, outputKey: "job" }
         ),
         {
           name: "Interpret the results",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From this analysis output, write a short findings report: the headline result, 3 supporting points, and any caveats or anomalies worth a second look.",
           outputKey: "report",
         },
@@ -1151,11 +1344,12 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
     spec: {
       name: "Content idea pipeline",
       description: "Fresh, non-repeating content ideas from current trends",
+      inputSchema: [nicheInput],
       steps: [
         gatherStep({
           name: "Read trends & recall what I've covered",
           outputKey: "gathered",
-          web: ["trending topics and discussions in <your niche> this week"],
+          web: ["trending topics and discussions in {niche} this week"],
           readLimit: 5,
           memory: {
             covered: [
@@ -1167,6 +1361,7 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
         {
           name: "Generate ideas",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Propose 5 content ideas from these trends (gathered.pages) that do NOT repeat what I've already covered (gathered.covered). For each: a working title, the angle, a one-line hook, and the target audience.",
           outputKey: "ideas",
         },
@@ -1188,11 +1383,12 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
     spec: {
       name: "Newsletter draft",
       description: "Draft a newsletter from your notes + read sources",
+      inputSchema: [nicheInput],
       steps: [
         gatherStep({
           name: "Recall notes & read this week's news",
           outputKey: "gathered",
-          web: ["notable news in <your niche> this week"],
+          web: ["notable news in {niche} this week"],
           readLimit: 4,
           memory: {
             notes: ["things worth sharing", "recent learnings"],
@@ -1201,6 +1397,7 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
         {
           name: "Draft the issue",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Draft a short newsletter from my notes (gathered.notes) and the read sources (gathered.pages): a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
           outputKey: "draft",
         },
@@ -1223,21 +1420,20 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
     spec: {
       name: "Publish a post to your blog repo",
       description: "Trends → draft → blog PR",
+      inputSchema: [nicheInput, repoUrlInput],
       steps: [
-        fetchWeb(
-          ["notable news and trends in <your niche> this week"],
-          "trends"
-        ),
+        fetchWeb(["notable news and trends in {niche} this week"], "trends"),
         {
           name: "Draft the post",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Draft a publish-ready blog post from these trends: a strong title, a short intro, 3 sections, and a takeaway. Markdown, in a clear and friendly voice.",
           outputKey: "post",
         },
         dittoCodeJob(
           "Open the blog PR",
-          '"In repository https://github.com/<owner>/<repo>: add this post as a new markdown file under the posts/ (or content/blog/) directory with appropriate front-matter and a slug, then open a pull request. Post: " + context.post',
-          { repoUrl: "https://github.com/<owner>/<repo>", fromKey: "post" }
+          "Add the post below as a new markdown file under the posts/ (or content/blog/) directory with appropriate front-matter and a slug, then open a pull request. Post:",
+          { repo: true, fromKey: "post" }
         ),
       ],
     },
@@ -1268,6 +1464,7 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
         {
           name: "Write the review",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "Write a reflective weekly review that compares this week (gathered.week) to the goals from last week's review (gathered.lastWeek): wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
           outputKey: "review",
         },
@@ -1289,18 +1486,18 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
     spec: {
       name: "Daily learning digest",
       description: "Read deeply on a topic; save 3 lessons",
+      inputSchema: [topicInput("What you're learning", "systems design")],
       steps: [
         gatherStep({
           name: "Search & read the best explainers",
           outputKey: "gathered",
-          web: [
-            "best recent explainers and ideas about <a topic you're learning>",
-          ],
+          web: ["best recent explainers and ideas about {topic}"],
           readLimit: 4,
         }),
         {
           name: "Distill the lesson",
           kind: "agentic",
+          allowedTools: [...REASON_ONLY],
           goal: "From these full sources, teach me the 3 most useful things, concisely, each with a concrete example and a source link.",
           outputKey: "lesson",
         },
@@ -1444,6 +1641,7 @@ return { prs: prs, oldestDays: prs[0].waitDays }`,
           {
             name: "Prioritize the queue",
             kind: "agentic",
+            allowedTools: [...REASON_ONLY],
             goal: "These pull requests await my review, already sorted by wait time (prs.prs, each with waitDays). List them most-urgent first with a one-line reason each (size, wait time, whether it blocks a release). Keep it short.",
             outputKey: "queue",
           },
@@ -1478,6 +1676,7 @@ return { prs: prs, oldestDays: prs[0].waitDays }`,
           {
             name: "Build a ranked plan",
             kind: "agentic",
+            allowedTools: [...REASON_ONLY],
             goal: "Group these issues into what I should tackle today vs. later. For today's items, order them by impact and effort and give a one-line first step for each.",
             outputKey: "plan",
           },
@@ -1504,11 +1703,12 @@ return { prs: prs, oldestDays: prs[0].waitDays }`,
       spec: {
         name: "Stale PR sweep",
         description: "A free, computed report of PRs going stale",
+        inputSchema: [repoInput],
         steps: [
           {
             name: "Compute & save the stale list",
             kind: "script",
-            script: `const res = tools.call("${tool("search_pull_requests")}", { query: "is:open is:pr repo:<owner>/<repo>" })
+            script: `const res = tools.call("${tool("search_pull_requests")}", { query: "is:open is:pr repo:" + context.inputs.repo })
 const list = Array.isArray(res) ? res : res && Array.isArray(res.items) ? res.items : []
 const dayMs = 24 * 60 * 60 * 1000
 const stale = list
@@ -1542,16 +1742,19 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
       spec: {
         name: "Merged-PR changelog draft",
         description: "Draft a changelog from recently merged PRs",
+        inputSchema: [repoInput],
         steps: [
           {
             name: "Find recently merged PRs",
             kind: "script",
-            script: `const merged = tools.call("${tool("search_pull_requests")}", { query: "is:pr is:merged repo:<owner>/<repo> merged:>=<start-date>" })\nreturn merged`,
+            // The last 7 days, computed at run time.
+            script: `const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)\nconst merged = tools.call("${tool("search_pull_requests")}", { query: "is:pr is:merged repo:" + context.inputs.repo + " merged:>=" + since })\nreturn merged`,
             outputKey: "merged",
           },
           {
             name: "Write the changelog",
             kind: "agentic",
+            allowedTools: [...REASON_ONLY],
             goal: "Turn these merged pull requests into a user-facing changelog grouped into New, Improved, and Fixed. Friendly and concise, no internal jargon or PR numbers.",
             outputKey: "changelog",
           },
@@ -1586,6 +1789,7 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
           {
             name: "Sort by action needed",
             kind: "agentic",
+            allowedTools: [...REASON_ONLY],
             goal: "Sort these GitHub notifications into three buckets — Needs a reply, Needs a review, and Can wait — with a one-line note on each item. Put the most time-sensitive first.",
             outputKey: "triage",
           },
@@ -1611,6 +1815,7 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
       spec: {
         name: "File an issue from my notes",
         description: "Draft and open a GitHub issue from your notes",
+        inputSchema: [repoInput],
         steps: [
           fetchMemories(
             ["engineering tasks or TODOs I noted", "bugs I want to file"],
@@ -1619,7 +1824,9 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
           {
             name: "Draft and open the issue",
             kind: "agentic",
-            goal: `From these notes, pick the single best actionable item and open a GitHub issue in <owner>/<repo> using the ${tool("create_issue")} tool — a clear title and a body with context and acceptance criteria. If nothing is worth an issue, do nothing.`,
+            goal: `From these notes, pick the single best actionable item and open a GitHub issue in the repository inputs.repo (owner/repo) using the ${tool("create_issue")} tool — a clear title and a body with context and acceptance criteria. If nothing is worth an issue, do nothing.`,
+            // Creating an issue is gated, so the run parks for your approval.
+            allowedTools: [tool("create_issue")],
             outputKey: "filed",
           },
         ],
@@ -1639,35 +1846,37 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
       spec: {
         name: "Issue to implementation PR",
         description: "Turn a ready GitHub issue into an implementation PR",
+        inputSchema: [repoInput],
         steps: [
           {
             name: "Find ready issues",
             kind: "script",
-            script: `const issues = tools.call("${tool("search_issues")}", { query: "is:open is:issue label:ready repo:<owner>/<repo>" })\nreturn issues`,
+            script: `const issues = tools.call("${tool("search_issues")}", { query: "is:open is:issue label:ready repo:" + context.inputs.repo })\nreturn issues`,
             outputKey: "issues",
           },
           {
             name: "Scope the best one",
             kind: "agentic",
+            allowedTools: [...REASON_ONLY],
             goal: "From these issues, pick the single best-scoped, lowest-risk one to implement now. Write a precise implementation spec: the change, the files likely involved, acceptance criteria, and the tests to add. Reference the issue number. If none are suitable, return only the word SKIP.",
             outputKey: "spec",
           },
-          {
-            name: "Implement and open a PR",
-            kind: "script",
-            // Runs only when the scoping step produced a spec (not SKIP);
-            // otherwise the recipe stops gracefully.
-            condition: {
-              key: "spec",
-              op: "not_equals",
-              value: "SKIP",
-              otherwise: "stop",
-            },
-            script:
-              'const job = tools.execute_agent_job({ prompt: "Repository https://github.com/<owner>/<repo>. Implement this GitHub issue and open a pull request that references it. Add or update tests and make sure the suite passes. Spec: " + context.spec, repo_url: "https://github.com/<owner>/<repo>" })\nreturn job',
-            inputMapping: { spec: "spec" },
-            onError: "continue",
-          },
+          // Runs only when the scoping step produced a spec (not SKIP);
+          // otherwise the recipe stops gracefully.
+          dittoCodeJob(
+            "Implement and open a PR",
+            "Implement the GitHub issue specified below and open a pull request that references it. Add or update tests and make sure the suite passes. Spec:",
+            {
+              repo: 'Set repo_url to "https://github.com/" followed by inputs.repo.',
+              fromKey: "spec",
+              condition: {
+                key: "spec",
+                op: "not_equals",
+                value: "SKIP",
+                otherwise: "stop",
+              },
+            }
+          ),
         ],
       },
     })
