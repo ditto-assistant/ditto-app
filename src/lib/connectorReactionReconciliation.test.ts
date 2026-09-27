@@ -21,6 +21,7 @@ const message = (reactions: ConnectorReaction[]): ConnectorMessage => ({
   clientActionId: "",
   senderId: "sender-1",
   senderName: "Jared",
+  senderAvatarUrl: "",
   text: "fixture content",
   sentAt: "2026-09-11T13:35:48Z",
   editedAt: "",

@@ -542,12 +542,19 @@ export function chatEventInvalidations(
   if (!eventTargetsScope(event, scope)) return []
 
   if (event.type === "sync.required") {
-    if (scope.hasActivePendingMessage) return []
+    // Preserve a truly live local/remote turn: a mid-stream refetch can expose
+    // the just-persisted pair under its durable id while the synthetic slot is
+    // still present. Durably completed recovery slots report `false` here, so
+    // sync.required remains able to repair the stranded-turn case.
     return [
       // Active conversation feed — must match conversationKeys.list exactly.
-      ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
+      // Suppress only this key while its synthetic pair is genuinely live.
+      ...(scope.hasActivePendingMessage
+        ? []
+        : [["conversations", scope.selfUid, scope.kgID, scope.sessionId]]),
       // Sessions list for the active graph (prefix-matches ["sessions", kgID,
-      // uid] — useDittoQuery appends the uid segment).
+      // uid] — useDittoQuery appends the uid segment). This cache is independent
+      // of the optimistic feed row and remains safe to repair mid-stream.
       ["sessions", scope.kgID],
     ]
   }
@@ -613,6 +620,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.usage",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -692,6 +700,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "compaction"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -737,6 +746,12 @@ export interface StreamPlanScope {
   ) => boolean
   /** Resolved session id of the thread the user is currently viewing. */
   activeSessionId: string
+  /**
+   * Whether THIS device asked to stop the given turn. A stopped queue turn
+   * ends in the same generic `stream.error` as a failed one, so only the
+   * requester can tell the two apart.
+   */
+  wasStopRequested?: (turnID: string | undefined) => boolean
 }
 
 function sessionIDFromPayload(event: ChatSocketEvent): string {
@@ -827,6 +842,42 @@ function pairIDForEvent(event: ChatSocketEvent): string {
   return ""
 }
 
+export const STOPPED_REPLY_MESSAGE = "_You stopped this response._"
+
+/**
+ * Append the stopped marker to a saved turn the user stopped. The live row
+ * gets it from the stream terminal; a refetched or reloaded pair only has the
+ * persisted `tokenUsage.stopped` flag, so the marker is rebuilt from that.
+ */
+export function withStoppedNotice<T extends { type: string; content: string }>(
+  parts: T[],
+  stopped: boolean | undefined
+): T[] {
+  if (!stopped) return parts
+  if (parts.some((part) => part.content === STOPPED_REPLY_MESSAGE)) return parts
+  return [...parts, { type: "text", content: STOPPED_REPLY_MESSAGE } as T]
+}
+
+const CANCELED_STATUSES = new Set(["canceled", "cancelled", "stopped"])
+
+/**
+ * A terminal frame for a turn that ended because someone stopped it rather
+ * than because the provider or connection failed. A backend that saves the
+ * partial answer ends a stopped turn with `stream.done`; an older one ends it
+ * with a generic `stream.error`. The per-turn SSE fallback reports a canceled
+ * queue row by status; a running turn stopped from this device only shows up
+ * in `wasStopRequested`.
+ */
+export function isStoppedStreamTerminal(
+  event: ChatSocketEvent,
+  wasStopRequested?: (turnID: string | undefined) => boolean
+): boolean {
+  if (event.type !== "stream.error" && event.type !== "stream.done")
+    return false
+  if (CANCELED_STATUSES.has(event.status.toLowerCase())) return true
+  return !!wasStopRequested?.(event.turnID || event.messageID || undefined)
+}
+
 export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   const fromData =
     event.data && typeof event.data === "object" && !Array.isArray(event.data)
@@ -838,6 +889,16 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   // Match the bare `generativelanguage` token rather than the full hostname:
   // it identifies the same errors, and a hostname substring test trips
   // CodeQL's js/incomplete-url-substring-sanitization rule.
+  if (
+    /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|unauthorized/.test(
+      normalizedError
+    )
+  ) {
+    const provider = normalizedError.includes("openrouter")
+      ? "OpenRouter"
+      : "The selected AI provider"
+    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Agents & AI → Models or choose another model before retrying.`
+  }
   const isGoogleAIError =
     normalizedError.includes("generativelanguage") ||
     normalizedError.includes("google-ai") ||
@@ -886,9 +947,11 @@ export function planStreamEvent(
       graphId,
       sessionId,
       ...(pairId ? { pairId } : {}),
-      ...(event.type === "stream.error"
-        ? { errorMessage: streamErrorDisplayMessage(event) }
-        : {}),
+      ...(isStoppedStreamTerminal(event, scope.wasStopRequested)
+        ? { errorMessage: STOPPED_REPLY_MESSAGE }
+        : event.type === "stream.error"
+          ? { errorMessage: streamErrorDisplayMessage(event) }
+          : {}),
       ...identity,
     }
   }
@@ -922,23 +985,25 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "seed.memories"
-      ? "seed-memories"
-      : event.type === "tool.call.progress"
-        ? "tool-call-progress"
-        : event.type === "tool.call.completed"
-          ? "tool-call-completed"
-          : event.type === "tool.result"
-            ? "tool-result"
-            : event.type === "image.partial"
-              ? "image-partial"
-              : event.type === "image.completed"
-                ? "image-completed"
-                : event.type === "artifact.present"
-                  ? "artifact-present"
-                  : event.type === "prompt.moderation"
-                    ? "prompt-moderation"
-                    : null
+    event.type === "chat.compaction"
+      ? "compaction"
+      : event.type === "seed.memories"
+        ? "seed-memories"
+        : event.type === "tool.call.progress"
+          ? "tool-call-progress"
+          : event.type === "tool.call.completed"
+            ? "tool-call-completed"
+            : event.type === "tool.result"
+              ? "tool-result"
+              : event.type === "image.partial"
+                ? "image-partial"
+                : event.type === "image.completed"
+                  ? "image-completed"
+                  : event.type === "artifact.present"
+                    ? "artifact-present"
+                    : event.type === "prompt.moderation"
+                      ? "prompt-moderation"
+                      : null
   if (dataPhase) {
     return {
       kind: "stream",

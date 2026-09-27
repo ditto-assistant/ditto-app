@@ -1,12 +1,12 @@
 import { createSignal } from "solid-js"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   requestV2FilePreview,
   resolveV2PreviewTarget,
 } from "@/lib/v2FilePreview"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -19,7 +19,7 @@ const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
 const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 
-export type RightPaneTab = "files" | "agent-tasks"
+export type RightPaneTab = "files" | "contact" | "agent-tasks"
 const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
 export const selectedArtifactViewerId = () => requestedArtifact().id
@@ -59,19 +59,21 @@ export function requestArtifactWorkspaceMode(
  *
  * V2 is now the only shell and the preview component is shared across both
  * presentations: desktop opens beside the current chat, while narrow layouts
- * use the full Folders surface. `ArtifactsModal` stays registered for the
+ * overlay that same conversation. Files keeps its own preview surface. `ArtifactsModal` stays registered for the
  * artifact/bookmark *browser* paths that still ask for it by modal id.
  */
 export function useArtifactViewer() {
   const surfaces = useSurfaceCoordinator()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const inConversation = () =>
+    ["chat", "new-chat", "temporary"].includes(mainSurface())
 
   const viewArtifact = (
     artifactId?: string | null,
     agentId?: string | null
   ) => {
+    if (deferSurfaceLeave(() => viewArtifact(artifactId, agentId))) return
     const target = resolveV2PreviewTarget(artifactId, agentId)
-    const opensFullSurface = target.kind === "browser" || !isDesktop()
+    const opensFullSurface = target.kind === "browser" || !inConversation()
     if (opensFullSurface && typeof document !== "undefined") {
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement) {
@@ -95,13 +97,13 @@ export function useArtifactViewer() {
     }
 
     const openPreview = () => {
-      setRightSidebarOpen(isDesktop())
+      setRightSidebarOpen(inConversation())
       setRightSidebarFullscreen(false)
       setRightPaneTab("files")
       requestV2FilePreview(target.artifactId, target.agentId)
     }
 
-    if (isDesktop()) {
+    if (inConversation()) {
       withScrollPreservationSync(openPreview)
     } else {
       openPreview()

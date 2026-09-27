@@ -1,0 +1,323 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { ChevronDown } from "lucide-solid"
+import {
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeatures } from "@/hooks/useFeatures"
+import {
+  settingsSurfaceTab,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { msg, useT } from "@/i18n"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import {
+  SETTINGS_SECTION_ORDER,
+  type SettingsNavItem,
+  visibleNavigationSpaceItems,
+} from "./settingsNav"
+import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import "./V2SettingsMobileCraft.css"
+
+/** A surrounding Account surface keeps the picker mounted across section routes. */
+export const MobileSettingsSectionOwnerContext = createContext(false)
+
+/** Reveal keyboard focus inside navigation without scrolling the Settings page. */
+export function focusSettingsNavigationItem(
+  container: HTMLElement | undefined,
+  item: HTMLElement | undefined
+): void {
+  if (!container || !item) return
+  item.focus({ preventScroll: true })
+  const viewport = container.getBoundingClientRect()
+  const target = item.getBoundingClientRect()
+  const inset = 3 // Keep the focus ring inside the clipped navigation viewport.
+  if (container.clientHeight > 0) {
+    const top = viewport.top + container.clientTop + inset
+    const bottom =
+      viewport.top + container.clientTop + container.clientHeight - inset
+    if (target.top < top) container.scrollTop += target.top - top
+    else if (target.bottom > bottom)
+      container.scrollTop += target.bottom - bottom
+  }
+  if (container.clientWidth > 0) {
+    const left = viewport.left + container.clientLeft + inset
+    const right =
+      viewport.left + container.clientLeft + container.clientWidth - inset
+    if (target.left < left) container.scrollLeft += target.left - left
+    else if (target.right > right) container.scrollLeft += target.right - right
+  }
+}
+
+export function SettingsSectionSelector(props: {
+  items: SettingsNavItem[]
+  activeTab: SettingsSurfaceTab
+  onSelect: (tab: SettingsSurfaceTab) => void
+  label?: string
+  contextLabel?: string
+  asPageTitle?: boolean
+}) {
+  const t = useT()
+  const [open, setOpen] = createSignal(false)
+  const [present, setPresent] = createSignal(false)
+  let motion: Animation | undefined
+  const currentLabelId = createUniqueId()
+  const menuId = createUniqueId()
+  let root: HTMLDivElement | undefined
+  let trigger: HTMLButtonElement | undefined
+  let menu: HTMLDivElement | undefined
+  let typeahead = ""
+  let typeaheadTimer: ReturnType<typeof setTimeout> | undefined
+  const sectionLabel = () => props.label ?? t(msg("Settings section"))
+  const currentItem = () =>
+    props.items.find((item) => item.id === props.activeTab)
+  const groups = createMemo(() => [
+    ...SETTINGS_SECTION_ORDER.filter((section) =>
+      props.items.some((item) => item.section === section)
+    ),
+    ...(props.items.some((item) => !item.section) ? [""] : []),
+  ])
+  const options = () =>
+    Array.from(
+      menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []
+    )
+  const close = (restore = false) => {
+    setOpen(false)
+    motion?.cancel()
+    if (restore) trigger?.focus({ preventScroll: true })
+    if (menu?.animate && interfaceSpatialMotionAllowed()) {
+      motion = menu.animate(
+        [{ opacity: getComputedStyle(menu).opacity }, { opacity: 0 }],
+        { duration: 110, easing: "ease-out" }
+      )
+      motion.onfinish = () => {
+        if (!open()) setPresent(false)
+      }
+    } else setPresent(false)
+  }
+  const show = (last = false) => {
+    motion?.cancel()
+    setPresent(true)
+    setOpen(true)
+    queueMicrotask(() => {
+      if (!open()) return
+      const rows = options()
+      focusSettingsNavigationItem(menu, last ? rows.at(-1) : rows[0])
+    })
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && open()) {
+      event.preventDefault()
+      event.stopPropagation()
+      close(true)
+      return
+    }
+    if (!open() || event.target === trigger) return
+    const rows = options()
+    const current = rows.indexOf(document.activeElement as HTMLButtonElement)
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? rows.length - 1
+          : ["ArrowDown", "ArrowRight"].includes(event.key)
+            ? (current + 1) % rows.length
+            : ["ArrowUp", "ArrowLeft"].includes(event.key)
+              ? (current - 1 + rows.length) % rows.length
+              : null
+    if (next !== null) {
+      event.preventDefault()
+      focusSettingsNavigationItem(menu, rows[next])
+    } else if (
+      event.key.length === 1 &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      event.key !== " "
+    ) {
+      event.preventDefault()
+      typeahead += event.key.toLocaleLowerCase()
+      clearTimeout(typeaheadTimer)
+      typeaheadTimer = setTimeout(() => {
+        typeahead = ""
+      }, 700)
+      const ordered = [
+        ...rows.slice(current + 1),
+        ...rows.slice(0, current + 1),
+      ]
+      focusSettingsNavigationItem(
+        menu,
+        ordered.find((row) =>
+          row.textContent?.trim().toLocaleLowerCase().startsWith(typeahead)
+        )
+      )
+    }
+  }
+  createEffect(() => {
+    if (!open()) return
+    const outside = (event: Event) => {
+      if (event.target instanceof Node && !root?.contains(event.target)) close()
+    }
+    document.addEventListener("pointerdown", outside)
+    document.addEventListener("focusin", outside)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", outside)
+      document.removeEventListener("focusin", outside)
+    })
+  })
+  onCleanup(() => {
+    clearTimeout(typeaheadTimer)
+    motion?.cancel()
+  })
+  return (
+    <div
+      ref={(element) => {
+        root = element
+      }}
+      class="v2-settings-mobile-section v2-studio-settings-disclosure"
+      classList={{ "is-page-title": props.asPageTitle }}
+      onKeyDown={onKeyDown}
+    >
+      <button
+        ref={(element) => {
+          trigger = element
+        }}
+        type="button"
+        id="settings-mobile-section"
+        class="v2-settings-section-trigger"
+        aria-label={sectionLabel()}
+        aria-describedby={currentLabelId}
+        aria-expanded={open()}
+        aria-controls={menuId}
+        aria-haspopup="menu"
+        onClick={() => (open() ? close() : show())}
+        onKeyDown={(event) => {
+          if (
+            !open() &&
+            ["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)
+          ) {
+            event.preventDefault()
+            show(event.key === "ArrowUp")
+          }
+        }}
+      >
+        <Show when={props.contextLabel && !props.asPageTitle}>
+          <span>{props.contextLabel}</span>
+        </Show>
+        <span
+          id={currentLabelId}
+          classList={{ "sr-only": !!props.contextLabel && !props.asPageTitle }}
+        >
+          {currentItem() ? t(currentItem()!.label) : sectionLabel()}
+        </span>
+        <ChevronDown size={18} aria-hidden="true" />
+      </button>
+      <div
+        ref={(element) => {
+          menu = element
+        }}
+        id={menuId}
+        role="menu"
+        aria-label={sectionLabel()}
+        class="v2-studio-settings-section-groups"
+        hidden={!present()}
+        inert={!open()}
+        aria-hidden={open() ? undefined : "true"}
+      >
+        <For each={groups()}>
+          {(section) => (
+            <div
+              class="v2-studio-settings-section-group"
+              role="group"
+              aria-label={section ? t(section) : undefined}
+            >
+              <Show when={section}>
+                <p class="v2-studio-settings-nav-label">{t(section)}</p>
+              </Show>
+              <For
+                each={props.items
+                  .filter((item) => (item.section ?? "") === section)
+                  .map((item) => item.id)}
+              >
+                {(id) => {
+                  const item = () => props.items.find((item) => item.id === id)
+                  return (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      class="v2-studio-settings-section-option"
+                      aria-checked={props.activeTab === id}
+                      tabIndex={-1}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault()
+                          event.currentTarget.click()
+                        }
+                      }}
+                      onClick={() => {
+                        if (props.activeTab !== id) props.onSelect(id)
+                        close(true)
+                      }}
+                    >
+                      <span
+                        class="v2-studio-settings-link-icon"
+                        aria-hidden="true"
+                      >
+                        {item()?.icon}
+                      </span>
+                      <span>{t(item()?.label ?? "")}</span>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+/** The Account landing bypasses Settings.tsx, but needs the same section access. */
+export default function MobileSettingsSections() {
+  const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const features = useFeatures()
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const surfaces = useSurfaceCoordinator()
+  // Match Settings.tsx: project cached flags, never read pending query.data.
+  const items = createMemo(() => {
+    void features.dataUpdatedAt
+    const uid = user()?.uid
+    const flags = uid
+      ? client.getQueryData<{ features: Record<string, boolean> }>([
+          "features",
+          uid,
+        ])?.features
+      : undefined
+    return visibleNavigationSpaceItems(
+      "settings",
+      (flag) => flags?.[flag] === true
+    )
+  })
+  return (
+    <Show when={!isDesktop()}>
+      <SettingsSectionSelector
+        items={items()}
+        activeTab={settingsSurfaceTab()}
+        contextLabel={t(msg("Settings"))}
+        onSelect={(tab) => surfaces.openSettings(tab)}
+      />
+    </Show>
+  )
+}

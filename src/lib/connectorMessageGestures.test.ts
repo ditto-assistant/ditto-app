@@ -10,8 +10,13 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_DOUBLE_TAP_MS,
+  CONNECTOR_SWIPE_COMMIT_PX,
+  CONNECTOR_SWIPE_LOCK_PX,
+  CONNECTOR_SWIPE_MAX_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
+  connectorSwipeOffset,
+  createConnectorSwipeRecognizer,
   createConnectorTapRecognizer,
 } from "./connectorMessageGestures"
 
@@ -300,5 +305,138 @@ describe("quick reaction choice", () => {
     // Admins can disable reactions outright (chatReactionsNone). Guessing an
     // emoji here would post something the provider rejects.
     expect(connectorQuickReactionEmoji({ allowed: [] })).toBe("")
+  })
+})
+
+/**
+ * Swipe left to reply.
+ *
+ * The failures worth pinning are the ones a user feels: a slanted scroll that
+ * turns into a reply, a swipe the user backed out of that replies anyway, and
+ * a row left stranded off to the side because the end was never signalled.
+ */
+describe("createConnectorSwipeRecognizer", () => {
+  const setup = () => {
+    const onProgress = vi.fn()
+    const onArmedChange = vi.fn()
+    const onCommit = vi.fn()
+    const onEnd = vi.fn()
+    const swipe = createConnectorSwipeRecognizer({
+      onProgress,
+      onArmedChange,
+      onCommit,
+      onEnd,
+    })
+    return { swipe, onProgress, onArmedChange, onCommit, onEnd }
+  }
+
+  it("replies when released past the commit point", () => {
+    const { swipe, onCommit, onEnd, onArmedChange } = setup()
+    swipe.down({ x: 300, y: 400 })
+    expect(swipe.move({ x: 300 - CONNECTOR_SWIPE_LOCK_PX, y: 401 })).toBe(true)
+    expect(swipe.isSwiping()).toBe(true)
+    swipe.move({ x: 300 - CONNECTOR_SWIPE_COMMIT_PX, y: 402 })
+    expect(onArmedChange).toHaveBeenLastCalledWith(true)
+    expect(onCommit).not.toHaveBeenCalled()
+    swipe.up()
+    expect(onCommit).toHaveBeenCalledTimes(1)
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(swipe.isSwiping()).toBe(false)
+  })
+
+  it("does not reply when released short of the commit point", () => {
+    const { swipe, onCommit, onEnd } = setup()
+    swipe.down({ x: 300, y: 400 })
+    swipe.move({ x: 300 - (CONNECTOR_SWIPE_COMMIT_PX - 1), y: 400 })
+    swipe.up()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it("disarms when the finger is dragged back before release", () => {
+    const { swipe, onCommit, onArmedChange } = setup()
+    swipe.down({ x: 300, y: 400 })
+    swipe.move({ x: 300 - CONNECTOR_SWIPE_COMMIT_PX - 20, y: 400 })
+    swipe.move({ x: 300 - 20, y: 400 })
+    expect(onArmedChange.mock.calls.map(([armed]) => armed)).toEqual([
+      true,
+      false,
+    ])
+    swipe.up()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it("rejects a vertical scroll for the rest of the press", () => {
+    const { swipe, onProgress, onCommit, onEnd } = setup()
+    swipe.down({ x: 300, y: 400 })
+    expect(swipe.move({ x: 298, y: 430 })).toBe(false)
+    // Later sideways travel in the same press must not revive it.
+    expect(swipe.move({ x: 200, y: 432 })).toBe(false)
+    swipe.up()
+    expect(onProgress).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onEnd).not.toHaveBeenCalled()
+  })
+
+  it("rejects a slanted scroll that is not clearly sideways", () => {
+    const { swipe, onProgress } = setup()
+    swipe.down({ x: 300, y: 400 })
+    // 20px left, 16px down: under the axis ratio.
+    expect(swipe.move({ x: 280, y: 416 })).toBe(false)
+    expect(onProgress).not.toHaveBeenCalled()
+  })
+
+  it("rejects a rightward drag (Back gesture / app drawer territory)", () => {
+    const { swipe, onProgress } = setup()
+    swipe.down({ x: 100, y: 400 })
+    expect(swipe.move({ x: 180, y: 400 })).toBe(false)
+    expect(swipe.move({ x: 20, y: 400 })).toBe(false)
+    expect(onProgress).not.toHaveBeenCalled()
+  })
+
+  it("fires nothing below the lock distance, so a tap stays a tap", () => {
+    const { swipe, onProgress, onEnd } = setup()
+    swipe.down({ x: 300, y: 400 })
+    expect(swipe.move({ x: 300 - (CONNECTOR_SWIPE_LOCK_PX - 1), y: 400 })).toBe(
+      false
+    )
+    swipe.up()
+    expect(onProgress).not.toHaveBeenCalled()
+    expect(onEnd).not.toHaveBeenCalled()
+  })
+
+  it("ends without replying when aborted while armed", () => {
+    const { swipe, onCommit, onEnd } = setup()
+    swipe.down({ x: 300, y: 400 })
+    swipe.move({ x: 300 - CONNECTOR_SWIPE_COMMIT_PX - 10, y: 400 })
+    swipe.abort()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    // And a stray release afterwards is inert.
+    swipe.up()
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores a second press while one is live", () => {
+    const { swipe, onCommit } = setup()
+    swipe.down({ x: 300, y: 400 })
+    swipe.down({ x: 40, y: 400 })
+    // Measured from the FIRST press: 60px left of 300, not right of 40.
+    swipe.move({ x: 240, y: 400 })
+    swipe.up()
+    expect(onCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it("follows one-to-one, then resists, then clamps", () => {
+    expect(connectorSwipeOffset(-5)).toBe(0)
+    expect(connectorSwipeOffset(30)).toBe(30)
+    expect(connectorSwipeOffset(CONNECTOR_SWIPE_COMMIT_PX)).toBe(
+      CONNECTOR_SWIPE_COMMIT_PX
+    )
+    const past = connectorSwipeOffset(CONNECTOR_SWIPE_COMMIT_PX + 40)
+    expect(past).toBeGreaterThan(CONNECTOR_SWIPE_COMMIT_PX)
+    expect(past).toBeLessThan(CONNECTOR_SWIPE_COMMIT_PX + 40)
+    expect(connectorSwipeOffset(5000)).toBe(CONNECTOR_SWIPE_MAX_PX)
   })
 })

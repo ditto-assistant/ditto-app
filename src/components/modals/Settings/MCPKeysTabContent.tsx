@@ -150,25 +150,42 @@ const KeyRow: Component<{
 function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
-      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
-      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /"([^"]+)":/g,
+        '<span class="text-blue-800 dark:text-blue-300">"$1"</span>:'
+      ) // Keys
+      .replace(
+        /:\s*"([^"]*)"/g,
+        ': <span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
       .replace(
         /:\s*(true|false|null)/g,
-        ': <span class="text-purple-400">$1</span>'
+        ': <span class="text-purple-800 dark:text-purple-300">$1</span>'
       ) // Booleans/null
-      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+      .replace(/([{}[\],])/g, '<span class="text-muted-foreground">$1</span>') // Punctuation
   } else if (lang === "toml") {
     return code
-      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
-      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
-      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /(\[[^\]]+\])/g,
+        '<span class="text-purple-800 dark:text-purple-300">$1</span>'
+      ) // Section headers
+      .replace(
+        /^(\w+)\s*=/gm,
+        '<span class="text-blue-800 dark:text-blue-300">$1</span> ='
+      ) // Keys
+      .replace(
+        /"([^"]*)"/g,
+        '<span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
   } else if (lang === "bash") {
     // For bash, highlight URLs first to prevent fragmenting them
     // Use placeholder to protect URLs from subsequent replacements
     const urlPlaceholders: string[] = []
     let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
       const placeholder = `__URL_${urlPlaceholders.length}__`
-      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      urlPlaceholders.push(
+        `<span class="text-green-800 dark:text-green-300">${match}</span>`
+      )
       return placeholder
     })
 
@@ -176,11 +193,11 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     processed = processed
       .replace(
         /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
-        '<span class="text-blue-400">$1</span>'
+        '<span class="text-blue-800 dark:text-blue-300">$1</span>'
       ) // Commands and flags
       .replace(
         /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
-        '<span class="text-yellow-400">$1</span>'
+        '<span class="text-yellow-900 dark:text-yellow-300">$1</span>'
       ) // Auth keywords
 
     // Restore URL placeholders with their highlighted versions
@@ -217,7 +234,10 @@ const CodeBlock: Component<{
 
   return (
     <div class="relative min-w-0 max-w-full group">
-      <pre class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+      <pre
+        data-v2-code-syntax
+        class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre"
+      >
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
@@ -263,7 +283,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   return (
     <div class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span class="v2-settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
         <Show when={copyable()}>
@@ -1070,14 +1090,14 @@ opencode mcp list`
               type="button"
               aria-pressed={activeProvider().id === provider.id}
               class={cn(
-                "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 activeProvider().id === provider.id
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-background hover:bg-muted"
               )}
               onClick={() => setActiveProviderId(provider.id)}
             >
-              <Dynamic component={provider.icon} class="h-4 w-4" />
+              <Dynamic component={provider.icon} class="h-4 w-4 shrink-0" />
               {provider.label}
             </button>
           )}
@@ -1123,7 +1143,7 @@ opencode mcp list`
                     type="button"
                     aria-pressed={activeIntegration().id === surface.id}
                     class={cn(
-                      "-mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center border-b-2 px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                       activeIntegration().id === surface.id
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground"

@@ -10341,9 +10341,32 @@ ${instruction}`
     </Switch>
   )
 }
+/** Only loaded identities: this must never enumerate agents or fetch files. */
+export function artifactWorkspaceOptions(
+  sessions: readonly { id: string; title: string }[],
+  agents: readonly { id: string; mainThreadId: string; name: string }[]
+) {
+  const known = new Map(
+    sessions.map((session) => [
+      session.id,
+      { id: session.id, title: session.title },
+    ])
+  )
+  for (const agent of agents) {
+    if (agent.id === "main") continue
+    const id = agent.mainThreadId || agent.id
+    known.set(id, { id, title: agent.name })
+  }
+  return [...known.values()]
+}
+
 const ArtifactsModal: Component = () => {
   const t = useT()
-  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions, sidebarAgents } =
+    useThreads()
+  const workspaceThreads = createMemo(() =>
+    artifactWorkspaceOptions(sessions(), sidebarAgents())
+  )
   const hippiusStatusQuery = useHippiusStorage()
   const [sourceFilter, setSourceFilter] =
     createSignal<ArtifactSourceFilter>("all")
@@ -10371,7 +10394,7 @@ const ArtifactsModal: Component = () => {
     const activeId = activeThreadId()
     if (!activeId) return t(msg("All conversations"))
     return (
-      sessions().find((session) => session.id === activeId)?.title ||
+      workspaceThreads().find((session) => session.id === activeId)?.title ||
       t(msg("Agent"))
     )
   }
@@ -10449,7 +10472,7 @@ const ArtifactsModal: Component = () => {
               <T>All conversations</T>
             </span>
           </button>
-          <For each={sessions()}>
+          <For each={workspaceThreads()}>
             {(session) => (
               <button
                 type="button"
@@ -10595,14 +10618,21 @@ const ArtifactsModal: Component = () => {
 // are combined and provenance would otherwise be ambiguous.
 const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   const t = useT()
-  const { sessions } = useThreads()
+  const { sessions, sidebarAgents } = useThreads()
   const label = () => {
     const normalized = normalizeArtifactAgentId(props.agentId)
     if (normalized === "main") return t(msg("Main Agent"))
     return (
+      sidebarAgents()
+        .find(
+          (agent) =>
+            agent.id === normalized || agent.mainThreadId === normalized
+        )
+        ?.name.trim() ||
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || t(msg("Agent"))
+        ?.title?.trim() ||
+      t(msg("Agent"))
     )
   }
   return (
@@ -10625,14 +10655,21 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
 // it reveals each file's own AgentBadge).
 const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
   const t = useT()
-  const { sessions } = useThreads()
+  const { sessions, sidebarAgents } = useThreads()
   const agentLabel = (agentId: string) => {
     const normalized = normalizeArtifactAgentId(agentId)
     if (normalized === "main") return t(msg("Main Agent"))
     return (
+      sidebarAgents()
+        .find(
+          (agent) =>
+            agent.id === normalized || agent.mainThreadId === normalized
+        )
+        ?.name.trim() ||
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || t(msg("Agent"))
+        ?.title?.trim() ||
+      t(msg("Agent"))
     )
   }
   return (

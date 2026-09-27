@@ -1017,7 +1017,7 @@ describe("ThreadSidebarContent", () => {
       },
     ]
     renderSidebar(() => <ThreadSidebarContent />)
-    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Ditto actions" })).toBeTruthy()
   })
 
   it("offers the agent actions menu while the agents API has not answered", () => {
@@ -1033,7 +1033,7 @@ describe("ThreadSidebarContent", () => {
       },
     ]
     renderSidebar(() => <ThreadSidebarContent />)
-    expect(screen.getByRole("button", { name: "Agent actions" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Ditto actions" })).toBeTruthy()
   })
 
   it("starts a pending thread from an agent's write icon without creating it", () => {
@@ -1087,7 +1087,7 @@ describe("ThreadSidebarContent", () => {
     const endpointA = screen.getByRole("button", { name: "Endpoint A" })
     const endpointB = screen.getByRole("button", { name: "Endpoint B" })
     const endpointAMenu = screen.getAllByRole("button", {
-      name: "Agent actions",
+      name: "Ditto actions",
     })[0]
     endpointAMenu.focus()
 
@@ -1133,7 +1133,7 @@ describe("ThreadSidebarContent", () => {
       refreshedB.compareDocumentPosition(endpointC) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(screen.getAllByRole("button", { name: "Agent actions" })[0]).toBe(
+    expect(screen.getAllByRole("button", { name: "Ditto actions" })[0]).toBe(
       endpointAMenu
     )
     expect(document.activeElement).toBe(endpointAMenu)

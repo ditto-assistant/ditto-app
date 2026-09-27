@@ -5,6 +5,11 @@
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
+  handleMockAgentSettings,
+  isMockAgentSettingsPath,
+} from "./mockAgentSettings"
+import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
@@ -43,7 +48,7 @@ const simulatorProfileUploadResponse = () => ({
   planTier: 2,
   preferences: {
     preferredModels: {
-      mainModel: "openai/gpt-5.6-luna",
+      mainModel: "openai/gpt-6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -209,9 +214,61 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  if (isMockAgentSettingsPath(path)) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
+    const settings = handleMockAgentSettings(path, options)
+    if (settings)
+      return simulatorRawResponse(settings.body, { status: settings.status })
+  }
   const sidebar = handleMockChatSidebar(path, options)
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
+  }
+  // Sender avatars (#2760) resolve through fetchWithDittoHeaders, which in
+  // simulator builds is THIS module — not the fetchDittoAPI alias where the
+  // same route is already answered (mockFetchDittoAPI.ts). The simulator API
+  // server has no avatar route, so without this the request hits the real
+  // network and every connector-chat scenario logs page errors. 404 is the
+  // production answer for a peer with no cached photo; the caller renders the
+  // initials fallback.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    if (new URLSearchParams(window.location.search).has("telegramAvatarQA")) {
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><circle cx="128" cy="128" r="128" fill="#1f9bd1"/><text x="128" y="168" text-anchor="middle" font-size="128" fill="white">T</text></svg>',
+        { headers: { "Content-Type": "image/svg+xml" } }
+      )
+    }
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/whatsapp\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    if (new URLSearchParams(window.location.search).has("whatsappQA")) {
+      const png = atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+      )
+      return new Response(
+        Uint8Array.from(png, (char) => char.charCodeAt(0)),
+        {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        }
+      )
+    }
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
   }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
@@ -291,13 +348,6 @@ export async function fetchWithDittoHeadersForUser(
       details: {},
       externalMemories: [],
     })
-  }
-
-  if (/^\/api\/v4\/users\/[^/]+\/thought-trains/.test(path)) {
-    return simulatorRawResponse(
-      method === "POST" ? { id: Date.now() } : { thought_trains: [] },
-      { status: method === "POST" ? 201 : 200 }
-    )
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/profile\/avatar$/.test(path)) {
@@ -398,6 +448,18 @@ export async function fetchWithDittoHeadersForUser(
         },
       ],
     })
+  }
+
+  // Connector sender avatars reach the network through this raw authenticated
+  // helper, not fetchDittoAPI. The simulator has no cached peer photos, so use
+  // the product's initials fallback without contacting the absent backend.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
   }
 
   return fetch(url, { ...options, headers })

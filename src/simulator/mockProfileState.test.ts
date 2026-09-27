@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const FALLBACK_AVATAR_URL =
-  "http://localhost:3000/assets/v2-onboarding/ditto-glyph-static.svg"
+  "http://localhost:3000/assets/v2-onboarding/user-avatar.svg"
 
 const importProfileStateWithOrigin = async (origin: string | undefined) => {
   vi.resetModules()
@@ -21,7 +21,7 @@ describe("mockProfileState", () => {
     )
 
     expect(profileState.getSimulatorProfileAvatarURL()).toBe(
-      "https://simulator.example/assets/v2-onboarding/ditto-glyph-static.svg"
+      "https://simulator.example/assets/v2-onboarding/user-avatar.svg"
     )
   })
 

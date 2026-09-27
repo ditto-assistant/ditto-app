@@ -15,6 +15,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // ============================================================================
 
 import { getUser, UserSchema } from "./getUser"
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 
 // ============================================================================
 // Test Fixtures
@@ -300,6 +301,33 @@ describe("UserSchema", () => {
       const data = validUserData()
       ;(data.preferences as Record<string, unknown>).theme = "midnight"
       expect(() => UserSchema.parse(data)).toThrow()
+    })
+  })
+
+  describe("appearance themes saved by v2", () => {
+    it.each(APPEARANCE_THEME_VALUES)(
+      "preserves a GPT-6 Luna profile palette %s",
+      (theme) => {
+        const data = validUserData()
+        data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
+        ;(data.preferences as Record<string, unknown>).appearance = { theme }
+
+        const result = UserSchema.parse(data)
+        expect(result.preferences.preferredModels.mainModel).toBe(
+          "openai/gpt-6-luna"
+        )
+        expect(result.preferences.appearance?.theme).toBe(theme)
+      }
+    )
+
+    it("uses the system theme for a future unknown preset", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).appearance = {
+        theme: "future-palette",
+      }
+      expect(UserSchema.parse(data).preferences.appearance?.theme).toBe(
+        "system"
+      )
     })
   })
 

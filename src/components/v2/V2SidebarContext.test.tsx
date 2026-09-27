@@ -11,8 +11,10 @@ const mocks = vi.hoisted(() => ({
   requestFriends: vi.fn(),
   requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
+  openAI: vi.fn(),
+  openConnections: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
-  settingsTab: "storage",
+  settingsTab: "general",
   settingsTabAccessor: undefined as (() => string) | undefined,
   memoriesTab: "map",
   subjectsFilter: "all",
@@ -36,11 +38,27 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, boolean>,
 }))
 
+// The Library's Drive items come from their own query; these tests cover
+// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+vi.mock("@/hooks/useLibraryItems", () => ({
+  useLibraryItems: () => ({
+    items: () => [],
+    sources: () => [],
+    available: () => false,
+    driveSource: () => undefined,
+    setFavorite: async () => {},
+    setHidden: async () => {},
+    setSourceEnabled: async () => {},
+  }),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openFiles: mocks.requestFiles,
     openMemories: mocks.requestMemories,
-    friendsView: () => "contacts",
+    friendSearchOpen: () => false,
+    openFriendSearch: vi.fn(),
+    closeFriendSearch: vi.fn(),
     temporaryChatDraft: () => "",
     temporaryChatFocusRequest: () => 0,
     setTemporaryChatDraft: vi.fn(),
@@ -49,6 +67,8 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
       mocks.requestFriends()
     },
     openTemporaryChats: mocks.requestTemporaryChats,
+    openAI: mocks.openAI,
+    openConnections: mocks.openConnections,
     openSettings: (tab?: string) => {
       if (tab) mocks.setSettingsSurfaceTab(tab)
       mocks.requestSettings()
@@ -63,6 +83,7 @@ vi.mock("@/api/friends", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
   mainSurface: () => mocks.surface,
   memoriesTab: () => mocks.memoriesTab,
   setSubjectsFilter: mocks.setSubjectsFilter,
@@ -276,9 +297,18 @@ vi.mock("./V2TemporaryChatsSidebar", () => ({
 }))
 
 describe("V2SidebarContext", () => {
+  it("uses the desktop shell heading rather than repeating a contextual heading", () => {
+    const { container } = render(() => (
+      <V2SettingsSidebarContext space="ai" desktop />
+    ))
+    expect(container.querySelector(".v2-sidebar-section-header")).toBeNull()
+    expect(
+      screen.getByRole("region", { name: "Agents & AI sections" })
+    ).toBeVisible()
+  })
   afterEach(() => {
     mocks.surface = "friends"
-    mocks.settingsTab = "storage"
+    mocks.settingsTab = "general"
     mocks.settingsTabAccessor = undefined
     mocks.memoriesTab = "map"
     mocks.subjectsFilter = "all"
@@ -366,52 +396,82 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByText("Avery Lee")).not.toBeInTheDocument()
   })
 
-  it("gives Settings a navigable sidebar instead of an empty dead end", async () => {
+  it("keeps account and preferences in Settings, with no AI or connection pages", async () => {
     mocks.surface = "settings"
     render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
-
     expect(
       screen.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
     expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Private storage" })
-    ).toHaveAttribute("aria-current", "page")
-    expect(
-      screen.getByText("Personalize Ditto and manage your account")
-    ).toBeInTheDocument()
-
-    const personalizationButtons = screen.getAllByRole("button", {
-      name: "Personalization",
-    })
-    await fireEvent.click(personalizationButtons[0])
-    await fireEvent.click(
-      screen
-        .getAllByRole("button", { name: "Personalization" })
-        .find((button) => !button.hasAttribute("aria-expanded"))!
-    )
-
+    expect(screen.queryByRole("button", { name: "Agents & AI" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connections" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Private storage" })).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Preferences" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Appearance" }))
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
   })
 
-  it("uses the shared connector and notification visibility policy", () => {
-    mocks.surface = "settings"
-    mocks.featureFlags = { chat_connectors: true }
+  it.each(["ai", "connections"])(
+    "gives %s a focused sidebar instead of the chat directory",
+    (space) => {
+      mocks.surface = space
+      mocks.settingsTab = space === "ai" ? "agents" : "apps"
+      const { container } = render(() => <V2SidebarContext desktop />)
+      expect(
+        screen.getByRole("region", {
+          name:
+            space === "ai" ? "Agents & AI sections" : "Connections sections",
+        })
+      ).toBeVisible()
+      expect(screen.queryByText("Chats context")).toBeNull()
+      expect(
+        container.querySelectorAll(
+          '.v2-sidebar-settings-link[aria-current="page"]'
+        )
+      ).toHaveLength(1)
+      expect(
+        container.querySelectorAll(".v2-sidebar-settings-group-trigger")
+      ).toHaveLength(0)
+      expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull()
+    }
+  )
 
-    render(() => <V2SidebarContext />)
-
-    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-    expect(
-      screen.queryByRole("button", { name: "Notifications" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "App development" })
-    ).not.toBeInTheDocument()
+  it("routes AI configuration to AI and connection setup to Connections", async () => {
+    const { unmount } = render(() => (
+      <V2SettingsSidebarContext space="ai" onNavigate={mocks.onNavigate} />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Models" }))
+    expect(mocks.openAI).toHaveBeenCalledWith("models")
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+    unmount()
+    render(() => (
+      <V2SettingsSidebarContext
+        space="connections"
+        onNavigate={mocks.onNavigate}
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "MCP servers & tools" })
+    )
+    expect(mocks.openConnections).toHaveBeenCalledWith("mcp")
+    expect(mocks.onNavigate).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps workspace context stable when restoring the active settings row", async () => {
+  it("keeps gated connection and notification pages out of their directories", () => {
+    mocks.surface = "settings"
+    mocks.featureFlags = {}
+    const { unmount } = render(() => <V2SidebarContext />)
+    expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "App development" })).toBeNull()
+    unmount()
+    render(() => <V2SettingsSidebarContext space="connections" />)
+    expect(screen.queryByRole("button", { name: "Apps & services" })).toBeNull()
+  })
+
+  it("restores the active tab without moving the outer workspace", async () => {
     const scrollIntoView = vi.fn()
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -419,10 +479,8 @@ describe("V2SidebarContext", () => {
       value: scrollIntoView,
     })
     mocks.surface = "settings"
-
-    render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
+    render(() => <V2SidebarContext />)
     await Promise.resolve()
-
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
@@ -430,7 +488,7 @@ describe("V2SidebarContext", () => {
     })
   })
 
-  it("progressively discloses settings groups without changing the main surface", async () => {
+  it("discloses Settings groups locally until a page is selected", async () => {
     mocks.surface = "new-chat"
     render(() => (
       <V2SettingsSidebarContext
@@ -438,161 +496,48 @@ describe("V2SidebarContext", () => {
         showActiveState={false}
       />
     ))
-
-    expect(
-      screen.getByRole("button", { name: "Private storage" })
-    ).not.toHaveAttribute("aria-current")
-    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Import" })).toBeNull()
-
     await fireEvent.click(
-      screen.getByRole("button", { name: "Privacy & Data" })
+      screen.getByRole("button", { name: "Data & Privacy" })
     )
     await fireEvent.click(screen.getByRole("button", { name: "Import" }))
-
     expect(mocks.selectInlineSettingsTab).toHaveBeenCalledWith("import")
     expect(mocks.requestSettings).not.toHaveBeenCalled()
-    expect(mocks.onNavigate).not.toHaveBeenCalled()
     expect(mocks.surface).toBe("new-chat")
   })
 
-  it("lets every Settings drawer open and close independently", async () => {
-    mocks.settingsTab = "apps"
-    render(() => <V2SettingsSidebarContext />)
-
-    const connections = screen.getByRole("button", { name: "Connections" })
-    const account = screen.getByRole("button", { name: "Account" })
-
-    expect(connections).toHaveAttribute("aria-expanded", "true")
-    expect(account).toHaveAttribute("aria-expanded", "false")
-    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-
-    await fireEvent.click(connections)
-    expect(connections).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
-
-    await fireEvent.click(account)
-    await fireEvent.click(connections)
-    expect(account).toHaveAttribute("aria-expanded", "true")
-    expect(connections).toHaveAttribute("aria-expanded", "true")
+  it("renders only personal Settings groups with safe controlled ids", () => {
+    const { container } = render(() => <V2SettingsSidebarContext />)
+    const triggers = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        ".v2-sidebar-settings-group-trigger"
+      )
+    )
     expect(
-      screen
-        .getAllByRole("button", { name: "Account" })
-        .some((button) => !button.hasAttribute("aria-expanded"))
-    ).toBe(true)
-    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-
-    await fireEvent.click(account)
-    expect(account).toHaveAttribute("aria-expanded", "false")
-    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-
-    await fireEvent.click(connections)
-    for (const section of [
-      "Personalization",
+      triggers.map((trigger) => trigger.getAttribute("aria-label"))
+    ).toEqual([
       "Account",
-      "Connections",
-      "Notifications",
-      "Privacy & Data",
-      "Plans & Usage",
+      "Preferences",
+      "Data & Privacy",
       "Advanced",
-    ]) {
-      expect(screen.getByRole("button", { name: section })).toHaveAttribute(
-        "aria-expanded",
-        "false"
-      )
-    }
-  })
-
-  it("renders the seven Settings sections in order with safe controlled ids", () => {
-    mocks.settingsTab = "apps"
-    const { container } = render(() => <V2SettingsSidebarContext />)
-    const sectionTriggers = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(
-        ".v2-sidebar-settings-group-trigger"
-      )
-    )
-
-    expect(
-      sectionTriggers.map((trigger) => trigger.textContent?.trim())
-    ).toEqual([
-      "Personalization3",
-      "Account7",
-      "Connections8",
-      "Notifications1",
-      "Privacy & Data2",
-      "Plans & Usage1",
-      "Advanced6",
+      "Support",
     ])
     expect(
-      screen
-        .getByRole("button", { name: "Privacy & Data" })
-        .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-privacy-and-data")
-    expect(
-      screen
-        .getByRole("button", { name: "Plans & Usage" })
-        .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-plans-and-usage")
-    expect(
-      sectionTriggers.every(
-        (trigger) => !trigger.getAttribute("aria-controls")?.includes("&")
-      )
-    ).toBe(true)
+      screen.getByRole("button", { name: "Data & Privacy" })
+    ).toHaveAttribute("aria-controls", "v2-settings-section-data-and-privacy")
   })
 
-  it("renders the seven Settings sections in order with safe controlled ids", () => {
-    mocks.settingsTab = "apps"
-    const { container } = render(() => <V2SettingsSidebarContext />)
-    const sectionTriggers = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(
-        ".v2-sidebar-settings-group-trigger"
-      )
-    )
-
-    expect(
-      sectionTriggers.map((trigger) => trigger.textContent?.trim())
-    ).toEqual([
-      "Personalization3",
-      "Account7",
-      "Connections8",
-      "Notifications1",
-      "Privacy & Data2",
-      "Plans & Usage1",
-      "Advanced6",
-    ])
-    expect(
-      screen
-        .getByRole("button", { name: "Privacy & Data" })
-        .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-privacy-and-data")
-    expect(
-      screen
-        .getByRole("button", { name: "Plans & Usage" })
-        .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-plans-and-usage")
-    expect(
-      sectionTriggers.every(
-        (trigger) => !trigger.getAttribute("aria-controls")?.includes("&")
-      )
-    ).toBe(true)
-  })
-
-  it("reopens the active drawer when the Settings route changes", async () => {
-    const [settingsTab, setSettingsTab] = createSignal("apps")
-    mocks.settingsTabAccessor = settingsTab
+  it("reopens the owning group when the Settings tab changes", async () => {
+    const [tab, setTab] = createSignal("general")
+    mocks.settingsTabAccessor = tab
     render(() => <V2SettingsSidebarContext />)
-
-    const connections = screen.getByRole("button", { name: "Connections" })
-    const privacy = screen.getByRole("button", { name: "Privacy & Data" })
-
-    await fireEvent.click(connections)
-    expect(connections).toHaveAttribute("aria-expanded", "false")
-    expect(privacy).toHaveAttribute("aria-expanded", "false")
-
-    setSettingsTab("import")
+    const account = screen
+      .getAllByRole("button", { name: "Account" })
+      .find((button) => button.hasAttribute("aria-expanded"))!
+    const privacy = screen.getByRole("button", { name: "Data & Privacy" })
+    await fireEvent.click(account)
+    expect(account).toHaveAttribute("aria-expanded", "false")
+    setTab("import")
     await Promise.resolve()
-
-    expect(connections).toHaveAttribute("aria-expanded", "false")
     expect(privacy).toHaveAttribute("aria-expanded", "true")
   })
 })

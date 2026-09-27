@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { GenUICardSchema } from "@/components/chat-message/genUIProtocol"
-import { capabilityCard, matchTopic } from "./capabilities"
+import {
+  capabilityCard,
+  matchTopic,
+  tabForCapabilityLink,
+} from "./capabilities"
 
 describe("capability matching", () => {
   it("finds the thing the user named, even when it is not a setting", () => {
@@ -16,7 +20,7 @@ describe("capability matching", () => {
       // The Memory settings tab is gone (#2573); memory questions now land
       // on the elastic short-term memory explainer.
       ["open memory settings", "How Ditto processes memory in the background"],
-      ["where is my usage", "Usage"],
+      ["where is my usage", "Plans & usage"],
       ["show me workflows", "Workflows"],
     ] as const) {
       expect(matchTopic(prompt)?.title, prompt).toBe(expected)
@@ -105,5 +109,41 @@ describe("it must not swallow ordinary messages", () => {
     ]) {
       expect(matchTopic(prompt), prompt).toBeNull()
     }
+  })
+})
+
+describe("capability destination mapping", () => {
+  it.each([
+    ["/settings/preferences", "preferences", "settings"],
+    ["/settings/models", "models", "ai"],
+    ["/ai/models", "models", "ai"],
+    ["/ai/agents", "agents", "ai"],
+    ["/ai/router", "endpoints", "ai"],
+    ["/connections/apps", "apps", "connections"],
+    ["/connections/mcp", "mcp", "connections"],
+    ["/connections/storage", "storage", "connections"],
+  ])(
+    "resolves %s to its supported tab and owning space",
+    async (path, tab, space) => {
+      const { mainSurface, requestSettings, settingsSurfaceTab } =
+        await import("@/hooks/useHomeScreen")
+      const target = tabForCapabilityLink(path)
+      expect(target).toBe(tab)
+      requestSettings(target!)
+      expect(mainSurface()).toBe(space)
+      expect(settingsSurfaceTab()).toBe(tab)
+    }
+  )
+
+  it.each([
+    undefined,
+    "/ai/unknown",
+    "/ai/usage",
+    "/connections/models",
+    "/settings/unknown",
+    "https://example.com/ai/models",
+    "/files",
+  ])("does not invent a settings action for %s", (path) => {
+    expect(tabForCapabilityLink(path)).toBeUndefined()
   })
 })

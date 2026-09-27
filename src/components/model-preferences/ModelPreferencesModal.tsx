@@ -1,32 +1,52 @@
 import {
+  ChevronDown,
   CircleAlert,
   Globe,
   LayoutGrid,
   List,
   RefreshCw,
-  Search,
+  SlidersHorizontal,
 } from "lucide-solid"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
+  For,
   Show,
 } from "solid-js"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Dynamic } from "solid-js/web"
+import { Button } from "@/components/ui/button"
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { V2Icon } from "@/components/v2/V2Brand"
+import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useModelCuration } from "@/hooks/useModelCuration"
+import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { msg, T, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  SiAnthropic,
+  SiChutes,
+  SiEngy,
+  SiGM,
+  SiGoogleColor,
+  SiOpenai,
+  SiOpenrouter,
+} from "@/lib/brand-icons"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -36,19 +56,43 @@ import {
 import { cn } from "@/lib/utils"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
+import { ModelBillingSource } from "./ModelBillingSource"
 import { ModelList } from "./ModelList"
-import { ProviderCatalogTabs } from "./ProviderCatalogTabs"
 import { SelectedModel } from "./SelectedModel"
+import { ModelComparison } from "./ModelComparison"
+
+const catalogIcons: Record<ProviderCatalogID, typeof SiOpenrouter> = {
+  openrouter: SiOpenrouter,
+  engy: SiEngy,
+  gm: SiGM,
+  chutes: SiChutes,
+  openai: SiOpenai,
+  anthropic: SiAnthropic,
+  "google-ai": SiGoogleColor,
+}
+const MAX_COLLECTION_AUTO_PAGES = 3
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
+  const isDesktop = useMediaQuery("(min-width: 1024px)")
+  const [filtersOpen, setFiltersOpen] = createSignal(false)
+  const [collection, setCollection] = createSignal<
+    "all" | "recommended" | "favorites"
+  >("all")
+  const [comparison, setComparison] = createSignal<LLMModel[]>([])
+  const [comparisonOpen, setComparisonOpen] = createSignal(false)
+  let comparisonTrigger: HTMLButtonElement | undefined
+  let optionsTrigger: HTMLButtonElement | undefined
+  const [setupOpen, setSetupOpen] = createSignal(false)
+  const [catalogOpen, setCatalogOpen] = createSignal(false)
+  const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const fusion = useFusionModels()
+  const curation = useModelCuration({ fallbackOnError: false })
 
   const {
-    promptModels,
     filteredPromptModels,
     isLoadingPromptModels,
     isErrorPromptModels,
@@ -65,10 +109,138 @@ export const ModelPreferencesModal: Component = () => {
   })
   const keyStorageQuery = useUserKeyStorage()
 
-  const allModels = promptModels
-  const filteredModels = filteredPromptModels
+  const favoriteIds = createMemo(
+    () =>
+      new Set(curation.isPending ? [] : (curation.data?.starredModelIds ?? []))
+  )
+  const pickIds = createMemo(
+    () =>
+      new Set(
+        curation.isPending
+          ? []
+          : (curation.data?.dittoPicks ?? []).map((pick) => pick.modelId)
+      )
+  )
+  const filteredModels = createMemo(() =>
+    filteredPromptModels().filter((model) => {
+      const id = model.openrouterName || model.name
+      return collection() === "favorites"
+        ? favoriteIds().has(id)
+        : collection() === "recommended"
+          ? model.recommended || pickIds().has(id)
+          : true
+    })
+  )
   const filters = promptFilters
   const setFilters = setPromptFilters
+  const selectCollection = (value: "all" | "recommended" | "favorites") => {
+    setFavoriteLoadError(false)
+    setCollection(value)
+  }
+  const isCompared = (model: LLMModel) =>
+    comparison().some(
+      (item) =>
+        item.name === model.name &&
+        item.catalogProvider === model.catalogProvider
+    )
+  const collectionLoadError = () =>
+    collection() !== "all" && curation.isError && !curation.data
+  createEffect(() => {
+    const loaded = filteredPromptModels()
+    const current = comparison()
+    const refreshed = current.map(
+      (selected) =>
+        loaded.find(
+          (model) =>
+            model.name === selected.name &&
+            model.catalogProvider === selected.catalogProvider
+        ) || selected
+    )
+    if (refreshed.some((model, index) => model !== current[index]))
+      setComparison(refreshed)
+  })
+  const toggleCompare = (model: LLMModel) =>
+    setComparison((items) =>
+      isCompared(model)
+        ? items.filter(
+            (item) =>
+              item.name !== model.name ||
+              item.catalogProvider !== model.catalogProvider
+          )
+        : items.length < 3
+          ? [...items, model]
+          : items
+    )
+  // Favorites and picks can live beyond the first page. Bound background scans
+  // because a saved ID may belong to another catalog or be excluded by filters.
+  const [favoriteLoadError, setFavoriteLoadError] = createSignal(false)
+  const [autoScannedPages, setAutoScannedPages] = createSignal(0)
+  const missingFavorite = () => {
+    const loaded = new Set(
+      filteredPromptModels().map((model) => model.openrouterName || model.name)
+    )
+    return [...favoriteIds()].some((id) => !loaded.has(id))
+  }
+  const shouldScanCollection = () =>
+    autoScannedPages() < MAX_COLLECTION_AUTO_PAGES &&
+    (collection() === "recommended" ||
+      (collection() === "favorites" &&
+        favoriteIds().size > 0 &&
+        missingFavorite()))
+  const hasMoreCollectionResults = () =>
+    hasNextPromptModels() &&
+    (collection() !== "favorites" || favoriteIds().size > 0)
+  let lastScanRequest = ""
+  // The request identity changes with user filters, never with result objects.
+  const paginationKey = createMemo(() => {
+    const current = filters()
+    return JSON.stringify(
+      (Object.keys(current) as (keyof FilterValues)[])
+        .sort()
+        .map((key) => [key, current[key]])
+    )
+  })
+
+  let lastScanIdentity = ""
+  createEffect(() => {
+    const identity = `${paginationKey()}:${collection()}`
+    if (lastScanIdentity !== identity) {
+      lastScanIdentity = identity
+      lastScanRequest = ""
+      setFavoriteLoadError(false)
+      setAutoScannedPages(0)
+    }
+    const scanKey = `${identity}:${filteredPromptModels().length}`
+    if (
+      !shouldScanCollection() ||
+      curation.isPending ||
+      curation.isError ||
+      isLoadingPromptModels() ||
+      isErrorPromptModels() ||
+      isFetchingNextPromptModels() ||
+      !hasNextPromptModels() ||
+      favoriteLoadError() ||
+      scanKey === lastScanRequest
+    )
+      return
+    lastScanRequest = scanKey
+    setAutoScannedPages((pages) => pages + 1)
+    const count = filteredPromptModels().length
+    void fetchNextPromptModels()
+      .then(() => {
+        if (
+          `${paginationKey()}:${collection()}` === identity &&
+          lastScanRequest === scanKey &&
+          hasNextPromptModels() &&
+          filteredPromptModels().length === count
+        )
+          setFavoriteLoadError(true)
+      })
+      .catch(() => {
+        if (`${paginationKey()}:${collection()}` === identity)
+          setFavoriteLoadError(true)
+      })
+  })
 
   // Group models by family for the grid view
   const groupedModels = createMemo(() => {
@@ -86,14 +258,6 @@ export const ModelPreferencesModal: Component = () => {
   })
 
   const catalogOptions = createMemo(() => {
-    const counts = new Map<ProviderCatalogID, number>()
-    for (const model of allModels()) {
-      const catalog = (model.catalogProvider || "openrouter") as
-        | ProviderCatalogID
-        | undefined
-      if (!catalog) continue
-      counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
-    }
     const keys = keyStorageQuery.isPending
       ? undefined
       : keyStorageQuery.data?.keys
@@ -105,7 +269,6 @@ export const ModelPreferencesModal: Component = () => {
     return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
       id,
       label: providerCatalogLabel(id),
-      count: counts.get(id),
     }))
   })
 
@@ -123,6 +286,7 @@ export const ModelPreferencesModal: Component = () => {
   })
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
+    if (fusion.enabled() && catalogProvider !== "openrouter") return
     setFilters({
       ...filters(),
       catalogProvider,
@@ -130,221 +294,510 @@ export const ModelPreferencesModal: Component = () => {
     })
   }
 
+  const activeFilterCount = createMemo(() => {
+    const current = filters()
+    return [
+      current.pricing,
+      current.speed,
+      current.imageSupport,
+      current.audioSupport,
+      current.zdrOnly,
+      current.minContextLength,
+      current.inputModality,
+      current.vendor,
+      current.modelFamily,
+      current.capability,
+    ].filter(Boolean).length
+  })
+  const resetFilters = () =>
+    setFilters({
+      search: filters().search,
+      speed: null,
+      pricing: null,
+      imageSupport: false,
+      audioSupport: false,
+      zdrOnly: false,
+      minContextLength: null,
+      inputModality: null,
+      releaseSort: filters().releaseSort,
+      catalogProvider: filters().catalogProvider || "openrouter",
+      vendor: null,
+      modelFamily: null,
+      capability: null,
+    } satisfies FilterValues)
+
   return (
     <div
-      class="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
+      class="flex h-full min-h-0 w-full flex-col overflow-x-hidden overflow-y-auto bg-background text-foreground lg:overflow-hidden"
       data-model-preferences="true"
+      data-model-browser="true"
     >
-      {/* Top Bar (Mobile Only) or Spacer/Search area could go here */}
-
-      <div class="flex-1 flex min-h-0 relative">
-        {/* Sidebar (Desktop) */}
-        <div
-          class={cn(
-            "hidden min-h-0 w-64 flex-col border-r bg-muted/10 md:flex"
-          )}
-        >
-          <ModelFilters
-            activeFilters={filters()}
-            setActiveFilters={setFilters}
-            filterType="prompt"
-            groupedModels={groupedModels()}
-            filterOptions={filterOptions()}
-            orientation="vertical"
-          />
+      <section
+        class="shrink-0 border-b px-4 py-2 md:px-6"
+        aria-label={t(msg("Current model setup"))}
+      >
+        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
+          <div class="min-w-0 flex-1">
+            <SelectedModel compact />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            class="h-11 min-w-11 shrink-0 gap-2 rounded-lg px-3"
+            ref={(element) => {
+              optionsTrigger = element
+            }}
+            aria-label={t(msg("Model options"))}
+            aria-expanded={setupOpen()}
+            aria-controls="model-setup-options"
+            onClick={() => setSetupOpen(!setupOpen())}
+          >
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <span class="hidden sm:inline">
+              <T>Options</T>
+            </span>
+          </Button>
         </div>
-
-        {/* Main Content Area */}
-        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <div class="shrink-0 border-b bg-background px-3 py-2 md:px-6 md:py-3">
-            <div class="flex flex-col gap-3">
-              <div class="flex items-center justify-between gap-2 md:gap-3">
-                <div class="relative min-w-0 flex-1 md:max-w-xl">
-                  <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={filters().search || ""}
-                    onInput={(event) =>
-                      setFilters({
-                        ...filters(),
-                        search: event.currentTarget.value,
-                      })
-                    }
-                    placeholder={t(msg("Search models"))}
-                    aria-label={t(msg("Search models"))}
-                    class="h-11 pl-9 md:h-9"
-                  />
-                </div>
-
-                <div
-                  class="flex h-11 shrink-0 items-center rounded-md border bg-muted/30 p-0.5 md:h-9"
-                  role="group"
-                  aria-label={t(msg("Model view"))}
-                >
-                  <Tooltip>
-                    <TooltipTrigger
-                      type="button"
-                      class={cn(
-                        buttonVariants({ variant: "ghost", size: "icon" }),
-                        "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                        viewMode() === "list" &&
-                          "bg-background text-foreground shadow-xs"
-                      )}
-                      aria-label={t(msg("List view"))}
-                      aria-pressed={viewMode() === "list"}
-                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                      onClick={() => setViewMode("list")}
-                    >
-                      <List class="h-4 w-4" />
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <T>List</T>
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger
-                      type="button"
-                      class={cn(
-                        buttonVariants({ variant: "ghost", size: "icon" }),
-                        "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                        viewMode() === "grid" &&
-                          "bg-background text-foreground shadow-xs"
-                      )}
-                      aria-label={t(msg("Card view"))}
-                      aria-pressed={viewMode() === "grid"}
-                      disabled={fusion.enabled()}
-                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                      onClick={() => setViewMode("grid")}
-                    >
-                      <LayoutGrid class="h-4 w-4" />
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {fusion.enabled() ? (
-                        <T>Cards are unavailable in Fusion</T>
-                      ) : (
-                        <T>Cards</T>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              </div>
-              <Show when={catalogOptions().length > 0}>
-                <ProviderCatalogTabs
-                  options={catalogOptions()}
-                  activeCatalog={filters().catalogProvider || "openrouter"}
-                  onSelect={selectCatalog}
-                  defaultCatalog="openrouter"
-                  mobileScrollable
-                />
-              </Show>
-              <Show
-                when={
-                  (filters().catalogProvider || "openrouter") === "openrouter"
-                }
+        <div
+          id="model-setup-options"
+          hidden={!setupOpen()}
+          inert={!setupOpen()}
+          style={{ display: !setupOpen() ? "none" : undefined }}
+          class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
+        >
+          <Show
+            when={(filters().catalogProvider || "openrouter") === "openrouter"}
+          >
+            <FusionModeControl
+              compact
+              enabled={fusion.enabled()}
+              count={fusion.count()}
+              onToggle={() => fusion.setEnabled(!fusion.enabled())}
+              class="w-full min-w-0 shrink-0 sm:w-64"
+            />
+          </Show>
+          <Button
+            type="button"
+            variant="ghost"
+            class="inline-flex h-11 min-h-11 gap-2 rounded-full"
+            onClick={() => setSettingsSurfaceTab("endpoints")}
+          >
+            <V2Icon name="connections-settings" size={18} />
+            <T>Model routing</T>
+          </Button>
+          <div class="w-full">
+            <ModelBillingSource
+              compact
+              provider={filters().catalogProvider || "openrouter"}
+            />
+          </div>
+          <p class="w-full text-sm text-muted-foreground">
+            <T>Changes apply to future messages in your chats.</T>
+          </p>
+        </div>
+      </section>
+      <div class="flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
+        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
+          <V2DirectorySearch
+            value={filters().search || ""}
+            onInput={(search) => setFilters({ ...filters(), search })}
+            placeholder={t(msg("Search models"))}
+            class="min-w-0 flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            class="h-11 shrink-0 gap-2 rounded-lg px-3"
+            aria-expanded={filtersOpen()}
+            aria-controls="model-filter-panel"
+            onClick={() => {
+              setFiltersOpen(!filtersOpen())
+              if (!isDesktop()) setSetupOpen(false)
+            }}
+          >
+            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <T>Filters</T>
+            <Show when={activeFilterCount() > 0}>
+              <span class="text-xs tabular-nums">{activeFilterCount()}</span>
+            </Show>
+          </Button>
+        </div>
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
+          <Show when={catalogOptions().length > 0}>
+            <DropdownMenu
+              modal={false}
+              open={catalogOpen()}
+              onOpenChange={setCatalogOpen}
+              placement="bottom-start"
+              fitViewport
+            >
+              <DropdownMenuTrigger
+                aria-label={t(msg("Model catalog"))}
+                aria-describedby={catalogLabelId}
+                class="flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || !catalogOpen()) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setCatalogOpen(false)
+                }}
               >
-                <FusionModeControl
-                  enabled={fusion.enabled()}
-                  count={fusion.count()}
-                  onToggle={() => fusion.setEnabled(!fusion.enabled())}
+                <Dynamic
+                  component={
+                    catalogIcons[filters().catalogProvider || "openrouter"]
+                  }
+                  size={20}
+                  class="shrink-0 [&>svg]:!size-5"
+                  aria-hidden="true"
                 />
-              </Show>
+                <span class="sr-only">
+                  <T>Catalog</T>
+                </span>
+                <span id={catalogLabelId} class="truncate">
+                  {providerCatalogLabel(
+                    filters().catalogProvider || "openrouter"
+                  )}
+                </span>
+                <ChevronDown
+                  class="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                aria-label={t(msg("Model catalog"))}
+                class="v2-portal-scope w-64 min-w-0 max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+                gapSize={8}
+              >
+                <DropdownMenuRadioGroup
+                  value={filters().catalogProvider || "openrouter"}
+                  onChange={(value) => {
+                    const catalog = catalogOptions().find(
+                      (option) => option.id === value
+                    )
+                    if (catalog) selectCatalog(catalog.id)
+                  }}
+                >
+                  <For each={catalogOptions().map((catalog) => catalog.id)}>
+                    {(id) => (
+                      <DropdownMenuRadioItem
+                        value={id}
+                        disabled={fusion.enabled() && id !== "openrouter"}
+                        aria-label={providerCatalogLabel(id)}
+                        aria-describedby={`${catalogLabelId}-${id}-metadata`}
+                        textValue={providerCatalogLabel(id)}
+                        closeOnSelect
+                        class="min-h-11 rounded-xl py-2.5 pr-3 text-sm aria-checked:bg-accent aria-checked:font-medium data-[highlighted]:bg-accent data-[highlighted]:outline-1 data-[highlighted]:outline-border data-[highlighted]:-outline-offset-1"
+                      >
+                        <Dynamic
+                          component={catalogIcons[id]}
+                          size={20}
+                          class="shrink-0 [&>svg]:!size-5"
+                          aria-hidden="true"
+                        />
+                        <span class="min-w-0 flex-1 truncate">
+                          {providerCatalogLabel(id)}
+                        </span>
+                        <span
+                          id={`${catalogLabelId}-${id}-metadata`}
+                          class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"
+                        >
+                          <Show when={id === "openrouter"}>
+                            <span>
+                              <T>Default</T>
+                            </span>
+                          </Show>
+                          <Show when={fusion.enabled() && id !== "openrouter"}>
+                            <span>
+                              <T>Unavailable in Fusion</T>
+                            </span>
+                          </Show>
+                        </span>
+                      </DropdownMenuRadioItem>
+                    )}
+                  </For>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Show>
+          <div class="flex items-center gap-2">
+            <div
+              class="flex shrink-0 items-center rounded-lg border"
+              role="group"
+              aria-label={t(msg("Model view"))}
+            >
+              <button
+                type="button"
+                class={cn(
+                  "flex size-11 items-center justify-center rounded-full text-muted-foreground",
+                  viewMode() === "list" && "bg-accent text-foreground"
+                )}
+                title={t(msg("List view"))}
+                aria-label={t(msg("List view"))}
+                aria-pressed={viewMode() === "list"}
+                onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                onClick={() => setViewMode("list")}
+              >
+                <List class="size-4" />
+              </button>
+              <button
+                type="button"
+                class={cn(
+                  "flex size-11 items-center justify-center rounded-full text-muted-foreground disabled:opacity-40",
+                  viewMode() === "grid" && "bg-accent text-foreground"
+                )}
+                title={
+                  fusion.enabled()
+                    ? t(msg("Cards are unavailable in Fusion"))
+                    : t(msg("Card view"))
+                }
+                aria-label={t(msg("Card view"))}
+                aria-pressed={viewMode() === "grid"}
+                disabled={fusion.enabled()}
+                onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                onClick={() => setViewMode("grid")}
+              >
+                <LayoutGrid class="size-4" />
+              </button>
             </div>
           </div>
-
-          {/* Region notice (Tier 2: some providers filtered server-side) */}
-          <Show when={region.regionNotice}>
-            <div class="border-b bg-muted/30 px-4 py-2 md:px-6" role="status">
-              <p class="flex items-center gap-2 text-xs text-muted-foreground">
-                <Globe class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {region.regionNotice}
-              </p>
-            </div>
+        </div>
+      </div>
+      <div class="model-browser-collections">
+        <div
+          role="group"
+          aria-label={t(msg("Model collections"))}
+          class="flex min-w-0 items-center"
+        >
+          <button
+            type="button"
+            aria-pressed={collection() === "all"}
+            onClick={() => selectCollection("all")}
+          >
+            <T>All models</T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={collection() === "recommended"}
+            onClick={() => selectCollection("recommended")}
+          >
+            <T>Ditto picks</T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={collection() === "favorites"}
+            onClick={() => selectCollection("favorites")}
+          >
+            <T>Favorites</T>
+          </button>
+        </div>
+        <label class="model-browser-sort">
+          <span class="sr-only">
+            <T>Sort models</T>
+          </span>
+          <select
+            aria-label={t(msg("Sort models"))}
+            value={filters().releaseSort}
+            onChange={(event) =>
+              setFilters({
+                ...filters(),
+                releaseSort: event.currentTarget
+                  .value as FilterValues["releaseSort"],
+              })
+            }
+          >
+            <option value="release_desc">{t(msg("Newest first"))}</option>
+            <option value="release_asc">{t(msg("Oldest first"))}</option>
+          </select>
+        </label>
+        <Show when={comparison().length > 0}>
+          <Button
+            ref={(element) => {
+              comparisonTrigger = element
+            }}
+            variant="outline"
+            class="h-11 gap-1 rounded-lg"
+            onClick={() => setComparisonOpen(true)}
+          >
+            <T>Compare</T> ({comparison().length}/3)
+          </Button>
+          <Button
+            variant="ghost"
+            class="h-11 rounded-lg"
+            onClick={() => setComparison([])}
+          >
+            <T>Clear comparison</T>
+          </Button>
+        </Show>
+      </div>
+      <Show when={activeFilterCount() > 0 || collection() !== "all"}>
+        <div
+          class="flex shrink-0 flex-wrap items-center gap-x-3 px-4 py-1 text-sm text-muted-foreground md:px-6"
+          role="status"
+        >
+          <span>
+            {filteredModels().length} <T>matching variants loaded</T>
+            <Show when={hasMoreCollectionResults()}>
+              {" "}
+              · <T>More available</T>
+            </Show>
+          </span>
+          <Show when={activeFilterCount() > 0}>
+            <button
+              type="button"
+              class="min-h-11 underline underline-offset-4"
+              onClick={resetFilters}
+            >
+              <T>Clear filters</T> ({activeFilterCount()})
+            </button>
           </Show>
-
-          {/* Mobile Filters (Horizontal Scroll) */}
-          <div class="sticky top-0 z-20 shrink-0 border-b bg-background md:hidden">
+          <Show when={favoriteLoadError()}>
+            <button
+              type="button"
+              class="min-h-11 underline"
+              onClick={() => {
+                lastScanRequest = ""
+                setAutoScannedPages(0)
+                setFavoriteLoadError(false)
+              }}
+            >
+              <T>Retry loading models</T>
+            </button>
+          </Show>
+          <Show
+            when={
+              collection() !== "all" &&
+              hasMoreCollectionResults() &&
+              !shouldScanCollection() &&
+              (collection() === "recommended" || favoriteIds().size > 0)
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 underline underline-offset-4"
+              disabled={isFetchingNextPromptModels()}
+              onClick={() => void fetchNextPromptModels()}
+            >
+              <T>Load more collection results</T>
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={region.regionNotice}>
+        <div class="shrink-0 border-b px-4 py-2 md:px-6" role="status">
+          <p class="flex items-center gap-2 text-xs text-muted-foreground">
+            <Globe class="size-4 shrink-0" aria-hidden="true" />
+            {region.regionNotice}
+          </p>
+        </div>
+      </Show>
+      <div class="flex min-h-64 flex-1 shrink-0 flex-col lg:min-h-0 lg:shrink lg:flex-row">
+        <Show when={filtersOpen()}>
+          <aside
+            id="model-filter-panel"
+            aria-label={t(msg("Model filters"))}
+            class="min-h-11 max-h-[min(24dvh,180px)] overflow-y-auto overscroll-contain border-b bg-muted/15 lg:flex lg:max-h-none lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-r lg:border-b-0"
+          >
+            <div class="flex shrink-0 items-center justify-between gap-1 px-4 pt-3">
+              <h2 class="whitespace-nowrap text-sm font-semibold">
+                <T>Filter models</T>
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                class="h-11 min-w-11 shrink-0 rounded-full px-2 text-xs"
+                aria-label={t(msg("Reset filters"))}
+                onClick={resetFilters}
+              >
+                <T>Reset</T>
+              </Button>
+            </div>
             <ModelFilters
               activeFilters={filters()}
               setActiveFilters={setFilters}
               filterType="prompt"
               groupedModels={groupedModels()}
               filterOptions={filterOptions()}
-              orientation="horizontal"
+              orientation={isDesktop() ? "vertical" : "panel"}
             />
-          </div>
-
-          {/* Scrollable Grid — filters stay interactive while catalog pages load */}
-          <div class="flex-1 min-h-0 relative">
-            <Show
-              when={!isErrorPromptModels()}
-              fallback={
-                <div
-                  class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
-                  role="alert"
+          </aside>
+        </Show>
+        <div class="relative min-h-0 min-w-0 flex-1">
+          <Show
+            when={!isErrorPromptModels() && !collectionLoadError()}
+            fallback={
+              <div
+                class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"
+                role="alert"
+              >
+                <CircleAlert class="size-6 text-muted-foreground" />
+                <p class="text-sm text-muted-foreground">
+                  {collection() !== "all" && curation.isError
+                    ? t(msg("Couldn't load your model collections. Try again."))
+                    : t(
+                        msg(
+                          "Couldn't load models. Check your connection and try again."
+                        )
+                      )}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    refetchPromptModels()
+                    if (collection() !== "all") void curation.refetch()
+                  }}
                 >
-                  <CircleAlert class="h-6 w-6 text-muted-foreground" />
-                  <p class="text-sm text-muted-foreground">
-                    <T>
-                      Couldn't load models. Check your connection and try again.
-                    </T>
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refetchPromptModels()}
-                  >
-                    <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                    <T>Retry</T>
-                  </Button>
-                </div>
+                  <RefreshCw class="mr-1.5 size-4" />
+                  <T>Retry</T>
+                </Button>
+              </div>
+            }
+          >
+            <ModelList
+              models={filteredModels()}
+              activeTab="main"
+              groupedModels={groupedModels()}
+              viewMode={viewMode()}
+              isCatalogLoading={
+                isLoadingPromptModels() ||
+                (collection() !== "all" && curation.isPending) ||
+                (shouldScanCollection() &&
+                  hasNextPromptModels() &&
+                  !filteredModels().length &&
+                  !favoriteLoadError())
               }
-            >
-              <ModelList
-                models={filteredModels()}
-                activeTab="main"
-                groupedModels={groupedModels()}
-                viewMode={viewMode()}
-                isCatalogLoading={isLoadingPromptModels()}
-                hasMore={hasNextPromptModels()}
-                isFetchingMore={isFetchingNextPromptModels()}
-                onLoadMore={fetchNextPromptModels}
-                fusionEnabled={fusion.enabled()}
-                isInFusion={(model) =>
-                  fusion.isModelInFusion(model.openrouterName || model.name)
-                }
-                onToggleFusionModel={(model) =>
-                  fusion.toggleModel(model.openrouterName || model.name)
-                }
-                onResetFilters={() =>
-                  setFilters({
-                    search: "",
-                    speed: null,
-                    pricing: null,
-                    imageSupport: false,
-                    audioSupport: false,
-                    zdrOnly: false,
-                    minContextLength: null,
-                    inputModality: null,
-                    releaseSort: "release_desc",
-                    catalogProvider: "openrouter",
-                    vendor: null,
-                    modelFamily: null,
-                    capability: null,
-                  } satisfies FilterValues)
-                }
-              />
-            </Show>
-          </div>
+              hasMore={hasMoreCollectionResults()}
+              isFetchingMore={isFetchingNextPromptModels()}
+              onLoadMore={fetchNextPromptModels}
+              paginationKey={`${paginationKey()}:${collection()}`}
+              fusionEnabled={fusion.enabled()}
+              isInFusion={(model) =>
+                fusion.isModelInFusion(model.openrouterName || model.name)
+              }
+              onToggleFusionModel={(model) =>
+                fusion.toggleModel(model.openrouterName || model.name)
+              }
+              onToggleCompare={toggleCompare}
+              isCompared={isCompared}
+              comparisonFull={comparison().length >= 3}
+              onResetFilters={() => {
+                selectCollection("all")
+                resetFilters()
+                setFilters({ ...filters(), search: "" })
+              }}
+            />
+          </Show>
         </div>
       </div>
-
-      {/* Persistent Player Bar */}
-      <div class="flex-none bg-background z-30">
-        <SelectedModel />
-      </div>
+      <ModelComparison
+        models={comparison()}
+        open={comparisonOpen()}
+        onOpenChange={setComparisonOpen}
+        onRemove={toggleCompare}
+        returnFocusTo={comparison().length ? comparisonTrigger : optionsTrigger}
+      />
     </div>
   )
 }
 
-/** @public - Used by Settings modal Models tab */
 export default ModelPreferencesModal

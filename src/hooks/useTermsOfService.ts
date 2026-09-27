@@ -3,6 +3,7 @@ import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
 
@@ -197,21 +198,24 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     }
   }
 
-  // Return object with getters to maintain SolidJS reactivity.
-  // Guard with isPending, not just isLoading: a persist-rehydrated / re-keyed
-  // query is status:"pending" + fetchStatus:"idle" (isLoading false) with .data
-  // still undefined, so reading .data here would suspend. These getters are read
-  // in render scope on the always-mounted home path (HomeScreen's
-  // blockUsernamePrompt() and OnboardingConsentDialog's tosContent()), so an
-  // idle-pending read would suspend the app-wide AppSkeleton boundary and remount
-  // the whole shell (incl. the chat composer). Return the same null the empty
-  // case already yields. See #1845.
+  // HomeScreen's prompt gates read these getters during rendering. Even a
+  // successful cached resource read subscribes that shell to Suspense: when
+  // the startup refresh settles, it detaches the focused composer and closes
+  // the native keyboard. Project both resources outside render tracking while
+  // keeping pending (including an account change) distinct from acceptance.
+  const tos = createQueryProjection(() =>
+    tosQuery.isPending ? null : tosQuery.data || null
+  )
+  const status = createQueryProjection(() =>
+    statusQuery.isPending ? null : statusQuery.data || null
+  )
+
   return {
     get tos() {
-      return tosQuery.isPending ? null : tosQuery.data || null
+      return tos()
     },
     get status() {
-      return statusQuery.isPending ? null : statusQuery.data || null
+      return status()
     },
     get tosLoading() {
       return tosQuery.isPending

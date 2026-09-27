@@ -11,7 +11,7 @@ const shellSource = readFileSync(
 describe("V2 desktop sidebar resize contract", () => {
   it("drives the desktop grid track from the resizable width variable", () => {
     expect(styles).toContain(
-      "var(--v2-desktop-sidebar-width, clamp(292px, 22vw, 316px))"
+      "var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))"
     )
     // The collapsed rail keeps its fixed track, so a stored width can never
     // widen a sidebar the user asked to collapse.
@@ -59,7 +59,7 @@ describe("V2 desktop sidebar resize contract", () => {
     expect(keyboard).toContain("event.shiftKey")
     // A collapsed rail has no split to drag.
     expect(shellSource).toContain(
-      '<Show when={desktopContextPaneVisible()}>\n              <div\n                class="v2-desktop-sidebar-resizer"'
+      '<Show when={desktopSidebarCanResize()}>\n              <div\n                class="v2-desktop-sidebar-resizer"'
     )
   })
 

@@ -139,7 +139,7 @@ const NewChat: Component = () => {
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
-            src="/assets/v2-onboarding/ditto-glyph-static.svg"
+            src="/assets/brand-kit/svg/ditto-face.svg"
             alt={t(msg("Ditto face"))}
             class="h-16 w-16 shrink-0 rounded-full bg-card shadow-surface ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
             draggable={false}
@@ -161,7 +161,7 @@ const NewChat: Component = () => {
                 <SquarePen class="ml-2 h-3.5 w-3.5 text-primary" />
                 <span class="text-sm font-semibold text-foreground">
                   <T>
-                    New thread in <Var>{pending().agentName}</Var>
+                    New chat in <Var>{pending().agentName}</Var>
                   </T>
                 </span>
                 <button

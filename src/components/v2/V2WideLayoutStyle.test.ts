@@ -38,32 +38,38 @@ describe("V2 wide-window reading rails", () => {
     )
   })
 
-  it("sizes the transcript and its rows from the rail tokens", () => {
+  it("keeps conversation reading width bounded while rows fill the available rail", () => {
     expect(styles).toMatch(
-      /\.v2-product-shell \.messages-list \{[\s\S]*?width: min\(100%, var\(--v2-content-rail-max\)\);/
+      /\.v2-product-shell \.messages-list \{[\s\S]*?width: min\(100%, var\(--v2-chat-rail\)\);/
     )
     expect(styles).toMatch(
       /\.v2-product-shell \.chat-message-row \{[\s\S]*?width: min\(100%, var\(--v2-message-rail-max\)\);/
     )
   })
 
-  it("sizes the header and composer pills from the command rail", () => {
+  it("keeps the header on its command rail and composer aligned to the readable chat rail", () => {
     const commandRailWidths = [
       ...styles.matchAll(
         /width: min\(calc\(100% - 24px\), var\(--v2-command-rail-max\)\)/g
       ),
     ]
-    // The header shelf and the desktop composer card — the chat's top and
-    // bottom controls must stay the same width as each other.
-    expect(commandRailWidths).toHaveLength(2)
+    // Header navigation and message composition have different jobs. The
+    // input tracks the transcript measure instead of expanding past its text.
+    expect(commandRailWidths).toHaveLength(1)
+    expect(styles).toContain("--v2-chat-rail: 800px;")
+    expect(styles).toMatch(
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-chat-rail\)\) !important;/
+    )
     expect(styles).not.toMatch(/width: min\(calc\(100% - 24px\), 720px\)/)
   })
 
   it("sizes the full-width surfaces from the surface rail", () => {
     expect(styles).not.toContain("width: min(100%, 1080px)")
+    // Four primary surfaces plus the focused file-organization review share
+    // the same readable maximum width.
     expect([
       ...styles.matchAll(/width: min\(100%, var\(--v2-surface-rail-max\)\)/g),
-    ]).toHaveLength(4)
+    ]).toHaveLength(5)
   })
 
   // An assistant turn fills the message rail. The rail is the reading measure;

@@ -5,14 +5,12 @@ import type {
   ConnectorMessage,
   ConnectorMessagesPage,
 } from "@/api/connectors"
-import type { Memory } from "@/types/memory"
 import type { ConnectorMention, ConnectorParticipant } from "@/api/connectors"
 import {
   activeConnectorMentions,
   addConnectorFiles,
   applyConnectorMention,
   buildConnectorChatItems,
-  buildConnectorThreadItems,
   connectionForProvider,
   connectionSyncIsStale,
   CONNECTOR_CONTINUATION_WINDOW_MS,
@@ -29,25 +27,18 @@ import {
   connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
-  type ConnectorPlatformItem,
-  type ConnectorPrivateExchange,
-  connectorPrivateExchangeFromMemory,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
   connectorSendStatus,
   connectorSurfaceDecision,
   connectorVisibleReactions,
-  draftHasDittoPrefix,
-  effectiveComposerMode,
   filterConnectorParticipants,
   flattenConnectorPages,
   forgetConnectorLocalAttachments,
-  isConnectorBatchPair,
   mergeConnectorMessagePages,
   rememberConnectorLocalAttachments,
   resetConnectorLocalAttachments,
-  stripDittoPrefix,
 } from "./connectorChat"
 
 let seq = 0
@@ -59,6 +50,7 @@ const message = (
   clientActionId: "",
   senderId: "U1",
   senderName: "Alice",
+  senderAvatarUrl: "",
   text: "hello",
   sentAt: "2026-08-29T12:00:00Z",
   editedAt: "",
@@ -364,6 +356,16 @@ describe("connectorSurfaceDecision (native vs legacy fallback)", () => {
       })
     ).toBe("legacy")
   })
+  it("empty WhatsApp messages → native history-recovery view", () => {
+    expect(
+      connectorSurfaceDecision({
+        isSuccess: true,
+        isError: false,
+        messageCount: 0,
+        nativeWhenEmpty: true,
+      })
+    ).toBe("native")
+  })
   it("rows present → native view", () => {
     expect(
       connectorSurfaceDecision({
@@ -541,9 +543,8 @@ describe("attachments", () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Silent Ditto: @ditto prefix + composer mode
-// ---------------------------------------------------------------------------
+/* Removed with the custom connector-private rail. Private Ditto turns now use
+   the regular ChatFeed and its ordinary composer/execution path.
 
 describe("draftHasDittoPrefix / stripDittoPrefix", () => {
   it("detects @ditto at the start, case-insensitively", () => {
@@ -876,6 +877,8 @@ describe("buildConnectorThreadItems", () => {
     expect((threadItems[1] as ConnectorPlatformItem).continuation).toBe(true)
   })
 })
+
+*/
 
 describe("outbound attachments", () => {
   const file = (name: string, type: string, size = 10) =>

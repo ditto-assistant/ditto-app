@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { z } from "zod"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import type { Memory } from "@/types/memory"
 
 // v2 resets the stored deck: the card set, its order, and the resolution
@@ -53,6 +53,20 @@ export type V2OnboardingActivationContext = {
   messageCount: number
 }
 
+export function isV2OnboardingPersonalMain(
+  activeThreadId: string | null,
+  activeKgID: string | undefined,
+  hasPendingAgentThread: boolean
+): boolean {
+  // A new agent chat has no thread ID until the first send. It must not be
+  // mistaken for empty Main and redirected away from its pending target.
+  return (
+    !hasPendingAgentThread &&
+    !activeThreadId &&
+    (!activeKgID || activeKgID === "main")
+  )
+}
+
 /**
  * Whether this load asked for the deck to be opened for review.
  *
@@ -80,11 +94,15 @@ export function shouldActivateV2Onboarding(
     !context.uid ||
     context.authPending ||
     !context.isPersonalMain ||
-    (context.surface !== "chat" && context.surface !== "new-chat")
+    (context.surface !== "chat" &&
+      !(context.surface === "new-chat" && isV2OnboardingPreviewRequested()))
   ) {
     return false
   }
   if (isV2OnboardingPreviewRequested()) return true
+  // The home surface is the agent directory. An empty personal Main must not
+  // pull Back to chats (or a Space switch) straight into onboarding again.
+  // Opening Main itself still offers setup; explicit preview links also do.
   return (
     !context.historyPending &&
     !context.historyError &&
@@ -145,7 +163,7 @@ export function v2OnboardingTaskCardIDs(): V2OnboardingCardID[] {
     .filter(
       (card) =>
         card.id !== "setup-complete" &&
-        (card.id !== "enable-notifications" || isNativeIOSPlatform())
+        (card.id !== "enable-notifications" || isNativePlatform())
     )
     .map((card) => card.id)
 }
@@ -310,7 +328,7 @@ export function hasUnresolvedV2OnboardingCards(uid: string): boolean {
     state.active &&
     SETUP.cards.some(
       (card) =>
-        (card.id !== "enable-notifications" || isNativeIOSPlatform()) &&
+        (card.id !== "enable-notifications" || isNativePlatform()) &&
         state.resolutions[card.id] === undefined
     )
   )

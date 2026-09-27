@@ -34,6 +34,9 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  STOPPED_REPLY_MESSAGE,
+  streamErrorDisplayMessage,
+  withStoppedNotice,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -598,6 +601,16 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toHaveLength(2)
+    // A genuinely live turn suppresses only the active feed repair to avoid
+    // rendering the durable pair beside its synthetic slot. The independent
+    // sessions list can still repair. Completed recovery slots expose
+    // hasActivePendingMessage=false and therefore take the full path above.
+    expect(
+      chatEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
     // sync.required for some other thread's topic is not our scope.
     expect(
       chatEventInvalidations(
@@ -644,6 +657,7 @@ describe("connectorEventInvalidations", () => {
     clientActionId: "action-1",
     senderId: "sender-1",
     senderName: "Alice",
+    senderAvatarUrl: "",
     text: "hello over websocket",
     sentAt: "2026-09-02T12:00:00Z",
     editedAt: "",
@@ -1218,6 +1232,108 @@ describe("planStreamEvent", () => {
       sessionId: MAIN_SESSION_ID,
       errorMessage:
         "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
+    })
+  })
+
+  describe("stopped vs failed terminals (#2845)", () => {
+    const NO_PAIR_ERROR =
+      "response ended before a durable assistant message was created"
+    const stoppedTurns = new Set(["turn-stopped"])
+    const viewingMainWithStops = {
+      ...viewingMain,
+      wasStopRequested: (turnID: string | undefined) =>
+        !!turnID && stoppedTurns.has(turnID),
+    }
+
+    it("shows a stopped notice when a queued turn is canceled before its first token", () => {
+      // The per-turn SSE fallback reports a canceled row by status, which
+      // also covers a stop issued from another device.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-other-device",
+            status: "canceled",
+            error: "turn ended before streaming started",
+          }),
+          viewingMain
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+        identity: { turnID: "turn-other-device" },
+      })
+    })
+
+    it("shows a stopped notice when this device stopped a turn after partial output", () => {
+      // A stopped running turn ends in the same generic worker error as a
+      // failure; only the local stop request distinguishes it.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-stopped",
+            streamID: "stream-1",
+            seq: 9,
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+    })
+
+    it("marks a stopped turn whose partial answer the backend saved (stream.done)", () => {
+      // A backend that persists the partial answer ends the stopped turn with
+      // stream.done + pairID rather than an error.
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-stopped",
+            data: { pairID: "pair-partial" },
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        pairId: "pair-partial",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-finished",
+            data: { pairID: "pair-full" },
+          }),
+          viewingMainWithStops
+        )
+      ).not.toHaveProperty("errorMessage")
+    })
+
+    it("keeps provider-failure guidance for a genuine upstream failure", () => {
+      for (const [turnID, error] of [
+        ["turn-failed", NO_PAIR_ERROR],
+        ["turn-failed", "provider failed: 429 rate limit exceeded"],
+      ]) {
+        const plan = planStreamEvent(
+          mainStream("stream.error", { turnID, error }),
+          viewingMainWithStops
+        )
+        expect(plan).toMatchObject({ kind: "rehydrate" })
+        expect(plan).not.toMatchObject({ errorMessage: STOPPED_REPLY_MESSAGE })
+      }
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-failed",
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        errorMessage:
+          "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
+      })
     })
   })
 
@@ -2210,5 +2326,40 @@ describe("connectorTypingEventNotices", () => {
       SELF
     )
     expect(notices[0]?.action).toBe("typing")
+  })
+})
+
+describe("provider authentication recovery", () => {
+  it("maps OpenRouter 401 to safe actionable copy instead of repeating credentials", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        error: "OpenRouter HTTP 401 unauthorized Bearer secret-example-token",
+      })
+    )
+    expect(text).toContain("OpenRouter rejected the API key")
+    expect(text).toContain("Agents & AI → Models")
+    expect(text).not.toContain("secret-example-token")
+  })
+})
+
+describe("withStoppedNotice", () => {
+  const partial = [{ type: "text", content: "At dusk the garden seems" }]
+
+  it("rebuilds the stopped marker for a saved stopped turn", () => {
+    expect(withStoppedNotice(partial, true)).toEqual([
+      ...partial,
+      { type: "text", content: STOPPED_REPLY_MESSAGE },
+    ])
+  })
+
+  it("never duplicates the marker the live row already carries", () => {
+    const live = [...partial, { type: "text", content: STOPPED_REPLY_MESSAGE }]
+    expect(withStoppedNotice(live, true)).toBe(live)
+  })
+
+  it("leaves turns that were not stopped untouched", () => {
+    expect(withStoppedNotice(partial, false)).toBe(partial)
+    expect(withStoppedNotice(partial, undefined)).toBe(partial)
   })
 })

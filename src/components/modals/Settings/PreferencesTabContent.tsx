@@ -31,6 +31,7 @@ import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
   type AppearancePatch,
+  brandPaletteFor,
   clampTextScale,
   CUSTOM_PALETTE_KEYS,
   type Density,
@@ -38,12 +39,17 @@ import {
   type FontSize,
   fontSizePresetFor,
   type Radius,
+  resolveBase,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
   TEXT_SCALE_STEP,
   type TextSpacing,
   type Theme,
 } from "@/lib/appearance"
+import {
+  interfaceMotionEnabled,
+  setInterfaceMotionEnabled,
+} from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
@@ -207,6 +213,17 @@ const primaryThemeChoices: Choice<Theme>[] = [
 ]
 
 const advancedThemeChoices: Choice<Theme>[] = [
+  { value: "carbon-light", label: msg("Carbon light") },
+  { value: "carbon-dark", label: msg("Carbon dark") },
+  { value: "parchment-light", label: msg("Parchment light") },
+  { value: "parchment-dark", label: msg("Parchment dark") },
+  { value: "signal-light", label: msg("Signal light") },
+  { value: "signal-dark", label: msg("Signal dark") },
+  { value: "vermilion-light", label: msg("Vermilion light") },
+  { value: "vermilion-dark", label: msg("Vermilion dark") },
+  { value: "tide-light", label: msg("Tide light") },
+  { value: "tide-dark", label: msg("Tide dark") },
+
   { value: "sepia", label: msg("Sepia") },
   { value: "high-contrast", label: msg("High contrast") },
   { value: "midnight", label: msg("Midnight") },
@@ -215,7 +232,12 @@ const advancedThemeChoices: Choice<Theme>[] = [
 
 function ThemeMiniUI(props: { theme: Theme }) {
   const panel = (tone: string) => (
-    <span class="v2-personalization-theme-mini" data-preview-tone={tone}>
+    <span
+      class="v2-personalization-theme-mini"
+      data-preview-tone={tone}
+      data-ditto-theme="carbon"
+      data-ditto-mode={tone}
+    >
       <span class="v2-personalization-theme-mini-rail">
         <span />
         <span />
@@ -293,6 +315,20 @@ function AdvancedThemePicker(props: {
           <span
             class="v2-personalization-advanced-theme-swatch"
             data-preview-tone={choice.value}
+            data-ditto-theme={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? brandPaletteFor(choice.value)
+                : undefined
+            }
+            data-ditto-mode={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? resolveBase(choice.value, false)
+                : undefined
+            }
             aria-hidden="true"
           >
             <span />
@@ -579,11 +615,8 @@ const PreferencesTabContent: Component<{
     >
       <header class="v2-personalization-intro">
         <div>
-          <h2>
-            <T>Make Ditto feel like yours</T>
-          </h2>
           <p>
-            <T>Changes apply as you choose them. There is no Save button.</T>
+            <T>Appearance changes apply immediately.</T>
           </p>
         </div>
         <p
@@ -603,8 +636,17 @@ const PreferencesTabContent: Component<{
         </p>
       </header>
 
-      <AppearancePreview />
-      <InstructionExtensionsSection />
+      <details class="v2-personalization-advanced">
+        <summary>
+          <span>
+            <strong>
+              <T>Preview appearance</T>
+            </strong>
+          </span>
+          <ChevronDown class="h-4 w-4" />
+        </summary>
+        <AppearancePreview />
+      </details>
 
       <div class="v2-interface-settings-list">
         <SettingsGroup title={t(msg("Theme"))}>
@@ -749,25 +791,37 @@ const PreferencesTabContent: Component<{
           </SettingsSection>
         </SettingsGroup>
 
-        <SettingsGroup title={t(msg("Motion & feedback"))}>
+        <SettingsGroup title={t(msg("Motion"))}>
           <SettingsSection
-            title={t(msg("Device motion"))}
-            description={t(
-              msg("Ditto follows your device's reduced-motion preference.")
-            )}
+            title={t(msg("Interface motion"))}
+            description={
+              reducedMotion()
+                ? t(
+                    msg(
+                      "Your device requests reduced motion. Ditto will keep transitions still."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Allow small transitions when panels open. Saved on this device."
+                    )
+                  )
+            }
             icon={Settings2}
           >
-            <div class="v2-personalization-device-status">
-              <span class="v2-personalization-device-status-value">
-                <span aria-hidden="true" />
-                <strong>
-                  {reducedMotion() ? <T>Reduced</T> : <T>Full</T>}
-                </strong>
-              </span>
-              <small>
-                <T>Controlled by your device</T>
-              </small>
-            </div>
+            <button
+              type="button"
+              role="switch"
+              class="v2-studio-motion-switch"
+              aria-label={t(msg("Interface motion"))}
+              aria-checked={interfaceMotionEnabled() && !reducedMotion()}
+              disabled={reducedMotion()}
+              onClick={() =>
+                setInterfaceMotionEnabled(!interfaceMotionEnabled())
+              }
+            >
+              <span />
+            </button>
           </SettingsSection>
         </SettingsGroup>
 
@@ -828,6 +882,8 @@ const PreferencesTabContent: Component<{
             </button>
           </SettingsSection>
         </SettingsGroup>
+
+        <InstructionExtensionsSection />
 
         <section class="v2-personalization-reset" aria-labelledby="reset-title">
           <div>

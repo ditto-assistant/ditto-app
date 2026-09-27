@@ -1,11 +1,15 @@
 /// <reference lib="dom" />
-import { renderHook } from "@solidjs/testing-library"
+import { renderHook, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 
 const openModal = vi.fn()
 const createOpenHandler = vi.fn(() => openModal)
 const openFiles = vi.fn()
 let widescreen = true
+let surface = "chat"
+vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => surface }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => widescreen,
@@ -39,6 +43,7 @@ import {
 describe("useArtifactViewer", () => {
   beforeEach(() => {
     widescreen = true
+    surface = "chat"
     openModal.mockClear()
     createOpenHandler.mockClear()
     openFiles.mockClear()
@@ -65,7 +70,8 @@ describe("useArtifactViewer", () => {
     })
     expect(openModal).not.toHaveBeenCalled()
     expect(createOpenHandler).not.toHaveBeenCalled()
-    expect(rightSidebarOpen()).toBe(wide)
+    expect(rightSidebarOpen()).toBe(true)
+    expect(openFiles).not.toHaveBeenCalled()
     expect(rightPaneTab()).toBe("files")
   })
 
@@ -125,8 +131,9 @@ describe("useArtifactViewer", () => {
     trigger.remove()
   })
 
-  it("blurs the trigger before opening the narrow full Files surface", () => {
+  it("keeps Files preview in the full Files surface and releases its trigger", () => {
     widescreen = false
+    surface = "files"
     const trigger = document.createElement("button")
     document.body.append(trigger)
     trigger.focus()
@@ -136,5 +143,29 @@ describe("useArtifactViewer", () => {
 
     expect(document.activeElement).not.toBe(trigger)
     trigger.remove()
+  })
+  it("does not change the pane or file selection while a dirty editor owns navigation", async () => {
+    const { result } = renderHook(() => useArtifactViewer())
+    let resolve!: (allowed: boolean) => void
+    const release = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    })
+    try {
+      result.viewArtifact("deferred-file", "main")
+      expect(rightSidebarOpen()).toBe(false)
+      expect(rightPaneTab()).toBe("agent-tasks")
+      expect(v2FilePreviewRequest()).toBeNull()
+      resolve(true)
+      await waitFor(() =>
+        expect(v2FilePreviewRequest()?.artifactId).toBe("deferred-file")
+      )
+      expect(rightSidebarOpen()).toBe(true)
+    } finally {
+      release()
+    }
   })
 })

@@ -6,21 +6,49 @@
  *
  * `theme` is one merged axis ("which complete color scheme is active") covering
  * the light/dark/system trio plus named presets. The retained `accent` field is
- * read-only compatibility data; V2 presentation is monochrome.
+ * read-only compatibility data; kit palettes supply the complete role pairs.
  *
  * NOTE: the pre-hydration bootstrap in `index.html` mirrors the core of
  * `applyAppearance` (class, data-theme, data-density, --radius, --accent-hue,
  * --font-ui) to avoid a flash of default styling. Keep the two in sync.
  */
 
-export type Theme =
-  | "system"
-  | "light"
-  | "dark"
-  | "sepia"
-  | "high-contrast"
-  | "midnight"
-  | "custom"
+export const APPEARANCE_THEME_VALUES = [
+  "system",
+  "light",
+  "dark",
+  "carbon-light",
+  "carbon-dark",
+  "parchment-light",
+  "parchment-dark",
+  "signal-light",
+  "signal-dark",
+  "vermilion-light",
+  "vermilion-dark",
+  "tide-light",
+  "tide-dark",
+  "sepia",
+  "high-contrast",
+  "midnight",
+  "custom",
+] as const
+
+export type Theme = (typeof APPEARANCE_THEME_VALUES)[number]
+export type BrandPalette =
+  | "carbon"
+  | "parchment"
+  | "signal"
+  | "vermilion"
+  | "tide"
+
+export function brandPaletteFor(theme: Theme): BrandPalette {
+  const palette = theme.split("-")[0]
+  return ["carbon", "parchment", "signal", "vermilion", "tide"].includes(
+    palette
+  )
+    ? (palette as BrandPalette)
+    : "carbon"
+}
 
 export type FontFamily = "system" | "serif" | "mono"
 /** Global UI font scale (root font-size); chat scales proportionally with it. */
@@ -90,8 +118,54 @@ interface ThemeMeta {
 }
 
 export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
-  light: { base: "light", dataTheme: null, metaColor: "#f7f7f8" },
-  dark: { base: "dark", dataTheme: null, metaColor: "#161618" },
+  light: { base: "light", dataTheme: null, metaColor: "#f1f2f4" },
+  dark: { base: "dark", dataTheme: null, metaColor: "#08090c" },
+  "carbon-light": {
+    base: "light",
+    dataTheme: "carbon-light",
+    metaColor: "#f1f2f4",
+  },
+  "carbon-dark": {
+    base: "dark",
+    dataTheme: "carbon-dark",
+    metaColor: "#08090c",
+  },
+  "parchment-light": {
+    base: "light",
+    dataTheme: "parchment-light",
+    metaColor: "#f7eddf",
+  },
+  "parchment-dark": {
+    base: "dark",
+    dataTheme: "parchment-dark",
+    metaColor: "#170d06",
+  },
+  "signal-light": {
+    base: "light",
+    dataTheme: "signal-light",
+    metaColor: "#dcf2e3",
+  },
+  "signal-dark": {
+    base: "dark",
+    dataTheme: "signal-dark",
+    metaColor: "#08090c",
+  },
+  "vermilion-light": {
+    base: "light",
+    dataTheme: "vermilion-light",
+    metaColor: "#f4edeb",
+  },
+  "vermilion-dark": {
+    base: "dark",
+    dataTheme: "vermilion-dark",
+    metaColor: "#060f14",
+  },
+  "tide-light": {
+    base: "light",
+    dataTheme: "tide-light",
+    metaColor: "#e0eef5",
+  },
+  "tide-dark": { base: "dark", dataTheme: "tide-dark", metaColor: "#00132a" },
   sepia: { base: "light", dataTheme: "sepia", metaColor: "#f0e6d2" },
   "high-contrast": {
     base: "light",
@@ -104,10 +178,10 @@ export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
 
 export const FONT_FAMILIES: Record<FontFamily, string> = {
   system:
-    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+    "'Ditto Brand Local', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
   serif:
-    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
-  mono: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+    "'Ditto Brand Local', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  mono: "'Ditto Brand Local', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
 }
 
 /**
@@ -239,15 +313,7 @@ export interface AppearanceStorageMeta {
 const LEGACY_THEME_KEY = "ditto-ui-theme"
 const LEGACY_FONT_SIZE_KEY = "fontSizePreference"
 
-const THEME_VALUES = new Set<Theme>([
-  "system",
-  "light",
-  "dark",
-  "sepia",
-  "high-contrast",
-  "midnight",
-  "custom",
-])
+const THEME_VALUES = new Set<Theme>(APPEARANCE_THEME_VALUES)
 
 /** Coerce an unknown/partial object into a complete, valid Appearance. */
 export function normalizeAppearance(input: unknown): Appearance {
@@ -337,7 +403,7 @@ export function appearanceMetaColor(
 ): string {
   const base = resolveBase(appearance.theme, prefersDark)
   if (appearance.theme === "system") {
-    return base === "dark" ? "#161618" : "#f7f7f8"
+    return THEMES[base].metaColor
   }
   if (appearance.theme === "custom") {
     return appearance.customPalette?.["--background"] ?? THEMES.custom.metaColor
@@ -373,14 +439,17 @@ export function applyAppearance(
   if (dataTheme) root.setAttribute("data-theme", dataTheme)
   else root.removeAttribute("data-theme")
 
-  // V2 is monochrome. Clear any hue left by a retired saved appearance.
+  root.setAttribute("data-ditto-theme", brandPaletteFor(appearance.theme))
+  root.setAttribute("data-ditto-mode", base)
+
+  // Clear any hue left by a retired saved appearance.
   root.style.removeProperty("--accent-hue")
 
   // Global font size — scale the root font-size so every rem-based surface
   // (UI chrome + chat) grows together. `medium` resolves to 100% (no change).
   root.style.fontSize = `${(appearance.textScale * 100).toFixed(4)}%`
 
-  // UI and chat roles share the canonical system stack. Older stored family
+  // UI and chat roles share the bundled Ditto body face. Older stored family
   // values remain parseable but resolve to the same V2 typography.
   root.style.setProperty("--font-ui", FONT_FAMILIES[appearance.fontFamily])
   root.style.setProperty(
@@ -409,11 +478,24 @@ export function applyAppearance(
   root.setAttribute("data-density", appearance.density)
   root.style.setProperty("--radius", RADIUS_VALUES[appearance.radius])
 
+  // Keep the Custom picker preview honest even while another theme is active.
+  // These preview-only aliases never feed active UI colors.
+  for (const key of ["--background", "--primary"]) {
+    const previewKey = `--appearance-preview-custom-${key.slice(2)}`
+    root.style.removeProperty(previewKey)
+    const value = appearance.customPalette?.[key]
+    if (value) root.style.setProperty(previewKey, value)
+  }
+
   // Custom palette overrides (clear allowlist first, then apply)
-  for (const key of CUSTOM_PALETTE_KEYS) root.style.removeProperty(key)
+  for (const key of CUSTOM_PALETTE_KEYS) {
+    root.style.removeProperty(key)
+    root.style.removeProperty(`--appearance-custom-${key.slice(2)}`)
+  }
   if (appearance.theme === "custom" && appearance.customPalette) {
     for (const [key, value] of Object.entries(appearance.customPalette)) {
       root.style.setProperty(key, value)
+      root.style.setProperty(`--appearance-custom-${key.slice(2)}`, value)
     }
   }
 

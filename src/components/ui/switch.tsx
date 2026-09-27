@@ -13,6 +13,7 @@ const Switch: Component<{
 }> = (props) => {
   // Kobalte focuses its absolutely positioned hidden input after a click.
   // Anchor it here so focus cannot scroll an overflow-hidden app shell.
+  let inputRef: HTMLInputElement | undefined
   return (
     <SwitchPrimitive
       checked={props.checked}
@@ -20,8 +21,20 @@ const Switch: Component<{
       disabled={props.disabled}
       aria-label={props["aria-label"]}
       class={cn("relative inline-flex items-center", props.class)}
+      // A surrounding label forwards clicks on the switch control to its
+      // hidden input. Kobalte has already handled the first click, so cancel
+      // only that forwarded activation. Clicks on label text and keyboard
+      // activation arrive at the input and must still work.
+      onClick={(event: MouseEvent) => {
+        if (event.target !== inputRef) event.preventDefault()
+      }}
     >
-      <SwitchPrimitive.Input aria-label={props["aria-label"]} />
+      <SwitchPrimitive.Input
+        ref={(element) => {
+          inputRef = element
+        }}
+        aria-label={props["aria-label"]}
+      />
       {/* The OFF state is the base class list, not a `data-[unchecked]:`
           variant: Kobalte only stamps `data-checked`, so every off-state
           variant here silently never matched. That is why the track rendered

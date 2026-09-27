@@ -153,10 +153,10 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success(t(msg("Ditto created")))
+      toast.success(t(msg("Space created")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create group"))),
+      toast.error(e.message || t(msg("Failed to create Space"))),
   }))
 }
 
@@ -187,10 +187,10 @@ export function useProvisionCompanyGraph() {
       queryClient.invalidateQueries({ queryKey: ["companies"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs", companyId] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      toast.success(t(msg("Company workspace created")))
+      toast.success(t(msg("Company Space created")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create workspace"))),
+      toast.error(e.message || t(msg("Failed to create Space"))),
   }))
 }
 
@@ -269,10 +269,10 @@ export function usePromoteGraph() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       // A company-owned graph can also be promoted by a company manager.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("Workspace promoted to an app")))
+      toast.success(t(msg("Space promoted to an app")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to promote workspace"))),
+      toast.error(e.message || t(msg("Failed to promote Space"))),
   }))
 }
 
@@ -424,10 +424,10 @@ export function useRenameGraphSlug() {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("Workspace renamed")))
+      toast.success(t(msg("Space renamed")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to rename workspace"))),
+      toast.error(e.message || t(msg("Failed to rename Space"))),
   }))
 }
 
@@ -537,7 +537,7 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("Workspace transferred to you")))
+      toast.success(t(msg("Space transferred to you")))
     },
     onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
   }))

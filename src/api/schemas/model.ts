@@ -60,6 +60,7 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   supportsTools: z.boolean(),
   isDateTagged: z.boolean(),
   isDisabled: z.boolean().optional(),
+  inputModalities: z.array(z.string()).optional(),
   attachableImageCount: z.number(),
   attachableFileCount: z.number().optional(),
   attachableAudioFiles: z.number().optional(),

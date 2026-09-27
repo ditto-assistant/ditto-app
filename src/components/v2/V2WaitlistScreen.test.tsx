@@ -46,29 +46,20 @@ describe("V2WaitlistScreen", () => {
     vi.clearAllMocks()
   })
 
-  it("reveals a static Live Mode smile after the finite wordmark animation", () => {
+  it("shows one canonical wordmark with the kit wave and no decorative avatar", () => {
     const { container } = render(() => <V2WaitlistScreen />)
-
-    expect(screen.getByRole("main")).toHaveAttribute("data-theme", "dark")
-    const wordmark = screen.getByTestId("v2-wordmark-reveal")
-    const smile = screen.getByTestId("v2-waitlist-smile")
-    expect(wordmark).toHaveClass("is-animating")
-    expect(
-      wordmark.querySelector(".ditto-live-wordmark-morph__face")
-    ).toBeTruthy()
-    expect(smile).not.toHaveClass("is-visible")
-
-    const finalLetter = wordmark.querySelector(".ditto-wave-o")
-    const finishEvent = new Event("animationend", { bubbles: true })
-    Object.defineProperty(finishEvent, "animationName", {
-      value: "ditto-live-o-draw",
-    })
-    finalLetter?.dispatchEvent(finishEvent)
-
-    expect(smile).toHaveClass("is-visible")
-    expect(smile).not.toHaveClass("is-animating")
-    expect(container.querySelector(".ditto-assemble")).toBeNull()
-    expect(container.querySelector(".v2-waitlist-face")).toBeNull()
+    expect(screen.getByRole("main")).not.toHaveAttribute("data-theme", "dark")
+    expect(screen.getByRole("img", { name: "Ditto" })).toHaveAttribute(
+      "data-ditto-wordmark",
+      "hybrid"
+    )
+    expect(container.querySelectorAll("[data-ditto-wordmark]")).toHaveLength(1)
+    expect(container.querySelector(".v2-waitlist-smile")).toBeNull()
+    expect(container.querySelector("video")).toBeNull()
+    expect(screen.getByTestId("v2-mobile-sidebar-wave")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
   })
 
   it("keeps the signed-in card wired to the V2 join mutation", () => {

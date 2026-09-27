@@ -42,10 +42,15 @@ interface SingleModalState {
   zIndex: number
   component: () => JSX.Element
   initialTabId?: string
+  openingContext?: "agent"
 }
 
 interface ModalContextType {
-  createOpenHandler: (id: ModalId, initialTabId?: string) => () => void
+  createOpenHandler: (
+    id: ModalId,
+    initialTabId?: string,
+    openingContext?: "agent"
+  ) => () => void
   createCloseHandler: (id: ModalId) => () => void
   createBringToFrontHandler: (id: ModalId) => () => void
   closeAllModals: () => void
@@ -69,7 +74,7 @@ export function ModalProvider(props: ModalProviderProps) {
   const stableHandlers = new Map<
     ModalId,
     {
-      open: (tabId?: string) => void
+      open: (tabId?: string, openingContext?: "agent") => void
       close: () => void
       bringToFront: () => void
     }
@@ -87,7 +92,7 @@ export function ModalProvider(props: ModalProviderProps) {
   const getOrCreateHandlers = (id: ModalId) => {
     if (!stableHandlers.has(id)) {
       stableHandlers.set(id, {
-        open: (tabId?: string) => {
+        open: (tabId?: string, openingContext?: "agent") => {
           const registration = props.registry[id]
           if (!registration) {
             console.error(`No modal registered for id: ${id}`)
@@ -98,6 +103,8 @@ export function ModalProvider(props: ModalProviderProps) {
             component: registration.component,
             zIndex: getMaxZIndex() + 1,
             initialTabId: tabId,
+            // Always write this key so a normal reopen clears agent copy.
+            openingContext,
           })
         },
         close: () => {
@@ -125,12 +132,16 @@ export function ModalProvider(props: ModalProviderProps) {
   }
 
   // Factory functions that return stable handler references
-  const createOpenHandler = (id: ModalId, initialTabId?: string) => {
+  const createOpenHandler = (
+    id: ModalId,
+    initialTabId?: string,
+    openingContext?: "agent"
+  ) => {
     const handlers = getOrCreateHandlers(id)
-    if (initialTabId === undefined) {
+    if (initialTabId === undefined && openingContext === undefined) {
       return handlers.open
     }
-    return () => handlers.open(initialTabId)
+    return () => handlers.open(initialTabId, openingContext)
   }
 
   const createCloseHandler = (id: ModalId) => {

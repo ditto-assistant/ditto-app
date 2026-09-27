@@ -39,6 +39,7 @@ export function providerModelToLLMModel(
     ),
     isDateTagged: false,
     isDisabled: false,
+    inputModalities: model.inputModalities,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
     attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,

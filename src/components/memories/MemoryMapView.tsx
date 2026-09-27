@@ -32,11 +32,18 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
-import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
+import {
+  getKGGraph,
+  getKGGraphCluster,
+  type GraphNode,
+  type KGGraph,
+} from "@/api/kg"
+import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -237,6 +244,8 @@ interface NeighborLink {
 interface MemoryMapViewProps {
   v2?: boolean
   compactSmallGraph?: boolean
+  cluster?: { id: number; fingerprint: string }
+  onStale?: () => void
 }
 
 const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
@@ -246,14 +255,67 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   // under the original owner's kg_id, so the alias would resolve to the caller's
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
-  const [data] = createResource<KGGraph, string>(activeKgID, (kg) =>
-    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-      (res) => {
-        if (res.err) throw res.err
-        return res.ok ?? { nodes: [], edges: [] }
+  const memoryCount = useMemoryCount()
+  const [data, { refetch }] = createResource(
+    () => {
+      const kg = activeKgID()
+      if (kg === undefined) return undefined
+      return { kg, cluster: props.cluster }
+    },
+    async ({ kg, cluster }): Promise<KGGraph> => {
+      const res = cluster
+        ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
+        : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
+      if (res.err) {
+        if (
+          cluster &&
+          res.err instanceof DittoHTTPError &&
+          res.err.status === 409
+        ) {
+          props.onStale?.()
+        }
+        throw res.err
       }
-    )
+      return res.ok ?? { nodes: [], edges: [] }
+    }
   )
+  // A resource read throws on failure and registers refreshes with Suspense.
+  // Keep the settled map mounted while polling and handle failures locally.
+  const graphData = (): KGGraph | undefined => {
+    if (
+      data.state === "unresolved" ||
+      data.state === "pending" ||
+      data.state === "errored"
+    ) {
+      return undefined
+    }
+    return data.latest
+  }
+  // Background subject generation does not change this view's graph key.
+  // Recheck an empty, whole-graph map until saved memories have subjects.
+  createEffect(() => {
+    if (
+      props.cluster ||
+      memoryCount.loading ||
+      memoryCount.count === 0 ||
+      data.loading ||
+      data.error ||
+      (graphData()?.nodes.length ?? 0) > 0
+    ) {
+      return
+    }
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible" && !data.loading) {
+        void refetch()
+      }
+    }
+    const interval = window.setInterval(refreshIfVisible, 30_000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+    onCleanup(() => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    })
+  })
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
@@ -314,7 +376,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
   // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload || payload.nodes.length === 0) return null
     const graph = new Graph({ type: "undirected", multi: true })
     const count = payload.nodes.length
@@ -975,7 +1037,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     })
 
     sigma.on("clickNode", ({ node }) => {
-      const subject = data()?.nodes.find((n) => n.id === node)
+      const subject = graphData()?.nodes.find((n) => n.id === node)
       if (subject) setSelected(subject)
     })
     sigma.on("enterNode", ({ node }) => {
@@ -1230,7 +1292,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   }
 
   const filteredNodes = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return [] as GraphNode[]
     const q = query().trim().toLowerCase()
     return payload.nodes
@@ -1239,17 +1301,17 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   })
 
   const renderedEdgeCount = createMemo(() => {
-    const payload = data()
+    const payload = graphData()
     if (!payload) return 0
     return payload.edges.filter((e) => !isWeakSemanticEdge(e)).length
   })
 
   // Subjects present in the graph but still ingesting (edges not built yet).
   const pendingNodeCount = createMemo(
-    () => data()?.nodes.filter((n) => n.pending).length ?? 0
+    () => graphData()?.nodes.filter((n) => n.pending).length ?? 0
   )
   const usesCompactGraph = createMemo(() => {
-    const nodeCount = data()?.nodes.length ?? 0
+    const nodeCount = graphData()?.nodes.length ?? 0
     return props.compactSmallGraph === true && nodeCount > 0 && nodeCount <= 6
   })
 
@@ -1308,7 +1370,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   const selectedNeighbors = createMemo<NeighborLink[]>(() => {
     const model = graphModel()
     const sel = selected()
-    const payload = data()
+    const payload = graphData()
     if (!model || !sel || !payload || !model.graph.hasNode(sel.id)) return []
     const g = model.graph
     const byId = new Map(payload.nodes.map((n) => [n.id, n]))
@@ -1377,13 +1439,22 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
       {/* Toolbar */}
       <div class="v2-memory-map-toolbar flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div class="hidden flex-1 sm:block" />
-        <Show when={(data()?.nodes.length ?? 0) > 0}>
+        <Show when={(graphData()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
-              <T>
-                <Var>{data()!.nodes.length}</Var> subjects ·{" "}
-                <Var>{renderedEdgeCount()}</Var> links
-              </T>
+              <Show
+                when={graphData()?.hasMoreSubjects}
+                fallback={
+                  <T>
+                    <Var>{graphData()!.nodes.length}</Var> subjects ·{" "}
+                    <Var>{renderedEdgeCount()}</Var> links
+                  </T>
+                }
+              >
+                <T>
+                  Showing top <Var>{graphData()!.nodes.length}</Var> subjects
+                </T>
+              </Show>
             </span>
             <Show when={pendingNodeCount() > 0}>
               <span
@@ -1409,27 +1480,52 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
       <div class="relative min-h-0 flex-1">
         <Switch>
-          <Match when={data.loading}>
+          <Match when={data.state === "pending"}>
             <div class="flex h-full items-center justify-center text-muted-foreground">
               <Loader2 class="h-5 w-5 animate-spin" />
             </div>
           </Match>
 
           <Match when={data.error}>
-            <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+            <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
               <T>Couldn't load your memory atlas.</T>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                class="rounded-md border border-border px-3 py-1.5 text-foreground hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+              >
+                <T>Try again</T>
+              </button>
             </div>
           </Match>
 
-          <Match when={(data()?.nodes.length ?? 0) === 0}>
+          <Match
+            when={memoryCount.loading && (graphData()?.nodes.length ?? 0) === 0}
+          >
+            <div class="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 class="h-5 w-5 animate-spin" />
+            </div>
+          </Match>
+
+          <Match when={(graphData()?.nodes.length ?? 0) === 0}>
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
-                <T>
-                  Your memory atlas is empty for now. As you chat with Ditto or
-                  import memories, subjects and their connections will appear
-                  here.
-                </T>
+                <Show
+                  when={memoryCount.count > 0}
+                  fallback={
+                    <T>
+                      Your memory atlas is empty for now. As you chat with Ditto
+                      or import memories, subjects and their connections will
+                      appear here.
+                    </T>
+                  }
+                >
+                  <T>
+                    Your memories are saved. Their topics will appear here when
+                    they are ready. This view checks for updates automatically.
+                  </T>
+                </Show>
               </p>
             </div>
           </Match>
@@ -1445,9 +1541,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 </span>
                 <h2>
                   {renderedEdgeCount() > 0
-                    ? `${data()!.nodes.length} subjects · ${renderedEdgeCount()} connections`
-                    : `${data()!.nodes.length} ${
-                        data()!.nodes.length === 1 ? "subject" : "subjects"
+                    ? `${graphData()!.nodes.length} subjects · ${renderedEdgeCount()} connections`
+                    : `${graphData()!.nodes.length} ${
+                        graphData()!.nodes.length === 1 ? "subject" : "subjects"
                       } ready to connect`}
                 </h2>
                 <p>
@@ -1460,7 +1556,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 class="v2-memory-seed-nodes"
                 classList={{
                   "is-connected-pair":
-                    data()!.nodes.length === 2 && renderedEdgeCount() > 0,
+                    graphData()!.nodes.length === 2 && renderedEdgeCount() > 0,
                 }}
                 role="group"
                 aria-label="Memory graph subjects"
@@ -1492,7 +1588,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
           {/* Graph view */}
           <Match
             when={
-              (data()?.nodes.length ?? 0) > 0 &&
+              (graphData()?.nodes.length ?? 0) > 0 &&
               (!props.v2 || !usesCompactGraph())
             }
           >
@@ -1675,8 +1771,8 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   >
                     <T>
                       Showing top <Var>{visibleNodes().toLocaleString()}</Var>{" "}
-                      of <Var>{data()!.nodes.length.toLocaleString()}</Var> ·
-                      zoom in for more
+                      of <Var>{graphData()!.nodes.length.toLocaleString()}</Var>{" "}
+                      · zoom in for more
                     </T>
                   </div>
                 </Show>

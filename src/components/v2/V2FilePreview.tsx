@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -13,6 +14,7 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { ArrowLeft, Eye, FileText, Pencil } from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -33,9 +35,9 @@ import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
   isValidArtifactID,
-  MarkdownWysiwygEditor,
   uniqueStrings,
 } from "@/components/artifacts/MarkdownWysiwygEditor"
+import DocumentEditor from "@/components/artifacts/DocumentEditor"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -53,8 +55,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2DocumentWorkspace from "@/components/v2/V2DocumentWorkspace"
 import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
 import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
@@ -68,6 +73,19 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  registerSurfaceLeaveGuard,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import {
+  clearV2FileDraft,
+  readV2FileDraft,
+  v2FileDraftKey,
+  type V2FileDraftScope,
+  writeV2FileDraft,
+} from "@/lib/v2FileDrafts"
 import { useFeature } from "@/hooks/useFeatures"
 import { useFriends } from "@/hooks/useFriends"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -84,6 +102,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
+import { containFocusedDocument } from "@/lib/focusedDocument"
 import { hasErrorStatus } from "@/types/errors"
 import {
   v2PreviewDownloadName,
@@ -93,6 +112,7 @@ import {
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
+export const DOCUMENT_AUTOSAVE_DELAY_MS = 800
 const artifactImageURLCacheKey = (
   kgID: string,
   agentId: string,
@@ -104,20 +124,28 @@ const artifactImageURLCacheKey = (
  * lands here — Folders rows, search hits, chat-feed artifact cards, markdown
  * `ditto://artifact` links, agent-task outputs and share notifications.
  *
- * Chrome is deliberately one bar. The previous layout stacked a 64px header, a
- * 68px Preview/Source segmented control and a 64px footer above a file that
- * often had only ~40% of a phone screen left to render into; the bar now folds
- * the mode toggle into a single pressed-state button, keeps file actions
- * compact on narrow surfaces, and shows save state inline instead of a footer.
+ * File identity and save state share one bar. Markdown owns a document
+ * workspace with a live outline and the same guarded editor used elsewhere.
  */
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
+  backLabel?: string
+  backText?: string
+  /** Standalone Files documents open focused; embedded inspectors stay inline. */
+  focusDocument?: boolean
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
   const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const documentReturnFocus =
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
+      ? document.activeElement
+      : null
   const [draft, setDraft] = createSignal(props.target.artifact?.content || "")
   const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
+  const [isEditing, setIsEditing] = createSignal(true)
   const [shareOpen, setShareOpen] = createSignal(false)
   const [fullscreen, setFullscreen] = createSignal(false)
   const [renaming, setRenaming] = createSignal(false)
@@ -128,6 +156,17 @@ export default function V2FilePreview(props: {
   )
   const [draftSourceContent, setDraftSourceContent] = createSignal(draft())
   const [saveConflict, setSaveConflict] = createSignal(false)
+  const [savePending, setSavePending] = createSignal(false)
+  const [saveError, setSaveError] = createSignal("")
+  const [saved, setSaved] = createSignal(false)
+  const [restoredDraft, setRestoredDraft] = createSignal(false)
+  const [localDraftAvailable, setLocalDraftAvailable] = createSignal(true)
+  const [initializedDraftKey, setInitializedDraftKey] = createSignal<
+    string | null
+  >(null)
+  const [leaveOpen, setLeaveOpen] = createSignal(false)
+  let resolveLeave: ((allowed: boolean) => void) | undefined
+  let disposed = false
   const [conflictResolutionPending, setConflictResolutionPending] =
     createSignal(false)
   const [editorRestoreToken, setEditorRestoreToken] = createSignal(0)
@@ -139,6 +178,9 @@ export default function V2FilePreview(props: {
 
   const { sessions } = useThreads()
   const activeKgID = useActiveGraphKgID()
+  const { user: authUser } = useAuth()
+  const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
+  const { viewMemory } = useMemoryViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const allAgentIds = () => sessions().map((session) => session.id)
@@ -163,8 +205,14 @@ export default function V2FilePreview(props: {
   const detail = createMemo(() =>
     readQuery.isPending || readQuery.isLoading ? undefined : readQuery.data
   )
-  const artifact = createMemo<AgentArtifact | undefined>(
-    () => detail()?.artifact ?? props.target.artifact ?? undefined
+  const artifact = createMemo<AgentArtifact | undefined>(() =>
+    activeKgID() === undefined
+      ? undefined
+      : (detail()?.artifact ??
+        (JSON.stringify([authUser()?.uid, activeKgID()]) ===
+        initialPrincipalScope
+          ? (props.target.artifact ?? undefined)
+          : undefined))
   )
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
@@ -183,7 +231,7 @@ export default function V2FilePreview(props: {
       attachment: attachment(),
     })
     if (
-      detected === "unknown" &&
+      (detected === "unknown" || detected === "external") &&
       ["md", "markdown"].includes(current.fileType.toLowerCase())
     ) {
       return "markdown" as const
@@ -204,92 +252,238 @@ export default function V2FilePreview(props: {
   const canShowSource = createMemo(
     () => ["html", "markdown", "csv"].includes(displayKind()) || isPlainText()
   )
+  const sourceMessageID = createMemo(() => {
+    const metadata = artifact()?.metadata
+    return metadata?.origin === "chat-response" &&
+      metadata.sourceKgID === activeKgID() &&
+      typeof metadata.originPairID === "string" &&
+      metadata.originPairID.trim()
+      ? metadata.originPairID
+      : null
+  })
   const canCopyContent = createMemo(() => canShowSource() && !!draft())
   const editable = () => !!artifact()?.editable
+  // A bounded read is a preview, never a complete replacement document.
+  const canEditContent = () => editable() && !detail()?.truncated
   const title = createMemo(() => v2PreviewTitle(artifact()))
   const openURL = createMemo(() => artifactOpenURL(artifact(), attachment()))
-  const status = createMemo(() =>
-    saveConflict()
-      ? t(msg("Save conflict"))
-      : v2PreviewStatusLabel({
-          saving: updateArtifact.isPending,
-          renaming: renameArtifact.isPending,
-          deleting: deleteArtifact.isPending,
-          sourceMode: viewMode() === "source",
-          editable: editable(),
-        })
-  )
+  const draftScope = (): V2FileDraftScope | null => {
+    const uid = authUser()?.uid
+    const kgID = activeKgID()
+    const file = artifact()
+    return uid && kgID !== undefined && file?.id === props.target.artifactId
+      ? { uid, kgID, agentId: file.agentId, artifactId: file.id }
+      : null
+  }
+  const draftKey = () => {
+    const scope = draftScope()
+    return scope ? v2FileDraftKey(scope) : null
+  }
+  const dirty = () => draft() !== draftSourceContent()
+  const updateDraft = (content: string): void => {
+    if (content === draft()) return
+    batch(() => {
+      setDraft(content)
+      // Opening recovered work alone must not publish it. A new edit resumes
+      // autosave; otherwise the recovery banner offers an explicit Save.
+      setRestoredDraft(false)
+    })
+  }
+  const status = createMemo(() => {
+    if (savePending()) return t(msg("Saving…"))
+    if (saveConflict()) return t(msg("Save conflict"))
+    if (saveError()) return t(msg("Save failed"))
+    if (detail()?.truncated) return t(msg("Partial preview"))
+    if (dirty())
+      return localDraftAvailable()
+        ? t(msg("Unsaved changes"))
+        : t(msg("Unsaved · local backup unavailable"))
+    if (
+      saved() ||
+      (displayKind() === "markdown" && initializedDraftKey() !== null)
+    )
+      return t(msg("Saved"))
+    return v2PreviewStatusLabel({
+      saving: false,
+      renaming: renameArtifact.isPending,
+      deleting: deleteArtifact.isPending,
+      sourceMode: viewMode() === "source",
+      editable: editable(),
+    })
+  })
 
   const replaceDraftWithRemote = (
     current: AgentArtifactReadResult,
     restoreEditor: boolean
   ): void => {
-    setDraft(current.content)
-    setDraftSourceContent(current.content)
-    setDraftBaseRevision(current.revision)
-    setSaveConflict(false)
-    if (restoreEditor) setEditorRestoreToken((token) => token + 1)
+    batch(() => {
+      setDraft(current.content)
+      setDraftSourceContent(current.content)
+      setDraftBaseRevision(current.revision)
+      setSaveConflict(false)
+      setSaveError("")
+      setRestoredDraft(false)
+      if (restoreEditor) setEditorRestoreToken((token) => token + 1)
+    })
   }
 
-  let draftArtifactId = ""
+  let draftIdentityRevision = 0
+  let requestedDraftIdentity = ""
+  let previousDraftContent = ""
+  let previousArtifactId = props.target.artifactId
   let hasInitializedDraft = false
   createEffect(() => {
+    const identity = JSON.stringify([
+      authUser()?.uid,
+      activeKgID(),
+      props.target.agentId,
+      props.target.artifactId,
+    ])
+    if (identity !== requestedDraftIdentity) {
+      draftIdentityRevision += 1
+      previousDraftContent = draft()
+      const artifactChanged = previousArtifactId !== props.target.artifactId
+      previousArtifactId = props.target.artifactId
+      requestedDraftIdentity = identity
+      batch(() => {
+        setInitializedDraftKey(null)
+        setDraft("")
+        setDraftSourceContent("")
+        setDraftBaseRevision(null)
+        setViewMode("preview")
+        setRenaming(false)
+        setSaveConflict(false)
+        setSaveError("")
+        setSavePending(false)
+        setConflictResolutionPending(false)
+        setSaved(false)
+        setRestoredDraft(false)
+        if (artifactChanged) {
+          setArtifactImageURLs({})
+          setArtifactImageHydrationToken((token) => token + 1)
+        }
+        resolveLeave?.(false)
+        resolveLeave = undefined
+        setLeaveOpen(false)
+      })
+    }
     const current = detail()
-    if (!current || current.artifact.id !== props.target.artifactId) return
-
-    if (draftArtifactId !== current.artifact.id) {
-      draftArtifactId = current.artifact.id
-      replaceDraftWithRemote(current, hasInitializedDraft)
-      hasInitializedDraft = true
+    const scope = draftScope()
+    if (!current || !scope || current.artifact.id !== props.target.artifactId)
+      return
+    const key = v2FileDraftKey(scope)
+    if (initializedDraftKey() !== key) {
+      const local = current.artifact.editable ? readV2FileDraft(scope) : null
+      batch(() => {
+        if (local && local.content !== current.content) {
+          setDraft(local.content)
+          setDraftSourceContent(local.sourceContent)
+          setDraftBaseRevision(
+            current.content === local.sourceContent
+              ? current.revision
+              : local.baseRevision
+          )
+          setSaveConflict(current.content !== local.sourceContent)
+          setRestoredDraft(true)
+          if (hasInitializedDraft) setEditorRestoreToken((token) => token + 1)
+        } else {
+          replaceDraftWithRemote(
+            current,
+            hasInitializedDraft && previousDraftContent !== current.content
+          )
+        }
+        hasInitializedDraft = true
+        setInitializedDraftKey(key)
+      })
       return
     }
 
+    // The mutation updates the query cache before its promise resolves. Wait
+    // for its acknowledgement before comparing that content with newer typing.
+    if (savePending()) return
     const baseRevision = draftBaseRevision()
     if (baseRevision !== null && current.revision < baseRevision) return
     if (
       current.revision === baseRevision &&
       current.content === draftSourceContent()
-    ) {
+    )
       return
-    }
-
-    // A focused contenteditable intentionally owns its DOM until the user
-    // resolves the interruption. Never pair that older DOM with a newer CAS
-    // revision: an explicit conflict path must decide which content wins.
     if (current.content !== draftSourceContent()) {
       if (current.content === draft()) {
-        setDraftSourceContent(current.content)
-        setDraftBaseRevision(current.revision)
-        setSaveConflict(false)
-      } else if (draft() === draftSourceContent()) {
-        // The user has not edited this draft. Adopt the remote update instead
-        // of offering to overwrite it with unchanged, stale content. Force the
-        // contenteditable DOM to refresh even when it currently owns focus.
+        batch(() => {
+          setDraftSourceContent(current.content)
+          setDraftBaseRevision(current.revision)
+          setSaveConflict(false)
+        })
+      } else if (!dirty()) {
         replaceDraftWithRemote(current, true)
       } else {
         setSaveConflict(true)
       }
       return
     }
-
-    // Metadata-only revisions do not change the Markdown source, so adopting
-    // their revision cannot overwrite remote content.
+    // Only metadata changed: preserve the draft, advance its actual CAS base.
     setDraftBaseRevision(current.revision)
   })
-  createEffect(
-    on(
-      () => props.target.artifactId,
-      () => {
-        draftArtifactId = ""
-        setViewMode("preview")
-        setRenaming(false)
-        setSaveConflict(false)
-        setArtifactImageURLs({})
-        setArtifactImageHydrationToken((token) => token + 1)
-      },
-      { defer: true }
+
+  createEffect(() => {
+    const scope = draftScope()
+    const baseRevision = draftBaseRevision()
+    if (
+      !scope ||
+      initializedDraftKey() !== v2FileDraftKey(scope) ||
+      baseRevision === null
     )
-  )
+      return
+    const content = draft()
+    const sourceContent = draftSourceContent()
+    const ok =
+      content === sourceContent
+        ? clearV2FileDraft(scope)
+        : writeV2FileDraft(scope, { content, sourceContent, baseRevision })
+    setLocalDraftAvailable(ok)
+  })
+
+  const draftOwnershipKey = (): string | null => {
+    const key = draftKey()
+    return key ? JSON.stringify([key, draftIdentityRevision]) : null
+  }
+  const stillOwnsDraft = (ownershipKey: string): boolean =>
+    !disposed &&
+    draftOwnershipKey() === ownershipKey &&
+    initializedDraftKey() === draftKey()
+
+  const finishLeave = (allowed: boolean): void => {
+    setLeaveOpen(false)
+    const resolve = resolveLeave
+    resolveLeave = undefined
+    resolve?.(allowed)
+  }
+  const unregisterLeaveGuard = registerSurfaceLeaveGuard({
+    shouldBlock: () => dirty() || savePending(),
+    beforeLeave: () =>
+      new Promise<boolean>((resolve) => {
+        resolveLeave = resolve
+        setLeaveOpen(true)
+      }),
+  })
+  onCleanup(() => {
+    disposed = true
+    unregisterLeaveGuard()
+    resolveLeave?.(false)
+    resolveLeave = undefined
+  })
+  onMount(() => {
+    const warnBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!dirty() && !savePending()) return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    onCleanup(() =>
+      window.removeEventListener("beforeunload", warnBeforeUnload)
+    )
+  })
   // A by-id open (chat card, deep link, notification) has no artifact in hand,
   // so Recents can only learn about it once the detail read lands.
   createEffect(() => {
@@ -301,11 +495,42 @@ export default function V2FilePreview(props: {
   let fullscreenRef: HTMLButtonElement | undefined
   let renameInputRef: HTMLInputElement | undefined
 
+  createEffect(
+    on(
+      () =>
+        [draftKey(), displayKind(), props.focusDocument, isDesktop()] as const,
+      ([key, kind, focusDocument, desktop]) => {
+        if (!key || kind === "unknown") return
+        // Focused Files documents use the whole app shell on desktop. Mobile
+        // opens them as a full-screen surface to preserve the narrow viewport.
+        setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
+        setIsEditing(true)
+      }
+    )
+  )
+
   const toggleFullscreen = (): void => {
     const next = !fullscreen()
     setFullscreen(next)
     track("files", { action: next ? "fullscreen_on" : "fullscreen_off" })
   }
+
+  createEffect(() => {
+    if (
+      !props.focusDocument ||
+      displayKind() !== "markdown" ||
+      !fullscreen() ||
+      !rootRef
+    )
+      return
+    onCleanup(
+      containFocusedDocument(
+        rootRef,
+        documentReturnFocus,
+        rootRef.closest<HTMLElement>(".v2-files-surface")
+      )
+    )
+  })
 
   // Focus follows the mode change so a keyboard user is not stranded on a
   // button that just moved out from under them.
@@ -313,7 +538,7 @@ export default function V2FilePreview(props: {
     on(
       fullscreen,
       (isFullscreen) => {
-        if (isFullscreen) rootRef?.focus()
+        if (isFullscreen || isDesktop()) rootRef?.focus()
         else fullscreenRef?.focus()
       },
       { defer: true }
@@ -321,10 +546,29 @@ export default function V2FilePreview(props: {
   )
 
   onMount(() => {
+    if (fullscreen()) rootRef?.focus({ preventScroll: true })
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || !fullscreen()) return
+      if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
+        return
       // A dialog or share sheet on top owns Escape first.
-      if (shareOpen() || confirmingDelete() || details() !== null) return
+      if (
+        shareOpen() ||
+        confirmingDelete() ||
+        details() !== null ||
+        leaveOpen() ||
+        renaming() ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            '[role="dialog"], [role="menu"], [role="listbox"]'
+          ))
+      )
+        return
+      if (displayKind() === "markdown" && props.focusDocument) {
+        event.preventDefault()
+        runAfterSurfaceLeave(props.onBack)
+        return
+      }
+      if (!fullscreen()) return
       event.preventDefault()
       setFullscreen(false)
     }
@@ -348,70 +592,115 @@ export default function V2FilePreview(props: {
     baseRevision?: number
     allowConflict?: boolean
     content?: string
-  }): Promise<void> => {
+  }): Promise<boolean> => {
     const file = artifact()
+    const scope = draftScope()
     const baseRevision = options?.baseRevision ?? draftBaseRevision()
     if (
       !file ||
+      !scope ||
+      !canEditContent() ||
       baseRevision === null ||
-      updateArtifact.isPending ||
+      savePending() ||
       (saveConflict() && !options?.allowConflict)
-    ) {
-      return
-    }
-    const artifactId = file.id
+    )
+      return false
+    const scopeKey = draftOwnershipKey()
+    if (!scopeKey || !stillOwnsDraft(scopeKey)) return false
     const content = options?.content ?? draft()
+    setSavePending(true)
+    setSaveError("")
     try {
       const updated = await updateArtifact.mutateAsync({
-        agentId: file.agentId,
-        artifactId,
+        agentId: scope.agentId,
+        artifactId: scope.artifactId,
+        kg: scope.kgID,
         content,
         baseRevision,
+        silent: true,
       })
-      if (props.target.artifactId !== artifactId) return
-      setDraftSourceContent(content)
-      setDraftBaseRevision(updated.revision)
-      setSaveConflict(false)
+      if (!stillOwnsDraft(scopeKey)) return false
+      batch(() => {
+        setDraftSourceContent(content)
+        setDraftBaseRevision(updated.revision)
+        setSaveConflict(false)
+        setRestoredDraft(false)
+        setSaved(true)
+      })
+      return !dirty()
     } catch (error) {
+      if (!stillOwnsDraft(scopeKey)) return false
       if (hasErrorStatus(error, 409)) setSaveConflict(true)
+      else
+        setSaveError(
+          t(msg("The file could not be saved. Your edits are still here."))
+        )
+      return false
+    } finally {
+      if (stillOwnsDraft(scopeKey)) setSavePending(false)
     }
   }
 
+  createEffect(() => {
+    const ownershipKey = draftOwnershipKey()
+    const content = draft()
+    if (
+      !ownershipKey ||
+      !stillOwnsDraft(ownershipKey) ||
+      displayKind() !== "markdown" ||
+      !canEditContent() ||
+      !dirty() ||
+      restoredDraft() ||
+      savePending() ||
+      saveConflict() ||
+      saveError() ||
+      conflictResolutionPending() ||
+      leaveOpen() ||
+      confirmingDelete()
+    )
+      return
+    const timer = window.setTimeout(() => {
+      // Scope checks also cover leaving and returning to the same document.
+      if (stillOwnsDraft(ownershipKey) && draft() === content) void save()
+    }, DOCUMENT_AUTOSAVE_DELAY_MS)
+    onCleanup(() => window.clearTimeout(timer))
+  })
+
   const refetchConflictVersion = async (
+    scopeKey: string,
     artifactId: string
   ): Promise<AgentArtifactReadResult | undefined> => {
     const refreshed = await readQuery.refetch()
-    if (!refreshed.isSuccess) return undefined
+    if (!stillOwnsDraft(scopeKey) || !refreshed.isSuccess) return undefined
     const current = refreshed.data
-    if (
-      !current ||
-      current.artifact.id !== artifactId ||
-      props.target.artifactId !== artifactId
-    ) {
-      return undefined
-    }
-    return current
+    return current?.artifact.id === artifactId ? current : undefined
   }
 
   const reloadLatest = async (): Promise<void> => {
-    if (conflictResolutionPending()) return
+    const key = draftOwnershipKey()
+    if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
+    const requestedDraft = draft()
     setConflictResolutionPending(true)
     try {
-      const current = await refetchConflictVersion(artifactId)
-      if (current) replaceDraftWithRemote(current, true)
+      const current = await refetchConflictVersion(key, artifactId)
+      // Reload replaces the draft the user agreed to discard at click time.
+      // Typing while the read is pending creates newer work, which stays local.
+      if (current && draft() === requestedDraft)
+        replaceDraftWithRemote(current, true)
     } finally {
-      setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
     }
   }
 
   const keepMyEdits = async (): Promise<void> => {
-    if (conflictResolutionPending()) return
+    const key = draftOwnershipKey()
+    if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
     const content = draft()
     setConflictResolutionPending(true)
     try {
-      const current = await refetchConflictVersion(artifactId)
+      const current = await refetchConflictVersion(key, artifactId)
       if (!current) return
       await save({
         baseRevision: current.revision,
@@ -419,8 +708,37 @@ export default function V2FilePreview(props: {
         content,
       })
     } finally {
-      setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
     }
+  }
+
+  const saveBeforeLeave = async (): Promise<void> => {
+    const key = draftOwnershipKey()
+    if (!key || savePending()) return
+    if (await save()) {
+      if (stillOwnsDraft(key)) finishLeave(true)
+    }
+  }
+
+  const discardBeforeLeave = (): void => {
+    const scope = draftScope()
+    if (!scope || savePending()) return
+    if (!clearV2FileDraft(scope)) {
+      setSaveError(
+        t(
+          msg(
+            "The local draft could not be discarded. Stay here and try again."
+          )
+        )
+      )
+      return
+    }
+    batch(() => {
+      setDraft(draftSourceContent())
+      setRestoredDraft(false)
+      setSaveError("")
+    })
+    finishLeave(true)
   }
 
   const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
@@ -568,18 +886,30 @@ export default function V2FilePreview(props: {
   const remove = async (): Promise<void> => {
     const file = artifact()
     if (!file) return
+    const scope = draftScope()
+    if (!scope) return
+    const key = draftOwnershipKey()
+    if (!key) return
     await deleteArtifact.mutateAsync({
       agentId: file.agentId,
       artifactId: file.id,
     })
-    setConfirmingDelete(false)
+    clearV2FileDraft(scope)
+    if (!stillOwnsDraft(key)) return
+    batch(() => {
+      setDraft(draftSourceContent())
+      setConfirmingDelete(false)
+    })
     props.onBack()
   }
 
   return (
     <div
       class="v2-file-preview"
-      classList={{ "is-fullscreen": fullscreen() }}
+      classList={{
+        "is-fullscreen": fullscreen(),
+        "is-document": displayKind() === "markdown",
+      }}
       ref={(element) => {
         rootRef = element
       }}
@@ -589,12 +919,24 @@ export default function V2FilePreview(props: {
         <button
           type="button"
           class="v2-preview-back"
-          aria-label="Back to files"
-          onClick={props.onBack}
+          classList={{ "has-label": !!props.backText }}
+          aria-label={props.backLabel ?? t(msg("Back to files"))}
+          title={props.backLabel ?? t(msg("Back to files"))}
+          onClick={() => runAfterSurfaceLeave(props.onBack)}
         >
-          <V2Icon name="back" />
+          <ArrowLeft size={20} aria-hidden="true" />
+          <Show when={props.backText}>
+            <span>{props.backText}</span>
+          </Show>
         </button>
 
+        <Show when={displayKind() === "markdown"}>
+          <FileText
+            class="v2-preview-document-icon"
+            size={26}
+            aria-hidden="true"
+          />
+        </Show>
         <div class="v2-preview-identity">
           <Show
             when={renaming()}
@@ -645,6 +987,33 @@ export default function V2FilePreview(props: {
         </div>
 
         <div class="v2-preview-actions">
+          <Show when={displayKind() === "markdown" && canEditContent()}>
+            <button
+              type="button"
+              class="v2-preview-edit-mode"
+              aria-label={
+                isEditing()
+                  ? t(msg("Switch to reading mode"))
+                  : t(msg("Switch to editing mode"))
+              }
+              aria-pressed={isEditing()}
+              onClick={() => setIsEditing(!isEditing())}
+            >
+              <Show
+                when={isEditing()}
+                fallback={<Eye size={17} aria-hidden="true" />}
+              >
+                <Pencil size={17} aria-hidden="true" />
+              </Show>
+              <span>{isEditing() ? t(msg("Editing")) : t(msg("Reading"))}</span>
+            </button>
+          </Show>
+          <Show when={displayKind() === "markdown" && !canEditContent()}>
+            <span class="v2-preview-edit-mode is-readonly">
+              <Eye size={17} aria-hidden="true" />
+              <span>{t(msg("Read-only"))}</span>
+            </span>
+          </Show>
           <Show when={canShowSource()}>
             <button
               type="button"
@@ -657,7 +1026,10 @@ export default function V2FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
-              classList={{ "is-active": viewMode() === "source" }}
+              classList={{
+                "is-active": viewMode() === "source",
+                "v2-preview-document-secondary": displayKind() === "markdown",
+              }}
               onClick={() =>
                 setViewMode(viewMode() === "source" ? "preview" : "source")
               }
@@ -669,13 +1041,17 @@ export default function V2FilePreview(props: {
             when={
               editable() &&
               canShowSource() &&
-              (viewMode() === "source" || displayKind() === "markdown")
+              (viewMode() === "source" || displayKind() === "markdown") &&
+              (displayKind() !== "markdown" ||
+                (dirty() && !savePending() && !saveError()))
             }
           >
             <button
               type="button"
               class="v2-preview-save"
-              disabled={updateArtifact.isPending || saveConflict()}
+              disabled={
+                savePending() || saveConflict() || !canEditContent() || !dirty()
+              }
               onClick={() => void save()}
             >
               Save
@@ -688,7 +1064,7 @@ export default function V2FilePreview(props: {
           >
             <button
               type="button"
-              class="v2-preview-ribbon-action"
+              class="v2-preview-ribbon-action v2-preview-share"
               onClick={() => setShareOpen(true)}
             >
               <V2Icon name="share" />
@@ -696,52 +1072,63 @@ export default function V2FilePreview(props: {
                 <T>Share</T>
               </span>
             </button>
-            <button
-              type="button"
-              class="v2-preview-ribbon-action"
-              onClick={openDetails}
-            >
-              <V2Icon name="info" />
-              <span>
-                <T>Details</T>
-              </span>
-            </button>
-            <Show when={canCopyContent()}>
+            <Show when={displayKind() !== "markdown"}>
               <button
                 type="button"
-                class="v2-preview-ribbon-action"
-                onClick={() => void copy(draft(), "Contents")}
+                class="v2-preview-ribbon-action v2-preview-secondary"
+                onClick={openDetails}
               >
-                <V2Icon name="copy" />
+                <V2Icon name="info" />
                 <span>
-                  <T>Copy contents</T>
+                  <T>Details</T>
+                </span>
+              </button>
+              <Show when={canCopyContent()}>
+                <button
+                  type="button"
+                  class="v2-preview-ribbon-action v2-preview-secondary"
+                  onClick={() => void copy(draft(), "Contents")}
+                >
+                  <V2Icon name="copy" />
+                  <span>
+                    <T>Copy contents</T>
+                  </span>
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="v2-preview-ribbon-action v2-preview-download"
+                aria-label={t(msg("Download"))}
+                title={t(msg("Download"))}
+                onClick={() => void download()}
+                disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              >
+                <V2Icon name="down" />
+                <span>
+                  <T>Download</T>
                 </span>
               </button>
             </Show>
+          </div>
+          <Show when={!isDesktop()}>
             <button
               type="button"
-              class="v2-preview-ribbon-action"
-              onClick={() => void download()}
-              disabled={fileDownload.downloading(artifact()?.id ?? "")}
+              class="v2-preview-action"
+              classList={{
+                "v2-preview-document-secondary": displayKind() === "markdown",
+              }}
+              ref={(element) => {
+                fullscreenRef = element
+              }}
+              aria-pressed={fullscreen()}
+              aria-label={
+                fullscreen() ? "Exit full screen" : "View full screen"
+              }
+              onClick={toggleFullscreen}
             >
-              <V2Icon name="down" />
-              <span>
-                <T>Download</T>
-              </span>
+              <V2Icon name={fullscreen() ? "collapse" : "expand"} />
             </button>
-          </div>
-          <button
-            type="button"
-            class="v2-preview-action"
-            ref={(element) => {
-              fullscreenRef = element
-            }}
-            aria-pressed={fullscreen()}
-            aria-label={fullscreen() ? "Exit full screen" : "View full screen"}
-            onClick={toggleFullscreen}
-          >
-            <V2Icon name={fullscreen() ? "collapse" : "expand"} />
-          </button>
+          </Show>
           <DropdownMenu>
             <DropdownMenuTrigger
               as="button"
@@ -754,10 +1141,54 @@ export default function V2FilePreview(props: {
               <V2Icon name="more" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="v2-portal-scope">
+              <Show when={displayKind() === "markdown"}>
+                <Show when={canShowSource()}>
+                  <DropdownMenuItem
+                    class="v2-preview-mobile-document-action"
+                    onSelect={() =>
+                      setViewMode(
+                        viewMode() === "source" ? "preview" : "source"
+                      )
+                    }
+                  >
+                    <V2Icon name="code-mode" />
+                    <span>
+                      {viewMode() === "source"
+                        ? t(msg("Show visual editor"))
+                        : t(msg("Show file source"))}
+                    </span>
+                  </DropdownMenuItem>
+                </Show>
+                <Show when={!isDesktop()}>
+                  <DropdownMenuItem
+                    class="v2-preview-mobile-document-action"
+                    onSelect={toggleFullscreen}
+                  >
+                    <V2Icon name={fullscreen() ? "collapse" : "expand"} />
+                    <span>
+                      {fullscreen()
+                        ? t(msg("Exit full screen"))
+                        : t(msg("View full screen"))}
+                    </span>
+                  </DropdownMenuItem>
+                </Show>
+              </Show>
               <DropdownMenuItem onClick={() => setShareOpen(true)}>
                 <V2Icon name="share" />
                 <span>Share</span>
               </DropdownMenuItem>
+              <Show when={sourceMessageID()}>
+                {(pairID) => (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      runAfterSurfaceLeave(() => viewMemory(pairID()))
+                    }
+                  >
+                    <V2Icon name="chat" size={18} />
+                    {t(msg("View source message"))}
+                  </DropdownMenuItem>
+                )}
+              </Show>
               <DropdownMenuItem onClick={openDetails}>
                 <V2Icon name="info" />
                 <span>Details</span>
@@ -824,6 +1255,101 @@ export default function V2FilePreview(props: {
         </div>
       </header>
 
+      <Show when={detail()?.truncated}>
+        <div class="v2-preview-conflict" role="status">
+          <span>
+            {t(
+              msg(
+                "This is a partial preview. Download the full file to view it. Editing is unavailable for this preview."
+              )
+            )}
+          </span>
+          <button
+            type="button"
+            class="v2-preview-ribbon-action"
+            onClick={() => void download()}
+          >
+            {t(msg("Download full file"))}
+          </button>
+        </div>
+      </Show>
+      <Show when={restoredDraft() && !saveConflict()}>
+        <div class="v2-preview-conflict" role="status">
+          <span>
+            {t(
+              msg(
+                "Restored unsaved edits from this device. Save to update the file."
+              )
+            )}
+          </span>
+        </div>
+      </Show>
+      <Show when={saveError()}>
+        <div class="v2-preview-conflict" role="alert">
+          <span>{saveError()}</span>
+          <Button
+            variant="outline"
+            disabled={savePending()}
+            onClick={() => void save()}
+          >
+            {t(msg("Retry save"))}
+          </Button>
+        </div>
+      </Show>
+      <Show when={leaveOpen()}>
+        <Dialog
+          open={leaveOpen()}
+          onOpenChange={(open) => {
+            if (!open) finishLeave(false)
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {t(msg("Save changes before leaving?"))}
+              </DialogTitle>
+              <DialogDescription>
+                {t(
+                  msg(
+                    "Save updates this file. Discard removes your unsaved edits from this device."
+                  )
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <Show when={saveConflict()}>
+              <p role="alert">
+                {t(
+                  msg(
+                    "This file changed elsewhere. Stay here to resolve the conflict before saving."
+                  )
+                )}
+              </p>
+            </Show>
+            <Show when={saveError()}>
+              <p role="alert">{saveError()}</p>
+            </Show>
+            <DialogFooter class="gap-2">
+              <Button variant="outline" onClick={() => finishLeave(false)}>
+                {t(msg("Stay"))}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={savePending()}
+                onClick={discardBeforeLeave}
+              >
+                {t(msg("Discard"))}
+              </Button>
+              <Button
+                disabled={savePending() || saveConflict()}
+                onClick={() => void saveBeforeLeave()}
+              >
+                {savePending() ? t(msg("Saving…")) : t(msg("Save and leave"))}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </Show>
+
       <Show when={saveConflict()}>
         <div class="v2-preview-conflict" role="alert">
           <span>
@@ -863,30 +1389,38 @@ export default function V2FilePreview(props: {
           <Match when={viewMode() === "source" && canShowSource()}>
             <textarea
               value={draft()}
-              onInput={(event) => setDraft(event.currentTarget.value)}
+              onInput={(event) => updateDraft(event.currentTarget.value)}
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === "s") {
                   event.preventDefault()
-                  if (editable()) save()
+                  if (canEditContent()) void save()
                 }
               }}
-              readOnly={!editable()}
-              aria-label={`Edit ${title()}`}
+              readOnly={
+                !canEditContent() ||
+                (displayKind() === "markdown" && !isEditing())
+              }
+              aria-label={`${canEditContent() && isEditing() ? "Edit" : "Read"} ${title()}`}
             />
           </Match>
-          <Match when={displayKind() === "markdown" && editable()}>
-            <div class="v2-preview-wysiwyg">
-              <MarkdownWysiwygEditor
-                content={draft()}
-                setContent={(value) => setDraft(value)}
-                onSave={save}
-                restoreToken={editorRestoreToken()}
-                imageHydrationToken={artifactImageHydrationToken()}
-                canEdit={editable()}
-                resolveArtifactImageURL={resolveArtifactImageURL}
-                loadArtifactImageURL={loadArtifactImageURL}
-              />
-            </div>
+          <Match when={displayKind() === "markdown"}>
+            <V2DocumentWorkspace>
+              <div class="v2-preview-wysiwyg">
+                <DocumentEditor
+                  content={draft()}
+                  setContent={updateDraft}
+                  onSave={async () => {
+                    await save()
+                  }}
+                  restoreToken={editorRestoreToken()}
+                  imageHydrationToken={artifactImageHydrationToken()}
+                  canEdit={canEditContent() && isEditing()}
+                  showToolbar={canEditContent() && isEditing()}
+                  resolveArtifactImageURL={resolveArtifactImageURL}
+                  loadArtifactImageURL={loadArtifactImageURL}
+                />
+              </div>
+            </V2DocumentWorkspace>
           </Match>
           <Match when={artifact()}>
             {(file) => (
@@ -897,7 +1431,13 @@ export default function V2FilePreview(props: {
                 displayKind={displayKind()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
-                onOpenImage={handleImageClick}
+                onOpenImage={(src) =>
+                  handleImageClick(src, {
+                    contentType: file().contentType,
+                    filename: v2PreviewDownloadName(file()),
+                    artifact: { ...file(), kg: activeKgID() },
+                  })
+                }
               />
             )}
           </Match>

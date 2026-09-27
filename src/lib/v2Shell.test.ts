@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  requestAgentTasks,
+  requestCode,
   requestSettings,
   returnFromSettings,
   setMainSurface,
@@ -9,11 +11,15 @@ import {
   LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
+  V2_ALL_DESTINATIONS,
   V2_DESKTOP_MEDIA_QUERY,
   V2_DOCK_DESTINATIONS,
+  V2_MORE_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
+  v2NavigationEntryIsCurrent,
+  v2PanelShowsChats,
 } from "./v2Shell"
 
 describe("V2 shell destination registry", () => {
@@ -23,10 +29,21 @@ describe("V2 shell destination registry", () => {
     returnFromSettings()
   })
 
+  it("maps the agent-tasks surface to Code or the Library by its view", () => {
+    requestCode()
+    expect(v2DestinationForSurface("agent-tasks")).toBe("code")
+    expect(v2PanelShowsChats("agent-tasks")).toBe(false)
+    expect(shouldShowV2Composer("agent-tasks")).toBe(false)
+    requestAgentTasks()
+    expect(v2DestinationForSurface("agent-tasks")).toBe("files")
+  })
+
   it("keeps the approved mobile information architecture in order", () => {
+    // Content first; Agents & AI and Connections share one Customize entry,
+    // and Friends / Temporary chat move under More.
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "files", "friends", "temporary"])
+    ).toEqual(["chats", "code", "files", "ai"])
     expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "files",
@@ -34,7 +51,19 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Social", "Temporary"])
+    ).toEqual(["Chats", "Code", "Library", "Customize"])
+    expect(V2_MORE_DESTINATIONS).toEqual(["friends", "temporary"])
+    // Every visible or More destination resolves through the full registry.
+    for (const id of [
+      ...V2_PRIMARY_DESTINATIONS.map((destination) => destination.id),
+      ...V2_MORE_DESTINATIONS,
+      "connections" as const,
+    ]) {
+      expect(V2_ALL_DESTINATIONS.some((item) => item.id === id)).toBe(true)
+    }
+    expect(v2NavigationEntryIsCurrent("ai", "connections")).toBe(true)
+    expect(v2NavigationEntryIsCurrent("ai", "ai")).toBe(true)
+    expect(v2NavigationEntryIsCurrent("files", "ai")).toBe(false)
     expect(
       V2_PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"
@@ -56,22 +85,15 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("memories")).toBe("files")
   })
 
-  it("keeps Settings aligned to its return destination", () => {
-    setMainSurface("files")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("files")
-
-    returnFromSettings()
-    setMainSurface("friends")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("friends")
+  it("gives AI and Connections their own selected destinations", () => {
+    expect(v2DestinationForSurface("ai")).toBe("ai")
+    expect(v2DestinationForSurface("connections")).toBe("connections")
+    expect(v2DestinationForSurface("settings")).toBeNull()
   })
 
-  it("keeps Tasks and its Settings return path inside Folders", () => {
-    setMainSurface("agent-tasks")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("files")
+  it("keeps Tasks in Folders and Archive in Chats", () => {
     expect(v2DestinationForSurface("agent-tasks")).toBe("files")
+    expect(v2DestinationForSurface("archived")).toBe("chats")
   })
 
   it("keeps the canonical dock present throughout every main surface", () => {
@@ -93,6 +115,7 @@ describe("V2 shell destination registry", () => {
 
   it("gives the narrow Chats directory sole ownership of its lower viewport", () => {
     expect(shouldShowV2Composer("new-chat", "list", false)).toBe(false)
+    expect(shouldShowV2Composer("new-chat", "list", false, true)).toBe(true)
     expect(shouldShowV2Composer("new-chat", "list", true)).toBe(true)
     expect(shouldShowV2Composer("chat", "list", false)).toBe(true)
   })
@@ -100,6 +123,9 @@ describe("V2 shell destination registry", () => {
   it("removes the composer from every browsing surface", () => {
     for (const surface of [
       "settings",
+      "ai",
+      "connections",
+      "archived",
       "friends",
       "memories",
       "agent-tasks",

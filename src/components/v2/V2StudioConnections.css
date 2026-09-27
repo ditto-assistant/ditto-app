@@ -1,0 +1,129 @@
+.v2-studio-shell .v2-studio-catalog[data-directory] {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.v2-connection-category-chips {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 3px 2px 9px;
+  scrollbar-width: thin;
+}
+.v2-connection-category-chips button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.v2-connection-category-chips button[aria-pressed="true"] {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  border-color: var(--v2-muted);
+}
+.v2-connection-category-chips button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+.v2-connection-capability-preview {
+  padding: 20px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  background: var(--v2-surface);
+}
+.v2-connection-capability-preview:focus {
+  outline: none;
+}
+.v2-connection-capability-preview:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
+}
+.v2-connection-preview-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.v2-connection-preview-heading > .v2-connection-preview-copy {
+  flex: 1;
+  min-width: 0;
+}
+.v2-connection-preview-heading h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.v2-connection-preview-heading p {
+  margin: 3px 0 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-connection-preview-description {
+  max-width: 65ch;
+  margin-block: 15px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.v2-connection-preview-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-connection-preview-access {
+  margin-block: 18px 10px;
+  max-width: 65ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-my-card-section {
+  margin-block-end: 20px;
+  padding-block-end: 15px;
+  border-bottom: 1px solid var(--v2-line);
+}
+.v2-studio-shell .v2-my-card-section .v2-person-row {
+  padding-block: 10px;
+}
+@media (max-width: 767px) {
+  .v2-connection-category-chips button {
+    min-height: 44px;
+  }
+  .v2-connection-capability-preview {
+    padding: 16px;
+  }
+}
+@media (max-width: 559px) {
+  /* Connection marks are larger than the generic Settings glyph. Let the
+     mark size its column, and give the copy a full line beside it. */
+  .v2-studio-shell
+    .v2-studio-catalog:not([data-view="browse"])
+    .v2-connection-row[data-has-icon="true"] {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog:not([data-view="browse"])
+    .v2-connection-row[data-has-icon="true"]
+    > .v2-settings-row-meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-connection-category-chips button {
+    transition: none;
+  }
+}

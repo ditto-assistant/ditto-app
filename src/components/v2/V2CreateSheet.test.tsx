@@ -4,7 +4,7 @@ import V2CreateControl from "./V2CreateSheet"
 
 const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
-  openFriends: vi.fn(),
+  openFriendSearch: vi.fn(),
   openSettings: vi.fn(),
   showCreate: vi.fn(),
   openUploadPicker: vi.fn(),
@@ -18,12 +18,15 @@ vi.mock("@/components/v2/V2Brand", () => ({
 }))
 
 vi.mock("@/components/v2/V2NewAgentSheet", () => ({
-  default: (props: { onClose: () => void }) => {
+  default: (props: { onClose: () => void; onCreated?: () => void }) => {
     mocks.newAgentSheet()
     return (
       <div data-testid="new-agent-sheet">
         <button type="button" onClick={props.onClose}>
           Close agent sheet
+        </button>
+        <button type="button" onClick={props.onCreated}>
+          Finish agent
         </button>
       </div>
     )
@@ -33,7 +36,7 @@ vi.mock("@/components/v2/V2NewAgentSheet", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: mocks.openNewChat,
-    openFriends: mocks.openFriends,
+    openFriendSearch: mocks.openFriendSearch,
     openSettings: mocks.openSettings,
   }),
 }))
@@ -48,11 +51,10 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
   }),
 }))
 
-vi.mock("@/lib/modal-accessibility", () => ({
-  activateModalFocusTrap: () => () => {},
-}))
-
-vi.mock("@/lib/interactive-overlay-root", () => ({
+vi.mock("@/lib/interactive-overlay-root", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/interactive-overlay-root")>(
+    "@/lib/interactive-overlay-root"
+  )),
   getInteractiveOverlayRoot: () => document.body,
 }))
 
@@ -65,7 +67,47 @@ describe("V2CreateControl", () => {
     vi.clearAllMocks()
   })
 
-  it("offers New agent directly under New chat", () => {
+  it("owns Escape dismissal through its real modal focus trap", async () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+    await fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it.each(["New chat", "New file", "Invite friend", "Connection"])(
+    "dismisses its enclosing drawer after choosing %s",
+    (label) => {
+      const onNavigate = vi.fn()
+      render(() => <V2CreateControl onNavigate={onNavigate} />)
+      openCreateSheet()
+      fireEvent.click(screen.getByText(label))
+      expect(onNavigate).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("keeps the enclosing drawer until an agent is actually created", () => {
+    const onNavigate = vi.fn()
+    render(() => <V2CreateControl onNavigate={onNavigate} />)
+    openCreateSheet()
+    fireEvent.click(screen.getByText("New Ditto"))
+    expect(onNavigate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText("Close agent sheet"))
+    expect(onNavigate).not.toHaveBeenCalled()
+    openCreateSheet()
+    fireEvent.click(screen.getByText("New Ditto"))
+    fireEvent.click(screen.getByText("Finish agent"))
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("opens Add friend search directly from Invite friend", () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+    fireEvent.click(screen.getByText("Invite friend"))
+    expect(mocks.openFriendSearch).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("offers New Ditto directly under New chat", () => {
     render(() => <V2CreateControl />)
     expect(
       screen.getByRole("button", { name: "Create" }).querySelector("svg")
@@ -77,17 +119,17 @@ describe("V2CreateControl", () => {
       .map((button) => button.textContent ?? "")
       .filter((text) => text.includes("New "))
     expect(labels[0]).toContain("New chat")
-    expect(labels[1]).toContain("New agent")
+    expect(labels[1]).toContain("New Ditto")
     expect(screen.getByText("New chat").closest("button")).toContainElement(
       document.querySelector('[data-v2-icon="chat-plus"]')
     )
   })
 
-  it("opens the New agent sheet and closes the Create sheet behind it", async () => {
+  it("opens the New Ditto sheet and closes the Create sheet behind it", async () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
 
-    fireEvent.click(screen.getByText("New agent"))
+    fireEvent.click(screen.getByText("New Ditto"))
 
     await waitFor(() =>
       expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()
@@ -100,25 +142,35 @@ describe("V2CreateControl", () => {
   })
 
   it("keeps the compact trigger reachable without a visible label", () => {
-    // The mobile Chats header already says "Chats", so the trigger is icon-only
-    // there — but it still has to be findable by name and open the same sheet.
+    // The drawer toolbar and footer use the same decorated Create glyph and
+    // action sheet, while the toolbar remains a compact icon-only control.
     render(() => <V2CreateControl variant="compact" />)
 
     const trigger = screen.getByRole("button", { name: "Create" })
     expect(trigger).toHaveClass("is-compact")
     expect(trigger.textContent).toBe("")
-    // A plain plus: the header's "New chat" button already owns chat-plus, and
-    // two identical glyphs side by side read as one duplicated action.
-    expect(trigger.querySelector("svg")).toHaveAttribute("data-v2-icon", "plus")
+    expect(trigger.querySelector("svg")).toHaveAttribute(
+      "data-v2-icon",
+      "sidebar-create"
+    )
 
     fireEvent.click(trigger)
-    expect(screen.getByText("New agent")).toBeInTheDocument()
+    expect(screen.getByText("New Ditto")).toBeInTheDocument()
+    for (const label of [
+      "New chat",
+      "New file",
+      "Upload",
+      "Invite friend",
+      "Connection",
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
   })
 
   it("returns focus to the trigger after the agent sheet closes", async () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
-    fireEvent.click(screen.getByText("New agent"))
+    fireEvent.click(screen.getByText("New Ditto"))
 
     await waitFor(() =>
       expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()

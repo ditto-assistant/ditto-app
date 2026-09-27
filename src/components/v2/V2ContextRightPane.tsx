@@ -1,146 +1,200 @@
-import { Suspense } from "solid-js"
-import { Files, ListChecks, X } from "lucide-solid"
-import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
+import { batch, createEffect, lazy, onCleanup, Show, Suspense } from "solid-js"
+import { Dynamic } from "solid-js/web"
+import V2ConversationContext, {
+  V2ConversationMemories,
+} from "./V2ConversationContext"
+import { X } from "lucide-solid"
 import { V2FilesRightPaneContent } from "@/components/v2/V2FilesRightPane"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import {
   rightPaneTab,
-  type RightPaneTab,
   setRightPaneTab,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { msg, T, useT } from "@/i18n"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { closeV2ContextPane } from "./v2ContextPaneNavigation"
+import { useV2ActiveChatContact } from "./useV2ActiveChatContact"
+import "./V2ConversationContext.css"
 
-export default function V2ContextRightPane() {
+const V2ChatContactsSidebar = lazy(() => import("./V2ChatContactsSidebar"))
+
+export default function V2ContextRightPane(
+  props: {
+    narrow?: boolean
+    headerDrawer?: boolean
+  } = {}
+) {
   const directory = useV2FilesDirectory()
   const t = useT()
-  let filesTabRef: HTMLButtonElement | undefined
-  let tasksTabRef: HTMLButtonElement | undefined
-  const selectTab = (tab: RightPaneTab): void => {
-    if (rightPaneTab() === tab) return
-    withScrollPreservationSync(() => setRightPaneTab(tab))
-  }
-  const selectAndFocusTab = (tab: RightPaneTab): void => {
-    selectTab(tab)
-    if (tab === "files") filesTabRef?.focus()
-    else tasksTabRef?.focus()
-  }
-  const handleTabKeyDown = (event: KeyboardEvent): void => {
-    let nextTab: RightPaneTab | null = null
-    switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowRight":
-        nextTab = rightPaneTab() === "files" ? "agent-tasks" : "files"
-        break
-      case "Home":
-        nextTab = "files"
-        break
-      case "End":
-        nextTab = "agent-tasks"
-        break
-    }
-    if (!nextTab) return
-    event.preventDefault()
-    selectAndFocusTab(nextTab)
-  }
-  const closePane = (): void => {
-    if (rightPaneTab() === "files") {
-      directory.showList()
+  const contact = useV2ActiveChatContact()
+  let paneRef: HTMLElement | undefined
+  let closeRef: HTMLButtonElement | undefined
+  let overviewRef: HTMLElement | undefined
+  let overviewFocus: HTMLElement | undefined
+  let overviewScrollTop = 0
+  const returnFocus =
+    typeof document === "undefined" ? null : document.activeElement
+  createEffect(() => {
+    if (props.narrow && !props.headerDrawer)
+      queueMicrotask(() => closeRef?.focus({ preventScroll: true }))
+  })
+  onCleanup(() => {
+    if (
+      !props.headerDrawer &&
+      paneRef?.contains(document.activeElement) &&
+      returnFocus instanceof HTMLElement &&
+      returnFocus.isConnected
+    )
+      returnFocus.focus({ preventScroll: true })
+  })
+
+  const handlePaneKeyDown = (event: KeyboardEvent): void => {
+    if (props.headerDrawer || event.defaultPrevented) return
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      closePane()
       return
     }
-    withScrollPreservationSync(() => setRightSidebarOpen(false))
+    if (!props.narrow || event.key !== "Tab" || !paneRef) return
+    const focusable = [
+      ...paneRef.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]'
+      ),
+    ].filter((el) => {
+      const collapsed = el.closest("details:not([open])")
+      return (
+        (el.tabIndex >= 0 || el.tagName === "SUMMARY") &&
+        !el.closest("[hidden], [inert]") &&
+        (!collapsed || el === collapsed.querySelector(":scope > summary")) &&
+        el.getClientRects().length
+      )
+    })
+    const first = focusable[0],
+      last = focusable.at(-1)
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last?.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first?.focus()
+    }
   }
+  const closeFilePreview = (): void => {
+    runAfterSurfaceLeave(() => {
+      batch(() => {
+        directory.showList()
+        withScrollPreservationSync(() => {
+          setRightPaneTab("files")
+          setRightSidebarOpen(true)
+        })
+      })
+      queueMicrotask(() => {
+        if (!paneRef?.isConnected) return
+        if (overviewRef) overviewRef.scrollTop = overviewScrollTop
+        if (overviewFocus?.isConnected && overviewRef?.contains(overviewFocus))
+          overviewFocus.focus({ preventScroll: true })
+        else closeRef?.focus({ preventScroll: true })
+      })
+    })
+  }
+  const handleContactNavigate = (): void => {
+    if (rightPaneTab() === "files" && directory.previewTarget()) return
+    closeV2ContextPane(directory.showList)
+  }
+  const closePane = (): void => closeV2ContextPane(directory.showList)
 
   return (
-    <aside
-      class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-background"
-      aria-label={t(msg("Context pane"))}
-      role="complementary"
+    <Dynamic
+      component={props.headerDrawer ? "div" : "aside"}
+      ref={(element: HTMLElement) => {
+        paneRef = element
+      }}
+      onKeyDown={handlePaneKeyDown}
+      class="v2-context-pane flex min-h-0 min-w-0 flex-col overflow-hidden"
+      classList={{
+        "relative z-20 row-end-3 border-l border-border bg-background":
+          !props.headerDrawer,
+        "col-start-1 row-start-2 is-narrow":
+          !props.headerDrawer && props.narrow,
+        "col-start-2 row-start-1": !props.headerDrawer && !props.narrow,
+        "is-header-drawer": props.headerDrawer,
+      }}
+      id={props.headerDrawer ? undefined : "v2-context-right-pane"}
+      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
-      <div class="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
-        <div
-          class="flex min-w-0 items-center gap-1"
-          role="tablist"
-          aria-label={t(msg("Context"))}
-        >
+      <header class="v2-context-pane__header">
+        <div class="v2-context-pane__title-row">
+          <h2>
+            <T>Chat details</T>
+          </h2>
           <button
-            ref={(element) => {
-              filesTabRef = element
-            }}
-            id="v2-context-tab-files"
             type="button"
-            role="tab"
-            aria-controls="v2-context-panel-files"
-            aria-selected={rightPaneTab() === "files"}
-            tabindex={rightPaneTab() === "files" ? 0 : -1}
-            class="flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground"
-            onClick={() => selectTab("files")}
-            onKeyDown={handleTabKeyDown}
-          >
-            <Files class="h-4 w-4" aria-hidden="true" />
-            <T>Files</T>
-          </button>
-          <button
+            class="v2-context-pane__close"
             ref={(element) => {
-              tasksTabRef = element
+              closeRef = element
             }}
-            id="v2-context-tab-agent-tasks"
-            type="button"
-            role="tab"
-            aria-controls="v2-context-panel-agent-tasks"
-            aria-selected={rightPaneTab() === "agent-tasks"}
-            tabindex={rightPaneTab() === "agent-tasks" ? 0 : -1}
-            class="flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground"
-            onClick={() => selectTab("agent-tasks")}
-            onKeyDown={handleTabKeyDown}
+            aria-label={t(msg("Close chat details"))}
+            onClick={closePane}
           >
-            <ListChecks class="h-4 w-4" aria-hidden="true" />
-            <T>Tasks</T>
+            <X class="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
-        <button
-          type="button"
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          aria-label={t(msg("Close context pane"))}
-          onClick={closePane}
-        >
-          <X class="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div
-        id="v2-context-panel-files"
-        class="flex min-h-0 flex-1 flex-col overflow-hidden"
-        role="tabpanel"
-        aria-labelledby="v2-context-tab-files"
-        hidden={rightPaneTab() !== "files"}
-        inert={rightPaneTab() !== "files"}
-      >
-        <V2FilesRightPaneContent />
-      </div>
-      <div
-        id="v2-context-panel-agent-tasks"
-        class="min-h-0 flex-1 overflow-y-auto bg-background"
-        role="tabpanel"
-        aria-labelledby="v2-context-tab-agent-tasks"
-        hidden={rightPaneTab() !== "agent-tasks"}
-        inert={rightPaneTab() !== "agent-tasks"}
+      </header>
+      <section
+        ref={(element) => {
+          overviewRef = element
+        }}
+        class="v2-context-overview"
+        aria-label={t(msg("Chat details overview"))}
+        onScroll={(event) => {
+          if (!directory.previewTarget())
+            overviewScrollTop = event.currentTarget.scrollTop
+        }}
+        onFocusIn={(event) => {
+          if (event.target instanceof HTMLElement) overviewFocus = event.target
+        }}
+        hidden={!!directory.previewTarget()}
+        inert={!!directory.previewTarget()}
       >
         <Suspense
           fallback={
-            <div
-              class="flex min-h-full items-center justify-center text-sm text-muted-foreground"
-              role="status"
-            >
-              <T>Opening tasks…</T>
-            </div>
+            <p role="status">
+              <T>Loading chat details…</T>
+            </p>
           }
         >
-          <AgentJobsList />
+          <V2ChatContactsSidebar
+            detailContactId={contact()?.id}
+            embeddedDetails
+            onNavigate={handleContactNavigate}
+            contextContent={
+              <Suspense
+                fallback={
+                  <p role="status">
+                    <T>Loading context…</T>
+                  </p>
+                }
+              >
+                <V2ConversationContext />
+              </Suspense>
+            }
+            contextFooter={<V2ConversationMemories />}
+          />
         </Suspense>
-      </div>
-    </aside>
+      </section>
+      <Show when={directory.previewTarget()}>
+        <div
+          id="v2-context-panel-files"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <V2FilesRightPaneContent onBack={closeFilePreview} />
+        </div>
+      </Show>
+    </Dynamic>
   )
 }

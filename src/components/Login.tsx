@@ -49,7 +49,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2Wordmark } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { v2DoorEmail } from "@/hooks/useV2Waitlist"
@@ -78,6 +78,7 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
+import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -240,6 +241,9 @@ const Login = () => {
   // the device code itself is only looked up once they are signed in.
   const cliConnectLabel = createMemo(() =>
     deviceFunnelLabel(postLoginDestination)
+  )
+  const templateSignup = createMemo(() =>
+    isGoogleDocsNotionDestination(postLoginDestination)
   )
 
   let verificationResendCooldownTimeout:
@@ -1168,9 +1172,9 @@ const Login = () => {
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
-          <span class="v2-auth-glyph" role="img" aria-label="Ditto">
-            <V2Glyph />
-          </span>
+          <div class="mb-5 flex justify-center text-foreground">
+            <V2Wordmark label="Ditto" />
+          </div>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail() ? (
               <T>Verify your email</T>
@@ -1184,6 +1188,8 @@ const Login = () => {
               <T>
                 Connect <Var>{cliConnectLabel()}</Var>
               </T>
+            ) : templateSignup() ? (
+              <T>Set up your Docs to Notion agent</T>
             ) : isCreatingAccount() ? (
               <T>Create account</T>
             ) : (
@@ -1209,6 +1215,11 @@ const Login = () => {
               <T>
                 Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
                 finish in your terminal.
+              </T>
+            ) : templateSignup() ? (
+              <T>
+                Sign in or create an account, then review the agent and connect
+                the exact Google Docs and Notion accounts it may use.
               </T>
             ) : isCreatingAccount() ? (
               <T>Create your account to start building memory with Ditto.</T>

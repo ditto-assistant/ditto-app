@@ -1,3 +1,4 @@
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
@@ -59,18 +60,7 @@ const ChatFontSchema = z.object({
 // axis (light/dark/system + named presets); `accent` is a separate hue axis.
 // All fields optional so partial backend payloads validate cleanly.
 const AppearanceSchema = z.object({
-  theme: z
-    .enum([
-      "system",
-      "light",
-      "dark",
-      "sepia",
-      "high-contrast",
-      "midnight",
-      "custom",
-    ])
-    .catch("system")
-    .optional(),
+  theme: z.enum(APPEARANCE_THEME_VALUES).catch("system").optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),
   fontFamily: z.enum(["system", "serif", "mono"]).optional(),
   fontSize: z.enum(["small", "medium", "large"]).optional(),

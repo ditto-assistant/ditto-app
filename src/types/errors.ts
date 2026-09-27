@@ -2,6 +2,14 @@ export interface BackendErrorPayload {
   status: number
   message: string
   code?: string
+  /** Request id the failure is logged and recorded under (go-kit errs). */
+  ref?: string
+  /** What the user can do: sign_in, add_credits, update_settings, ... */
+  action?: string
+  retryable?: boolean
+  retryAfterMs?: number
+  /** Per-field validation problems: {"email": "is required"}. */
+  fields?: Record<string, string>
   blockedCategories?: string[]
   categories?: string[]
 }
@@ -10,6 +18,11 @@ export class DittoHTTPError extends Error {
   readonly status: number
   readonly payload?: unknown
   readonly bodyText?: string
+  /**
+   * The backend's reference for this failure (`ref` in the body, or the
+   * Request-Id header). Show it next to the error so the team can find it.
+   */
+  readonly referenceId?: string
 
   constructor(
     status: number,
@@ -18,6 +31,7 @@ export class DittoHTTPError extends Error {
       payload?: unknown
       bodyText?: string
       cause?: unknown
+      referenceId?: string
     } = {}
   ) {
     super(message, { cause: options.cause })
@@ -25,6 +39,7 @@ export class DittoHTTPError extends Error {
     this.status = status
     this.payload = options.payload
     this.bodyText = options.bodyText
+    this.referenceId = options.referenceId
   }
 }
 
@@ -38,6 +53,7 @@ export class DittoBackendError extends DittoHTTPError {
       userMessage?: string
       bodyText?: string
       cause?: unknown
+      referenceId?: string
     } = {}
   ) {
     super(
@@ -47,6 +63,7 @@ export class DittoBackendError extends DittoHTTPError {
         payload,
         bodyText: options.bodyText,
         cause: options.cause,
+        referenceId: options.referenceId ?? payload.ref,
       }
     )
     this.name = "DittoBackendError"
@@ -111,8 +128,16 @@ export function isBackendErrorPayload(
 }
 
 export class ProblemDetailError extends DittoHTTPError {
-  constructor(public readonly problem: ProblemDetail) {
-    super(problem.status, problem.detail || problem.title, { payload: problem })
+  constructor(
+    public readonly problem: ProblemDetail,
+    referenceId?: string
+  ) {
+    super(problem.status, problem.detail || problem.title, {
+      payload: problem,
+      referenceId:
+        referenceId ??
+        (typeof problem.ref === "string" ? problem.ref : undefined),
+    })
     this.name = "ProblemDetailError"
   }
 }

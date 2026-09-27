@@ -1,0 +1,84 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it } from "vitest"
+import type { ComposioConnection } from "@/api/composio"
+import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
+
+afterEach(cleanup)
+
+describe("shared connection identity", () => {
+  it.each([
+    ["EXPIRED", "Access expired"],
+    ["REVOKED", "Access revoked"],
+    ["FAILED", "Connection failed"],
+    ["INACTIVE", "Account unavailable"],
+    ["INITIATED", "Waiting for authorization"],
+  ] as const)("explains %s status in plain language", (status, label) => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{ id: "ca_a", alias: "Work", status }}
+        fallbackLabel="Account"
+      />
+    ))
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
+  })
+  it("never presents a provider ID and keeps alias emails private", () => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{
+          id: "ca_opaque",
+          alias: "ca_opaque",
+          label: "ca_opaque",
+          status: "ACTIVE",
+        }}
+        fallbackLabel="Google Docs account 1"
+      />
+    ))
+    expect(screen.getByText("Google Docs account 1")).toBeInTheDocument()
+    expect(screen.queryByText("ca_opaque")).not.toBeInTheDocument()
+    cleanup()
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{
+          id: "ca_opaque",
+          alias: "taylor@example.com",
+          status: "ACTIVE",
+        }}
+        fallbackLabel="Google Docs account 1"
+      />
+    ))
+    expect(screen.queryByText("taylor@example.com")).not.toBeInTheDocument()
+    expect(screen.getByText("t•••••@example.com")).toBeInTheDocument()
+  })
+
+  it("resets email reveal when the account changes", () => {
+    const [account, setAccount] = createSignal<ComposioConnection>({
+      id: "ca_a",
+      alias: "Work",
+      status: "ACTIVE",
+      identity: { email: "first@example.com", name: "First" },
+    })
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={account()}
+        fallbackLabel="Account"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reveal account email" })
+    )
+    expect(screen.getByText("first@example.com")).toBeInTheDocument()
+    setAccount({
+      id: "ca_b",
+      alias: "Personal",
+      status: "ACTIVE",
+      identity: { email: "second@example.com", name: "Second" },
+    })
+    expect(screen.queryByText("first@example.com")).not.toBeInTheDocument()
+    expect(screen.queryByText("second@example.com")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Reveal account email" })
+    ).toBeInTheDocument()
+  })
+})

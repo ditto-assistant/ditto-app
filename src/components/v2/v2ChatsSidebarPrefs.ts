@@ -4,14 +4,13 @@ import type { ChatAgent } from "@/api/chatAgents"
  * How the Chats rail arranges its rows, and where that choice is stored.
  *
  * Two axes, deliberately independent (Codex's sidebar is the reference):
- *   organize — one row per agent with its threads nested, or one flat list
+ *   organize — chats grouped by Ditto, grouped by messaging app, or one list
  *   sort     — priority (pinned → unread → recent), last updated, or manual
  *
- * `organize: "one-list"` and `sort: "updated"` are the historical behaviour,
- * so they stay the defaults; a user who never opens the menu sees the flat
- * Main Ditto conversation list they saw before first-class agents existed.
+ * Dittos own chats by default. `by-app` and `one-list` are explicit filters;
+ * the persisted account value remains compatible with older clients.
  */
-export type V2ChatsOrganize = "by-agent" | "one-list"
+export type V2ChatsOrganize = "by-agent" | "by-app" | "one-list"
 export type V2ChatsSort = "priority" | "updated" | "manual"
 
 export interface V2ChatsSidebarPrefs {
@@ -20,7 +19,7 @@ export interface V2ChatsSidebarPrefs {
 }
 
 export const V2_CHATS_SIDEBAR_DEFAULTS: V2ChatsSidebarPrefs = {
-  organize: "one-list",
+  organize: "by-agent",
   sort: "updated",
 }
 
@@ -42,7 +41,7 @@ export const V2_CHATS_SIDEBAR_DEVICE_KEY = "ditto.v2.chatsSidebar.device"
 export const v2ChatsManualOrderKey = (uid: string, kgID: string): string =>
   `ditto.v2.chatsSidebar.manualOrder:${uid}:${kgID}`
 
-const ORGANIZE_VALUES = new Set<string>(["by-agent", "one-list"])
+const ORGANIZE_VALUES = new Set<string>(["by-agent", "by-app", "one-list"])
 const SORT_VALUES = new Set<string>(["priority", "updated", "manual"])
 
 /** Keeps only values this build understands; a newer one degrades, never throws. */
@@ -218,8 +217,12 @@ export function compareV2Chats(
 /** Menu label for the current organize choice. */
 export const v2ChatsOrganizeLabel = (
   organize: V2ChatsOrganize
-): "By agent" | "In one list" =>
-  organize === "by-agent" ? "By agent" : "In one list"
+): "Dittos" | "Apps" | "Recents" =>
+  organize === "by-agent"
+    ? "Dittos"
+    : organize === "by-app"
+      ? "Apps"
+      : "Recents"
 
 /** Menu label for the current sort choice. */
 export const v2ChatsSortLabel = (
@@ -238,3 +241,14 @@ export const v2ChatsSortLabel = (
  */
 export const isGroupingChatAgent = (agent: ChatAgent): boolean =>
   agent.kind === "chat" || agent.kind === "main"
+
+export function mergeVisibleManualOrder(
+  saved: readonly string[],
+  visible: readonly string[]
+): string[] {
+  const reordered = [...new Set(visible)]
+  const visibleIDs = new Set(reordered)
+  const complete = [...new Set([...saved, ...reordered])]
+  let index = 0
+  return complete.map((id) => (visibleIDs.has(id) ? reordered[index++] : id))
+}

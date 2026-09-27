@@ -109,10 +109,20 @@ const SessionTypeSchema = z
 /**
  * Where a thread sits inside its agent: the agent's `main` thread (today's
  * "agent" row), a `normal` thread the user or a session opened under it, or a
- * `subagent` thread. Older payloads omit it; treat those as main threads.
+ * `subagent` thread, or an `mcp_session` data thread created by a time-windowed
+ * MCP connection. Older payloads omit it; treat those as main threads.
  */
-export const ThreadKindSchema = z.enum(["main", "normal", "subagent"])
+export const ThreadKindSchema = z.enum([
+  "main",
+  "normal",
+  "subagent",
+  "mcp_session",
+])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
+
+/** MCP sessions belong to an agent but are data history, not human chats. */
+export const isMCPSession = (session: Pick<Session, "threadKind">): boolean =>
+  session.threadKind === "mcp_session"
 
 const SessionBaseSchema = z.object({
   id: z.string(),
@@ -128,6 +138,8 @@ const SessionBaseSchema = z.object({
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
   threadKind: ThreadKindSchema.optional(),
+  // Canonical v3 metadata carries the resolved Space for alias validation.
+  kgID: z.string().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions

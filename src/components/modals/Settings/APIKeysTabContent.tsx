@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import {
   ExternalLink,
   KeyRound,
@@ -10,6 +11,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   Match,
   on,
@@ -74,6 +76,7 @@ const ProviderRow: Component<{
   provider: KeyStorageProvider
   status?: KeyStorageStatus
   selected: boolean
+  detailID: string
   onSelect: () => void
 }> = (props) => {
   const t = useT()
@@ -81,8 +84,10 @@ const ProviderRow: Component<{
     <button
       type="button"
       onClick={props.onSelect}
+      aria-pressed={props.selected}
+      aria-controls={props.detailID}
       class={cn(
-        "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "v2-usage-provider-option flex w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
         props.selected
           ? "border-primary/60 bg-accent text-foreground"
           : "border-border bg-card/70 hover:bg-muted/60"
@@ -91,10 +96,15 @@ const ProviderRow: Component<{
       <div class="flex min-w-0 items-center gap-3">
         <ProviderMark providerID={props.provider.id} />
         <div class="min-w-0">
-          <div class="truncate text-sm font-medium">
+          <div class="min-w-0 text-sm font-medium wrap-anywhere">
             {props.provider.displayName}
           </div>
-          <div class="mt-0.5 truncate text-xs text-muted-foreground">
+          <div
+            class={cn(
+              "mt-0.5 truncate text-xs",
+              props.selected ? "text-foreground" : "text-muted-foreground"
+            )}
+          >
             {props.status?.keyHint ||
               t(CATEGORY_LABELS[props.provider.category])}
           </div>
@@ -104,7 +114,7 @@ const ProviderRow: Component<{
         class={cn(
           "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
           props.status?.enabled
-            ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+            ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
             : "border-border bg-muted text-muted-foreground"
         )}
       >
@@ -128,7 +138,11 @@ const ProviderMark: Component<{ providerID: string }> = (props) => (
   </span>
 )
 
-const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
+const APIKeysTabContent: Component<{
+  embedded?: boolean
+  focusProvider?: string
+  onProviderReady?: (provider: string) => void
+}> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const providersQuery = useKeyStorageProviders()
@@ -147,6 +161,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [paramsDraft, setParamsDraft] = createSignal<Record<string, string>>({})
   const [baseUrlDraft, setBaseUrlDraft] = createSignal("")
   const [connectionDraftDirty, setConnectionDraftDirty] = createSignal(false)
+  const [connectionBaseline, setConnectionBaseline] = createSignal<{
+    templateParams: Record<string, string>
+    baseUrlOverride: string
+  }>({ templateParams: {}, baseUrlOverride: "" })
+  const detailID = createUniqueId()
+  let detailHeading: HTMLHeadingElement | undefined
+  let focusedProviderID = ""
 
   const [retained, setRetained] = createStore<{
     providers: KeyStorageProvider[]
@@ -221,6 +242,24 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   })
 
   createEffect(() => {
+    const requested = props.focusProvider
+    if (
+      requested &&
+      providers().some((provider) => provider.id === requested)
+    ) {
+      setActiveCategory("llm")
+      setSelectedProviderID(requested)
+      if (focusedProviderID !== requested) {
+        focusedProviderID = requested
+        requestAnimationFrame(() => {
+          detailHeading
+            ?.closest(".v2-usage-provider-disclosure")
+            ?.scrollIntoView({ block: "start" })
+          detailHeading?.focus({ preventScroll: true })
+        })
+      }
+      return
+    }
     const first = visibleProviders()[0]
     if (!selectedProviderID() && first) {
       setSelectedProviderID(first.id)
@@ -246,6 +285,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     if (providerChanged || !connectionDraftDirty()) {
       setParamsDraft({ ...(status?.templateParams ?? {}) })
       setBaseUrlDraft(status?.baseUrlOverride ?? "")
+      setConnectionBaseline({
+        templateParams: { ...(status?.templateParams ?? {}) },
+        baseUrlOverride: status?.baseUrlOverride ?? "",
+      })
     }
   })
   const missingParams = createMemo(() => {
@@ -274,6 +317,33 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     }
     return extras
   }
+  const connectionChanged = createMemo(() => {
+    const provider = selectedProvider()
+    const status = connectionBaseline()
+    if (!provider || !selectedStatus()?.configured) return false
+    const normalizeURL = (value: string) => value.trim().replace(/\/+$/, "")
+    return (
+      (provider.acceptsBaseUrl &&
+        normalizeURL(baseUrlDraft()) !==
+          normalizeURL(status.baseUrlOverride ?? "")) ||
+      provider.params.some(
+        (param) =>
+          (paramsDraft()[param.name] ?? "").trim() !==
+          (status.templateParams?.[param.name] ?? "").trim()
+      )
+    )
+  })
+  const needsReplacementKey = () => connectionChanged() && !keyDraft().trim()
+  const connectionResetError = () =>
+    selectedStatus()?.configured &&
+    connectionBaseline().baseUrlOverride.trim() &&
+    !baseUrlDraft().trim()
+      ? t(
+          msg(
+            "Enter a base URL, or remove this key before connecting without a custom URL."
+          )
+        )
+      : ""
 
   // Keep the Enabled checkbox in sync with the stored state. Tracks the
   // resolved status (not just the provider id) so it updates when the key
@@ -286,6 +356,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   const selectCategory = (category: APIKeyCategory) => {
+    if (category === activeCategory()) return
     setActiveCategory(category)
     const first = providers().find((provider) => provider.category === category)
     if (first) setSelectedProviderID(first.id)
@@ -295,6 +366,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     const provider = selectedProvider()
     if (!provider) return
     const key = keyDraft().trim()
+    if (needsReplacementKey()) {
+      toast.error(t(msg("Paste a replacement key to save connection changes.")))
+      return
+    }
+    if (connectionResetError()) {
+      toast.error(connectionResetError())
+      return
+    }
     try {
       if (key) {
         const validationError = validateProviderAPIKeyDraft(provider.id, key)
@@ -310,22 +389,43 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           )
           return
         }
-        await upsertMutation.mutateAsync([
+        const extras = connectionExtras()
+        const saved = await upsertMutation.mutateAsync([
           {
             provider: provider.id,
             key,
             enabled: enabledDraft(),
-            ...connectionExtras(),
+            ...extras,
           },
         ])
-        setKeyDraft("")
+        if (selectedProviderID() === provider.id) {
+          // The invalidation runs in the background. Retain the saved draft
+          // instead of resetting it to the preceding query response.
+          setConnectionDraftDirty(true)
+          setConnectionBaseline({
+            templateParams: extras.templateParams ?? {},
+            baseUrlOverride: extras.baseUrlOverride ?? "",
+          })
+          if (keyDraft().trim() === key) setKeyDraft("")
+        }
+        setRetained("keys", reconcile(saved.keys, { key: "provider" }))
         toast.success(
           t(msg("{{name}} key saved"), { name: provider.displayName })
         )
+        if (
+          enabledDraft() &&
+          saved.keys.some(
+            (status) =>
+              status.provider === provider.id &&
+              status.configured &&
+              status.enabled
+          )
+        )
+          props.onProviderReady?.(provider.id)
         return
       }
       if (selectedStatus()?.configured) {
-        await updateMutation.mutateAsync([
+        const updated = await updateMutation.mutateAsync([
           {
             provider: provider.id,
             enabled: enabledDraft(),
@@ -334,6 +434,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         toast.success(
           t(msg("{{name}} updated"), { name: provider.displayName })
         )
+        if (
+          enabledDraft() &&
+          updated.keys.some(
+            (status) =>
+              status.provider === provider.id &&
+              status.configured &&
+              status.enabled
+          )
+        )
+          props.onProviderReady?.(provider.id)
         return
       }
       toast.error(t(msg("Paste an API key first")))
@@ -375,10 +485,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   return (
     <V2SettingsGroup
-      class="min-w-0"
+      class={cn(
+        "v2-api-keys-settings min-w-0",
+        props.focusProvider && "is-harness-setup"
+      )}
       bodyClass={cn(
-        "flex flex-col overflow-hidden",
-        props.embedded ? "min-h-[560px]" : "h-full min-h-0"
+        "flex min-w-0 flex-col overflow-hidden",
+        props.embedded ? "min-h-0" : "h-full min-h-0"
       )}
       title={
         <span class="flex items-center gap-2">
@@ -395,17 +508,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           </T>
         ) : (
           <T>
-            Every provider is available out of the box through Ditto billing.
-            Add an encrypted key to route matching supported operations through
-            your provider account. Your provider's rates, quotas, and charges
-            apply; Ditto adds no markup or token charge.
+            Optional: use your own provider account for matching operations.
+            Your provider's rates, quotas, and charges apply; Ditto adds no
+            markup or token charge.
           </T>
         )
       }
     >
-      <div class="v2-settings-toolbar overflow-x-auto">
+      <div class="v2-usage-provider-toolbar v2-settings-toolbar min-w-0 overflow-x-auto">
         <div
-          class="flex w-max min-w-full rounded-md border bg-muted/30 p-1"
+          class="v2-usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"
           aria-label={t(msg("Provider category"))}
         >
@@ -437,7 +549,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
           }
         >
-          <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
+          <div class="v2-usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
           </div>
@@ -452,11 +564,28 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             class="flex-1"
             title={<T>Couldn't load API keys</T>}
             description={<T>Check your connection and try again.</T>}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (providersQuery.isError) void providersQuery.refetch()
+                  if (keysQuery.isError) void keysQuery.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </Button>
+            }
           />
         </Match>
         <Match when={true}>
-          <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
-            <div class="min-h-0 overflow-y-auto" data-scroll-reset-guard>
+          <div class="v2-usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
+            <div
+              class="v2-usage-provider-list min-h-0 min-w-0 overflow-y-auto"
+              role="region"
+              aria-label={t(msg("Available providers"))}
+              tabIndex={0}
+              data-scroll-reset-guard
+            >
               <div class="flex flex-col gap-2">
                 <For each={visibleProviders()}>
                   {(provider) => (
@@ -464,7 +593,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       provider={provider}
                       status={statusesByProvider().get(provider.id)}
                       selected={selectedProviderID() === provider.id}
-                      onSelect={() => setSelectedProviderID(provider.id)}
+                      detailID={detailID}
+                      onSelect={() => {
+                        setSelectedProviderID(provider.id)
+                        if (window.matchMedia("(max-width: 660px)").matches) {
+                          detailHeading?.focus()
+                        }
+                      }}
                     />
                   )}
                 </For>
@@ -474,21 +609,30 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <Show when={selectedProvider()}>
               {(provider) => (
                 <div
-                  class="min-h-0 overflow-y-auto rounded-lg border bg-card/70"
+                  id={detailID}
+                  role="region"
+                  aria-label={provider().displayName}
+                  class="v2-usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
                   data-scroll-reset-guard
                 >
-                  <div class="flex items-start justify-between gap-4 border-b p-4">
+                  <div class="v2-usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
                     <div class="min-w-0">
-                      <div class="flex items-center gap-2">
+                      <div class="flex min-w-0 flex-wrap items-center gap-2">
                         <ProviderMark providerID={provider().id} />
-                        <h3 class="truncate text-base font-semibold">
+                        <h3
+                          ref={(element) => {
+                            detailHeading = element
+                          }}
+                          tabIndex={-1}
+                          class="truncate text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+                        >
                           {provider().displayName}
                         </h3>
                         <span
                           class={cn(
                             "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                             selectedStatus()?.enabled
-                              ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+                              ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >
@@ -513,17 +657,6 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                             {t(helpText())}
                           </p>
                         )}
-                      </Show>
-                      <Show when={provider().category === "llm"}>
-                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
-                          <T>
-                            This provider's models are already available and
-                            billed in Ditto tokens. Enable your own key to route
-                            matching supported operations through your account.
-                            Your provider's rates, quotas, and charges apply;
-                            Ditto adds no markup or token charge.
-                          </T>
-                        </p>
                       </Show>
                     </div>
                     <a
@@ -566,7 +699,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           aria-describedby={
                             keyDraftValidationError()
                               ? "api-key-validation-error"
-                              : undefined
+                              : needsReplacementKey() || connectionResetError()
+                                ? "api-key-connection-help"
+                                : undefined
                           }
                           class={cn(
                             "flex-1",
@@ -589,7 +724,12 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           type="button"
                           class="w-full sm:w-auto"
                           onClick={saveSelectedProvider}
-                          disabled={isBusy() || !!keyDraftValidationError()}
+                          disabled={
+                            isBusy() ||
+                            !!keyDraftValidationError() ||
+                            needsReplacementKey() ||
+                            !!connectionResetError()
+                          }
                         >
                           <Show
                             when={!isBusy()}
@@ -615,6 +755,22 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                             {errorMessage()}
                           </p>
                         )}
+                      </Show>
+                      <Show
+                        when={needsReplacementKey() || connectionResetError()}
+                      >
+                        <p
+                          id="api-key-connection-help"
+                          role="status"
+                          class="mt-2 text-xs text-muted-foreground"
+                        >
+                          {connectionResetError() ||
+                            t(
+                              msg(
+                                "Paste a replacement key to save connection changes."
+                              )
+                            )}
+                        </p>
                       </Show>
                     </div>
 

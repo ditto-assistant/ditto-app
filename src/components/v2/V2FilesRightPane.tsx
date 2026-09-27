@@ -17,7 +17,8 @@ export default function V2FilesRightPane() {
   )
 }
 
-export function V2FilesRightPaneContent() {
+export function V2FilesRightPaneContent(props: { onBack?: () => void } = {}) {
+  const t = useT()
   const directory = useV2FilesDirectory()
 
   return (
@@ -46,7 +47,8 @@ export function V2FilesRightPaneContent() {
           {(target) => (
             <V2FilePreview
               target={target()}
-              onBack={directory.showList}
+              onBack={props.onBack ?? directory.showList}
+              backLabel={t(msg("Close file preview"))}
               onArtifactResolved={directory.noteOpenedArtifact}
             />
           )}

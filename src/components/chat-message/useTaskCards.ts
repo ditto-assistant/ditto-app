@@ -10,7 +10,7 @@
  * to "what's running?" when nothing is.
  */
 
-import { createMemo, onCleanup } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
   attentionCard,
@@ -43,28 +43,33 @@ export function useTaskCards() {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  const tasks = createMemo<TaskView[]>(() => {
-    // Guarded per the repo's Solid Query rule: reading `.data` while pending
-    // suspends, and this sits on a chat-adjacent path.
-    if (jobs.isPending || jobs.isLoading) return []
-    return (jobs.data?.jobs ?? []).map((job) => ({
-      id: job.id,
-      title:
-        job.title?.trim() ||
-        job.prompt.split("\n")[0].trim().slice(0, 60) ||
-        "Task",
-      status: job.status,
-      age: ago(job.createdAt),
-      usage:
-        job.modelCalls > 0 || job.totalTokens > 0
-          ? {
-              modelCalls: job.modelCalls,
-              totalTokens: job.totalTokens,
-              runtimeSeconds: job.runtimeSeconds,
-              costMillicents: job.estimatedCostMillicents,
-            }
-          : undefined,
-    }))
+  const [tasks, setTasks] = createSignal<TaskView[]>([])
+  // An eager memo can register the composer's Suspense boundary even when
+  // cached jobs are already successful. A later poll then detaches the focused
+  // textarea. Effect reads keep the same reactive query/account/graph behavior
+  // without owning a render boundary, including same-timestamp cache writes.
+  createEffect(() => {
+    const rows = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
+    setTasks(
+      rows.map((job) => ({
+        id: job.id,
+        title:
+          job.title?.trim() ||
+          job.prompt.split("\n")[0].trim().slice(0, 60) ||
+          "Task",
+        status: job.status,
+        age: ago(job.createdAt),
+        usage:
+          job.modelCalls > 0 || job.totalTokens > 0
+            ? {
+                modelCalls: job.modelCalls,
+                totalTokens: job.totalTokens,
+                runtimeSeconds: job.runtimeSeconds,
+                costMillicents: job.estimatedCostMillicents,
+              }
+            : undefined,
+      }))
+    )
   })
 
   const statusCard = (): GenUICardValue | null => tasksCard(tasks())

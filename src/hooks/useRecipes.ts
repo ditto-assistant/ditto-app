@@ -3,12 +3,14 @@ import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
+  type ChatCardStatus,
   createRecipe,
   deleteRecipe,
   getRecipeByKey,
   type PendingRecipeAction,
   PendingRecipeActionsResponseSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
+  preauthorizeRecipeStep,
   type Recipe,
   RecipeListResponseSchema,
   type RecipeRun,
@@ -18,6 +20,7 @@ import {
   type RecipeWriteSpec,
   rejectRecipeAction,
   runRecipeNow,
+  setChatCardStatus,
   updateRecipe,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
@@ -176,14 +179,39 @@ export function useRecipeByKey(
   })
 }
 
+/**
+ * Record the user's decision on an in-chat workflow card so it is written into
+ * the stored chat history. Best-effort: the workflow itself is already saved,
+ * so a failure here is logged, never surfaced as a failed Apply.
+ */
+export function useRecordChatCardDecision() {
+  const { user } = useAuth()
+  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const res = await setChatCardStatus(uid, toolCallId, body)
+    if (res.err)
+      console.warn("could not record workflow card decision", res.err)
+  }
+}
+
 export function useCreateRecipe() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
     mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
-    onSuccess: (r) => {
+    onSuccess: (r, spec) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null for this proposal. Without this, the
+        // same card open on another surface keeps its Apply button until the
+        // by-key query happens to refetch.
+        queryClient.setQueryData(
+          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
+          r
+        )
+      }
       // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
@@ -215,6 +243,31 @@ export function useUpdateRecipe() {
         toast.error(e.message || t(msg("Failed to update workflow"))),
     })
   )
+}
+
+/** Let a step run approval-gated tools unattended (the workflow fix-it). */
+export function usePreauthorizeRecipeStep() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    Recipe,
+    Error,
+    { recipeId: string; stepId: string; tools: string[] }
+  >(() => ({
+    mutationFn: async ({ recipeId, stepId, tools }) =>
+      unwrap(
+        await preauthorizeRecipeStep(user()!.uid, recipeId, stepId, tools)
+      ),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
+      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      toast.success(t(msg("Step can now run on its own")))
+    },
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to update workflow"))),
+  }))
 }
 
 export function useDeleteRecipe() {
@@ -261,12 +314,12 @@ export function useResolveRecipeAction() {
   return useMutation<
     unknown,
     Error,
-    { actionId: string; apply: boolean; runId?: string }
+    { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply }) =>
+    mutationFn: async ({ actionId, apply, always }) =>
       unwrap(
         await (apply
-          ? applyRecipeAction(user()!.uid, actionId)
+          ? applyRecipeAction(user()!.uid, actionId, { always })
           : rejectRecipeAction(user()!.uid, actionId))
       ),
     onSuccess: (_r, vars) => {
@@ -282,7 +335,11 @@ export function useResolveRecipeAction() {
         context: vars.runId ?? "",
       })
       toast.success(
-        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+        !vars.apply
+          ? t(msg("Action rejected"))
+          : vars.always
+            ? t(msg("Approved. This step won't ask again"))
+            : t(msg("Action applied"))
       )
     },
     onError: (e) =>

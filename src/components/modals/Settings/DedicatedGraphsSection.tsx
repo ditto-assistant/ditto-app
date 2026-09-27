@@ -119,13 +119,12 @@ const DedicatedGraphsSection: Component = () => {
     <section class="space-y-3">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Database class="h-4 w-4" /> <T>Your Dittos</T>
+          <Database class="h-4 w-4" /> <T>Your Memories</T>
         </h3>
         <p class="text-xs text-muted-foreground">
           <T>
-            Private knowledge spaces for a team, project, or agent. Each Ditto
-            controls its own access and can contain nested Dittos with separate
-            keys.
+            Memories keep context for a team or project. Each Memory has its own
+            access controls and can contain nested Memories with separate keys.
           </T>
         </p>
       </div>
@@ -135,8 +134,8 @@ const DedicatedGraphsSection: Component = () => {
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
-          placeholder={t(msg("Ditto name (e.g. engineering)"))}
-          aria-label={t(msg("New Ditto name"))}
+          placeholder={t(msg("Memory name (e.g. engineering)"))}
+          aria-label={t(msg("New Memory name"))}
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}
@@ -146,7 +145,7 @@ const DedicatedGraphsSection: Component = () => {
           disabled={createGraph.isPending || !name().trim() || graphsAtLimit()}
           title={
             graphsAtLimit()
-              ? t(msg("You've reached your workspace limit for this plan"))
+              ? t(msg("You've reached your Memory limit for this plan"))
               : undefined
           }
         >
@@ -157,7 +156,7 @@ const DedicatedGraphsSection: Component = () => {
       <Show when={graphUsageLabel()}>
         <p class="text-xs text-muted-foreground">
           <T>
-            <Var>{graphUsageLabel()}</Var> groups used
+            <Var>{graphUsageLabel()}</Var> Memories used
           </T>
           <Show when={graphsAtLimit()}>
             <T>. Upgrade your plan to create more.</T>
@@ -166,7 +165,7 @@ const DedicatedGraphsSection: Component = () => {
       </Show>
 
       {/* Ordered error → empty/content: a failed fetch surfaces a retry
-          affordance instead of falling through to "No groups yet". Gated on
+          affordance instead of falling through to "No Memories yet". Gated on
           "nothing to show" so a failed background refetch doesn't blow away
           an already-rendered list. */}
       <Switch
@@ -175,7 +174,7 @@ const DedicatedGraphsSection: Component = () => {
             when={graphs.length > 0}
             fallback={
               <p class="text-xs text-muted-foreground">
-                <T>No groups yet. Create one above.</T>
+                <T>No Memories yet. Create one above.</T>
               </p>
             }
           >
@@ -205,10 +204,10 @@ const DedicatedGraphsSection: Component = () => {
       >
         <Match when={graphsQuery.isError && graphs.length === 0}>
           <ErrorState
-            title={t(msg("Couldn't load your groups"))}
+            title={t(msg("Couldn't load your Memories"))}
             message={t(
               msg(
-                "Something went wrong fetching your groups. Check your connection and try again."
+                "Something went wrong fetching your Memories. Check your connection and try again."
               )
             )}
             onRetry={() => void graphsQuery.refetch()}

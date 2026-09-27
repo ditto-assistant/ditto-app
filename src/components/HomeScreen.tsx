@@ -1,3 +1,5 @@
+import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
+import { useLocation } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   createEffect,
@@ -5,6 +7,7 @@ import {
   createSignal,
   Match,
   onMount,
+  Show,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -13,6 +16,7 @@ import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
+import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
@@ -49,6 +53,7 @@ import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
+  const location = useLocation()
   const t = useT()
   const modal = useModal()
   const shellSurfaces = useSurfaceCoordinator()
@@ -198,19 +203,19 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
+  const consentPending = () =>
+    showTOS() ||
+    tosCheck.loading ||
+    !tosCheck.hasAccepted ||
+    aiDataConsent.isPromptOpen() ||
+    aiDataConsent.isLoading() ||
+    !aiDataConsent.hasAccepted()
+
   const blockUsernamePrompt = () => {
     // Re-read on every deck resolution so the modal takes over the instant the
     // onboarding card stops owning the handle question.
     v2OnboardingStateRevision()
-    return (
-      v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") ||
-      showTOS() ||
-      tosCheck.loading ||
-      !tosCheck.hasAccepted ||
-      aiDataConsent.isPromptOpen() ||
-      aiDataConsent.isLoading() ||
-      !aiDataConsent.hasAccepted()
-    )
+    return v2OnboardingOwnsHandlePrompt(user()?.uid ?? "") || consentPending()
   }
 
   const handleNativeCameraOpen = async () => {
@@ -274,77 +279,92 @@ export default function HomeScreen() {
         <V2Shell
           loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
-            <ChatFeedErrorBoundary>
-              <ChatFeed
-                onScrollToBottomControlChange={setScrollToBottomControl}
-                onLoadOlderMessagesControlChange={setLoadOlderMessagesControl}
-                sendMessage={
-                  <Switch>
-                    <Match when={activeGraph().status === "loading"}>
-                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                        <span>
-                          <T>Loading workspace…</T>
-                        </span>
-                      </div>
-                    </Match>
-                    <Match when={!activeGraph().ready}>
-                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                        <Eye class="h-4 w-4 shrink-0" />
-                        <span>
-                          <T>
-                            This workspace is unavailable. Switch to another
-                            Workspace to chat.
-                          </T>
-                        </span>
-                      </div>
-                    </Match>
-                    <Match when={!activeGraph().canWrite}>
-                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                        <Eye class="h-4 w-4 shrink-0" />
-                        <span>
-                          <T>
-                            This is a read-only workspace. Open Memories in the
-                            sidebar to browse it, or switch to one of your own
-                            Workspaces to chat.
-                          </T>
-                        </span>
-                      </div>
-                    </Match>
-                    <Match
-                      when={
-                        activeGraph().canWrite &&
-                        remoteControlled() &&
-                        sessionControl.control()
-                      }
-                    >
-                      {(control) => (
-                        <RemoteControlComposer
-                          threadId={activeThreadId() ?? ""}
-                          session={activeSession()}
-                          control={control()}
-                        />
-                      )}
-                    </Match>
-                    <Match when={activeGraph().canWrite}>
-                      <div
-                        style={{ display: isCameraOpen() ? "none" : "block" }}
-                      >
-                        <SendMessage
-                          onCameraOpen={handleCameraOpen}
-                          onTemporaryChatOpen={() =>
-                            shellSurfaces.openTemporaryChats({ focus: true })
+            <div class="flex h-full min-h-0 flex-col">
+              <Show when={location.pathname === "/"}>
+                <div class="shrink-0 px-4">
+                  <PendingOnboardingSetups />
+                </div>
+              </Show>
+              <div class="min-h-0 flex-1">
+                <ChatFeedErrorBoundary>
+                  <ChatFeed
+                    onScrollToBottomControlChange={setScrollToBottomControl}
+                    onLoadOlderMessagesControlChange={
+                      setLoadOlderMessagesControl
+                    }
+                    sendMessage={
+                      <Switch>
+                        <Match when={activeGraph().status === "loading"}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <span>
+                              <T>Loading workspace…</T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match when={!activeGraph().ready}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <Eye class="h-4 w-4 shrink-0" />
+                            <span>
+                              <T>
+                                This workspace is unavailable. Switch to another
+                                Workspace to chat.
+                              </T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match when={!activeGraph().canWrite}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <Eye class="h-4 w-4 shrink-0" />
+                            <span>
+                              <T>
+                                This is a read-only workspace. Open Memories in
+                                the sidebar to browse it, or switch to one of
+                                your own Workspaces to chat.
+                              </T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match
+                          when={
+                            activeGraph().canWrite &&
+                            remoteControlled() &&
+                            sessionControl.control()
                           }
-                          scrollToBottomControl={scrollToBottomControl()}
-                          onImageCapture={(handler) => {
-                            imageCaptureHandlerRef = handler
-                          }}
-                        />
-                      </div>
-                    </Match>
-                  </Switch>
-                }
-              />
-            </ChatFeedErrorBoundary>
+                        >
+                          {(control) => (
+                            <RemoteControlComposer
+                              threadId={activeThreadId() ?? ""}
+                              session={activeSession()}
+                              control={control()}
+                            />
+                          )}
+                        </Match>
+                        <Match when={activeGraph().canWrite}>
+                          <div
+                            style={{
+                              display: isCameraOpen() ? "none" : "block",
+                            }}
+                          >
+                            <SendMessage
+                              onCameraOpen={handleCameraOpen}
+                              onTemporaryChatOpen={() =>
+                                shellSurfaces.openTemporaryChats({
+                                  focus: true,
+                                })
+                              }
+                              scrollToBottomControl={scrollToBottomControl()}
+                              onImageCapture={(handler) => {
+                                imageCaptureHandlerRef = handler
+                              }}
+                            />
+                          </div>
+                        </Match>
+                      </Switch>
+                    }
+                  />
+                </ChatFeedErrorBoundary>
+              </div>
+            </div>
           }
         />
       </V2FilesDirectoryProvider>
@@ -356,6 +376,10 @@ export default function HomeScreen() {
       />
 
       <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
+
+      <NativeNotificationPermissionPrompt
+        enabled={!!user()?.uid && !consentPending()}
+      />
 
       <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>

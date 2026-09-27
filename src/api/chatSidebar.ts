@@ -35,7 +35,7 @@ const ChatSidebarItemRawSchema = z.object({
   updatedAt: DateLikeSchema,
   lastActivityAt: DateLikeSchema.optional(),
   agentId: z.string().optional().default(""),
-  threadKind: z.enum(["main", "normal", "subagent"]).optional(),
+  threadKind: z.enum(["main", "normal", "subagent", "mcp_session"]).optional(),
   provider: z.string().optional().default(""),
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
@@ -53,6 +53,7 @@ export const ChatSidebarItemSchema = ChatSidebarItemRawSchema.transform(
       metadata: mergeProviderMetadata(item.metadata, item.provider),
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      lastActivityAt: item.lastActivityAt,
       unread: item.unread,
       unreadMessages: item.unreadMessages,
       readToken: item.readToken,
@@ -106,7 +107,11 @@ export const ChatSidebarAgentSchema = ChatSidebarAgentRawSchema.transform(
     updatedAt: agent.updatedAt,
     metadata: {
       ...agent.metadata,
-      ...(agent.provider ? { provider: agent.provider } : {}),
+      ...(agent.provider &&
+      !agent.metadata.provider &&
+      agent.provider !== "ditto"
+        ? { provider: agent.provider }
+        : {}),
     },
     connections: agent.connections,
   })
@@ -220,11 +225,16 @@ export function chatSidebarListUrl(
      * caller's own user/graph scope.
      */
     router?: string
+    /** Exact owning agent; applied by the server before pagination/search. */
+    agentId?: string
+    /** Directory-only response, independent of the recent chat lane. */
+    view?: "agents"
+    agentLimit?: number
     limit?: number
     cursor?: string
     pinnedLimit?: number
     pinnedCursor?: string
-    /** Pages standalone agent SEARCH only; ignored without `q`. */
+    /** Pages the agent directory or standalone agent search. */
     agentCursor?: string
   }
 ) {
@@ -233,6 +243,9 @@ export function chatSidebarListUrl(
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
   if (options.router) params.set("router", options.router)
+  if (options.agentId) params.set("agentId", options.agentId)
+  if (options.view) params.set("view", options.view)
+  if (options.agentLimit) params.set("agentLimit", String(options.agentLimit))
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.pinnedLimit)

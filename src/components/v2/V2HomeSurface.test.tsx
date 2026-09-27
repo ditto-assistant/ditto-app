@@ -1,17 +1,80 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import {
   activateV2Onboarding,
   skipRemainingV2OnboardingCards,
 } from "./v2OnboardingState"
 
+const composeMocks = vi.hoisted(() => ({
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  draft: "",
+}))
+const welcomeMocks = vi.hoisted(() => ({
+  pending: false,
+  suggestions: [
+    {
+      label: "Prioritize a project decision",
+      prompt:
+        "Compare options for launch planning and recommend the best next decision.",
+    },
+    {
+      label: "Make a focused learning plan",
+      prompt:
+        "Turn language learning into a three-action plan and flag the likeliest blocker.",
+    },
+    {
+      label: "Unblock a team priority",
+      prompt:
+        "Review team workflows for gaps and risks, then suggest one specific improvement.",
+    },
+  ],
+}))
+vi.mock("@/hooks/useWelcomeSuggestions", () => ({
+  useWelcomeSuggestions: () => ({
+    get isPending() {
+      return welcomeMocks.pending
+    },
+    get data() {
+      return { suggestions: welcomeMocks.suggestions }
+    },
+  }),
+}))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    message: () => composeMocks.draft,
+    setMessage: composeMocks.setMessage,
+    focusMainInput: composeMocks.focusMainInput,
+  }),
+}))
 const mocks = vi.hoisted(() => ({
+  desktop: true,
   requestAgentTasksContextual: vi.fn(),
+  activeThreadId: null as string | null,
+  openNewChat: vi.fn(),
+  loading: (() => false) as () => boolean,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    openNewChat: mocks.openNewChat,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "empty-state-user" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "empty-state-user", emailVerified: true }),
+    isLoading: () => mocks.loading(),
+  }),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -23,20 +86,22 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => true,
+  useMediaQuery: () => () => mocks.desktop,
 }))
 
 describe("V2ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
     vi.clearAllMocks()
+    setMainSurface("new-chat")
+    welcomeMocks.pending = false
   })
 
   it("renders the idle Ditto surface without the retired product tour", () => {
     render(() => <V2ThreadEmptyState />)
 
     expect(
-      screen.getByRole("heading", { name: "Start with what you need" })
+      screen.getByRole("heading", { name: "What can I help with?" })
     ).toBeInTheDocument()
     expect(
       screen.queryByTestId("ditto-pixel-water-grid")
@@ -69,6 +134,8 @@ describe("V2ThreadEmptyState", () => {
     })
     await fireEvent.click(resume)
 
+    expect(mainSurface()).toBe("chat")
+
     expect(
       screen.queryByRole("button", { name: "Finish setting up Ditto" })
     ).not.toBeInTheDocument()
@@ -76,11 +143,120 @@ describe("V2ThreadEmptyState", () => {
 })
 
 describe("V2HomeSurface task navigation", () => {
+  beforeEach(() => {
+    clearPendingAgentThread()
+    mocks.desktop = true
+    mocks.activeThreadId = null
+    mocks.loading = () => false
+    mocks.openNewChat.mockReset()
+    mocks.openNewChat.mockImplementation(() =>
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    )
+  })
+  it.each([true, false])(
+    "shows the intended agent before sending (desktop=%s)",
+    (desktop) => {
+      mocks.desktop = desktop
+      startNewAgentThread({ agentId: "research", agentName: "Research agent" })
+      render(() => <V2HomeSurface />)
+      const heading = screen.getByRole("heading", {
+        name: "Message Research agent",
+      })
+      expect(heading).toBeVisible()
+      expect(screen.queryByRole("img")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /View tasks/ })
+      ).not.toBeInTheDocument()
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      expect(
+        screen.getByRole("heading", { name: "What can I help with?" })
+      ).toBeInTheDocument()
+    }
+  )
   it("opens running Tasks contextually from the desktop chat home", async () => {
     render(() => <V2HomeSurface />)
 
-    await fireEvent.click(screen.getByRole("button", { name: /What’s next/ }))
+    const taskLink = screen.getByRole("button", { name: /View tasks/ })
+    expect(taskLink).toHaveTextContent("2 tasks in progress")
+    await fireEvent.click(taskLink)
 
     expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
   })
+
+  it("enters a pending Main draft once from narrow empty home, with no directory", () => {
+    mocks.desktop = false
+    const { container } = render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(
+      screen.getByRole("heading", { name: "What can I help with?" })
+    ).toBeVisible()
+    expect(container.querySelector(".v2-mobile-chat-directory")).toBeNull()
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+  })
+
+  it("does not replace an existing selection during narrow home hydration", () => {
+    mocks.desktop = false
+    mocks.activeThreadId = "explicit-thread"
+    render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("waits for auth hydration and does not re-enter after a refresh", () => {
+    mocks.desktop = false
+    const [loading, setLoading] = createSignal(true)
+    mocks.loading = loading
+    render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    setLoading(false)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    setLoading(true)
+    setLoading(false)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+  })
+})
+
+it("prepares a starter without submitting or replacing an existing draft", async () => {
+  composeMocks.draft = ""
+  render(() => <V2ThreadEmptyState />)
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Prioritize a project decision" })
+  )
+  expect(composeMocks.setMessage).toHaveBeenCalledWith(
+    "Compare options for launch planning and recommend the best next decision."
+  )
+  expect(composeMocks.focusMainInput).toHaveBeenCalled()
+})
+
+it("renders exactly three personalized suggestions in the narrow mobile home", () => {
+  mocks.desktop = false
+  render(() => <V2HomeSurface />)
+
+  const suggestions = screen.getByRole("group", { name: "Start with a prompt" })
+  expect(suggestions.querySelectorAll("button")).toHaveLength(3)
+  expect(
+    screen.getByRole("button", { name: "Prioritize a project decision" })
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "Make a focused learning plan" })
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "Unblock a team priority" })
+  ).toBeVisible()
+})
+
+it("shows deterministic safe suggestions while personalization loads", () => {
+  welcomeMocks.pending = true
+  render(() => <V2ThreadEmptyState />)
+
+  expect(
+    screen.getByRole("button", { name: "Make a clear decision" })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole("button", {
+      name: "Prioritize a project decision",
+    })
+  ).not.toBeInTheDocument()
 })

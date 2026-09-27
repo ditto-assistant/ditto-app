@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import {
   createOAuthAuthorize,
+  getConsentProfile,
   OAuthAuthorizeResponseSchema,
   OAuthGrantSchema,
 } from "./oauth"
@@ -460,6 +461,22 @@ describe("API functions", () => {
 })
 
 describe("OAuth grant spending details", () => {
+  it("retains selected agents while preserving the legacy writer field", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "grant",
+      createdAt: "2026-09-15T00:00:00Z",
+      agentId: "main",
+      agentIds: ["main", "research"],
+    })
+    expect(grant.agentId).toBe("main")
+    expect(grant.agentIds).toEqual(["main", "research"])
+    expect(
+      OAuthGrantSchema.parse({
+        id: "legacy",
+        createdAt: "2026-09-15T00:00:00Z",
+      }).agentIds
+    ).toEqual([])
+  })
   it("retains daily cap and usage from the backend", () => {
     expect(
       OAuthGrantSchema.parse({
@@ -483,5 +500,30 @@ describe("OAuth grant spending details", () => {
     })
     expect(grant.spendLimitTokens).toBeUndefined()
     expect(grant.spentTokens).toBeUndefined()
+  })
+})
+
+describe("consent backend consistency", () => {
+  it("loads app metadata from the same backend used for authorization", async () => {
+    mockFetchDittoAPI.mockReset()
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { appID: "app", name: "An app" },
+    })
+    await getConsentProfile("app/id", "https://staging-api.heyditto.ai/")
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "https://staging-api.heyditto.ai/api/v5/consent-profile/app%2Fid"
+    )
+  })
+  it("posts all selected agents without changing the OAuth handshake fields", async () => {
+    mockFetchDittoAPI.mockReset()
+    mockFetchDittoAPI.mockResolvedValue({ ok: makeOAuthAuthorizeResponse() })
+    const req = {
+      ...makeOAuthAuthorizeRequest(),
+      nonce: "oidc-nonce",
+      agent_id: "research",
+      agent_ids: ["main", "research"],
+    }
+    await createOAuthAuthorize(req)
+    expect(mockFetchDittoAPI.mock.calls[0][2].body).toEqual(req)
   })
 })

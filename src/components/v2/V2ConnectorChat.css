@@ -1,12 +1,22 @@
 /* Native connector chat view (V2ConnectorChatSurface).
 
-   The bubbles themselves reuse ConnectorTranscript.css — the stream container
-   carries `connector-transcript` + data-platform, so the Telegram pill/tail,
-   Slack bordered-card, and per-speaker AAA accent system apply unchanged.
-   This file adds only what the 1:1 surface owns: the header chrome, day
-   separators, run-boundary timestamps, the load-older affordance, the
-   platform-styled composer, and the Discord message variant. Everything
-   derives from the app theme tokens, so light/dark follow automatically. */
+   DM bubbles reuse ConnectorTranscript.css; declared groups and channels use
+   compact author-led rows. Both keep the same sender grouping, message actions
+   and theme tokens, independent of the connector provider. */
+
+/* Keep the brand outlines at 16px, but give the native insertion caret a
+   text-sized box instead of the display font's unusually tall ascent/descent. */
+@font-face {
+  font-family: "Ditto Brand Composer";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 80%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+}
 
 .v2-connector-chat {
   display: flex;
@@ -18,52 +28,6 @@
      hidden, so flex:1 alone cannot bound this column — height:100% is what
      keeps the composer on-screen and gives the stream its own scrollbar. */
   height: 100%;
-}
-
-/* ------------------------------------------------------------------ header */
-
-.v2-connector-chat-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.v2-connector-chat-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.v2-connector-chat-title {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.v2-connector-chat-subtitle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.3;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.v2-connector-chat-subtitle .v2-connector-chat-provider {
-  font-weight: 600;
-  text-transform: capitalize;
 }
 
 /* ------------------------------------------------------------------ stream */
@@ -81,11 +45,113 @@
   list-style: none;
   margin: 0 auto;
   padding: 0;
-  max-width: 48rem;
+  max-width: var(--v2-command-rail-max, 720px);
 }
 
 .v2-connector-chat-stream > li {
   display: contents;
+}
+
+.v2-connector-chat-stream .connector-bubble {
+  font-family: var(--font-user, var(--font-ui));
+  font-style: var(--font-user-style, normal);
+  font-size: 1rem;
+  line-height: var(--line-height-base, 1.5);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.v2-connector-chat-stream .connector-bubble .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.v2-connector-author-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-message {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed) {
+  padding-left: 36px;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-bubble-column {
+  flex: 1;
+  max-width: calc(100% - 36px);
+  align-items: flex-start;
+  gap: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed)
+  .connector-bubble-column {
+  max-width: 100%;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .connector-speaker {
+  padding-left: 0;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"] .v2-connector-time {
+  padding: 0;
+  line-height: 20px;
+}
+
+/* Override provider and V2 bubble skins only for declared channels/groups. */
+.v2-product-shell
+  .v2-connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message
+  .connector-bubble {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v2-ink);
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .v2-connector-reactions {
+  justify-content: flex-start;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  :is(
+    .v2-image-collage,
+    .v2-connector-attachment,
+    .v2-connector-attachment-image,
+    .v2-connector-attachment-chip
+  ) {
+  margin-left: 0;
+}
+
+.v2-connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .v2-connector-hover-time {
+  left: auto;
+  right: calc(100% + 8px);
 }
 
 .v2-connector-day {
@@ -130,6 +196,35 @@
 }
 
 .v2-connector-load-older button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.v2-connector-history-status {
+  max-width: 420px;
+  margin: 36px auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v2-connector-history-status button {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.v2-connector-history-status button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -181,12 +276,99 @@
    the message run; attachment-only messages show just this (no empty bubble). */
 .v2-connector-attachment-image {
   display: block;
-  max-width: min(260px, 100%);
-  max-height: 240px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
   border-radius: 14px;
   border: 1px solid var(--border);
-  object-fit: cover;
+  object-fit: contain;
+}
+
+/* The backend does not provide source dimensions. Reserve a thumbnail before
+   authenticated bytes arrive and keep the same geometry through image decode. */
+.v2-connector-attachment.is-image {
+  position: relative;
+  width: 260px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
   margin-top: 2px;
+  overflow: hidden;
+}
+
+.v2-connector-attachment.is-image > * {
+  position: absolute;
+  inset: 0;
+}
+
+.v2-connector-attachment.is-image .v2-connector-attachment-image-link {
+  width: 100%;
+  height: 100%;
+}
+
+.v2-connector-attachment.is-image .v2-connector-attachment-state {
+  height: 100%;
+  justify-content: center;
+}
+
+/* One message keeps one compact footprint. The first image carries the visual
+   weight; the right rail scrolls for larger batches without growing the row. */
+.v2-image-collage {
+  display: flex;
+  gap: 4px;
+  width: min(440px, 100%);
+  height: clamp(180px, 56vw, 240px);
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--muted);
+}
+
+.connector-message.is-own .v2-image-collage {
+  margin-left: auto;
+}
+
+.v2-image-collage-featured {
+  flex: 2 1 0;
+  min-width: 0;
+}
+.v2-image-collage-strip {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.v2-image-collage-tile {
+  flex: 0 0 calc((100% - 8px) / 3);
+  min-height: 0;
+}
+.v2-image-collage-strip:has(> :only-child) .v2-image-collage-tile {
+  flex-basis: 100%;
+}
+.v2-image-collage-strip:has(> :nth-child(2):last-child) .v2-image-collage-tile {
+  flex-basis: calc((100% - 4px) / 2);
+}
+.v2-image-collage .v2-connector-attachment.is-image,
+.v2-image-collage .v2-connector-attachment-image-link {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  aspect-ratio: auto;
+  margin: 0;
+}
+.v2-image-collage .v2-connector-attachment-image {
+  border-radius: 0;
+  margin: 0;
+  object-fit: cover;
+}
+.v2-image-collage .v2-connector-attachment-state {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
 }
 
 .v2-connector-attachment,
@@ -319,97 +501,6 @@ button.v2-connector-attachment-state {
   border-color: color-mix(in srgb, #5865f2 45%, var(--border));
 }
 
-/* ------------------------------------------------- private "silent Ditto" */
-
-/* Inset private-rail card: a Ditto-accented, left-railed card that can never
-   read as a platform bubble — distinct background tint, dashed frame, the
-   "Private · Ditto" chip, and the glyph avatar on the response. Colors derive
-   from --primary over the theme tokens, so light/dark follow automatically. */
-.v2-connector-private {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 10px 12px;
-  padding: 10px 12px 8px;
-  border: 1px dashed color-mix(in srgb, var(--primary) 45%, var(--border));
-  border-left: 3px solid var(--primary);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--primary) 7%, var(--card));
-}
-
-.v2-connector-private-chip {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-/* Your prompt: right-aligned inside the card, quiet bubble of its own. */
-.v2-connector-private-prompt {
-  align-self: flex-end;
-  max-width: 85%;
-  padding: 7px 12px;
-  border-radius: 12px 12px 4px 12px;
-  background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.v2-connector-private-response {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.v2-connector-private-avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 12%, var(--card));
-  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
-  margin-top: 2px;
-}
-
-.v2-connector-private-answer {
-  min-width: 0;
-  color: var(--foreground);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.v2-connector-private-thinking {
-  color: var(--muted-foreground);
-  font-size: 13px;
-  animation: v2-connector-pulse 1.6s ease-in-out infinite;
-}
-
-.v2-connector-private-meta {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.v2-connector-private-meta .chat-token-usage {
-  min-width: 0;
-  margin-top: 0;
-}
-
-.v2-connector-private-time {
-  flex: none;
-}
-
 /* ------------------------------------------------- replies and reactions */
 
 /* The quoted parent above a reply. A left rule plus a tighter type scale is
@@ -488,6 +579,22 @@ button.v2-connector-attachment-state {
   color: var(--muted-foreground);
 }
 
+/* A single timestamp follows each sender run on every screen size. Keep
+   Markdown edges compact without reserving space inside text or reactions. */
+@media (max-width: 1023px) {
+  .connector-bubble .markdown-content > :first-child {
+    margin-top: 0;
+  }
+
+  .connector-bubble .markdown-content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .v2-connector-hover-time {
+    display: none;
+  }
+}
+
 .v2-connector-reactions {
   display: flex;
   flex-wrap: wrap;
@@ -519,6 +626,43 @@ button.v2-connector-attachment-state {
   background: color-mix(in srgb, var(--primary) 14%, var(--card));
 }
 
+/* Inside a bubble (Telegram's placement) the pills take their colour from the
+   bubble instead of from the page, so they read on the blue of an own message
+   as well as on the grey of someone else's. */
+.connector-bubble > .v2-connector-reactions,
+.connector-message.is-own .connector-bubble > .v2-connector-reactions {
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction {
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction-count,
+.connector-bubble
+  > .v2-connector-reactions
+  .v2-connector-reaction.is-mine
+  .v2-connector-reaction-count {
+  color: inherit;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction.is-mine {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-transcript[data-platform="telegram"]
+  .is-own
+  .connector-bubble
+  > .v2-connector-reactions
+  .v2-connector-reaction.is-mine {
+  background: #fff;
+  color: #2481cc;
+}
+
 .v2-connector-reaction:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
@@ -546,15 +690,43 @@ button.v2-connector-attachment-state {
 }
 
 .connector-message:hover .v2-connector-message-actions,
-.v2-connector-message-actions:focus-within {
+.connector-message:focus-within .v2-connector-message-actions,
+.v2-connector-message-actions:has([aria-expanded="true"]) {
   opacity: 1;
 }
 
-/* Touch has no hover: there the actions are always available rather than
-   unreachable. */
-@media (hover: none) {
-  .v2-connector-message-actions {
-    opacity: 1;
+/* Float the existing controls so even a short reply keeps its text width.
+   Touch continues to use the existing menu and swipe/tap gestures below. */
+@media (hover: hover) and (pointer: fine) {
+  .v2-connector-chat-stream .connector-message {
+    position: relative;
+  }
+
+  .v2-connector-chat-stream .v2-connector-message-actions {
+    position: absolute;
+    top: -10px;
+    right: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover, var(--card));
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.08);
+    pointer-events: none;
+  }
+
+  .v2-connector-chat-stream
+    .connector-message:is(:hover, :focus-within)
+    .v2-connector-message-actions,
+  .v2-connector-chat-stream
+    .v2-connector-message-actions:has([aria-expanded="true"]) {
+    pointer-events: auto;
+  }
+
+  .v2-connector-chat-stream .v2-connector-reaction-picker {
+    left: auto;
+    right: 0;
   }
 }
 
@@ -578,6 +750,53 @@ button.v2-connector-attachment-state {
 .v2-connector-message-action:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
+}
+
+/* Touch has no hover, and it does not need the bar either: tapping a bubble
+   opens the menu that carries the same react / reply / edit / delete actions
+   (see "touch gestures" below). A permanently visible bar beside every bubble
+   is what Telegram never does — it cost each row ~90px of bubble width and
+   turned the transcript into a column of toolbars.
+
+   The buttons stay in the accessibility tree and in the tab order, so a screen
+   reader or a paired keyboard can still reach them; they just take no layout.
+   The container itself must survive (not `display: none`): the reaction picker
+   renders inside it. */
+@media (hover: none) {
+  .v2-connector-message-actions {
+    opacity: 1;
+    flex: 0 0 0;
+    width: 0;
+    gap: 0;
+    /* Cancel the row's flex gap, which is reserved even for a 0-wide item. */
+    margin: 0 0 0 -8px;
+    align-self: flex-end;
+  }
+
+  .v2-connector-message-action {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .connector-message.is-own .v2-connector-message-action {
+    right: auto;
+    left: 0;
+  }
+
+  .v2-connector-message-action:focus-visible {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+    z-index: 2;
+  }
 }
 
 .v2-connector-reaction-picker,
@@ -882,6 +1101,7 @@ button.v2-connector-attachment-state {
 /* -------------------------------------------------------------- composer */
 
 .v2-connector-composer {
+  --v2-composer-control: 48px;
   /* The mention picker floats above the WHOLE composer, so it clears the
      reply/edit chip instead of covering it. */
   position: relative;
@@ -889,9 +1109,10 @@ button.v2-connector-attachment-state {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--border);
-  background: var(--background);
+  padding: 8px 14px 4px;
+  border: 0;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
 }
 
 .v2-connector-composer-row {
@@ -900,52 +1121,68 @@ button.v2-connector-attachment-state {
   gap: 8px;
 }
 
-/* Mode toggle + status line share one row; the note wraps under on narrow
-   viewports. */
+/* Only useful status lives above the field; the destination toggle stays in
+   the field row. Keep long connection names readable on narrow screens. */
 .v2-connector-composer-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   flex-wrap: wrap;
   min-width: 0;
+}
+
+.v2-connector-composer-meta:empty {
+  display: none;
 }
 
 .v2-connector-mode-toggle {
   display: inline-flex;
   flex: none;
-  padding: 3px;
-  gap: 2px;
-  border: 1px solid var(--border);
+  align-self: flex-end;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 0;
+  gap: 0;
+  border: 0;
   border-radius: 999px;
-  background: var(--muted);
+  background: var(--v2-raised);
 }
 
 .v2-connector-mode-option {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 44px;
+  flex: 1 1 auto;
+  min-height: max(44px, var(--v2-composer-control));
   min-width: 44px;
-  padding: 0 14px;
+  padding: 6px 10px;
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: var(--muted-foreground);
+  color: var(--v2-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.v2-connector-mode-option[aria-pressed="true"] {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+.v2-connector-mode-option > :not(.v2-connector-mode-label) {
+  flex-shrink: 0;
 }
 
-.v2-connector-composer[data-mode="ditto"]
-  .v2-connector-mode-option[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  color: color-mix(in srgb, var(--primary) 65%, var(--foreground));
+.v2-connector-mode-label {
+  min-width: 0;
+  text-align: left;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.v2-connector-mode-option[aria-pressed="true"] {
+  /* Keep the selected icon under the pointer as the other choice appears. */
+  order: -1;
+  background: var(--v2-control-selected);
+  color: var(--v2-control-selected-ink);
+  box-shadow: none;
 }
 
 .v2-connector-mode-option:disabled {
@@ -954,25 +1191,19 @@ button.v2-connector-attachment-state {
 }
 
 .v2-connector-mode-option:focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
-}
-
-/* The unmistakable privacy line while in Ditto mode. */
-.v2-connector-private-note {
-  min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: color-mix(in srgb, var(--primary) 60%, var(--foreground));
 }
 
 /* Thread-mode composer status when platform sending is unavailable (the
    toggle carries the same hint as its title). */
 .v2-connector-composer-hint {
   min-width: 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.35;
-  color: var(--muted-foreground);
+  line-height: 1.4;
+  color: var(--v2-muted);
+  overflow-wrap: anywhere;
 }
 
 .v2-connector-composer-help {
@@ -1043,6 +1274,10 @@ button.v2-connector-attachment-state {
   flex: 1;
   min-width: 0;
   display: flex;
+  align-items: flex-end;
+  min-height: var(--v2-composer-control);
+  border: 1px solid var(--v2-line);
+  border-radius: calc(var(--v2-composer-control) / 2);
 }
 
 .v2-connector-field-glyph {
@@ -1053,48 +1288,35 @@ button.v2-connector-attachment-state {
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--primary);
-}
-
-.v2-connector-composer[data-mode="ditto"] .v2-connector-composer-field {
-  padding-left: 36px;
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
-  background: color-mix(in srgb, var(--primary) 6%, var(--card));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
-}
-
-.v2-connector-composer[data-mode="ditto"] .v2-connector-composer-send {
-  background: var(--primary);
+  color: var(--v2-ink);
 }
 
 .v2-connector-composer-field {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  max-height: 132px;
+  width: 100%;
+  min-height: var(--v2-composer-control);
+  max-height: 200px;
   resize: none;
-  padding: 11px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: var(--font-size-default, 14px);
-  line-height: 1.4;
-  font-family: inherit;
+  padding: 14px 15px 14px 10px;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
 }
 
-.v2-connector-composer-field:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
+/* Outrank the shell's inherited form font, as the Ditto textarea does. */
+.v2-product-shell .v2-connector-composer-field {
+  font-size: 16px;
+  line-height: 20px;
+  font-family: "Ditto Brand Composer", var(--font-brand);
+  caret-color: var(--primary, var(--v2-ink));
 }
 
-.v2-connector-composer[data-platform="telegram"] .v2-connector-composer-field {
-  border-radius: 22px;
-}
-
-.v2-connector-composer[data-platform="slack"] .v2-connector-composer-field,
-.v2-connector-composer[data-platform="discord"] .v2-connector-composer-field {
-  border-radius: 10px;
+.v2-connector-composer-field:is(:focus, :focus-visible) {
+  /* Match Ditto's plain typing field; desktop focus uses the card border. */
+  outline: 0 !important;
+  box-shadow: none !important;
 }
 
 /* Files staged for the next send. Sits above the field so the composer grows
@@ -1170,61 +1392,106 @@ button.v2-connector-attachment-state {
   outline-offset: 1px;
 }
 
-.v2-connector-composer-attach {
+.v2-connector-composer-attach,
+.v2-connector-composer-send {
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: var(--v2-composer-control);
+  height: var(--v2-composer-control);
+  min-height: var(--v2-composer-control);
   display: grid;
   place-items: center;
-  border-radius: 9999px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--muted-foreground);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
   cursor: pointer;
 }
 
-.v2-connector-composer-attach:hover:not(:disabled) {
-  color: var(--foreground);
+.v2-connector-composer-attach > svg {
+  width: 24px;
+  height: 24px;
 }
 
-.v2-connector-composer-attach:disabled {
-  opacity: 0.5;
+.v2-connector-composer-send > svg {
+  width: 28px;
+  height: 28px;
+}
+
+.v2-connector-composer-attach:hover:not(:disabled),
+.v2-connector-composer-send:hover:not(:disabled) {
+  background: var(--v2-control-hover);
+}
+
+.v2-connector-composer-attach:disabled,
+.v2-product-shell .v2-connector-composer-send:disabled {
+  color: var(--v2-muted);
+  opacity: 1;
   cursor: default;
 }
 
-.v2-connector-composer-attach:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.v2-connector-composer-attach:focus-visible,
+.v2-connector-composer-send:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 /* Drop target feedback while dragging files over the composer. */
 .v2-connector-composer.is-dropping {
-  background: color-mix(in srgb, var(--primary) 8%, var(--background));
-  box-shadow: inset 0 0 0 2px
-    color-mix(in srgb, var(--primary) 45%, transparent);
+  background: var(--v2-raised);
+  box-shadow: inset 0 0 0 2px var(--v2-ink);
 }
 
-.v2-connector-composer-send {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 9999px;
-  border: none;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  cursor: pointer;
-}
+/* The same command-rail card as Ditto on desktop. Both layouts keep the
+   destination controls beside the text and reserve the top line for status. */
+@media (min-width: 1024px) {
+  .v2-connector-composer {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max));
+    margin: 8px auto var(--v2-command-inset);
+    padding: 5px 7px;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+  }
 
-.v2-connector-composer-send:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+  .v2-connector-composer-meta {
+    padding: 0 6px 4px;
+  }
 
-.v2-connector-composer-send:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  .v2-connector-composer-row {
+    gap: 4px;
+  }
+
+  .v2-connector-composer-field {
+    min-height: var(--v2-composer-control);
+    border: 0;
+    border-radius: 0;
+    padding: 13px 4px;
+    background: transparent;
+  }
+
+  .v2-product-shell .v2-connector-composer-field {
+    line-height: 22px;
+  }
+
+  .v2-connector-composer-fieldwrap {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .v2-connector-composer-field:focus-visible {
+    box-shadow: none;
+  }
+
+  .v2-connector-composer:has(.v2-connector-composer-field:focus) {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  .v2-connector-composer-attach,
+  .v2-connector-composer-send {
+    border-color: transparent;
+    background: transparent;
+  }
 }
 
 /* --------------------------------------------------------------- skeleton */
@@ -1293,33 +1560,20 @@ button.v2-connector-attachment-state {
   .v2-connector-composer {
     padding-inline: 12px;
   }
-  /* Attach and voice sit beside the field, and on a phone the field is the
-     scarce thing: give the two round controls a little less room so the
-     placeholder still fits on one line. */
+  /* Keep full touch targets; tighten only the gap on narrow phones. */
   .v2-connector-composer-row {
     gap: 6px;
-  }
-  .v2-connector-composer-attach {
-    width: 38px;
-    height: 38px;
   }
 }
 
 /* A one-row composer cannot show a wrapped placeholder — it clips it. Keep the
    hint on one line and let it end in an ellipsis instead. */
 .v2-connector-composer-field::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* The mobile shell already owns Back, connector identity, Memory, and
-   notifications in one safe-area-aware row. Keeping this second title bar
-   produced two competing headers and pushed the transcript down on phones. */
-@media (max-width: 1023px) {
-  .v2-connector-chat-header {
-    display: none;
-  }
 }
 
 .v2-connector-menu-reactions {
@@ -1546,5 +1800,151 @@ button.v2-connector-attachment-state {
    pill that was not there when the finger went down. `manipulation` keeps
    panning and pinch-zoom, and does not affect text selection. */
 .connector-message {
-  touch-action: manipulation;
+  /* `manipulation` minus pan-x: a sideways drag is swipe-to-reply, and a
+     browser that is allowed to pan horizontally may claim the touch
+     (pointercancel) before the recognizer locks. Vertical scrolling and
+     pinch-zoom are kept. Defensive, not measured: Chromium touch emulation
+     delivers the swipe under `manipulation` as well, so the harness cannot
+     tell the two apart — the case this is for is a real phone, iOS Safari
+     above all. */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* ------------------------------------------------------------ swipe to reply
+   The row follows the finger left; the reply glyph stays where the row's right
+   edge was (counter-translated) and fills in as the swipe nears the commit
+   point. Both custom properties are written by the row's pointer handlers. */
+.v2-connector-swipe-reply {
+  display: none;
+}
+
+.connector-message.is-swiping,
+.connector-message.is-swipe-settling {
+  position: relative;
+  transform: translateX(var(--v2-connector-swipe-x, 0px));
+}
+
+.connector-message.is-swiping .v2-connector-swipe-reply,
+.connector-message.is-swipe-settling .v2-connector-swipe-reply {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  /* Behind the bubble: an own message uncovers it rather than wearing it. */
+  z-index: -1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  color: var(--foreground);
+  opacity: var(--v2-connector-swipe-progress, 0);
+  transform: translate(calc(-1 * var(--v2-connector-swipe-x, 0px)), -50%)
+    scale(calc(0.6 + 0.4 * var(--v2-connector-swipe-progress, 0)));
+  pointer-events: none;
+}
+
+.connector-message.is-swipe-armed .v2-connector-swipe-reply {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-message.is-swipe-settling,
+.connector-message.is-swipe-settling .v2-connector-swipe-reply {
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-swipe-settling,
+  .connector-message.is-swipe-settling .v2-connector-swipe-reply {
+    transition: none;
+  }
+}
+
+/* Connectors use the same Add / message / Send arrangement as Ditto. */
+.v2-connector-composer-attach > .v2-composer-plus-label {
+  display: none;
+}
+
+.v2-connector-composer-attach > svg {
+  width: 28px;
+  height: 28px;
+}
+
+@media (max-width: 1023px) {
+  .v2-connector-composer {
+    padding: 6px 14px 0;
+    border-top: 1px solid var(--v2-line);
+    border-radius: 20px 20px 0 0;
+    background: var(--v2-surface);
+    gap: 6px;
+  }
+
+  .v2-connector-composer-attach {
+    width: 48px;
+    height: 48px;
+  }
+
+  .v2-connector-composer-attach,
+  .v2-connector-composer-send {
+    margin-bottom: 1px;
+  }
+
+  .v2-connector-composer-fieldwrap {
+    min-height: 50px;
+    border: 1px solid var(--v2-line);
+    border-radius: 25px;
+  }
+
+  .v2-connector-composer-fieldwrap:has(
+    .v2-connector-composer-field:focus-visible
+  ) {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  .v2-connector-mode-toggle {
+    margin: 0;
+    background: transparent;
+  }
+
+  .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-raised);
+    color: var(--v2-ink);
+  }
+
+  .v2-connector-mode-toggle:focus-within {
+    background: var(--v2-raised);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-mode-toggle:focus-within
+    > .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-surface);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-composer-field {
+    min-height: 48px;
+    padding: 14px 16px 14px 10px;
+    background: transparent;
+  }
+
+  .v2-connector-composer-row {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1023px) and (hover: hover) {
+  .v2-connector-mode-toggle:hover {
+    background: var(--v2-raised);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-mode-toggle:hover
+    > .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-surface);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
 }

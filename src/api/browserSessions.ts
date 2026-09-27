@@ -43,6 +43,17 @@ export async function activateBrowserTab(tabID: string) {
   )
 }
 
+export async function transferBrowserClipboard(
+  operation: "paste" | "copy",
+  text = ""
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/sessions/current/clipboard/${operation}`,
+    z.object({ text: z.string() }),
+    { method: "POST", body: operation === "paste" ? { text } : {} }
+  )
+}
+
 export const BrowserActionConfirmationSchema = z.object({
   success: z.boolean(),
   status: z.string(),

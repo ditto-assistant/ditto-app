@@ -28,6 +28,8 @@ export const threadTopic = (ownerUid: string, threadID: string) =>
   `thread:${ownerUid}${THREAD_TOPIC_SEPARATOR}${threadID}`
 /** Sends go over the socket only when the server advertises this (see chatQueueTransport.ts). */
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
+/** Failed turns can be re-run in place with `turn.retry`. */
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export function parseThreadTopic(
   topic: string
 ): { ownerUid: string; threadID: string } | null {
@@ -69,7 +71,28 @@ interface Timing {
   failStream: boolean
 }
 
+/** What the backend's queue worker emits when a running turn is cancelled. */
+export const AGENT_CHAT_NO_PAIR_ERROR =
+  "response ended before a durable assistant message was created"
+
+interface SimTurn {
+  topic: string
+  threadID: string
+  messageID: string
+  content: string
+  streamID: string
+  /** Chunks published so far; > 0 means the turn is running. */
+  seq: number
+  started: boolean
+  finished: boolean
+  canceled: boolean
+  failed: boolean
+  /** Retried attempts stream normally, so the error variant can recover. */
+  retried: boolean
+}
+
 function agentChatStreams(timing: Timing) {
+  const turns = new Map<string, SimTurn>()
   return [
     ws(AGENT_CHAT_WS_PATH, {
       protocols: ["ditto-agent-chat"],
@@ -79,7 +102,10 @@ function agentChatStreams(timing: Timing) {
         socket.send({
           type: "ready",
           protocolVersion: 1,
-          capabilities: [CHAT_COMMAND_CAPABILITY],
+          capabilities: [
+            CHAT_COMMAND_CAPABILITY,
+            CHAT_FAILED_TURN_RETRY_CAPABILITY,
+          ],
         })
         // The server auto-subscribes the personal topic; honour the resume cursor from the URL.
         const since = ctx.query.get("sinceEventID")
@@ -214,6 +240,89 @@ function agentChatStreams(timing: Timing) {
                 | undefined) ?? {}
             const payload =
               (frame.payload as Record<string, unknown> | undefined) ?? {}
+            if (name === "turn.cancel") {
+              const topic = threadTopic(
+                SIMULATOR_USER_ID,
+                String(target.threadID ?? "main")
+              )
+              cancelTurn(
+                ctx,
+                socket,
+                topic,
+                commandID,
+                turns.get(String(payload.turnID ?? ""))
+              )
+              return
+            }
+            if (name === "turn.retry") {
+              const turn = turns.get(String(payload.turnID ?? ""))
+              if (!turn || !turn.failed) {
+                socket.send({
+                  type: "command.nack",
+                  commandID,
+                  error: "turn is missing or cannot be retried",
+                  code: "turn_not_retryable",
+                  retryable: false,
+                })
+                return
+              }
+              // Mirrors RetryFailedAgentChatMessage: the SAME row is re-queued
+              // in place, so a retry never adds a second copy of the prompt.
+              Object.assign(turn, {
+                streamID: "",
+                seq: 0,
+                started: false,
+                finished: false,
+                canceled: false,
+                failed: false,
+                retried: true,
+              })
+              const requeued = {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID: turn.threadID,
+                graphID: "",
+                role: "user",
+                status: "queued",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                createdAt: ctx.clock.iso(),
+              }
+              const published = ctx.streams.publish(turn.topic, requeued) as {
+                eventID?: string
+              }
+              socket.send({
+                type: "command.ack",
+                commandID,
+                topic: turn.topic,
+                threadID: turn.threadID,
+                data: {
+                  turnID: turn.messageID,
+                  messageID: turn.messageID,
+                  disposition: "starting",
+                  revision: 3,
+                  queuePosition: 0,
+                  message: {
+                    ...requeued,
+                    topic: turn.topic,
+                    eventID: published?.eventID ?? "",
+                  },
+                },
+              })
+              reply(
+                ctx,
+                socket,
+                turn.topic,
+                turn.threadID,
+                turn.content,
+                timing,
+                turn.messageID,
+                turn
+              )
+              return
+            }
             if (name !== "turn.submit") {
               socket.send({
                 type: "command.nack",
@@ -228,8 +337,9 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
+            // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
-            const turnID = ctx.rng.id("turn")
+            const turnID = messageID
             const message = {
               type: "message",
               id: messageID,
@@ -261,6 +371,20 @@ function agentChatStreams(timing: Timing) {
                 message: { ...message, topic, eventID: published.eventID },
               },
             })
+            const turn: SimTurn = {
+              topic,
+              threadID,
+              messageID,
+              content: String(payload.content ?? ""),
+              streamID: "",
+              seq: 0,
+              started: false,
+              finished: false,
+              canceled: false,
+              failed: false,
+              retried: false,
+            }
+            turns.set(turnID, turn)
             reply(
               ctx,
               socket,
@@ -268,7 +392,8 @@ function agentChatStreams(timing: Timing) {
               threadID,
               String(payload.content ?? ""),
               timing,
-              turnID
+              turnID,
+              turn
             )
             return
           }
@@ -301,10 +426,14 @@ function reply(
   threadID: string,
   prompt: string,
   timing: Timing,
-  turnIDOverride?: string
+  turnIDOverride?: string,
+  turn?: SimTurn
 ) {
   const streamID = ctx.rng.id("stream")
   const turnID = turnIDOverride ?? ctx.rng.id("turn")
+  if (turn) turn.streamID = streamID
+  // A cancelled turn's pending frames must never publish.
+  const live = () => !turn?.canceled
   const words = [
     ...REPLY_WORDS,
     ...prompt
@@ -316,6 +445,11 @@ function reply(
   ctx.clock.after(
     timing.startMs,
     () => {
+      if (!live()) return
+      if (turn) {
+        turn.started = true
+        turn.seq = 1
+      }
       ctx.streams.publish(topic, {
         type: "stream.start",
         streamID,
@@ -324,10 +458,15 @@ function reply(
         graphID: "",
         seq: 1,
       })
-      if (timing.failStream) {
+      if (timing.failStream && !turn?.retried) {
         ctx.clock.after(
           timing.chunkMs,
-          () =>
+          () => {
+            if (!live()) return
+            if (turn) {
+              turn.finished = true
+              turn.failed = true
+            }
             ctx.streams.publish(topic, {
               type: "stream.error",
               streamID,
@@ -337,7 +476,31 @@ function reply(
               seq: 2,
               error: "simulated upstream failure",
               retryable: true,
-            }),
+            })
+            // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
+            // with the default retryable failure, which is what renders the
+            // Retry card.
+            if (turn) {
+              ctx.streams.publish(topic, {
+                type: "message",
+                id: turn.messageID,
+                messageID: turn.messageID,
+                turnID: turn.messageID,
+                threadID,
+                graphID: "",
+                role: "user",
+                status: "failed",
+                content: turn.content,
+                authorUID: SIMULATOR_USER_ID,
+                code: "generation_failed",
+                error:
+                  "Ditto couldn't generate a response. Your message is saved and can be retried.",
+                retryable: true,
+                createdAt: ctx.clock.iso(),
+                failedAt: ctx.clock.iso(),
+              })
+            }
+          },
           "stream.error"
         )
         return
@@ -346,6 +509,8 @@ function reply(
         ctx.clock.after(
           timing.chunkMs * (i + 1),
           () => {
+            if (!live()) return
+            if (turn) turn.seq = i + 2
             ctx.streams.publish(topic, {
               type: "chat.content",
               streamID,
@@ -372,6 +537,8 @@ function reply(
       ctx.clock.after(
         timing.chunkMs * (words.length + 1),
         () => {
+          if (!live()) return
+          if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
           ctx.streams.publish(topic, {
             type: "stream.done",
@@ -398,6 +565,87 @@ function reply(
       )
     },
     "stream.start"
+  )
+}
+
+/**
+ * Mirrors backend `turn.cancel`: a queued turn is cancelled outright (the ack
+ * carries status `canceled`); a running turn only has cancellation requested
+ * (the ack still says `running`), after which the worker's cancelled prompt
+ * closes the stream with the generic no-pair `stream.error` and finalizes the
+ * row as `canceled`.
+ */
+function cancelTurn(
+  ctx: {
+    clock: { after(ms: number, fn: () => void, label?: string): unknown }
+    streams: {
+      publish(
+        topic: string,
+        data: Record<string, unknown>
+      ): { eventID: string } | unknown
+    }
+  },
+  socket: SimSocket,
+  topic: string,
+  commandID: string,
+  turn: SimTurn | undefined
+) {
+  if (!turn || turn.finished || turn.canceled) {
+    socket.send({
+      type: "command.nack",
+      commandID,
+      error: "turn is missing or no longer editable",
+      code: "turn_not_editable",
+      retryable: false,
+    })
+    return
+  }
+  turn.canceled = true
+  const running = turn.started
+  const message = (status: string) => ({
+    type: "message",
+    id: turn.messageID,
+    messageID: turn.messageID,
+    turnID: turn.messageID,
+    threadID: turn.threadID,
+    graphID: "",
+    role: "user",
+    status,
+    content: turn.content,
+  })
+  const ackMessage = message(running ? "running" : "canceled")
+  const published = ctx.streams.publish(topic, ackMessage) as {
+    eventID?: string
+  }
+  socket.send({
+    type: "command.ack",
+    commandID,
+    topic,
+    threadID: turn.threadID,
+    data: {
+      turnID: turn.messageID,
+      messageID: turn.messageID,
+      disposition: "",
+      revision: 2,
+      message: { ...ackMessage, topic, eventID: published?.eventID ?? "" },
+    },
+  })
+  if (!running) return
+  ctx.clock.after(
+    60,
+    () => {
+      ctx.streams.publish(topic, {
+        type: "stream.error",
+        streamID: turn.streamID,
+        turnID: turn.messageID,
+        threadID: turn.threadID,
+        graphID: "",
+        seq: turn.seq + 1,
+        error: AGENT_CHAT_NO_PAIR_ERROR,
+      })
+      ctx.streams.publish(topic, message("canceled"))
+    },
+    "turn.cancel terminal"
   )
 }
 
@@ -460,7 +708,8 @@ export const agentChatVariants: AgentChatVariant[] = [
   {
     name: "agent-chat-error",
     label: "Stream error",
-    description: "Every reply ends in stream.error (retryable).",
+    description:
+      "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
     timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
   },
   {

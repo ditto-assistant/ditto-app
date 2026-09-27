@@ -105,10 +105,10 @@ describe("RouterErrorBoundary telemetry", () => {
     await waitFor(() =>
       expect(screen.getByText(/Something Went Wrong/)).toBeTruthy()
     )
-    fireEvent.click(screen.getByText("Report Issue"))
+    fireEvent.click(screen.getByText("Copy details"))
     expect(events()).toContainEqual({
       component: "Router",
-      action: "report_issue",
+      action: "copy_details",
     })
   })
 })

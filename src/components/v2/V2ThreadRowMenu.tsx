@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js"
+import { createSignal, type JSX, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -40,6 +40,10 @@ import { track } from "@/lib/analytics"
 export default function V2ThreadRowMenu(props: {
   session: Session
   onArchived?: () => void
+  /** Extra entries a host adds after Pin (the rail's "Move to section"). */
+  extraItems?: JSX.Element
+  /** True when an extra entry moved focus elsewhere (an inline rename). */
+  keepFocusOnClose?: () => boolean
 }) {
   const t = useT()
   const { activeThreadId, setActiveThreadId, updateThread, setEditingSession } =
@@ -120,7 +124,10 @@ export default function V2ThreadRowMenu(props: {
 
   return (
     <>
-      <DropdownMenu>
+      {/* The rename dialog owns background isolation. A modal menu would
+          already hide #root when the dialog snapshots its previous state,
+          leaving the app hidden from assistive technology after closing. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger
           as="button"
           type="button"
@@ -133,7 +140,11 @@ export default function V2ThreadRowMenu(props: {
         >
           <V2Icon name="more" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
+        <DropdownMenuContent
+          onCloseAutoFocus={(event: Event) => {
+            if (props.keepFocusOnClose?.()) event.preventDefault()
+          }}
+        >
           <DropdownMenuItem onClick={rename}>
             <T>Rename</T>
           </DropdownMenuItem>
@@ -142,6 +153,7 @@ export default function V2ThreadRowMenu(props: {
               <T>Unpin</T>
             </Show>
           </DropdownMenuItem>
+          {props.extraItems}
           <DropdownMenuItem onClick={() => setConfirming(true)}>
             <T>Archive</T>
           </DropdownMenuItem>

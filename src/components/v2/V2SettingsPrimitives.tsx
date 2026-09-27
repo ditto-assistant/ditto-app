@@ -12,7 +12,8 @@ export const V2SettingsPage: Component<V2SettingsPageProps> = (props) => (
 )
 
 interface V2SettingsIntroProps {
-  title: JSX.Element
+  headingLevel?: 1 | 2
+  title?: JSX.Element
   description?: JSX.Element
   action?: JSX.Element
   class?: string
@@ -21,7 +22,11 @@ interface V2SettingsIntroProps {
 export const V2SettingsIntro: Component<V2SettingsIntroProps> = (props) => (
   <header class={cn("v2-settings-intro", props.class)}>
     <div class="v2-settings-intro-copy">
-      <h2>{props.title}</h2>
+      <Show when={props.title}>
+        <Dynamic component={props.headingLevel === 1 ? "h1" : "h2"}>
+          {props.title}
+        </Dynamic>
+      </Show>
       <Show when={props.description}>
         <p>{props.description}</p>
       </Show>

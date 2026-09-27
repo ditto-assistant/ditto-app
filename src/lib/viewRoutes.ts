@@ -1,10 +1,18 @@
+import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import {
+  type FilesMemoryView,
   type MainSurface,
   type MemoriesTab,
   normalizeMemoriesTab,
   normalizeSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import {
+  getNavigationSpaceDefaultTab,
+  getSettingsTabSpace,
+  isNavigationSpaceTab,
+  navigationPathForTab,
+} from "@/lib/navigationSpaces"
 
 /**
  * Clean-path URL contract for the app's main surfaces.
@@ -26,7 +34,12 @@ import {
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
- *   /agents              agent-tasks
+ *   /ai[/:tab]           agents, workflows, memory spaces, models
+ *   /connections[/:tab]  connected apps, tools, devices, and storage
+ *   /chat/archive        archived conversations
+ *   /files/tasks         task execution (legacy /agents redirects here)
+ *   /code                Ditto Code mode (the agent-tasks surface's Code view;
+ *                        /tasks is an alias)
  *
  * Entity-bound modals (memory node viewer, subject viewer) hold full fetched
  * objects rather than re-fetchable ids, so they are intentionally not part of
@@ -35,6 +48,12 @@ import {
 
 export interface ParsedView {
   surface: MainSurface
+  filesCategory?: V2FileCategory
+  filesMemoryView?: FilesMemoryView
+  artifactId?: string | null
+  ownerAgentId?: string | null
+  /** `agent-tasks` only: the path named Ditto Code mode, not the Tasks folder. */
+  codeView?: boolean
   /** Only meaningful when `surface === "chat"`. */
   threadId: string | null
   /** Settings or memories subtab parsed from the path, when present. */
@@ -42,24 +61,56 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
+/** Only an ordinary app entry asks for a fresh personal Main child draft.
+ * Graph, onboarding, notification, legacy modal and unknown query parameters
+ * are intentional destinations. Presentation-only simulator flags are safe.
+ * This is a launch policy, not the meaning of navigating back to the directory.
+ */
+export function isDefaultChatLaunch(location: {
+  pathname: string
+  search: string
+  hash: string
+}): boolean {
+  if (!/^\/(?:chat\/?)?$/.test(location.pathname) || location.hash) return false
+  const params = new URLSearchParams(location.search)
+  return [...params.keys()].every((key) =>
+    ["shell", "snapshotTheme"].includes(key)
+  )
+}
+
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
-export function parsePathToView(pathname: string): ParsedView {
+export function parsePathToView(pathname: string, search = ""): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")
   const head = segments[0] ?? ""
   const sub = segments[1] ?? ""
 
   switch (head) {
     case "chat":
+      if (sub === "archive")
+        return {
+          surface: "archived",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
       return {
         surface: "chat",
-        threadId: sub ? decodeURIComponent(sub) : null,
+        threadId: sub ? safeDecodeRouteSegment(sub) : null,
         settingsTab: null,
         memoriesTab: null,
       }
     case "files":
+      if (sub === "tasks")
+        return {
+          surface: "agent-tasks",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
       if (sub === "memories") {
         return {
           surface: "memories",
+          filesMemoryView: "list",
           threadId: null,
           settingsTab: null,
           memoriesTab: "subjects",
@@ -68,6 +119,7 @@ export function parsePathToView(pathname: string): ParsedView {
       if (sub === "graph") {
         return {
           surface: "memories",
+          filesMemoryView: "graph",
           threadId: null,
           settingsTab: null,
           memoriesTab: "map",
@@ -83,6 +135,9 @@ export function parsePathToView(pathname: string): ParsedView {
       }
       return {
         surface: "files",
+        filesCategory: normalizeFilesCategory(sub),
+        artifactId: new URLSearchParams(search).get("artifact"),
+        ownerAgentId: new URLSearchParams(search).get("owner"),
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -110,19 +165,57 @@ export function parsePathToView(pathname: string): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
-    case "settings":
+    case "ai":
+    case "connections": {
+      const tab = normalizeSettingsSurfaceTab(sub)
       return {
-        surface: "settings",
+        surface: head,
         threadId: null,
-        settingsTab: normalizeSettingsSurfaceTab(sub),
+        settingsTab:
+          tab && isNavigationSpaceTab(tab, head)
+            ? tab
+            : getNavigationSpaceDefaultTab(head),
         memoriesTab: null,
       }
+    }
+    case "settings": {
+      const tab = normalizeSettingsSurfaceTab(sub)
+      if (tab === "friends")
+        return {
+          surface: "friends",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      if (tab === "archived")
+        return {
+          surface: "archived",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      return {
+        surface: tab ? getSettingsTabSpace(tab) : "settings",
+        threadId: null,
+        settingsTab: tab,
+        memoriesTab: null,
+      }
+    }
     case "memories":
       return {
         surface: "memories",
         threadId: null,
         settingsTab: null,
         memoriesTab: normalizeMemoriesTab(sub),
+      }
+    case "code":
+    case "tasks":
+      return {
+        surface: "agent-tasks",
+        codeView: true,
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
       }
     case "agents":
       return {
@@ -166,6 +259,9 @@ export function buildViewPath(args: {
   threadId: string | null
   settingsTab: SettingsSurfaceTab
   memoriesTab: MemoriesTab
+  filesCategory?: V2FileCategory
+  filesMemoryView?: FilesMemoryView
+  agentTasksView?: "tasks" | "code"
 }): string {
   switch (args.surface) {
     case "chat":
@@ -173,7 +269,11 @@ export function buildViewPath(args: {
         ? `/chat/${encodeURIComponent(args.threadId)}`
         : "/chat"
     case "files":
-      return "/files"
+      if (args.filesMemoryView === "list") return "/files/memories"
+      if (args.filesMemoryView === "graph") return "/files/graph"
+      return args.filesCategory && args.filesCategory !== "recents"
+        ? `/files/${args.filesCategory}`
+        : "/files"
     case "friends":
       return "/friends"
     case "browser":
@@ -181,14 +281,22 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
-      // The inference-endpoints tab is branded "Router" in the UI, so its
-      // canonical URL is /settings/router even though the internal tab id
-      // (and every backend/DB/API identifier) stays "endpoints".
-      // parsePathToView maps both /settings/router and the legacy
-      // /settings/endpoints back to the "endpoints" tab.
-      if (args.settingsTab === "groups") return "/settings/dittos"
-      if (args.settingsTab === "endpoints") return "/settings/router"
-      return `/settings/${args.settingsTab}`
+    case "ai":
+    case "connections": {
+      // Legacy Settings callers are canonicalized to the page's owner too.
+      if (args.settingsTab === "friends") return "/friends"
+      if (args.settingsTab === "archived") return "/chat/archive"
+      const space =
+        args.surface === "settings"
+          ? getSettingsTabSpace(args.settingsTab)
+          : args.surface
+      const tab = isNavigationSpaceTab(args.settingsTab, space)
+        ? args.settingsTab
+        : getNavigationSpaceDefaultTab(space)
+      return navigationPathForTab(tab)
+    }
+    case "archived":
+      return "/chat/archive"
     case "memories":
       switch (args.memoriesTab) {
         case "subjects":
@@ -200,9 +308,32 @@ export function buildViewPath(args: {
           return "/files/graph"
       }
     case "agent-tasks":
-      return "/agents"
+      return args.agentTasksView === "code" ? "/code" : "/files/tasks"
     case "new-chat":
     default:
       return "/"
   }
+}
+
+function safeDecodeRouteSegment(value: string): string | null {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return null
+  }
+}
+/** `/files` alone is the Library's Suggested tab (`recents`). */
+function normalizeFilesCategory(value: string): V2FileCategory {
+  return [
+    "recents",
+    "favorites",
+    "folders",
+    "all",
+    "docs",
+    "projects",
+    "images",
+    "audio",
+  ].includes(value)
+    ? (value as V2FileCategory)
+    : "recents"
 }

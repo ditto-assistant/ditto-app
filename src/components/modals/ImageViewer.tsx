@@ -1,9 +1,13 @@
 import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Info,
   Pause,
   Play,
-  RotateCcw,
   Volume2,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-solid"
@@ -11,7 +15,11 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
+  type JSX,
+  on,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -19,7 +27,11 @@ import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
-import { type MediaMetadata, useImageViewer } from "@/hooks/useImageViewer"
+import {
+  type ImageViewerItem,
+  type MediaMetadata,
+  useImageViewer,
+} from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { saveRemoteFile } from "@/lib/artifactFileDownload"
@@ -36,24 +48,44 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  contentType?: string
+  sizeBytes?: number
+  gallery: readonly ImageViewerItem[]
+  galleryError: boolean
+  onGalleryRetry: () => void
+  onSelect: (item: ImageViewerItem) => void
+  returnFocusTo: HTMLElement | null
 }
 
 export default function ImageViewer() {
-  const { mediaUrl, mediaMetadata } = useImageViewer()
+  const {
+    mediaUrl,
+    mediaMetadata,
+    mediaGallery,
+    mediaGalleryIndex,
+    selectMedia,
+    retryMediaGalleryItem,
+    returnFocusTo,
+    setReturnFocusTo,
+  } = useImageViewer()
+  onCleanup(() => setReturnFocusTo(null))
 
   // Determine media type from URL
   const getMediaType = (url: string): MediaType => {
-    const mime = mediaMetadata().contentType
+    const mime = mediaMetadata().contentType?.split(";")[0].trim().toLowerCase()
     if (mime === "text/markdown" || mime === "text/x-markdown")
       return "markdown"
     if (mime === "text/csv") return "csv"
     if (mime === "application/pdf") return "pdf"
+    if (mime?.startsWith("audio/")) return "audio"
+    if (mime?.startsWith("video/")) return "video"
+    if (mime?.startsWith("image/")) return "image"
     const pathname = url.split(/[?#]/)[0].toLowerCase()
     if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
     if (/[.]csv$/.test(pathname)) return "csv"
-    if (url.toLowerCase().includes(".pdf")) return "pdf"
-    if (url.toLowerCase().match(/\.(mp3|wav|ogg|flac|m4a)$/)) return "audio"
-    if (url.toLowerCase().match(/\.(mp4|webm|avi)$/)) return "video"
+    if (/[.]pdf$/.test(pathname)) return "pdf"
+    if (/\.(mp3|wav|ogg|flac|m4a|aac)$/.test(pathname)) return "audio"
+    if (/\.(mp4|webm|avi|mov|m4v)$/.test(pathname)) return "video"
     return "image"
   }
 
@@ -77,6 +109,13 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      contentType={mediaMetadata().contentType}
+      sizeBytes={mediaMetadata().sizeBytes}
+      gallery={mediaGallery()}
+      galleryError={!!mediaGallery()[mediaGalleryIndex()]?.error}
+      onGalleryRetry={retryMediaGalleryItem}
+      onSelect={selectMedia}
+      returnFocusTo={returnFocusTo()}
     />
   )
 }
@@ -84,7 +123,23 @@ export default function ImageViewer() {
 function MediaViewer(props: MediaViewerProps) {
   const t = useT()
   const [controlsVisible, setControlsVisible] = createSignal(true)
-  const [scale, setScale] = createSignal(1)
+  const [infoOpen, setInfoOpen] = createSignal(false)
+  const [imageStatus, setImageStatus] = createSignal<
+    "loading" | "ready" | "error"
+  >("loading")
+  let infoButton: HTMLButtonElement | undefined
+  const [manualScale, setScale] = createSignal(1)
+  const [fitMode, setFitMode] = createSignal(true)
+  const [imageSize, setImageSize] = createSignal({ width: 0, height: 0 })
+  const [viewport, setViewport] = createSignal({ width: 0, height: 0 })
+  const fitScale = () => {
+    const image = imageSize()
+    const view = viewport()
+    return image.width && image.height && view.width && view.height
+      ? Math.min(1, view.width / image.width, view.height / image.height)
+      : 1
+  }
+  const scale = () => (fitMode() ? fitScale() : manualScale())
   const [position, setPosition] = createSignal({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = createSignal(false)
   const [isPinching, setIsPinching] = createSignal(false)
@@ -101,11 +156,51 @@ function MediaViewer(props: MediaViewerProps) {
   let pinchImagePoint = { x: 0, y: 0 }
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let imageRef!: HTMLImageElement
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let audioRef!: HTMLAudioElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+
+  const boundedPosition = (next: { x: number; y: number }, zoom = scale()) => {
+    const maxX = Math.max(0, (imageSize().width * zoom - viewport().width) / 2)
+    const maxY = Math.max(
+      0,
+      (imageSize().height * zoom - viewport().height) / 2
+    )
+    return {
+      x: Math.max(-maxX, Math.min(maxX, next.x)),
+      y: Math.max(-maxY, Math.min(maxY, next.y)),
+    }
+  }
+  onMount(() => {
+    const measure = () => {
+      // Leave room for the toolbar without changing the image's base dimensions.
+      setViewport({
+        width: Math.max(1, containerRef.clientWidth - 32),
+        height: Math.max(1, containerRef.clientHeight - 96),
+      })
+      setPosition((current) => boundedPosition(current))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(containerRef)
+    onCleanup(() => observer.disconnect())
+  })
+  createEffect(
+    on(
+      () => [props.url, props.artifact?.agentId, props.artifact?.id] as const,
+      (current, previous) => {
+        if (!previous || current[0] !== previous[0]) {
+          setImageSize({ width: 0, height: 0 })
+          setImageStatus("loading")
+        }
+        setFitMode(true)
+        setPosition({ x: 0, y: 0 })
+        setIsDragging(false)
+        setIsPinching(false)
+        setControlsVisible(true)
+      }
+    )
+  )
 
   // Audio event handlers
   createEffect(() => {
@@ -215,17 +310,29 @@ function MediaViewer(props: MediaViewerProps) {
 
   const handleZoomIn = () => {
     triggerHaptic(HapticPattern.Light)
-    setScale((prevScale) => Math.min(prevScale * 1.5, 4)) // Max zoom 4x
+    zoomTo(scale() * 1.5)
   }
 
   const handleZoomOut = () => {
     triggerHaptic(HapticPattern.Light)
-    setScale((prevScale) => Math.max(prevScale / 1.5, 1)) // Min zoom fit-to-screen (1x)
+    zoomTo(scale() / 1.5)
   }
 
   const handleReset = () => {
     triggerHaptic(HapticPattern.Medium)
+    setFitMode(true)
+    setPosition({ x: 0, y: 0 })
+  }
+
+  const zoomTo = (requested: number) => {
+    const next = Math.min(4, Math.max(fitScale(), requested))
+    setScale(next)
+    setFitMode(next <= fitScale())
+    setPosition((current) => boundedPosition(current, next))
+  }
+  const handleActualSize = () => {
     setScale(1)
+    setFitMode(false)
     setPosition({ x: 0, y: 0 })
   }
 
@@ -235,8 +342,7 @@ function MediaViewer(props: MediaViewerProps) {
     if (e.ctrlKey) {
       e.preventDefault()
       const delta = e.deltaY * -0.01
-      const newScale = Math.min(Math.max(scale() + delta, 1), 4) // Min fit-to-screen, max 4x
-      setScale(newScale)
+      zoomTo(scale() + delta)
     }
   }
 
@@ -295,7 +401,10 @@ function MediaViewer(props: MediaViewerProps) {
       // Calculate new scale
       const currentDistance = getDistance(e.touches[0], e.touches[1])
       const scaleRatio = currentDistance / pinchStartDistance
-      const newScale = Math.min(Math.max(pinchStartScale * scaleRatio, 1), 4)
+      const newScale = Math.min(
+        Math.max(pinchStartScale * scaleRatio, fitScale()),
+        4
+      )
 
       // Calculate position so the same IMAGE point stays under the current pinch center
       // This makes zoom feel anchored to what you're looking at, even after panning
@@ -305,13 +414,14 @@ function MediaViewer(props: MediaViewerProps) {
       }
 
       // If zooming back to 1x, reset position
-      if (newScale <= 1) {
+      if (newScale <= fitScale()) {
         setPosition({ x: 0, y: 0 })
       } else {
-        setPosition(newPosition)
+        setPosition(boundedPosition(newPosition, newScale))
       }
 
       setScale(newScale)
+      setFitMode(newScale <= fitScale())
     }
 
     const handleTouchEnd = (e: TouchEvent) => {
@@ -337,7 +447,12 @@ function MediaViewer(props: MediaViewerProps) {
 
   // Dragging functionality
   const handleMouseDown = (e: MouseEvent) => {
-    if (scale() > 1) {
+    if (
+      e.button === 0 &&
+      scale() > fitScale() &&
+      !(e.target as Element).closest("button")
+    ) {
+      e.preventDefault()
       setIsDragging(true)
       setDragStart({ x: e.clientX - position().x, y: e.clientY - position().y })
     }
@@ -345,7 +460,12 @@ function MediaViewer(props: MediaViewerProps) {
 
   const handleTouchStartDrag = (e: TouchEvent) => {
     // Only start drag if single finger and not pinching and zoomed in
-    if (scale() > 1 && e.touches.length === 1 && !isPinching()) {
+    if (
+      scale() > fitScale() &&
+      e.touches.length === 1 &&
+      !isPinching() &&
+      !(e.target as Element).closest("button")
+    ) {
       setIsDragging(true)
       setDragStart({
         x: e.touches[0].clientX - position().x,
@@ -360,7 +480,7 @@ function MediaViewer(props: MediaViewerProps) {
         x: e.clientX - dragStart().x,
         y: e.clientY - dragStart().y,
       }
-      setPosition(newPosition)
+      setPosition(boundedPosition(newPosition))
     }
   }
 
@@ -372,7 +492,7 @@ function MediaViewer(props: MediaViewerProps) {
         x: e.touches[0].clientX - dragStart().x,
         y: e.touches[0].clientY - dragStart().y,
       }
-      setPosition(newPosition)
+      setPosition(boundedPosition(newPosition))
     }
   }
 
@@ -382,12 +502,105 @@ function MediaViewer(props: MediaViewerProps) {
 
   // Double-click to reset zoom
   const handleDoubleClick = () => {
-    if (scale() !== 1) {
+    if (!fitMode()) {
       handleReset()
     } else {
-      handleZoomIn() // If already at default zoom, zoom in instead
+      handleActualSize()
     }
   }
+
+  const galleryIndex = createMemo(() =>
+    props.gallery.findIndex((item) =>
+      props.artifact
+        ? item.artifact?.id === props.artifact.id &&
+          item.artifact.agentId === props.artifact.agentId
+        : item.url === props.url
+    )
+  )
+  const hasGallery = () => props.gallery.length > 1 && galleryIndex() >= 0
+  const selectNeighbor = (direction: number) => {
+    const item = props.gallery[galleryIndex() + direction]
+    if (hasGallery() && item) props.onSelect(item)
+  }
+  const closeInfo = () => {
+    setInfoOpen(false)
+    infoButton?.focus()
+  }
+  const handleImageKeyDown: JSX.EventHandler<HTMLElement, KeyboardEvent> = (
+    event
+  ) => {
+    if (
+      props.type !== "image" ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return
+    if (event.key === "Escape" && infoOpen()) {
+      event.preventDefault()
+      closeInfo()
+      return
+    }
+    const actions: Record<string, () => void> = {
+      "+": handleZoomIn,
+      "=": handleZoomIn,
+      "-": handleZoomOut,
+      "0": handleReset,
+      "1": handleActualSize,
+      ArrowLeft: () => selectNeighbor(-1),
+      ArrowRight: () => selectNeighbor(1),
+    }
+    const action = actions[event.key]
+    if (!action) return
+    event.preventDefault()
+    setControlsVisible(true)
+    action()
+  }
+  const imageHeader = (titleId: string, onClose: () => void) =>
+    props.type === "image" ? (
+      <header class="image-viewer-header" onKeyDown={handleImageKeyDown}>
+        <button
+          type="button"
+          class="image-viewer-icon"
+          aria-label={t(msg("Close image viewer"))}
+          onClick={onClose}
+        >
+          <ArrowLeft size={22} />
+        </button>
+        <div class="image-viewer-heading">
+          <h2 id={titleId} title={props.filename}>
+            {props.filename || t(msg("Image"))}
+          </h2>
+          <Show when={hasGallery()}>
+            <span class="image-viewer-count media-gallery-count">
+              {galleryIndex() + 1} / {props.gallery.length}
+            </span>
+          </Show>
+        </div>
+        <button
+          type="button"
+          class="image-viewer-icon"
+          aria-label={t(msg("Download file"))}
+          disabled={downloading()}
+          onClick={() => void handleDownload()}
+        >
+          <Download size={20} />
+        </button>
+        <button
+          ref={(element) => {
+            infoButton = element
+          }}
+          type="button"
+          class="image-viewer-icon"
+          aria-label={t(msg("Image information"))}
+          aria-expanded={infoOpen()}
+          aria-controls="image-viewer-information"
+          onClick={() => setInfoOpen((open) => !open)}
+        >
+          <Info size={20} />
+        </button>
+      </header>
+    ) : undefined
 
   const renderMediaContent = () => {
     switch (props.type) {
@@ -462,63 +675,28 @@ function MediaViewer(props: MediaViewerProps) {
 
       default: // image
         return (
-          <>
-            <img
-              ref={imageRef}
-              src={props.url}
-              alt={t(msg("Media preview"))}
-              class="media-viewer-content image-viewer-img"
-              style={{
-                transform: `scale(${scale()}) translate(${position().x / scale()}px, ${position().y / scale()}px)`,
-                transition:
-                  isDragging() || isPinching()
-                    ? "none"
-                    : "transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-                "max-width": scale() <= 1 ? "100%" : "none",
-                "max-height": scale() <= 1 ? "100%" : "none",
-              }}
-            />
-            <Show when={controlsVisible()}>
-              <div class="media-viewer-controls">
-                <button
-                  class="media-control-button zoom-in"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    triggerHaptic(HapticPattern.Light)
-                    handleZoomIn()
-                  }}
-                  title={t(msg("Zoom In"))}
-                  aria-label={t(msg("Zoom in"))}
-                >
-                  <ZoomIn size={18} />
-                </button>
-                <button
-                  class="media-control-button zoom-out"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    triggerHaptic(HapticPattern.Light)
-                    handleZoomOut()
-                  }}
-                  title={t(msg("Zoom Out"))}
-                  aria-label={t(msg("Zoom out"))}
-                >
-                  <ZoomOut size={18} />
-                </button>
-                <button
-                  class="media-control-button reset"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    triggerHaptic(HapticPattern.Medium)
-                    handleReset()
-                  }}
-                  title={t(msg("Reset View"))}
-                  aria-label={t(msg("Reset view"))}
-                >
-                  <RotateCcw size={18} />
-                </button>
-              </div>
-            </Show>
-          </>
+          <img
+            src={props.url}
+            alt={props.filename || t(msg("Media preview"))}
+            draggable={false}
+            onLoad={(event) => {
+              setImageSize({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              })
+              setImageStatus("ready")
+            }}
+            onError={() => setImageStatus("error")}
+            class="media-viewer-content image-viewer-img"
+            style={{
+              width: imageSize().width ? `${imageSize().width}px` : undefined,
+              height: imageSize().height
+                ? `${imageSize().height}px`
+                : undefined,
+              transform: `translate(-50%, -50%) translate(${position().x}px, ${position().y}px) scale(${scale()})`,
+              visibility: imageStatus() === "ready" ? "visible" : "hidden",
+            }}
+          />
         )
     }
   }
@@ -529,78 +707,269 @@ function MediaViewer(props: MediaViewerProps) {
   return (
     <Modal
       id={ModalId.imageViewer}
-      title={t(msg("{{type}} Preview"), {
-        type: props.type.charAt(0).toUpperCase() + props.type.slice(1),
-      })}
+      title={
+        props.filename ||
+        t(msg("{{type}} Preview"), {
+          type: props.type.charAt(0).toUpperCase() + props.type.slice(1),
+        })
+      }
       headerRightContent={HeaderDownloadButton}
+      headerOverride={imageHeader}
+      returnFocusTo={props.returnFocusTo}
     >
       <div
-        class={`media-viewer-container ${props.type} ${scale() > 1 ? "is-zoomed" : ""}`}
-        ref={containerRef}
-        // This viewer owns its own pinch (magnify the media). Without the
-        // opt-out, pinching a photo would also resize every label in the app.
-        data-native-pinch=""
-        onWheel={canZoom() ? handleWheel : undefined}
-        onMouseDown={canZoom() ? handleMouseDown : undefined}
-        onMouseMove={canZoom() ? handleMouseMove : undefined}
-        onMouseUp={canZoom() ? handleDragEnd : undefined}
-        onMouseLeave={canZoom() ? handleDragEnd : undefined}
-        onTouchStart={canZoom() ? handleTouchStartDrag : undefined}
-        onTouchMove={canZoom() ? handleTouchMoveDrag : undefined}
-        onTouchEnd={canZoom() ? handleDragEnd : undefined}
-        onClick={canZoom() ? toggleControls : undefined}
-        onDblClick={canZoom() ? handleDoubleClick : undefined}
-        style={{
-          cursor: canZoom()
-            ? isDragging()
-              ? "grabbing"
-              : scale() > 1
-                ? "grab"
-                : "default"
-            : "default",
-        }}
+        class={canZoom() ? "image-viewer-shell" : "media-viewer-shell"}
+        onKeyDown={handleImageKeyDown}
       >
-        {renderMediaContent()}
+        <div
+          class={`media-viewer-container ${props.type} ${scale() > fitScale() ? "is-zoomed" : ""}`}
+          ref={containerRef}
+          // This viewer owns its own pinch (magnify the media). Without the
+          // opt-out, pinching a photo would also resize every label in the app.
+          data-native-pinch=""
+          tabIndex={canZoom() ? 0 : undefined}
+          aria-label={canZoom() ? t(msg("Image canvas")) : undefined}
+          onFocusIn={() => setControlsVisible(true)}
+          onWheel={canZoom() ? handleWheel : undefined}
+          onMouseDown={canZoom() ? handleMouseDown : undefined}
+          onMouseMove={canZoom() ? handleMouseMove : undefined}
+          onMouseUp={canZoom() ? handleDragEnd : undefined}
+          onMouseLeave={canZoom() ? handleDragEnd : undefined}
+          onTouchStart={canZoom() ? handleTouchStartDrag : undefined}
+          onTouchMove={canZoom() ? handleTouchMoveDrag : undefined}
+          onTouchEnd={canZoom() ? handleDragEnd : undefined}
+          onClick={canZoom() ? toggleControls : undefined}
+          onDblClick={canZoom() ? handleDoubleClick : undefined}
+          style={{
+            cursor: canZoom()
+              ? isDragging()
+                ? "grabbing"
+                : scale() > fitScale()
+                  ? "grab"
+                  : "default"
+              : "default",
+          }}
+        >
+          {renderMediaContent()}
 
-        <Show when={showZoomControls()}>
-          <div class="media-viewer-controls">
-            <button
-              class="media-control-button zoom-in"
-              onClick={(e) => {
-                e.stopPropagation()
-                triggerHaptic(HapticPattern.Light)
-                handleZoomIn()
-              }}
-              title="Zoom In"
-              aria-label="Zoom in"
+          <Show
+            when={
+              canZoom() && (imageStatus() !== "ready" || props.galleryError)
+            }
+          >
+            <div
+              class="image-viewer-status"
+              role={
+                imageStatus() === "error" || props.galleryError
+                  ? "alert"
+                  : "status"
+              }
             >
-              <ZoomIn size={18} />
+              <Show
+                when={props.galleryError}
+                fallback={
+                  <Show
+                    when={imageStatus() === "error"}
+                    fallback={<span>{t(msg("Loading image…"))}</span>}
+                  >
+                    <strong>{t(msg("Image couldn’t be loaded"))}</strong>
+                    <span>
+                      {t(
+                        msg("You can still try downloading the original file.")
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      class="image-viewer-recovery"
+                      disabled={downloading()}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void handleDownload()
+                      }}
+                    >
+                      {t(msg("Download original"))}
+                    </button>
+                  </Show>
+                }
+              >
+                <button
+                  type="button"
+                  class="image-viewer-recovery"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    props.onGalleryRetry()
+                  }}
+                >
+                  {t(msg("Attachment unavailable · Try again"))}
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <Show when={canZoom() && hasGallery()}>
+            <button
+              type="button"
+              class="image-viewer-icon image-viewer-previous"
+              aria-label={t(msg("Previous image"))}
+              disabled={galleryIndex() === 0}
+              onClick={(event) => {
+                event.stopPropagation()
+                selectNeighbor(-1)
+              }}
+            >
+              <ChevronLeft size={24} />
             </button>
             <button
-              class="media-control-button zoom-out"
-              onClick={(e) => {
-                e.stopPropagation()
-                triggerHaptic(HapticPattern.Light)
-                handleZoomOut()
+              type="button"
+              class="image-viewer-icon image-viewer-next"
+              aria-label={t(msg("Next image"))}
+              disabled={galleryIndex() === props.gallery.length - 1}
+              onClick={(event) => {
+                event.stopPropagation()
+                selectNeighbor(1)
               }}
-              title="Zoom Out"
-              aria-label="Zoom out"
             >
-              <ZoomOut size={18} />
+              <ChevronRight size={24} />
             </button>
-            <button
-              class="media-control-button reset"
-              onClick={(e) => {
-                e.stopPropagation()
-                triggerHaptic(HapticPattern.Medium)
-                handleReset()
-              }}
-              title="Reset View"
-              aria-label="Reset view"
+          </Show>
+
+          <Show when={showZoomControls()}>
+            <div
+              class="media-viewer-controls"
+              role="group"
+              aria-label={t(msg("Image zoom"))}
             >
-              <RotateCcw size={18} />
-            </button>
-          </div>
+              <button
+                type="button"
+                class="media-control-button zoom-out"
+                disabled={!imageSize().width || scale() <= fitScale()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleZoomOut()
+                }}
+                title={t(msg("Zoom Out"))}
+                aria-label={t(msg("Zoom out"))}
+              >
+                <ZoomOut size={18} />
+              </button>
+              <output
+                class="media-zoom-level"
+                aria-label={t(msg("Zoom level"))}
+              >
+                {Math.round(scale() * 100)}%
+              </output>
+              <button
+                type="button"
+                class="media-control-button zoom-in"
+                disabled={!imageSize().width || scale() >= 4}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleZoomIn()
+                }}
+                title={t(msg("Zoom In"))}
+                aria-label={t(msg("Zoom in"))}
+              >
+                <ZoomIn size={18} />
+              </button>
+              <span class="image-viewer-control-divider" aria-hidden="true" />
+              <button
+                type="button"
+                class="media-control-button media-view-mode"
+                aria-pressed={fitMode()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleReset()
+                }}
+                title={t(msg("Fit image (0)"))}
+                aria-label={t(msg("Fit image"))}
+              >
+                {t(msg("Fit"))}
+              </button>
+              <button
+                type="button"
+                class="media-control-button media-view-mode"
+                aria-pressed={!fitMode() && scale() === 1}
+                title={t(msg("Actual size (1)"))}
+                aria-label={t(msg("Actual size"))}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  handleActualSize()
+                }}
+              >
+                100%
+              </button>
+            </div>
+          </Show>
+        </div>
+        <Show when={canZoom() && hasGallery()}>
+          <nav
+            class="image-viewer-filmstrip"
+            aria-label={t(msg("Images in this collection"))}
+          >
+            <For each={props.gallery}>
+              {(item, index) => (
+                <button
+                  type="button"
+                  class="image-viewer-thumbnail"
+                  aria-label={
+                    item.filename ||
+                    t(msg("Image {{number}}"), { number: index() + 1 })
+                  }
+                  aria-current={galleryIndex() === index() ? "true" : undefined}
+                  onClick={() => props.onSelect(item)}
+                >
+                  <img src={item.url} alt="" loading="lazy" draggable={false} />
+                </button>
+              )}
+            </For>
+          </nav>
+        </Show>
+        <Show when={canZoom() && infoOpen()}>
+          <aside
+            class="image-viewer-info"
+            id="image-viewer-information"
+            aria-label={t(msg("Image information"))}
+          >
+            <div class="image-viewer-info-heading">
+              <h3>{t(msg("Information"))}</h3>
+              <button
+                type="button"
+                class="image-viewer-icon"
+                aria-label={t(msg("Close information"))}
+                onClick={closeInfo}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <dl>
+              <div>
+                <dt>{t(msg("File name"))}</dt>
+                <dd>{props.filename || t(msg("Image"))}</dd>
+              </div>
+              <Show when={props.contentType}>
+                <div>
+                  <dt>{t(msg("Type"))}</dt>
+                  <dd>{props.contentType?.split(";")[0]}</dd>
+                </div>
+              </Show>
+              <Show when={imageSize().width}>
+                <div>
+                  <dt>{t(msg("Dimensions"))}</dt>
+                  <dd>
+                    {imageSize().width.toLocaleString()} ×{" "}
+                    {imageSize().height.toLocaleString()} px
+                  </dd>
+                </div>
+              </Show>
+              <Show when={(props.sizeBytes ?? 0) > 0}>
+                <div>
+                  <dt>{t(msg("Size"))}</dt>
+                  <dd>
+                    {props.sizeBytes?.toLocaleString()} {t(msg("bytes"))}
+                  </dd>
+                </div>
+              </Show>
+            </dl>
+          </aside>
         </Show>
       </div>
     </Modal>

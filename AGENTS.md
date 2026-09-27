@@ -186,6 +186,11 @@ serving, so you can tell what you actually tested against.
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
 
+Google OAuth on a preview works without extra setup: the preview workflow
+registers the PR's ephemeral `web.app` domain with Firebase Auth after deploy
+(`scripts/sync-firebase-auth-domains.sh --add`) and removes it when the PR
+closes, so `signInWithPopup` no longer fails with `auth/unauthorized-domain`.
+
 For a local backend (`just local` in the backend repo, which enables the same
 endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
 roster as `local-<user>-<handle>@preview-test.heyditto.ai` using your gcloud
@@ -870,11 +875,41 @@ profile.data // Profile | undefined — check isLoading before use
 - **Naming**: PascalCase for components/types, camelCase for variables/functions
 - **UI Components**: Use shadcn/ui components (install with `bun shadcn add <component>`)
 - **CSS**: Utility classes with Tailwind, avoid component-specific CSS files
-- **Error Handling**: Use try/catch for async operations, provide meaningful error messages
+- **Error Handling**: Use try/catch for async operations, and show errors through `src/lib/errors` — see "User-facing errors" below
 - **Imports**: Group imports by external libs first, then internal modules
 - **Components**: Keep components focused on a single responsibility
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
 - **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+
+## User-facing errors
+
+Errors are shown through one classifier, `toUserFacingError(error, t, { operation })`,
+and one toast, `notifyError(error, t, { operation, where, onRetry })`, both in
+`src/lib/errors`. The rules:
+
+- **Never render error text.** `error.message`, backend `message`/`error`
+  strings, provider bodies, zod issues and stacks stay in `technical` (console
+  only). Copy is chosen from the backend's machine fields (`code`, `action`,
+  `retryable`, status), never by matching message text. The old
+  `t(msg("Failed: {{error}}"), { error: e.message })` idiom is the bug.
+- **The fix comes first.** When the backend sends an `action` (`sign_in`,
+  `add_credits`, `update_settings`, `reconnect`, `retry`, ...), the toast's
+  button does it. `ErrorActionHost` (mounted in `FullApp`) maps actions to
+  app navigation; add new actions there.
+- **Otherwise, feedback.** When nothing the user can do fixes it
+  (`reportable`), the button is **Send feedback**. It sends the current agent
+  one message with the error reference (`requestErrorFeedback`, handled by the
+  composer like a card response), and the agent drafts a report with
+  `file_feedback_for_team` that the user reviews, edits and sends. The backend
+  resolves the reference against `error_events`, so the report carries the
+  real failure without the app ever holding it.
+- **Always a reference.** Every backend error has a `ref` (body) and a
+  `Request-Id` header; `DittoHTTPError.referenceId` carries it. "Copy details"
+  copies the reference, title, code, where and when, but never the raw error.
+- Pass `operation` in the user's words ("Couldn't rename the chat"). It
+  becomes the title; the classifier supplies why and what to do.
+- New strings go through `t(msg(...))`. Catalogs are filled by the translate
+  workflow on main.
 
 ## Accessibility
 

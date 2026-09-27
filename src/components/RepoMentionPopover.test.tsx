@@ -153,4 +153,37 @@ describe("RepoMentionPopover", () => {
     )
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it("keeps the mobile sheet above a visual viewport keyboard", () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 320,
+      offsetTop: 0,
+    })
+    vi.stubGlobal("visualViewport", viewport)
+    try {
+      render(() => (
+        <RepoMentionPopover
+          items={[repo]}
+          isLoading={false}
+          visible={true}
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode="sheet"
+        />
+      ))
+
+      const sheet = screen.getByRole("dialog", {
+        name: "Attach a file or connected source",
+      })
+      expect(sheet).toHaveStyle({ bottom: "320px" })
+      expect(sheet).toHaveStyle({ maxHeight: `${window.innerHeight - 332}px` })
+
+      viewport.height = window.innerHeight - 200
+      viewport.offsetTop = 20
+      viewport.dispatchEvent(new Event("resize"))
+      expect(sheet).toHaveStyle({ bottom: "180px" })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

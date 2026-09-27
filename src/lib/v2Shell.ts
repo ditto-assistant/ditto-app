@@ -1,4 +1,4 @@
-import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
+import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
@@ -12,7 +12,14 @@ export const V2_DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
 export interface V2DestinationDefinition {
   id: V2PrimaryDestination
   label: string
-  path: "/" | "/friends" | "/files" | "/temporary"
+  path:
+    | "/"
+    | "/code"
+    | "/friends"
+    | "/files/recents"
+    | "/ai/agents"
+    | "/connections/apps"
+    | "/temporary"
 }
 
 // Keep route ids stable while presenting the approved navigation language.
@@ -23,8 +30,8 @@ export interface V2DestinationDefinition {
 // have no reactive scope of their own.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: msg("Chats"), path: "/" },
-  { id: "files", label: msg("Folders"), path: "/files" },
-  { id: "friends", label: msg("Social"), path: "/friends" },
+  { id: "files", label: msg("Library"), path: "/files/recents" },
+  { id: "friends", label: msg("Friends"), path: "/friends" },
 ]
 
 export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
@@ -33,10 +40,53 @@ export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
   path: "/temporary",
 }
 
-export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
-  ...V2_DOCK_DESTINATIONS,
+/**
+ * Every destination a navigation control can render. Lookups go through this
+ * registry, never through the visible list, so moving an entry into "More"
+ * cannot leave a button pointing at a definition that no longer exists.
+ */
+export const V2_CODE_DESTINATION: V2DestinationDefinition = {
+  id: "code",
+  label: msg("Code"),
+  path: "/code",
+}
+
+export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
+  V2_DOCK_DESTINATIONS[0],
+  V2_DOCK_DESTINATIONS[1],
+  { id: "ai", label: msg("Customize"), path: "/ai/agents" },
+  { id: "connections", label: msg("Connections"), path: "/connections/apps" },
+  V2_DOCK_DESTINATIONS[2],
   V2_TEMPORARY_DESTINATION,
+  V2_CODE_DESTINATION,
 ]
+
+/**
+ * The top of the sidebar: content first, configuration folded into one
+ * Customize entry (Agents & AI + Connections share it, with a switch at the
+ * top of the page). Friends, Temporary chat and Archive live under More.
+ */
+export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
+  V2_DOCK_DESTINATIONS[0],
+  V2_CODE_DESTINATION,
+  V2_DOCK_DESTINATIONS[1],
+  V2_ALL_DESTINATIONS[2],
+]
+
+/** Destinations reached from the sidebar's More menu. */
+export const V2_MORE_DESTINATIONS: readonly V2PrimaryDestination[] = [
+  "friends",
+  "temporary",
+]
+
+/** Customize is one entry for two surfaces. */
+export function v2NavigationEntryIsCurrent(
+  entry: V2PrimaryDestination,
+  current: V2PrimaryDestination | null
+): boolean {
+  if (entry === "ai") return current === "ai" || current === "connections"
+  return entry === current
+}
 
 export function v2DestinationForSurface(
   surface: MainSurface
@@ -44,20 +94,48 @@ export function v2DestinationForSurface(
   switch (surface) {
     case "new-chat":
     case "chat":
+    case "archived":
       return "chats"
     case "friends":
       return "friends"
+    case "agent-tasks":
+      // One surface, two pages: Ditto Code mode, or the Tasks folder that
+      // still lives in the Library.
+      return agentTasksView() === "code" ? "code" : "files"
     case "files":
     case "memories":
-    case "agent-tasks":
       return "files"
     case "temporary":
       return "temporary"
+    case "ai":
+      return "ai"
+    case "connections":
+      return "connections"
     case "settings":
-      return v2DestinationForSurface(settingsReturnSurface()) ?? "chats"
+      return null
     default:
       return null
   }
+}
+
+/**
+ * The desktop context panel shows the chat list for every surface except the
+ * ones with a panel of their own: the Library (folders), Customize (Agents &
+ * AI, Connections) and Settings. Those use the compact panel width.
+ */
+export function v2PanelShowsChats(surface: MainSurface): boolean {
+  if (surface === "settings") return false
+  const destination = v2DestinationForSurface(surface)
+  return (
+    destination !== "files" &&
+    destination !== "code" &&
+    destination !== "ai" &&
+    destination !== "connections"
+  )
+}
+
+export function shouldShowV2ChatHistory(surface: MainSurface): boolean {
+  return ["chat", "new-chat", "temporary", "archived"].includes(surface)
 }
 
 export function shouldShowV2Dock(_surface: MainSurface): boolean {
@@ -84,16 +162,20 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 export function shouldShowV2Composer(
   surface: MainSurface,
   _filesView: "list" | "create" | "editor" = "list",
-  isDesktop = true
+  isDesktop = true,
+  hasPendingChat = false
 ): boolean {
   switch (surface) {
     case "new-chat":
-      return isDesktop
+      return isDesktop || hasPendingChat
     case "chat":
     case "temporary":
       return true
     case "files":
     case "settings":
+    case "ai":
+    case "connections":
+    case "archived":
     case "friends":
     case "memories":
     case "agent-tasks":

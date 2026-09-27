@@ -1,11 +1,26 @@
+import { handleMockChatSections } from "./mockChatSections"
+import { handleMockLibrary } from "./mockLibrary"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
+import {
+  handleMockChatAgents,
+  simulatorPersonalSpaceKGs,
+} from "./mockChatAgents"
+import { handleMockAgentSettings } from "./mockAgentSettings"
+import { handleMockRecipes } from "./mockRecipes"
+import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  isAudioArtifact,
+  isBookmarkArtifact,
+  isImageArtifact,
+} from "@/lib/artifactTypes"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -42,6 +57,7 @@ import {
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
+  createSimulatorAgentJob,
   simulatorAgentJobById,
   simulatorAgentJobEvents,
   simulatorAgentJobList,
@@ -161,6 +177,25 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 
 const lineCount = (content: string) => content.split(/\r?\n/).length
 
+/**
+ * The agent ids of two REAL connector threads from the chat fixtures. Files
+ * used to be seeded against an invented `sim-agent-telegram` that owns no
+ * thread, so the Files agent filter could only ever label it from the artifact
+ * itself ("Agent legram") and no scenario exercised a file owned by an agent
+ * the sidebar actually knows about.
+ */
+const SIM_TELEGRAM_AGENT_ID = "external:telegram-sim-1"
+const SIM_SLACK_AGENT_ID = "external:slack-sim-frontend"
+
+/**
+ * Deliberately older than every other fixture, so these rows sort BEHIND the
+ * first keyset page of /api/v5/artifacts/recent. The Files feed pages at 100
+ * and the agent/source filters are applied client-side, so a filter that only
+ * ever sees page one reports "No files from Telegram" while Telegram's files
+ * sit behind the cursor — the bug this fixture exists to reproduce.
+ */
+const simulatorOlderArtifactTimestamp = "2026-03-01T00:00:00.000Z"
+
 const makeArtifact = (
   id: string,
   path: string,
@@ -257,7 +292,9 @@ let simulatorArtifacts = [
     "Launch brief from Telegram",
     "# Launch brief\n\nShared by the connected Telegram agent.",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       metadata: { source: "telegram", kind: "shared" },
     }
   ),
@@ -267,7 +304,9 @@ let simulatorArtifacts = [
     "Telegram memory map",
     "",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       artifactType: "image_generation",
       fileType: "png",
       contentType: "image/png",
@@ -362,7 +401,65 @@ let simulatorArtifacts = [
       content
     )
   ),
+  // Files the user made by talking to Ditto inside a Slack thread. Aged with
+  // the Telegram pair above so they land on page TWO of the Files feed.
+  ...[
+    ["slack/launch-week/standup-notes.md", "Standup notes"],
+    ["slack/launch-week/rollback-plan.md", "Rollback plan"],
+  ].map(([path, title]) =>
+    makeArtifact(
+      `sim-slack-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+      path,
+      title,
+      `# ${title}\n\nWritten with Ditto inside #launch-week.`,
+      {
+        agentId: SIM_SLACK_AGENT_ID,
+        createdAt: simulatorOlderArtifactTimestamp,
+        updatedAt: simulatorOlderArtifactTimestamp,
+        metadata: { source: "slack" },
+      }
+    )
+  ),
+  // One full keyset page of Main Agent docs. Without these every agent's files
+  // fit on page one, and no simulator scenario can reach the state real
+  // accounts are permanently in: a filter judging the whole corpus from the
+  // first 100 rows. Kept deliberately tiny — these exist for their COUNT.
+  ...Array.from({ length: 120 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0")
+    return makeArtifact(
+      `sim-archive-note-${number}`,
+      `archive/decision-log-${number}.md`,
+      `Decision log ${number}`,
+      `# Decision log ${number}\n\nArchived Main Agent note.`
+    )
+  }),
 ]
+
+function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
+  const projectDir = (artifact.metadata as Record<string, unknown> | undefined)
+    ?.projectDir
+  return typeof projectDir === "string" ? projectDir.trim() : ""
+}
+
+/**
+ * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
+ * "doc" is that function's default branch: not an image, not audio, not a
+ * bookmark.
+ */
+function simulatorArtifactMatchesKind(
+  artifact: SimulatorArtifact,
+  kind: string
+): boolean {
+  const row = artifact as unknown as AgentArtifact
+  if (kind === "image") return isImageArtifact(row)
+  if (kind === "audio") return isAudioArtifact(row)
+  if (kind === "doc") {
+    return (
+      !isBookmarkArtifact(row) && !isImageArtifact(row) && !isAudioArtifact(row)
+    )
+  }
+  return true
+}
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
@@ -607,6 +704,55 @@ const simulatorV2Waitlist = {
  */
 const simulatorToolApprovals: unknown[] = []
 
+type SimulatorFolderSuggestion = {
+  id: string
+  kgId: string
+  kind: "folder_merge" | "file_group"
+  suggestedName: string
+  rationale: string
+  confidence: number
+  members: Array<{
+    folderPath?: string
+    filePath?: string
+    agentId: string
+    fileCount: number
+  }>
+  status: string
+  createdAt: string
+}
+
+let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
+  {
+    id: "sim-folder-suggestion-1",
+    kgId: "",
+    kind: "folder_merge",
+    suggestedName: "Launch research",
+    rationale:
+      "Both folders contain research and decisions for the same product launch.",
+    confidence: 0.94,
+    members: [
+      { folderPath: "Research/Launch", agentId: "main", fileCount: 3 },
+      { folderPath: "Launch notes", agentId: "sim-agent-1", fileCount: 2 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-folder-suggestion-2",
+    kgId: "",
+    kind: "file_group",
+    suggestedName: "Receipts",
+    rationale: "These loose files are all purchase receipts.",
+    confidence: 0.88,
+    members: [
+      { filePath: "laptop-receipt.pdf", agentId: "main", fileCount: 1 },
+      { filePath: "conference-hotel.pdf", agentId: "main", fileCount: 1 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+]
+
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
 
@@ -757,19 +903,73 @@ const simulatorSearchSubjects = [
   },
 ]
 
-const simulatorSearchMemories = [
+const simulatorSearchMemories: Array<
+  Omit<Memory, "timestamp"> & { timestamp: string }
+> = [
   {
     id: "memory-search-1",
-    prompt: "What did we decide about the Ditto roadmap?",
-    response: "You settled on shipping the V2 shell before the mobile rewrite.",
+    input: [
+      { type: "text", content: "What did we decide about the Ditto roadmap?" },
+    ],
+    output: [
+      {
+        type: "text",
+        content:
+          "You settled on shipping the V2 shell before the mobile rewrite.",
+      },
+    ],
     timestamp: "2026-07-02T15:04:05Z",
   },
   {
     id: "memory-search-2",
-    prompt: "Remind me how Ditto memory recall works",
-    response:
-      "Automatic recall pulls related memories into context on every turn.",
+    input: [
+      { type: "text", content: "Remind me how Ditto memory recall works" },
+    ],
+    output: [
+      {
+        type: "text",
+        content:
+          "Automatic recall pulls related memories into context on every turn.",
+      },
+    ],
     timestamp: "2026-06-28T09:12:00Z",
+  },
+  ...[
+    "Pricing starts at $20 per seat.",
+    "Pricing review is scheduled for Friday.",
+    "[video] Pricing overview",
+  ].map((message, index) => ({
+    id: `memory-telegram-pricing-${index}`,
+    source: "chat:telegram:group",
+    sourceContext: "Launch crew",
+    timestamp: "2026-09-19T12:00:00Z",
+    input: [
+      {
+        type: "text" as const,
+        content:
+          '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+      },
+    ],
+    output: [
+      {
+        type: "text" as const,
+        content: `author="Maya Chen" | provider_user_id="12345" | direction=peer | message=${JSON.stringify(message)}`,
+      },
+    ],
+  })),
+  {
+    id: "memory-slack-pricing",
+    source: "chat:slack:channel",
+    sourceContext: "#pricing",
+    timestamp: "2026-09-19T12:00:00Z",
+    input: [{ type: "text", content: "[slack · #pricing · 2026-09-19 12:00]" }],
+    output: [
+      {
+        type: "text",
+        content:
+          "Priya: The pricing page is ready.\nMarcus: Include the team plan.",
+      },
+    ],
   },
 ]
 
@@ -790,7 +990,7 @@ const simulatorFriendDirectory: Array<
     firstName: "Sam",
     lastName: "Patel",
     email: "sam@example.com",
-    avatarURL: "/icons/round/ditto-avatar-192x192.png",
+    avatarURL: "/icons/round/user-avatar-192x192.png",
   },
   {
     uid: "sim-friend-3",
@@ -1853,6 +2053,89 @@ const simulatorConnectorUnread = new Map<string, number>([
   ["external:slack-sim-frontend", 2],
   ["external:discord-sim-general", 1],
 ])
+const simulatorOnboardingTemplate = {
+  id: "google-docs-notion",
+  version: 1,
+  name: "Google Docs to Notion",
+  description:
+    "Turn selected Google Docs into organized Notion pages with a reviewable assistant.",
+  agentName: "Docs to Notion assistant",
+  instructions:
+    "Help the user read the Google Doc they choose and draft a clear Notion page. Confirm the destination before writing.",
+  requirements: [
+    {
+      id: "google-docs",
+      label: "Google Docs",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "googledocs",
+      required: true,
+    },
+    {
+      id: "notion",
+      label: "Notion",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "notion",
+      required: true,
+    },
+  ],
+  firstPrompt: "Choose the Google Doc to work from and the Notion destination.",
+}
+let simulatorOnboardingJourney: Record<string, unknown> | undefined
+
+const simulatorJourney = (revision = 1) => ({
+  id: "sim-onboarding-journey",
+  templateId: simulatorOnboardingTemplate.id,
+  templateVersion: 1,
+  revision,
+  stage: "setting_up",
+  dismissed: false,
+  agentId: "sim-template-agent",
+  acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
+  requirements: simulatorOnboardingTemplate.requirements.map((requirement) => ({
+    ...requirement,
+    status: "unresolved",
+    accounts:
+      requirement.id === "google-docs"
+        ? [
+            {
+              id: "sim-google-docs",
+              label: "Work",
+              alias: "work",
+              identity: { name: "Taylor Morgan", email: "taylor@example.com" },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_personal",
+              alias: "personal",
+              identity: {
+                name: "Taylor Morgan",
+                email: "personal@example.com",
+              },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_expired",
+              alias: "Previous workspace",
+              status: "EXPIRED",
+            },
+          ]
+        : [
+            {
+              id: "sim-notion",
+              alias: "Studio workspace",
+              identity: {
+                name: "Studio workspace",
+                email: "studio@example.com",
+              },
+              status: "ACTIVE",
+            },
+          ],
+  })),
+  createdAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+})
 
 // --- Memory encryption, and the secrets vault it needs ----------------------
 //
@@ -2108,11 +2391,173 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
+    return { handled: true, status: 200, body: simulatorOnboardingTemplate }
+  }
+  if (method === "GET" && path === "/api/v5/onboarding/journeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        journeys: simulatorOnboardingJourney
+          ? [simulatorOnboardingJourney]
+          : [],
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/onboarding/journeys") {
+    simulatorOnboardingJourney ??= simulatorJourney()
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey"
+  ) {
+    return simulatorOnboardingJourney
+      ? { handled: true, status: 200, body: simulatorOnboardingJourney }
+      : {
+          handled: true,
+          status: 404,
+          body: { message: "Journey not found", status: 404 },
+        }
+  }
+  if (
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey" &&
+    method === "PATCH"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    simulatorOnboardingJourney = {
+      ...current,
+      dismissed: Boolean((options.body as { dismissed?: boolean })?.dismissed),
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  const resolveOnboarding = path.match(
+    /^\/api\/v5\/onboarding\/journeys\/sim-onboarding-journey\/requirements\/([^/]+)\/resolve$/
+  )
+  if (method === "POST" && resolveOnboarding) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const slot = decodeURIComponent(resolveOnboarding[1])
+    const connectionId = String(
+      (options.body as { connectionId?: string })?.connectionId ?? ""
+    )
+    simulatorOnboardingJourney = {
+      ...current,
+      revision: Number(current.revision) + 1,
+      requirements: (
+        current.requirements as Array<Record<string, unknown>>
+      ).map((requirement) =>
+        requirement.id === slot
+          ? { ...requirement, status: "connected", connectionId }
+          : requirement
+      ),
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "POST" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey/activate"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const ready = (
+      current.requirements as Array<Record<string, unknown>>
+    ).every((requirement) => requirement.status === "connected")
+    if (!ready)
+      return {
+        handled: true,
+        status: 409,
+        body: { message: "Required accounts are not connected", status: 409 },
+      }
+    simulatorOnboardingJourney = {
+      ...current,
+      stage: "ready",
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  const chatSections = handleMockChatSections(path, options)
+  if (chatSections) return chatSections
+  if (path.startsWith("/api/v5/library/")) {
+    // `localStorage["ditto:sim:library-404"] = "1"` plays an older backend
+    // without the Library API, so the Ditto-files-only fallback can be seen.
+    if (globalThis.localStorage?.getItem("ditto:sim:library-404") === "1") {
+      return { handled: true, status: 404, body: { message: "not found" } }
+    }
+    const library = handleMockLibrary(path, options)
+    if (library) return library
+  }
+  const chatAgents = handleMockChatAgents(path, options)
+  if (chatAgents) {
+    if (
+      method === "GET" &&
+      /^\/api\/v5\/chat-agents(\?.*)?$/.test(path) &&
+      simulatorOnboardingJourney
+    ) {
+      const body = chatAgents.body as { agents: unknown[] }
+      return {
+        ...chatAgents,
+        body: {
+          ...body,
+          agents: [
+            {
+              id: "sim-template-agent",
+              kind: "chat",
+              name: "Docs to Notion assistant",
+              mainThreadId: "sim-template-thread",
+              kgId: "",
+              status: "active",
+              pinned: false,
+              threadCount: 1,
+              lastActivityAt: simulatorTimestamp,
+              createdAt: simulatorTimestamp,
+              updatedAt: simulatorTimestamp,
+              metadata: {},
+              connections: [],
+            },
+            ...body.agents,
+          ],
+        },
+      }
+    }
+    return chatAgents
+  }
+  const agentSettings = handleMockAgentSettings(path, options)
+  if (agentSettings) return agentSettings
+  const recipe = handleMockRecipes(path, options)
+  if (recipe) return recipe
+
   const sidebar = handleMockChatSidebar(path, {
     method,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (sidebar) return sidebar
+
+  // The agent/chat editor mounts this catalog even for a title-only edit.
+  // Keep its exact read route local; mutation routes must not be swallowed.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "memory",
+            available: true,
+            access: "read_only",
+          },
+        ],
+        connections: [],
+        workspaceKind: "personal",
+        personalConnectionPolicy: "allow_all",
+      },
+    }
+  }
 
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and
@@ -2167,11 +2612,57 @@ const handleSimulatorRequest = (
       }
     }
   }
-  if (
-    method === "GET" &&
-    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { suggestions: [] } }
+  if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
+    const url = new URL(path, "http://simulator.local")
+    const kgID = url.searchParams.get("kg") ?? ""
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          suggestions: simulatorFolderSuggestions.filter(
+            (suggestion) =>
+              suggestion.kgId === kgID && suggestion.status === "pending"
+          ),
+        },
+      }
+    }
+    const actionMatch = url.pathname.match(
+      /^\/api\/v5\/artifact-folder-suggestions\/([^/]+)\/(accept|dismiss)$/
+    )
+    if (method === "POST" && actionMatch) {
+      const id = decodeURIComponent(actionMatch[1])
+      const suggestion = simulatorFolderSuggestions.find(
+        (item) =>
+          item.id === id && item.kgId === kgID && item.status === "pending"
+      )
+      if (!suggestion) {
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "folder merge suggestion not found" },
+        }
+      }
+      const status = actionMatch[2] === "accept" ? "accepted" : "dismissed"
+      simulatorFolderSuggestions = simulatorFolderSuggestions.map((item) =>
+        item.id === id ? { ...item, status } : item
+      )
+      const settled = { ...suggestion, status }
+      return {
+        handled: true,
+        status: 200,
+        body:
+          actionMatch[2] === "accept"
+            ? {
+                suggestion: settled,
+                renamedFiles: suggestion.members.reduce(
+                  (count, member) => count + (member.fileCount || 0),
+                  0
+                ),
+              }
+            : settled,
+      }
+    }
   }
   if (
     method === "GET" &&
@@ -2324,6 +2815,13 @@ const handleSimulatorRequest = (
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
   if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
     return { handled: true, status: 200, body: simulatorAgentJobList() }
+  }
+  if (method === "POST" && /\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 201,
+      body: createSimulatorAgentJob(options.body),
+    }
   }
   const agentJobEventsMatch = path.match(
     /\/agent\/jobs\/([^/?]+)\/events(?:\?|$)/
@@ -2897,6 +3395,24 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         knowledgeGraphs: [
+          ...simulatorPersonalSpaceKGs.map((kgID) => {
+            const slug = kgID.slice("app_sim_".length)
+            return {
+              alias: slug,
+              kgID,
+              name: slug === "research" ? "Research" : "Writing",
+              appID: `sim-${slug}`,
+              graphSlug: slug,
+              graphPath: slug,
+              isMain: false,
+              isCompanyMain: false,
+              mode: "personal",
+              role: "owner",
+              owned: true,
+              canRead: true,
+              canWrite: true,
+            }
+          }),
           {
             alias: "main",
             kgID: "user_memories_simulator",
@@ -2988,6 +3504,22 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: simulatorPassportVendors,
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/passport\/export\/estimate(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        memories: 33,
+        subjects: 8,
+        subject_links: 48,
+        approx_bytes: 65536,
+      },
     }
   }
 
@@ -3183,12 +3715,6 @@ const handleSimulatorRequest = (
         })),
       },
     }
-  }
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/recipes(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { recipes: [] } }
   }
   if (
     method === "GET" &&
@@ -3667,6 +4193,26 @@ const handleSimulatorRequest = (
       body: { connections: simulatorConnections },
     }
   }
+  // Sender avatars (#2760). The simulator's connector sessions have no cached
+  // peer photo, so every thread route answers 404 and the caller renders the
+  // initials fallback. Without this route the fetch falls through to the
+  // real network and every connector-chat scenario logs page errors.
+  if (
+    method === "GET" &&
+    /\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(path)
+  ) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
+  if (
+    method === "POST" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("whatsappQA") &&
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/[^/]+\/backfill-whatsapp$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { imported: 0 } }
+  }
   const connectorConnectMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
   )
@@ -3874,7 +4420,11 @@ const handleSimulatorRequest = (
     const body = (options.body ?? {}) as { text?: string }
     const text = (body.text ?? "").trim()
     if (!text) {
-      return { handled: true, status: 422, body: { error: "Message is empty" } }
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "Message is empty" },
+      }
     }
     const message = editSimulatorConnectorMessage(sessionId, messageId, text)
     if (!message) {
@@ -3953,7 +4503,11 @@ const handleSimulatorRequest = (
       ? String(form.get("replyToMessageId") ?? "")
       : (body.replyToMessageId ?? "")
     if (!text && uploads.length === 0) {
-      return { handled: true, status: 422, body: { error: "Message is empty" } }
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "Message is empty" },
+      }
     }
     // Mirror the backend's connector-level refusal: a provider whose
     // connection cannot send rejects with the user-facing 422 message.
@@ -4855,114 +5409,6 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: view }
   }
 
-  // First-class agents (sidebar folders, connections).
-  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: "sim-agent",
-          kind: "chat",
-          name: "Simulator agent",
-          mainThreadId: "sim-agent",
-          kgId: "",
-          status: "active",
-          pinned: false,
-          threadCount: 1,
-          lastActivityAt: simulatorTimestamp,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-          metadata: {},
-          connections: [],
-        },
-      }
-    }
-    // Three chat agents, each covering one shape of the Chats rail's two-level
-    // grouping: a small expanded group, a large auto-collapsed pinned one, and
-    // an agent with no loaded threads (which the sidebar renders chevron-less
-    // from a synthesized main thread).
-    //
-    // `mainThreadId` must NOT be "main": that is the synthetic Main Ditto
-    // session, and pointing an agent at it made a phantom agent row whose
-    // click target was Main Ditto's own thread.
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "sim-agent-research-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 4,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-ops",
-            kind: "chat",
-            name: "Ops agent",
-            mainThreadId: "sim-agent-ops-main",
-            kgId: "",
-            status: "active",
-            pinned: true,
-            threadCount: 12,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-empty",
-            kind: "chat",
-            name: "Scratch agent",
-            mainThreadId: "sim-agent-empty-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
-  }
-
-  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: `sim-thread-${Date.now()}`,
-          type: "chat",
-          title: "New Thread",
-          status: "active",
-          pinned: false,
-          agentId: "sim-agent",
-          threadKind: "normal",
-          metadata: null,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      }
-    }
-    return { handled: true, status: 200, body: { items: [] } }
-  }
-
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
     return { handled: true, status: 200, body: { sessions: [] } }
   }
@@ -4993,6 +5439,24 @@ const handleSimulatorRequest = (
             revokedAt: null,
           },
         ],
+      },
+    }
+  }
+
+  if (path === "/api/v5/consent-profile/simulator-app") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        appID: "simulator-app",
+        name: "Simulator App",
+        description: "A registered third-party Ditto App fixture.",
+        ownerName: "Ditto QA",
+        enabled: true,
+        rationale: {
+          "memory:read": "Use selected memories in the app.",
+        },
+        endpoints: [],
       },
     }
   }
@@ -5296,7 +5760,18 @@ const handleSimulatorRequest = (
         noAuth: false,
         iconUrl: "https://assets.heyditto.ai/apps/hubspot.png",
         source: "composio",
-        connections: [],
+        connections: [
+          {
+            id: "sim-hubspot-expired",
+            status: "EXPIRED",
+            label: "Customer support workspace",
+            alias: "customer-support-team@example.com",
+            identity: {
+              email: "customer-support-team@example.com",
+              name: "Customer support team",
+            },
+          },
+        ],
         connectionStatus: "needs_attention",
         maxConnections: 10,
       },
@@ -5336,6 +5811,23 @@ const handleSimulatorRequest = (
       body: {
         redirectUrl: "https://connect.composio.dev/simulator",
         connectedAccountId: "sim-connected-account",
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+\/complete$/.test(
+      path
+    )
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        connectedAccountId: "sim-connected-account",
+        status: "active",
+        reused: false,
       },
     }
   }
@@ -5446,6 +5938,7 @@ const handleSimulatorRequest = (
 
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
     // Split subjects across a couple of persisted clusters so the cluster-name
     // overlay + legend are exercised (mirrors the backend's clusterId/clusters
     // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
@@ -5485,6 +5978,44 @@ const handleSimulatorRequest = (
     ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    if (params.get("mode") === "overview") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: [],
+          edges: [],
+          clusters: clusters.map((cluster) => ({
+            ...cluster,
+            fingerprint: `simulator-${cluster.id}`,
+          })),
+          clusterEdges,
+          hasMoreClusters: false,
+        },
+      }
+    }
+    if (params.get("mode") === "cluster") {
+      const clusterId = Number(params.get("clusterId"))
+      if (params.get("fingerprint") !== `simulator-${clusterId}`) {
+        return { handled: true, status: 409, body: { error: "Stale cluster" } }
+      }
+      const matchingNodes = nodes.filter((node) => node.clusterId === clusterId)
+      const visibleNodes = matchingNodes.slice(0, 60)
+      const ids = new Set(visibleNodes.map((node) => node.id))
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          nodes: visibleNodes,
+          edges: edges
+            .filter((edge) => ids.has(edge.src) && ids.has(edge.dst))
+            .slice(0, 300),
+          clusters: clusters.filter((cluster) => cluster.id === clusterId),
+          clusterEdges: [],
+          hasMoreSubjects: matchingNodes.length > visibleNodes.length,
+        },
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -5663,6 +6194,35 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/welcome-suggestions(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        suggestions: [
+          {
+            label: "Prioritize a project decision",
+            prompt:
+              "Compare options for product planning and recommend the best next decision.",
+          },
+          {
+            label: "Make a focused learning plan",
+            prompt:
+              "Turn language learning into a three-action plan and flag the likeliest blocker.",
+          },
+          {
+            label: "Unblock a team priority",
+            prompt:
+              "Review team workflows for gaps and risks, then suggest one specific improvement.",
+          },
+        ],
+      },
+    }
+  }
+
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {
@@ -5717,7 +6277,9 @@ const handleSimulatorRequest = (
       query.length < 2
         ? []
         : simulatorSearchMemories.filter((memory) =>
-            (memory.prompt + " " + memory.response)
+            [...(memory.input ?? []), ...(memory.output ?? [])]
+              .map((part) => part.content)
+              .join(" ")
               .toLowerCase()
               .includes(query)
           )
@@ -5970,10 +6532,22 @@ const handleSimulatorRequest = (
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const includeConnectors =
       url.searchParams.get("includeConnectorThreads") !== "false"
+    const kind = url.searchParams.get("kind") ?? ""
+    const projectParam = url.searchParams.get("project") ?? ""
     const cursor = url.searchParams.get("cursor") ?? ""
     const matches = simulatorArtifacts
       .filter((artifact) => {
         if (!includeConnectors && artifact.agentId.startsWith("external:tele"))
+          return false
+        // kind/project are applied HERE because the backend applies them in
+        // SQL. A mock that ignores them hands the client a page it then cuts
+        // down itself, which hides exactly the class of bug this endpoint's
+        // own comment warns about: a full page looking short, and a category
+        // looking empty while matching rows sit behind the cursor.
+        if (kind && !simulatorArtifactMatchesKind(artifact, kind)) return false
+        if (projectParam === "true" && !simulatorArtifactProjectDir(artifact))
+          return false
+        if (projectParam === "false" && simulatorArtifactProjectDir(artifact))
           return false
         if (!q) return true
         return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)
@@ -6782,7 +7356,11 @@ const handleSimulatorRequest = (
       if (sub === "attachments") {
         if (method === "GET")
           return { handled: true, status: 200, body: report.attachments }
-        return { handled: true, status: 200, body: report.attachments[0] ?? {} }
+        return {
+          handled: true,
+          status: 200,
+          body: report.attachments[0] ?? {},
+        }
       }
       if (sub === "submit" && method === "POST") {
         return {

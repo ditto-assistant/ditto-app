@@ -3,9 +3,11 @@ import {
   AgentsSettings,
   ArchivedSettings,
   Bell,
+  BrainCircuit,
   CalendarClock,
   Code2,
   CompaniesSettings,
+  ConnectionsSettings,
   DangerZoneSettings,
   DeveloperSettings,
   DevSettings,
@@ -22,7 +24,6 @@ import {
   Megaphone,
   Models,
   Rocket,
-  Server,
   UsageSettings,
   Users,
   VoiceSettings,
@@ -31,37 +32,30 @@ import {
   FLAG_APPS,
   FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
-  FLAG_DEDICATED_GRAPHS,
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
-import { V2Glyph } from "@/components/v2/V2Brand"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import {
+  NAVIGATION_SPACE_TABS,
+  type NavigationSpace,
+} from "@/lib/navigationSpaces"
 
-// Presentational grouping for the settings nav. Purely cosmetic — it does NOT
-// change tab ids/routes, so deep links keep working. Consumers that want a flat
-// list (Settings.tsx, QuickSearch) ignore `section` entirely.
-export type SettingsSection =
-  | "Personalization"
-  | "Account"
-  | "Connections"
-  | "Notifications"
-  | "Privacy & Data"
-  | "Plans & Usage"
-  | "Advanced"
-
-// Section render order for the grouped sidebar nav.
-export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
-  "Personalization",
+// Shared searchable registry. Each primary destination selects its own pages
+// with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
+export const SETTINGS_SECTION_ORDER = [
   "Account",
+  "Preferences",
+  "Agents & AI",
   "Connections",
-  "Notifications",
-  "Privacy & Data",
-  "Plans & Usage",
+  "Data & Privacy",
   "Advanced",
-]
+  "Support",
+] as const
+
+export type SettingsSection = (typeof SETTINGS_SECTION_ORDER)[number]
 
 export interface SettingsNavItem {
   id: SettingsSurfaceTab
@@ -83,7 +77,6 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
   Record<SettingsSurfaceTab, readonly string[]>
 > = {
   companies: [FLAG_COMPANIES],
-  groups: [FLAG_DEDICATED_GRAPHS],
   apps: [FLAG_APPS, FLAG_CHAT_CONNECTORS],
   developer: [FLAG_APPS],
   endpoints: [FLAG_APPS],
@@ -93,18 +86,18 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
-    label: msg("Account"),
-    pageTitle: msg("Account Controls"),
+    label: msg("Profile"),
+    pageTitle: msg("Profile"),
     icon: <AccountSettings size={16} />,
     section: "Account",
     aliases: ["profile", "user", "email", "password", "name"],
   },
   {
     id: "preferences",
-    label: msg("Personalization"),
-    pageTitle: msg("Personalization"),
+    label: msg("Appearance"),
+    pageTitle: msg("Appearance"),
     icon: <InterfaceSettings size={16} />,
-    section: "Personalization",
+    section: "Preferences",
     aliases: [
       "preferences",
       "personalize",
@@ -128,7 +121,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Keyboard"),
     pageTitle: msg("Keyboard Shortcuts"),
     icon: <Keyboard size={16} />,
-    section: "Advanced",
+    section: "Preferences",
     aliases: [
       "shortcuts",
       "hotkeys",
@@ -142,7 +135,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "notifications",
     label: msg("Notifications"),
     icon: <Bell size={16} />,
-    section: "Notifications",
+    section: "Preferences",
     aliases: [
       "notification",
       "alerts",
@@ -163,16 +156,25 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Dittos"),
-    icon: <V2Glyph face size={16} class="v2-settings-ditto-smile" />,
-    section: "Account",
-    aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
+    label: msg("Memory settings"),
+    icon: <BrainCircuit size={16} />,
+    section: "Agents & AI",
+    aliases: [
+      "spaces",
+      "dittos",
+      "groups",
+      "graphs",
+      "knowledge graphs",
+      "memory",
+      "memories",
+      "workspace",
+    ],
   },
   {
     id: "usage",
-    label: msg("Usage"),
+    label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
-    section: "Plans & Usage",
+    section: "Account",
     aliases: [
       "credits",
       "tokens",
@@ -188,7 +190,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "feedback",
     label: msg("Feedback"),
     icon: <Megaphone size={16} />,
-    section: "Account",
+    section: "Support",
     aliases: [
       "feedback",
       "bug report",
@@ -204,7 +206,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // separate "Connections" tab folded into this one, so its aliases have to
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
-    label: msg("Apps"),
+    label: msg("Apps & services"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
     aliases: [
@@ -228,16 +230,16 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "agents",
-    label: msg("Agents"),
+    label: msg("Agent integrations"),
     icon: <AgentsSettings size={16} />,
-    section: "Account",
-    aliases: ["bots", "assistants"],
+    section: "Agents & AI",
+    aliases: ["agents", "bots", "assistants", "integrations"],
   },
   {
     id: "workflows",
     label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
-    section: "Advanced",
+    section: "Agents & AI",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
     aliases: [
@@ -284,7 +286,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: msg("Archived"),
     icon: <ArchivedSettings size={16} />,
-    section: "Account",
+    section: "Data & Privacy",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -299,14 +301,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "models",
     label: msg("Models"),
     icon: <Models size={16} />,
-    section: "Personalization",
+    section: "Agents & AI",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
     id: "voice",
-    label: msg("Voice"),
+    label: msg("Voice & audio"),
     icon: <VoiceSettings size={16} />,
-    section: "Personalization",
+    section: "Preferences",
     aliases: [
       "audio",
       "speech",
@@ -354,8 +356,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "mcp",
-    label: msg("Agent tools"),
-    pageTitle: msg("MCP"),
+    label: msg("MCP servers & tools"),
+    pageTitle: msg("MCP servers & tools"),
     icon: <McpSettings size={16} />,
     section: "Connections",
     aliases: ["mcp", "api keys", "agent tools", "tools", "connections"],
@@ -384,10 +386,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "endpoints",
-    label: msg("Router"),
-    pageTitle: msg("Router"),
-    icon: <Server size={16} />,
-    section: "Connections",
+    label: msg("Model routing"),
+    pageTitle: msg("Model routing"),
+    icon: <ConnectionsSettings size={16} />,
+    section: "Agents & AI",
     aliases: [
       "router",
       "ditto router",
@@ -402,24 +404,24 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "developer",
     label: msg("App development"),
-    pageTitle: msg("Developer"),
+    pageTitle: msg("App development"),
     icon: <DeveloperSettings size={16} />,
-    section: "Connections",
+    section: "Advanced",
     aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
     id: "import",
     label: msg("Import"),
     icon: <ImportSettings size={16} />,
-    section: "Privacy & Data",
+    section: "Data & Privacy",
     aliases: ["upload"],
   },
   {
     id: "passport",
-    label: msg("Export & Backup"),
-    pageTitle: msg("Passport"),
+    label: msg("Export & backup"),
+    pageTitle: msg("Export & backup"),
     icon: <ExportBackupSettings size={16} />,
-    section: "Privacy & Data",
+    section: "Data & Privacy",
     aliases: ["passport", "export", "backup"],
   },
   ...(isDevSettingsTabVisible()
@@ -438,15 +440,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("About"),
     pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
-    section: "Advanced",
+    section: "Support",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
-    label: msg("Danger Zone"),
+    label: msg("Privacy & account"),
     icon: <DangerZoneSettings size={16} />,
-    section: "Advanced",
-    customClass: "danger",
+    section: "Data & Privacy",
     aliases: ["delete account"],
   },
 ]
@@ -470,9 +471,25 @@ export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
+    // Memory settings owns everyday memory sharing. Dedicated graph tooling is
+    // gated inside that page so a disabled developer feature never strands the
+    // Privacy → Manage sharing shortcut.
+    if (item.id === "groups") return true
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })
+
+/** One ordered contextual nav per primary space, preserving every feature gate. */
+export const visibleNavigationSpaceItems = (
+  space: NavigationSpace,
+  featureOn: (flag: string) => boolean
+): SettingsNavItem[] => {
+  const visible = visibleSettingsNavItems(featureOn)
+  return NAVIGATION_SPACE_TABS[space].flatMap((id) => {
+    const item = visible.find((candidate) => candidate.id === id)
+    return item ? [item] : []
+  })
+}
 
 /**
  * Display label for a nav section heading. The `SettingsSection` union values
@@ -481,20 +498,20 @@ export const visibleSettingsNavItems = (
  */
 export const settingsSectionLabel = (section: SettingsSection): string => {
   switch (section) {
-    case "Personalization":
-      return msg("Personalization")
     case "Account":
       return msg("Account")
+    case "Preferences":
+      return msg("Preferences")
+    case "Agents & AI":
+      return msg("Agents & AI")
     case "Connections":
       return msg("Connections")
-    case "Notifications":
-      return msg("Notifications")
-    case "Privacy & Data":
-      return msg("Privacy & Data")
-    case "Plans & Usage":
-      return msg("Plans & Usage")
+    case "Data & Privacy":
+      return msg("Data & Privacy")
     case "Advanced":
       return msg("Advanced")
+    case "Support":
+      return msg("Support")
   }
 }
 

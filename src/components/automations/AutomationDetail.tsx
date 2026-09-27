@@ -21,6 +21,8 @@ import { msg, T, useT, Var } from "@/i18n"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 import { formatCron } from "./cronFormat"
+import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
+import { attentionFor } from "@/components/workflows/workflowAttention"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -129,7 +131,14 @@ export const AutomationDetail: Component<{
               count: x.disableOnFailureCount,
               streak: x.consecutiveFailures,
             })
-          : t(msg("off")),
+          : // No explicit limit still has a safety net (backend
+            // fn_automation_failure_pauses): "off" was never true of it.
+            t(
+              msg(
+                "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
+              ),
+              { streak: x.consecutiveFailures }
+            ),
       ],
       [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
       [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
@@ -167,7 +176,7 @@ export const AutomationDetail: Component<{
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <h3 class="truncate text-lg font-semibold">{a().name}</h3>
-              <Show when={!a().enabled}>
+              <Show when={!a().enabled && !attentionFor(a())}>
                 <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   <T>paused</T>
                 </span>
@@ -239,6 +248,17 @@ export const AutomationDetail: Component<{
             </div>
           </Show>
         </div>
+
+        {/* Why it needs you — a system pause, a failing streak, an empty
+            balance — with the error and the one action that fixes it. */}
+        <WorkflowAttentionBanner
+          automation={a()}
+          onResume={
+            props.writable
+              ? () => setEnabled.mutate({ id: a().id, enabled: true })
+              : undefined
+          }
+        />
 
         {/* Goal / script body */}
         <Show when={a().executionMode === "agentic" ? a().goal : a().script}>

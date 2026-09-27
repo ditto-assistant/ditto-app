@@ -536,10 +536,38 @@ export interface CommentState {
   pr: number
   uids: string[]
   scope?: string
+  backendBranch?: string
+  backendSHA?: string
+  apiURL?: string
+  outcomes?: ProvisionOutcome[]
 }
 
 export function encodeCommentState(state: CommentState): string {
   return STATE_PREFIX + JSON.stringify(state) + " -->"
+}
+
+function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
+  if (typeof value !== "object" || value === null) return false
+  const outcome = value as ProvisionOutcome
+  const nonnegativeInteger = (n: unknown) =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+  return (
+    typeof outcome.handle === "string" &&
+    typeof outcome.email === "string" &&
+    typeof outcome.uid === "string" &&
+    ["free", "spark", "strong", "hero", "legend"].includes(outcome.planTier) &&
+    ["ready", "failed", "unsupported"].includes(outcome.status) &&
+    (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
+    (outcome.memoriesInserted === undefined ||
+      nonnegativeInteger(outcome.memoriesInserted)) &&
+    (outcome.memoriesSkipped === undefined ||
+      nonnegativeInteger(outcome.memoriesSkipped)) &&
+    (outcome.backroomRole === undefined ||
+      typeof outcome.backroomRole === "string") &&
+    (outcome.orgRole === undefined || typeof outcome.orgRole === "string") &&
+    (outcome.orgSlug === undefined || typeof outcome.orgSlug === "string") &&
+    (outcome.error === undefined || typeof outcome.error === "string")
+  )
 }
 
 export function decodeCommentState(comment: string): CommentState | null {
@@ -557,10 +585,62 @@ export function decodeCommentState(comment: string): CommentState | null {
       pr: rec.pr as number,
       uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
       ...(typeof rec.scope === "string" ? { scope: rec.scope } : {}),
+      ...(typeof rec.backendBranch === "string"
+        ? { backendBranch: rec.backendBranch }
+        : {}),
+      ...(typeof rec.backendSHA === "string"
+        ? { backendSHA: rec.backendSHA }
+        : {}),
+      ...(typeof rec.apiURL === "string" ? { apiURL: rec.apiURL } : {}),
+      ...(Array.isArray(rec.outcomes)
+        ? {
+            outcomes: rec.outcomes.filter(validProvisionOutcome),
+          }
+        : {}),
     }
   } catch {
     return null
   }
+}
+
+/** Reuse only a ready result for this exact backend build and roster persona. */
+export function reusablePreviewOutcomes(
+  state: CommentState | null,
+  expected: {
+    pr: number
+    scope: string
+    backendSHA: string
+    apiURL: string
+    accounts: readonly DerivedAccount[]
+  }
+): Map<string, ProvisionOutcome> {
+  if (
+    !state ||
+    !expected.backendSHA ||
+    state.pr !== expected.pr ||
+    state.scope !== expected.scope ||
+    state.backendSHA !== expected.backendSHA ||
+    state.apiURL !== expected.apiURL
+  ) {
+    return new Map()
+  }
+  const accounts = new Map(
+    expected.accounts.map((account) => [account.handle, account])
+  )
+  return new Map(
+    (state.outcomes ?? [])
+      .filter((outcome) => {
+        const account = accounts.get(outcome.handle)
+        return (
+          outcome.status === "ready" &&
+          account !== undefined &&
+          outcome.email === account.email &&
+          outcome.uid === account.uid &&
+          outcome.planTier === account.planTier
+        )
+      })
+      .map((outcome) => [outcome.handle, outcome])
+  )
 }
 
 function formatTokens(value: number | undefined): string {
@@ -574,12 +654,55 @@ function formatTokens(value: number | undefined): string {
   return String(value)
 }
 
+/** Never put an API response body, email, or token into a public PR comment. */
+export function publicProvisionFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? "")
+  const operation = message.includes("/accounts:lookup")
+    ? "Firebase lookup"
+    : message.includes("/accounts:update")
+      ? "Firebase user update"
+      : message.startsWith("Firebase user setup")
+        ? "Firebase user setup"
+        : message.includes("/accounts")
+          ? "Firebase user creation"
+          : message.startsWith("sign-in") ||
+              message.startsWith("Firebase sign-in")
+            ? "Firebase sign-in"
+            : message.startsWith("provision failed") ||
+                message.startsWith("Backend provisioning")
+              ? "Backend provisioning"
+              : message.startsWith("feature access check") ||
+                  message.startsWith("V2 access check") ||
+                  message.includes("missing required feature")
+                ? "V2 access check"
+                : "Persona provisioning"
+  const status = /(?:failed(?::| for [^:]+:))\s*(\d{3})\b/.exec(message)?.[1]
+  const code = status ? Number(status) : 0
+  const category = /timed out|abort/i.test(message)
+    ? "timeout"
+    : code === 429
+      ? "rate limited (HTTP 429)"
+      : code === 401 || code === 403
+        ? "authentication rejected (HTTP " + code + ")"
+        : code >= 500 && code <= 599
+          ? "server error (HTTP " + code + ")"
+          : code >= 400 && code <= 499
+            ? "request rejected (HTTP " + code + ")"
+            : message.includes("missing required feature")
+              ? "required grant missing"
+              : /fetch|network|socket/i.test(message)
+                ? "network error"
+                : "unexpected error"
+  return operation + ": " + category
+}
+
 export interface CommentInput {
   pr: number
   scope: string
   apiURL: string
   previewURL: string
   backendBranch: string
+  backendSHA?: string
   password: string
   outcomes: ProvisionOutcome[]
   /**
@@ -661,7 +784,7 @@ export function renderComment(input: CommentInput): string {
         ? "ready"
         : o.status === "unsupported"
           ? "backend lacks endpoint"
-          : "failed: " + (o.error ?? "unknown")
+          : "failed: " + publicProvisionFailure(o.error)
     return (
       "| `" +
       o.handle +
@@ -695,6 +818,13 @@ export function renderComment(input: CommentInput): string {
       pr: input.pr,
       scope: input.scope,
       uids: input.outcomes.map((o) => o.uid),
+      backendBranch: input.backendBranch,
+      backendSHA: input.backendSHA,
+      apiURL: input.apiURL,
+      // Persist only reusable success state. Failure diagnostics stay in the
+      // visible table and are retried on the next run; omitting them also keeps
+      // arbitrary backend error text out of the hidden HTML comment.
+      outcomes: input.outcomes.filter((outcome) => outcome.status === "ready"),
     }),
     "## Preview test accounts",
     "",

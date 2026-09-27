@@ -59,6 +59,10 @@ vi.mock("@/lib/fetch", () => ({
     threadMocks.fetchWithDittoHeaders(...args),
 }))
 
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://preview-api.example",
+}))
+
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
 }))
@@ -143,7 +147,7 @@ const recentKey = (kgID = "", uid = "user-1") =>
 const unreadKey = (kgID = "", uid = "user-1") =>
   ["sessions", kgID, uid, "unread", ""] as const
 
-function renderThreadProvider() {
+function renderThreadProvider(directoryOnly: () => boolean = () => false) {
   let threads!: ThreadsContext
 
   const Harness = () => {
@@ -153,7 +157,7 @@ function renderThreadProvider() {
 
   render(() => (
     <QueryClientProvider client={queryClient}>
-      <ThreadProvider>
+      <ThreadProvider directoryOnly={directoryOnly()}>
         <Harness />
       </ThreadProvider>
     </QueryClientProvider>
@@ -223,6 +227,254 @@ function deferSelectedItems(sessionId: string) {
 }
 
 describe("ThreadProvider", () => {
+  it("loads only selected metadata until Recents is explicitly enabled, then disables the global lanes again", async () => {
+    const [directoryOnly, setDirectoryOnly] = createSignal(true)
+    const threads = renderThreadProvider(directoryOnly)
+    const requested = () =>
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
+        typeof url === "function" ? String(url()) : String(url)
+      )
+    await waitFor(() =>
+      expect(requested().some((url) => url.includes("/items/main"))).toBe(true)
+    )
+    expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    expect(threads().isPending()).toBe(false)
+
+    threads().setActiveThreadId("deep-linked-chat")
+    await waitFor(() =>
+      expect(
+        requested().some((url) => url.includes("/items/deep-linked-chat"))
+      ).toBe(true)
+    )
+    setDirectoryOnly(false)
+    await waitFor(() =>
+      expect(requested().some((url) => url.includes("limit=50"))).toBe(true)
+    )
+    await waitFor(() => expect(threads().isFetching()).toBe(false))
+    setDirectoryOnly(true)
+    threadMocks.fetchDittoAPIOrThrow.mockClear()
+    await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    expect(threads().activeThreadId()).toBe("deep-linked-chat")
+  })
+
+  it("keeps unloaded-child lanes stale when optimistic messages touch the new child", async () => {
+    const threads = renderThreadProvider(() => true)
+    const keys = ["recent", "pinned", "search", "app-scoped"].map((lane) => [
+      "sessions",
+      "",
+      "user-1",
+      lane,
+      "agent:planner",
+      "",
+    ])
+    const data = {
+      pages: [sidebarListResponse([makeSession("planner-main")])],
+      pageParams: [""],
+    }
+    for (const key of keys)
+      queryClient.setQueryData(key, data, { updatedAt: 1 })
+    // First-send creation invalidates the collapsed agent's cached list.
+    // Its optimistic prompt and response must not mark that old list fresh.
+    await queryClient.invalidateQueries({
+      queryKey: ["sessions"],
+      refetchType: "none",
+    })
+    threads().registerThreadMetadata(makeSession("new-child"))
+    threads().touchSession("new-child")
+
+    for (const key of keys) {
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        dataUpdatedAt: 1,
+        isInvalidated: true,
+      })
+      expect(queryClient.getQueryData(key)).toEqual(data)
+    }
+  })
+
+  it("publishes a successful rename to registered, selected and loaded scoped metadata without Recents", async () => {
+    const row = {
+      ...makeSession("child"),
+      title: "New Thread",
+      agentId: "planner",
+      threadKind: "normal" as const,
+    }
+    const selectedKey = ["sessions", "", "user-1", "selected", row.id]
+    const scopedKey = [
+      "sessions",
+      "",
+      "user-1",
+      "app-scoped",
+      "agent:planner",
+      "",
+    ]
+    const searchKey = ["sessions", "", "user-1", "search", "new"]
+    const otherScopeKey = [
+      "sessions",
+      "other-space",
+      "user-1",
+      "app-scoped",
+      "agent:planner",
+      "",
+    ]
+    const lane = {
+      pages: [sidebarListResponse([row], "next", { pinnedItems: [row] })],
+      pageParams: [""],
+    }
+    for (const key of [scopedKey, searchKey, otherScopeKey, recentKey()])
+      queryClient.setQueryData(key, lane)
+    queryClient.setQueryData(selectedKey, { item: row, agents: [] })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe("New Thread")
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: true })
+
+    await threads().updateThread(row.id, { title: "Launch readiness" })
+
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === row.id)
+    ).toMatchObject({ ...row, title: "Launch readiness" })
+    for (const key of [scopedKey, searchKey, recentKey()]) {
+      expect(queryClient.getQueryData(key)).toMatchObject({
+        pages: [
+          {
+            items: [{ ...row, title: "Launch readiness" }],
+            pinned: { items: [{ ...row, title: "Launch readiness" }] },
+            nextCursor: "next",
+          },
+        ],
+        pageParams: [""],
+      })
+    }
+    expect(queryClient.getQueryData(selectedKey)).toMatchObject({
+      item: { ...row, title: "Launch readiness" },
+    })
+    expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
+    queryClient.removeQueries({ queryKey: selectedKey, exact: true })
+    queryClient.removeQueries({ queryKey: recentKey(), exact: true })
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === row.id)?.title
+    ).toBe("Launch readiness")
+    const urls = threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
+      typeof url === "function" ? String(url()) : String(url)
+    )
+    expect(urls.every((url) => url.includes("/items/"))).toBe(true)
+  })
+
+  it("retains the registered title on a failed rename", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("child"))
+    threads().setActiveThreadId("child")
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(
+      threads().updateThread("child", { title: "Not saved" })
+    ).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "child")?.title
+    ).toBe("Work")
+  })
+
+  it("refreshes only the selected registered item's server title on directory invalidation", async () => {
+    const row = {
+      ...makeSession("child"),
+      title: "New Thread",
+      agentId: "planner",
+      threadKind: "normal" as const,
+    }
+    let title = row.title
+    const urls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (urlFactory) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      urls.push(url)
+      return {
+        item: url.includes("/items/child")
+          ? { ...row, title, readToken: title, unread: true, unreadMessages: 1 }
+          : makeSession("main"),
+        agents: [],
+      }
+    })
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe("New Thread")
+    )
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(["sessions", "", "user-1", "selected", row.id])
+      ).toMatchObject({ item: { title: "New Thread" } })
+    )
+    title = "QA ready confirmation"
+    await queryClient.invalidateQueries({
+      queryKey: ["sessions", "", "user-1"],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe(title)
+    )
+    expect(threads().selectedReadState()).toMatchObject({
+      sessionId: row.id,
+      readToken: title,
+      unread: true,
+    })
+    expect(urls.every((url) => url.includes("/items/"))).toBe(true)
+    expect(urls.some((url) => url.includes("/items/child"))).toBe(true)
+  })
+
+  it("does not apply a delayed rename to a replacement account scope", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("child"))
+    let resolve!: (value: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const saving = threads().updateThread("child", {
+      title: "Old account title",
+    })
+    setAccountScopedStateVersion(1)
+    threads().registerThreadMetadata({
+      ...makeSession("child"),
+      title: "Current scope title",
+    })
+    resolve({ ok: true })
+    await saving
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "child")?.title
+    ).toBe("Current scope title")
+  })
+
   it("re-reads a late terminal response that raced a newer lane frontier", async () => {
     const row = {
       ...makeSession("thread-1"),
@@ -996,7 +1248,7 @@ describe("ThreadProvider", () => {
     // The fresh frontier is what gets acknowledged.
     await threads().acknowledgeSelectedThreadRead("thread-1")
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
       expect.objectContaining({
         body: JSON.stringify({ readToken: "after-reply" }),
       })
@@ -1082,7 +1334,7 @@ describe("ThreadProvider", () => {
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
       expect.objectContaining({
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1146,7 +1398,7 @@ describe("ThreadProvider", () => {
     await threads().acknowledgeSelectedThreadRead("main")
 
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/main/read",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/main/read",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ readToken: "main-read-token" }),
@@ -1216,6 +1468,7 @@ describe("ThreadProvider", () => {
           .find((candidate) => candidate.id === "thread-1")?.readToken
       ).toBe("new-token")
     )
+    threads().setActiveThreadId("other")
     resolveResponse({
       ok: true,
       json: async () => ({
@@ -1233,6 +1486,58 @@ describe("ThreadProvider", () => {
     expect(session?.unread).toBe(true)
     expect(session?.unreadMessages).toBe(2)
     expect(session?.readToken).toBe("new-token")
+  })
+
+  it("keeps a successful Slack read after switching to another chat", async () => {
+    const unread = {
+      ...makeSession("slack-dm"),
+      type: "external",
+      metadata: { provider: "slack" },
+      unread: true,
+      unreadMessages: 1,
+      readToken: "slack-read-token",
+    } as Session
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread, makeSession("other")])],
+      pageParams: [""],
+    })
+    let resolveResponse!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve
+      })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("slack-dm")
+    const mark = threads().acknowledgeSelectedThreadRead("slack-dm")
+    threads().setActiveThreadId("other")
+    resolveResponse({
+      ok: true,
+      json: async () => ({
+        id: "slack-dm",
+        provider: "slack",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+        unreadMessages: 0,
+      }),
+    })
+    await mark
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "slack-dm")?.unread
+    ).toBe(false)
+    threads().setActiveThreadId("slack-dm")
+    expect(threads().selectedReadState()?.unread).toBe(false)
+
+    // A metadata GET launched before the POST may still report the old unread
+    // bit with the same token. The durable local frontier must win that race.
+    threadMocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      item: unread,
+      agents: [],
+    })
+    await threads().refreshSelectedThreadMetadata("slack-dm", "", "user-1")
+    expect(threads().selectedReadState()?.unread).toBe(false)
   })
 
   it("applies the authoritative mark-read item instead of blindly clearing unread", async () => {
@@ -1430,6 +1735,43 @@ describe("ThreadProvider", () => {
     expect(current?.pages[0]?.items[0]?.readToken).toBe("org-b-token")
   })
 
+  it("exposes already-cached directory identities without enabling Recents", async () => {
+    const directoryKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const cached = {
+      pages: [
+        {
+          ...sidebarListResponse(),
+          agents: [
+            {
+              id: "research",
+              mainThreadId: "research-main",
+              name: "Research agent",
+            },
+          ],
+        },
+      ],
+      pageParams: [""],
+    }
+    queryClient.setQueryData(directoryKey, cached)
+    const threads = renderThreadProvider(() => true)
+    expect(
+      threads()
+        .sidebarAgents()
+        .map((agent) => agent.name)
+    ).toEqual(["Research agent"])
+    expect(threads().sessions()).toEqual([])
+    queryClient.setQueryData(directoryKey, {
+      ...cached,
+      pages: [{ ...sidebarListResponse(), agents: [] }],
+    })
+    await waitFor(() => expect(threads().sidebarAgents()).toEqual([]))
+    // The selected main chat metadata remains enabled; no list is fetched.
+    expect(threadMocks.fetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const request = threadMocks.fetchDittoAPIOrThrow.mock
+      .calls[0][0] as () => string
+    expect(request()).toContain("/chat-sidebar/items/main")
+  })
+
   it("debounces search and does not restart exhausted search lanes", async () => {
     const seenUrls: string[] = []
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
@@ -1497,6 +1839,71 @@ describe("ThreadProvider", () => {
     expect(finalParams.get("agentCursor")).toBeNull()
     expect(finalParams.get("limit")).toBe("1")
     expect(finalParams.get("pinnedLimit")).toBe("10")
+  })
+
+  it("browses and searches a bounded picker lane only while explicitly open, retaining rows through reset", async () => {
+    const urls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (factory) => {
+      urls.push(String((factory as () => string)()))
+      return sidebarListResponse([
+        { ...makeSession("founder-ops"), title: "FounderOps" },
+      ])
+    })
+    const [open, setOpen] = createSignal(false)
+    const [query, setQuery] = createSignal("")
+    let search!: ReturnType<typeof useThreadSearch>
+    const Harness = () => {
+      search = useThreadSearch(query, { enabled: open, includeEmpty: true })
+      return (
+        <span>
+          {search
+            .sessions()
+            .map((session) => session.title)
+            .join(",")}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback="Suspended">
+          <Harness />
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    expect(urls).toHaveLength(0)
+    setOpen(true)
+    await screen.findByText("FounderOps")
+    const params = new URL(urls[0], "https://example.test").searchParams
+    expect(params.get("limit")).toBe("50")
+    expect(params.get("pinnedLimit")).toBe("10")
+    setQuery("Founder")
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes("q=founder"))).toBe(true)
+    )
+    await screen.findByText("FounderOps")
+    let resolve!: (value: unknown) => void
+    threadMocks.fetchDittoAPIOrThrow.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const resetting = queryClient.resetQueries({
+      queryKey: ["sessions", "", "user-1", "search", "founder"],
+    })
+    await waitFor(() => expect(resolve).toBeTypeOf("function"))
+    expect(screen.getByText("FounderOps")).toBeInTheDocument()
+    expect(screen.queryByText("Suspended")).not.toBeInTheDocument()
+    resolve(sidebarListResponse())
+    await resetting
+    await waitFor(() =>
+      expect(screen.queryByText("FounderOps")).not.toBeInTheDocument()
+    )
+    setOpen(false)
+    const count = urls.length
+    setQuery("another")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    expect(urls).toHaveLength(count)
   })
 
   it("still pages standalone agent search results when thread lanes are exhausted", async () => {

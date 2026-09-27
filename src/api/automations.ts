@@ -24,6 +24,14 @@ export const AutomationSchema = z.object({
   nextRunAt: z.string().nullable().optional(),
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
+  // Health (backend automations.attention). `attention` says why the workflow
+  // needs its owner: the system paused it ("paused_failures", "paused_budget")
+  // or it is still scheduled but every fire is refused ("insufficient_balance").
+  // A plain string, not an enum: an older client must not reject a reason a
+  // newer backend adds.
+  attention: z.string().default(""),
+  attentionDetail: z.string().default(""),
+  failingSince: z.string().nullable().optional(),
   executionMode: z.enum(["agentic", "script", "recipe"]),
   goal: z.string().default(""),
   script: z.string().default(""),

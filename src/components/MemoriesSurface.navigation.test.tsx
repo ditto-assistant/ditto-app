@@ -6,6 +6,8 @@ import MemoriesSurface from "./MemoriesSurface"
 const mocks = vi.hoisted(() => ({
   activeTab: "subjects" as "map" | "subjects" | "insights",
   desktop: false,
+  memoryCount: 1,
+  totalSubjects: 1,
   openFiles: vi.fn(),
   openMainAgent: vi.fn(),
   openMemories: vi.fn(),
@@ -25,7 +27,7 @@ vi.mock("@/components/memories/InsightsView", () => ({
   default: () => <div>Insights view</div>,
 }))
 
-vi.mock("@/components/memories/MemoryMapView", () => ({
+vi.mock("@/components/memories/MemoryGraphOverview", () => ({
   default: () => <div>Memory map</div>,
 }))
 
@@ -59,7 +61,14 @@ vi.mock("@/hooks/useAtlasStatus", () => ({
     isError: () => false,
     isLoading: () => false,
     refetch: mocks.refetch,
-    status: () => ({ edgeCount: 0, totalSubjects: 1 }),
+    status: () => ({ edgeCount: 0, totalSubjects: mocks.totalSubjects }),
+  }),
+}))
+
+vi.mock("@/hooks/useMemoryCount", () => ({
+  useMemoryCount: () => ({
+    count: mocks.memoryCount,
+    loading: false,
   }),
 }))
 
@@ -130,6 +139,8 @@ describe("MemoriesSurface V2 navigation", () => {
   afterEach(() => {
     mocks.activeTab = "subjects"
     mocks.desktop = false
+    mocks.memoryCount = 1
+    mocks.totalSubjects = 1
     vi.clearAllMocks()
   })
 
@@ -149,7 +160,7 @@ describe("MemoriesSurface V2 navigation", () => {
       screen.getByRole("heading", { name: "Knowledge graphs" })
     ).toBeInTheDocument()
 
-    const graphButton = screen.getByRole("button", { name: "Open Your Graph" })
+    const graphButton = screen.getByRole("button", { name: "Open Main Memory" })
     expect(
       graphButton.querySelector(".v2-memory-file-thumbnail")
     ).toBeInTheDocument()
@@ -167,7 +178,7 @@ describe("MemoriesSurface V2 navigation", () => {
     mocks.desktop = true
     render(() => <MemoriesSurface />)
 
-    expect(screen.getByText("Your Graph")).toBeInTheDocument()
+    expect(screen.getByText("Main Memory")).toBeInTheDocument()
     expect(screen.getByText("Team Graph")).toBeInTheDocument()
     expect(screen.getByText("1 subject")).toBeInTheDocument()
 
@@ -196,5 +207,29 @@ describe("MemoriesSurface V2 navigation", () => {
 
     expect(mocks.openMemories).toHaveBeenCalledWith("subjects")
     expect(mocks.openFiles).not.toHaveBeenCalled()
+  })
+
+  it("mounts the graph while saved memories await their first subjects", async () => {
+    mocks.activeTab = "map"
+    mocks.totalSubjects = 0
+    mocks.memoryCount = 704
+    render(() => <MemoriesSurface />)
+
+    expect(await screen.findByText("Memory map")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Start a chat" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("offers a first chat when the graph has no saved memories", () => {
+    mocks.activeTab = "map"
+    mocks.totalSubjects = 0
+    mocks.memoryCount = 0
+    render(() => <MemoriesSurface />)
+
+    expect(
+      screen.getByRole("button", { name: "Start a chat" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Memory map")).not.toBeInTheDocument()
   })
 })

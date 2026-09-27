@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const studioStyles = readFileSync(
+  resolve("src/components/v2/V2StudioShell.css"),
+  "utf8"
+)
 const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 const activeBlurRules = [
@@ -126,20 +130,51 @@ describe("V2 material style contract", () => {
 
   it("attaches memory options to the full header card on mobile and desktop", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
+      /\.v2-shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
     )
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer \{[\s\S]*?top: calc\(100% - 6px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
+      /:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[\s\S]*?top: calc\(100% - 10px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
     )
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?pointer-events: auto;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+      /:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer\s*\)\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?pointer-events: auto;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
     )
     expect(styles).toMatch(
-      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?border-radius: 28px 28px 0 0;[\s\S]*?\.v2-header-memory-drawer \{[\s\S]*?right: -1px;[\s\S]*?left: -1px;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?border-radius: 28px 28px 0 0;[\s\S]*?:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[\s\S]*?right: -1px;[\s\S]*?left: -1px;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
   })
 
-  it("matches the desktop composer pill to the header and seats Temporary beside Send", () => {
+  it("keeps desktop header search controls inside the compact header", () => {
+    expect(styles).toMatch(
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header\[data-device="desktop"\][\s\S]*?\.v2-quick-search\.is-header[\s\S]*?\.v2-quick-search-header \{[\s\S]*?height: 100%;[\s\S]*?padding-block: 1px;/
+    )
+  })
+
+  it("gives Studio's attached drawers the same painted surface as the header", () => {
+    expect(studioStyles).toMatch(
+      /\.v2-studio-shell\s*\.v2-shell-header\s*:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer,\s*\.v2-header-context-drawer\s*\)\s*\{\s*position: absolute;\s*inset: calc\(100% - 1px\) -1px auto;\s*top: calc\(100% - 5px\);/
+    )
+    expect(studioStyles).toMatch(
+      /\.v2-studio-shell\s*\.v2-shell-header\s*:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer,\s*\.v2-header-context-drawer\s*\)\[data-header-motion-panel\]\s*\{\s*background: var\(--v2-header-surface\) !important;/
+    )
+  })
+
+  it("makes the header Space drawer subtree immediately focusable only in reduced motion", () => {
+    const reducedMotionOverride = styles.match(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.v2-header-memory-drawer,\s*\.v2-header-memory-drawer \* \{\s*transition: none !important;\s*\}\s*\}/
+    )
+    // Resetting only the drawer leaves inherited visibility transitioning on
+    // its body/groups; resetting duration to 1ms still loses synchronous focus.
+    expect(reducedMotionOverride).not.toBeNull()
+    expect(reducedMotionOverride!.index).toBeGreaterThan(
+      styles.indexOf("transition-duration: 1ms !important")
+    )
+    // Normal-motion opening/closing keeps its existing animated transition.
+    expect(styles).toMatch(
+      /:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
+    )
+  })
+
+  it("aligns the desktop composer to the chat rail and seats Temporary beside Send", () => {
     const start = styles.indexOf("/* Desktop composer card")
     const end = styles.indexOf("/* End desktop composer card. */", start)
     const desktopComposer = styles.slice(start, end)
@@ -148,10 +183,10 @@ describe("V2 material style contract", () => {
     expect(end).toBeGreaterThan(start)
     expect(desktopComposer).toContain("@media (min-width: 1024px)")
     expect(desktopComposer).toMatch(
-      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-command-rail-max\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-chat-rail\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
     )
     expect(desktopComposer).toMatch(
-      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/
+      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\)\s+auto;/
     )
     expect(desktopComposer).toMatch(
       /\.v2-composer-temporary-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
@@ -238,8 +273,9 @@ describe("V2 material style contract", () => {
     expect(exceptionStart).toBeGreaterThan(-1)
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
+    expect(styles).toContain("--v2-composer-control: 48px;")
     expect(exception).toMatch(
-      /\.v2-composer-plus-slot button,[\s\S]*?\.v2-composer-send-slot:not\(\[data-composer-mode="stop"\]\) button[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.v2-composer-plus-slot button,[\s\S]*?\.v2-composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.v2-composer-stop-button\)[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).toMatch(
       /:is\(\.v2-composer-plus-slot, \.v2-composer-send-slot\)[\s\S]*?> svg \{[\s\S]*?width: 28px !important;[\s\S]*?height: 28px !important;/

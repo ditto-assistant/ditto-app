@@ -116,6 +116,8 @@ export function connectorSendErrorMessage(error: unknown): string {
 export interface UseConnectorMessagesResult {
   /** Flat oldest→newest list, deduped. [] until the first page resolves. */
   messages: Accessor<ConnectorMessage[]>
+  /** Refresh after an out-of-band history import. */
+  refresh: () => Promise<unknown>
   /** Older history exists — show the "load older" affordance. */
   hasMore: Accessor<boolean>
   fetchOlder: () => Promise<unknown>
@@ -259,7 +261,8 @@ function connectorMessagesQueryOptions(
  * sharing the cache entry, so the branch decision still costs no extra fetch.
  */
 export function useConnectorSurfaceDecision(
-  sessionID: Accessor<string | null>
+  sessionID: Accessor<string | null>,
+  nativeWhenEmpty?: Accessor<boolean>
 ): Accessor<ConnectorSurfaceDecision> {
   const { user } = useAuth()
   const query = useInfiniteQuery(() => ({
@@ -285,6 +288,7 @@ export function useConnectorSurfaceDecision(
       isSuccess: query.isSuccess,
       isError: query.isError,
       messageCount: untrackedQueryData(query) ?? 0,
+      nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
     })
   })
 }
@@ -394,6 +398,7 @@ export function useConnectorMessages(
         clientActionId: input.actionId,
         senderId: "",
         senderName: "",
+        senderAvatarUrl: "",
         text: input.text,
         sentAt: new Date().toISOString(),
         editedAt: "",
@@ -677,6 +682,7 @@ export function useConnectorMessages(
 
   return {
     messages,
+    refresh: () => query.refetch(),
     hasMore: () => (query.isPending ? false : !!query.hasNextPage),
     fetchOlder: () => query.fetchNextPage(),
     isFetchingOlder: () => query.isFetchingNextPage,
@@ -814,6 +820,10 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
         queryKey: messagesQueryKey(uid, current.id),
       })
       void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      // Private connector chats use the ordinary ChatFeed, whose transcript
+      // and context come from the conversation query rather than the native
+      // connector-messages projection.
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] })
       void queryClient.invalidateQueries({
         queryKey: ["connector-connections"],
       })

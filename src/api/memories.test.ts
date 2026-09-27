@@ -176,6 +176,24 @@ describe("MemorySchema", () => {
     expect(result.tokenUsage?.execution?.attempts).toEqual([])
   })
 
+  it("keeps tokenUsage.stopped so a saved stopped turn keeps its marker", () => {
+    // The chat rebuilds "You stopped this response." from this flag after a
+    // refetch or reload; stripping it here made the marker vanish (#2845).
+    const memory = makeMemory({
+      tokenUsage: {
+        model: "openai/gpt-5.6-luna",
+        agentTurns: 0,
+        inputTokens: 1200,
+        outputTokens: 340,
+        costCredits: 12,
+        billed: true,
+        costAvailable: true,
+        stopped: true,
+      },
+    })
+    expect(MemorySchema.parse(memory).tokenUsage?.stopped).toBe(true)
+  })
+
   it("applies default 0 for score when missing", () => {
     const { score: _, ...memory } = makeMemory()
     const result = MemorySchema.parse(memory)
