@@ -190,21 +190,26 @@ export const AutomationDetail: Component<{
             <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
+                title={t(msg("Run now"))}
+                disabled={runNow.isPending}
+                onClick={() =>
+                  runNow.mutate(a().id, {
+                    // Land on the live run; its view follows a multi-step
+                    // workflow's dispatch to the run doing the work.
+                    onSuccess: (run) => props.onSelectRun(run.id),
+                  })
+                }
+              >
+                <Run size={15} /> <T>Run now</T>
+              </Button>
+              <Button
+                size="sm"
                 variant="ghost"
                 title={t(msg("Edit"))}
                 aria-label={t(msg("Edit workflow"))}
                 onClick={() => setEditing(true)}
               >
                 <Pencil size={15} />
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                title={t(msg("Run now"))}
-                aria-label={t(msg("Run now"))}
-                onClick={() => runNow.mutate(a().id)}
-              >
-                <Run size={15} />
               </Button>
               <Show when={!isOnce()}>
                 <Button

@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
@@ -35,6 +36,8 @@ const state = vi.hoisted(() => ({
   recipeDetail: vi.fn<() => Promise<unknown>>(),
   showRecipes: false,
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
+  setParams: vi.fn(),
+  runAutomation: vi.fn(),
 }))
 
 const automation = {
@@ -113,11 +116,12 @@ vi.mock("lucide-solid", () => {
     Pause: Icon,
     Play: Icon,
     Plus: Icon,
+    Settings2: Icon,
     Trash2: Icon,
   }
 })
 vi.mock("@solidjs/router", () => ({
-  useSearchParams: () => [{}, vi.fn()],
+  useSearchParams: () => [{}, state.setParams],
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
@@ -151,7 +155,10 @@ vi.mock("@/hooks/useAutomations", async (importOriginal) => {
   return {
     ...actual,
     useDeleteAutomation: mutation,
-    useRunAutomationNow: mutation,
+    useRunAutomationNow: () => ({
+      mutate: state.runAutomation,
+      isPending: false,
+    }),
     useSetAutomationEnabled: mutation,
   }
 })
@@ -203,6 +210,14 @@ vi.mock("./WorkflowEditor", () => ({
     <p>Editor: {props.seedName || "New workflow"}</p>
   ),
 }))
+
+// Configure (edit) is the row's explicit action; clicking the row itself opens
+// the workflow's page.
+async function configure(name: RegExp) {
+  const open = await screen.findByRole("button", { name })
+  const row = open.closest(".workflow-directory-row") as HTMLElement
+  return within(row).getByRole("button", { name: "Configure workflow" })
+}
 
 function renderSurface(client: QueryClient) {
   return render(() => (
@@ -265,9 +280,7 @@ describe("workflow edit loading", () => {
     const pending = deferred<unknown>()
     state.recipeDetail.mockReturnValueOnce(pending.promise)
     renderSurface(client())
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Research workflow/ })
-    )
+    fireEvent.click(await configure(/Research workflow/))
     expect(screen.getByRole("status")).toHaveTextContent("Loading workflow")
     state.recipeDetail.mockRejectedValue(new Error("Connection unavailable"))
     pending.reject(new Error("Connection unavailable"))
@@ -291,11 +304,11 @@ describe("workflow edit loading", () => {
       state.recipeDetail.mockReturnValueOnce(pending.promise)
       const queryClient = client()
       renderSurface(queryClient)
+      fireEvent.click(await configure(/Research workflow/))
       fireEvent.click(
-        await screen.findByRole("button", { name: /Research workflow/ })
-      )
-      fireEvent.click(
-        screen.getByRole("button", { name: new RegExp(destination) })
+        destination === "New"
+          ? screen.getByRole("button", { name: /New/ })
+          : await configure(new RegExp(destination))
       )
       const expected = destination === "New" ? "New workflow" : destination
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
@@ -440,6 +453,47 @@ describe("WorkflowsSurface query resets", () => {
       expect(
         screen.queryByRole("button", { name: /Updated project brief/ })
       ).toBeNull()
+    )
+  })
+})
+
+describe("WorkflowsSurface row actions", () => {
+  beforeEach(() => {
+    state.setParams.mockReset()
+    state.runAutomation.mockReset()
+  })
+
+  it("opens the workflow's page from the row, not the editor", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Daily project brief/ })
+    )
+    expect(state.setParams).toHaveBeenCalledWith(
+      { a: "automation-1", r: undefined, run: undefined },
+      { replace: true }
+    )
+    expect(screen.queryByText(/Editor:/)).toBeNull()
+  })
+
+  it("lands on the live run after Run now", async () => {
+    state.runAutomation.mockImplementation(
+      (_id: string, opts: { onSuccess: (run: unknown) => void }) =>
+        opts.onSuccess({ id: "run-1", recipeRunId: "" })
+    )
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    await screen.findByRole("button", { name: /Daily project brief/ })
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    expect(state.runAutomation).toHaveBeenCalledWith(
+      "automation-1",
+      expect.anything()
+    )
+    expect(state.setParams).toHaveBeenCalledWith(
+      { a: "automation-1", r: undefined, run: "run-1" },
+      { replace: true }
     )
   })
 })
