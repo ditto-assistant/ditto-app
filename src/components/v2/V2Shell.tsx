@@ -25,7 +25,8 @@ import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
-import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import V2SettingsHeaderSwitcher from "./V2SettingsHeaderSwitcher"
+import type { NavigationSpace } from "@/lib/navigationSpaces"
 import {
   useV2ShellNavigation,
   V2ShellNavigationContext,
@@ -697,7 +698,6 @@ export default function V2Shell(props: V2ShellProps) {
         openSidebar,
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
-        desktopPanelOpen: desktopContextPaneVisible,
         contactContext,
         setContactContext,
       }}
@@ -1109,10 +1109,8 @@ function V2ShellHeader(props: {
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
-        settings:
-          props.isDesktop && settingsSurfaceTab() !== "general"
-            ? t(settingsNavTitleForTab(settingsSurfaceTab()))
-            : "Settings",
+        // Desktop renders V2SettingsHeaderSwitcher for these three instead.
+        settings: "Settings",
         ai: "Agents & AI",
         connections: "Connections",
         archived: "Archive",
@@ -1126,6 +1124,16 @@ function V2ShellHeader(props: {
       activeKgID()
     )
   })
+
+  // Settings and Customize name their section in the bar, as its switcher.
+  const configurationSpace = (): NavigationSpace | null => {
+    const surface = mainSurface()
+    return surface === "settings" ||
+      surface === "ai" ||
+      surface === "connections"
+      ? surface
+      : null
+  }
 
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible
@@ -1260,7 +1268,19 @@ function V2ShellHeader(props: {
                 </Show>
               </span>
             </Show>
-            <span class="v2-studio-header-title">{headerTitle()}</span>
+            <Show
+              when={props.isDesktop && configurationSpace()}
+              fallback={
+                <span class="v2-studio-header-title">{headerTitle()}</span>
+              }
+            >
+              {(space) => (
+                <V2SettingsHeaderSwitcher
+                  space={space()}
+                  activeTab={settingsSurfaceTab()}
+                />
+              )}
+            </Show>
           </h1>
         </div>
       </div>

@@ -14,6 +14,7 @@ import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
+import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
   navigateMobilePrimary,
   openAgentChatDirectory,
@@ -3145,6 +3146,12 @@ async function main() {
         // agent stays collapsed so it cannot bury the rest of the rail.
         id: "v2-sidebar-create-actions",
         run: () => runSidebarCreateActions(page),
+      },
+      {
+        // Folding the panel changes only the panel: the rail and the page's
+        // vertical layout stay put on every desktop destination.
+        id: "v2-desktop-sidebar-fold-keeps-layout",
+        run: () => runSidebarFoldLayout(page, viewport.id),
       },
       {
         id: "v2-desktop-chats-agent-hierarchy",

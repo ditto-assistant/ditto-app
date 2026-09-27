@@ -3144,14 +3144,56 @@ describe("V2Shell desktop sidebar", () => {
     render(() => <V2Shell chatFeed={<div>Appearance controls</div>} />)
 
     const header = document.querySelector<HTMLElement>(".v2-shell-header")!
-    expect(
-      within(header).getByRole("heading", { name: "Appearance" })
-    ).toBeVisible()
+    const heading = within(header).getByRole("heading", {
+      name: /Appearance/,
+    })
+    expect(heading).toHaveTextContent("Settings")
+    // The section name in the bar is the section switcher, in both sidebar
+    // states, so folding the panel never inserts a picker into the page.
+    const trigger = within(heading).getByRole("button", {
+      name: "Settings section: Appearance",
+    })
+    await fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
+    {
+      // Kobalte selects on pointer up, not on click.
+      const item = await screen.findByRole("menuitemradio", {
+        name: "Keyboard",
+      })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+    }
+    expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
     await fireEvent.click(
       within(header).getByRole("button", { name: "Back to Account" })
     )
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
+
+  it.each([
+    ["ai", "models", "MCP servers & tools", "openConnections", "mcp"],
+    ["connections", "mcp", "Models", "openAI", "models"],
+  ] as const)(
+    "switches Customize sections across both halves from the desktop %s title",
+    async (surface, tab, target, opener, targetTab) => {
+      setMainSurface(surface)
+      mocks.settingsTab = tab
+      render(() => <V2Shell chatFeed={<div>Configuration canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const trigger = within(header).getByRole("button", {
+        name: /^Customize section: /,
+      })
+      await fireEvent.pointerDown(trigger, {
+        pointerType: "mouse",
+        button: 0,
+      })
+      const item = await screen.findByRole("menuitemradio", { name: target })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+      expect(mocks[opener]).toHaveBeenCalledWith(targetTab)
+    }
+  )
 
   it("keeps the shared mobile header on every surface", () => {
     setIsDesktop(false)
