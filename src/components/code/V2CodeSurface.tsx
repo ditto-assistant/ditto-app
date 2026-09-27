@@ -1,5 +1,6 @@
 import "./V2Code.css"
 import { createEffect, type JSX, on, onCleanup, onMount, Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { type AgentJob, createAgentJob } from "@/api/agentJobs"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
@@ -67,6 +68,7 @@ export function V2CodeSurface(props: {
 }): JSX.Element {
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
+  const queryClient = useQueryClient()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -169,7 +171,8 @@ export function V2CodeSurface(props: {
         reason: t(msg("Choose a writable workspace to start a task.")),
       }
     }
-    const workspace = codeWorkspace(account.uid).repos
+    const picked = codeWorkspace(account.uid)
+    const workspace = picked.repos
     const repos = codeTaskRepos(workspace, input.contextMentions)
     // Only repositories need GitHub; a scratch task can always start.
     if (repos.length > 0 && !codeGateAllowsStart(gate.state())) {
@@ -186,6 +189,7 @@ export function V2CodeSurface(props: {
           prompt: input.prompt,
           contextMentions: input.contextMentions,
           workspace,
+          projectId: picked.projectId,
           kgID: target.kgID,
         })
       )
@@ -196,6 +200,10 @@ export function V2CodeSurface(props: {
         )
       }
       invalidateAgentJobScope(account.uid, target.kgID, created.id)
+      // A task with repositories may have created its project just now.
+      if (repos.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: ["projects"] })
+      }
       selectCodeTask({ uid: account.uid, kgID: target.kgID, jobId: created.id })
       return { status: "started", jobId: created.id }
     } catch (err) {

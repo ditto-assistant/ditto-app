@@ -20,6 +20,7 @@ import { useGitHubRepos } from "@/hooks/useGitHub"
 import { msg, T, useT } from "@/i18n"
 import { getRecentRepos } from "@/lib/recentRepos"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import type { CodeWorkspace } from "./codeModeState"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 
 export interface RepoOption {
@@ -28,7 +29,24 @@ export interface RepoOption {
   url: string
   private?: boolean
   language?: string
-  section: "selected" | "pinned" | "recent" | "github" | "typed" | "none"
+  section:
+    | "project"
+    | "selected"
+    | "pinned"
+    | "recent"
+    | "github"
+    | "typed"
+    | "none"
+  /** A project row: picking it selects the project and all its repos. */
+  projectId?: string
+  repoUrls?: string[]
+}
+
+/** A project as the picker lists it. */
+export interface WorkspaceProjectOption {
+  id: string
+  name: string
+  repos: readonly { url: string; fullName: string }[]
 }
 
 const EMPTY_REPOS: readonly GitHubRepo[] = []
@@ -108,7 +126,9 @@ function workspaceLabel(
 /**
  * "Where am I working?" — the composer's workspace chip in Code mode.
  *
- * A task works in zero or more repositories. The list is pinned, recent, then
+ * A task works in a project, or in zero or more repositories. Projects lead
+ * the list (picking one selects its repositories); repositories follow —
+ * pinned, recent, then
  * the user's GitHub repositories; each row toggles membership, so picking
  * several repositories is as quick as picking one, and "No repository" clears
  * the set for a scratch task. A pasted URL is offered as "Use <url>".
@@ -116,8 +136,10 @@ function workspaceLabel(
  * to close.
  */
 export function V2CodeWorkspacePicker(props: {
-  value: readonly string[]
-  onChange: (repos: string[]) => void
+  value: CodeWorkspace
+  onChange: (workspace: CodeWorkspace) => void
+  /** The space's projects, listed first; empty on backends without them. */
+  projects?: readonly WorkspaceProjectOption[]
   pinned: readonly { key: string; fullName: string; url: string }[]
   /** GitHub is connected, so the repository list can load. */
   githubReady: boolean
@@ -149,7 +171,12 @@ export function V2CodeWorkspacePicker(props: {
     })
   })
   const selectedKeys = createMemo(
-    () => new Set(props.value.map((repo) => repoRefFromUrl(repo).key))
+    () => new Set(props.value.repos.map((repo) => repoRefFromUrl(repo).key))
+  )
+  const currentProject = createMemo(() =>
+    props.value.projectId
+      ? props.projects?.find((project) => project.id === props.value.projectId)
+      : undefined
   )
   // Selected repositories lead the list so a multi-repo workspace can be
   // reviewed and trimmed without searching for each member.
@@ -160,8 +187,25 @@ export function V2CodeWorkspacePicker(props: {
       recent: recents(),
       github: githubRepos(),
     })
-    if (query().trim()) return built
-    const selected: RepoOption[] = props.value
+    const q = query().trim().toLowerCase()
+    const projectRows: RepoOption[] = (props.projects ?? [])
+      .filter(
+        (project) =>
+          !q ||
+          project.name.toLowerCase().includes(q) ||
+          project.repos.some((repo) => repo.fullName.toLowerCase().includes(q))
+      )
+      .slice(0, q ? 8 : 6)
+      .map((project) => ({
+        key: `project:${project.id}`,
+        fullName: project.name,
+        url: project.repos[0]?.url ?? "",
+        section: "project" as const,
+        projectId: project.id,
+        repoUrls: project.repos.map((repo) => repo.url),
+      }))
+    if (q) return [...projectRows, ...built]
+    const selected: RepoOption[] = props.value.repos
       .map((url) => {
         const ref = repoRefFromUrl(url)
         return {
@@ -173,24 +217,40 @@ export function V2CodeWorkspacePicker(props: {
       })
       .filter((option) => option.key !== NO_REPO_KEY)
     const rest = built.filter((option) => !selectedKeys().has(option.key))
-    return [...selected, ...rest]
+    return [...projectRows, ...selected, ...rest]
   })
   const optionId = (index: number) => `${listboxId}-${index}`
   // Row 0 is always "No repository"; options follow it.
   const rowCount = () => options().length + 1
 
   const toggle = (option: RepoOption) => {
+    if (option.projectId) {
+      props.onChange({
+        repos: option.repoUrls ?? [],
+        projectId: option.projectId,
+      })
+      setOpen(false)
+      setQuery("")
+      return
+    }
+    // Editing the repositories by hand leaves the picked project.
     if (selectedKeys().has(option.key)) {
-      props.onChange(
-        props.value.filter((url) => repoRefFromUrl(url).key !== option.key)
-      )
+      props.onChange({
+        repos: props.value.repos.filter(
+          (url) => repoRefFromUrl(url).key !== option.key
+        ),
+      })
     } else {
-      props.onChange([...props.value, option.url])
+      props.onChange({ repos: [...props.value.repos, option.url] })
     }
     if (option.section === "typed") setQuery("")
   }
+  const isChosen = (option: RepoOption) =>
+    option.projectId
+      ? option.projectId === props.value.projectId
+      : selectedKeys().has(option.key)
   const clear = () => {
-    props.onChange([])
+    props.onChange({ repos: [] })
     setOpen(false)
     setQuery("")
   }
@@ -213,6 +273,8 @@ export function V2CodeWorkspacePicker(props: {
   }
   const sectionLabel = (section: RepoOption["section"]) => {
     switch (section) {
+      case "project":
+        return t(msg("Projects"))
       case "selected":
         return t(msg("In this task"))
       case "pinned":
@@ -226,7 +288,8 @@ export function V2CodeWorkspacePicker(props: {
     }
   }
   const label = () =>
-    workspaceLabel(props.value, t(msg("No repository")), (first, more) =>
+    currentProject()?.name ??
+    workspaceLabel(props.value.repos, t(msg("No repository")), (first, more) =>
       t(msg("{{first}} + {{count}} more"), { first, count: more })
     )
 
@@ -235,7 +298,7 @@ export function V2CodeWorkspacePicker(props: {
       open={open()}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) setActive(props.value.length ? 1 : 0)
+        if (next) setActive(props.value.repos.length ? 1 : 0)
         else setQuery("")
       }}
       placement="top-start"
@@ -250,7 +313,8 @@ export function V2CodeWorkspacePicker(props: {
         })}
         title={t(msg("Where am I working?"))}
         data-testid="code-workspace-picker"
-        data-repo-count={props.value.length}
+        data-repo-count={props.value.repos.length}
+        data-project-id={props.value.projectId ?? ""}
       >
         <FolderGit2 class="h-4 w-4" aria-hidden="true" />
         <span class="v2-code-repo-trigger-label">{label()}</span>
@@ -291,18 +355,18 @@ export function V2CodeWorkspacePicker(props: {
               type="button"
               role="option"
               tabindex={-1}
-              aria-selected={props.value.length === 0}
+              aria-selected={props.value.repos.length === 0}
               class="v2-code-repo-option"
               classList={{
                 "is-active": active() === 0,
-                "is-current": props.value.length === 0,
+                "is-current": props.value.repos.length === 0,
               }}
               data-testid="code-workspace-none"
               onMouseEnter={() => setActive(0)}
               onClick={clear}
             >
               <span class="v2-code-repo-check" aria-hidden="true">
-                <Show when={props.value.length === 0}>
+                <Show when={props.value.repos.length === 0}>
                   <Check class="h-3.5 w-3.5" />
                 </Show>
               </span>
@@ -331,19 +395,24 @@ export function V2CodeWorkspacePicker(props: {
                     type="button"
                     role="option"
                     tabindex={-1}
-                    aria-selected={selectedKeys().has(option.key)}
+                    aria-selected={isChosen(option)}
                     class="v2-code-repo-option"
                     classList={{
                       "is-active": active() === index() + 1,
-                      "is-current": selectedKeys().has(option.key),
+                      "is-current": isChosen(option),
                     }}
-                    data-testid="code-workspace-option"
+                    data-testid={
+                      option.projectId
+                        ? "code-workspace-project"
+                        : "code-workspace-option"
+                    }
                     data-repo={option.fullName}
+                    data-project-id={option.projectId}
                     onMouseEnter={() => setActive(index() + 1)}
                     onClick={() => toggle(option)}
                   >
                     <span class="v2-code-repo-check" aria-hidden="true">
-                      <Show when={selectedKeys().has(option.key)}>
+                      <Show when={isChosen(option)}>
                         <Check class="h-3.5 w-3.5" />
                       </Show>
                     </span>
@@ -364,6 +433,13 @@ export function V2CodeWorkspacePicker(props: {
                     <Show when={option.language}>
                       <span class="v2-code-repo-option-meta">
                         {option.language}
+                      </span>
+                    </Show>
+                    <Show when={option.projectId}>
+                      <span class="v2-code-repo-option-meta">
+                        {(option.repoUrls ?? [])
+                          .map((url) => repoRefFromUrl(url).name)
+                          .join(", ") || t(msg("no repositories"))}
                       </span>
                     </Show>
                   </button>

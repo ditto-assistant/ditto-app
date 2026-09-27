@@ -42,6 +42,36 @@ export interface CodeRepoRef {
   owner: string
   /** URL to hand back to `createAgentJob`. Empty for the no-repo group. */
   url: string
+  /** Set when the group is a project rather than a single repository. */
+  projectId?: string
+  /** A project's repositories (a repository group has just `url`). */
+  repoUrls?: string[]
+}
+
+/** The subset of a project the task list needs to group by it. */
+export interface CodeProjectRef {
+  id: string
+  name: string
+  repos: readonly { url: string; fullName?: string }[]
+  /** The project's own last activity, so a project without tasks sorts. */
+  lastActivityAt?: string | null
+  updatedAt?: string
+}
+
+/** Group key for a project; repository keys never start with it. */
+export const PROJECT_KEY_PREFIX = "project:"
+
+export function projectGroupRef(project: CodeProjectRef): CodeRepoRef {
+  const repoUrls = project.repos.map((repo) => repo.url)
+  return {
+    key: `${PROJECT_KEY_PREFIX}${project.id}`,
+    fullName: project.name,
+    name: project.name,
+    owner: "",
+    url: repoUrls[0] ?? "",
+    projectId: project.id,
+    repoUrls,
+  }
 }
 
 export interface CodeTaskGroup {
@@ -138,6 +168,13 @@ export interface GroupCodeTasksOptions {
    * user wants a one-click start in. Keys must match `repoRefFromUrl`.
    */
   extraRepos?: readonly CodeRepoRef[]
+  /**
+   * The space's projects. A task that belongs to a known project groups under
+   * it; one without (an older backend, or a project not listed yet) groups
+   * under its repository as before. Every listed project shows, even without
+   * tasks, so a project is a one-click start.
+   */
+  projects?: ReadonlyMap<string, CodeProjectRef>
 }
 
 /**
@@ -169,9 +206,15 @@ export function groupCodeTasksByRepo(
     groups.set(repo.key, group)
     return group
   }
+  const refFor = (job: AgentJob): CodeRepoRef => {
+    const project = job.projectId
+      ? options.projects?.get(job.projectId)
+      : undefined
+    return project ? projectGroupRef(project) : repoRefFromUrl(job.repoUrl)
+  }
   for (const job of jobs) {
     if (!isCodeTask(job)) continue
-    const group = ensure(repoRefFromUrl(job.repoUrl))
+    const group = ensure(refFor(job))
     group.tasks.push(job)
     group.lastActivityAt = Math.max(
       group.lastActivityAt,
@@ -181,6 +224,15 @@ export function groupCodeTasksByRepo(
   }
   for (const repo of options.extraRepos ?? []) {
     if (repo.key !== NO_REPO_KEY) ensure(repo)
+  }
+  for (const project of options.projects?.values() ?? []) {
+    const group = ensure(projectGroupRef(project))
+    group.lastActivityAt = Math.max(
+      group.lastActivityAt,
+      Date.parse(project.lastActivityAt ?? "") ||
+        Date.parse(project.updatedAt ?? "") ||
+        0
+    )
   }
   for (const group of groups.values()) group.tasks = sortCodeTasks(group.tasks)
 

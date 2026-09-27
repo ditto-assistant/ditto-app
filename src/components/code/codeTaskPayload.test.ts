@@ -93,3 +93,33 @@ describe("buildCodeTaskPayload", () => {
     ])
   })
 })
+
+describe("buildCodeTaskPayload projects", () => {
+  it("sends the picked project with its own repositories", () => {
+    const payload = buildCodeTaskPayload({
+      prompt: "Ship it",
+      contextMentions: [],
+      workspace: ["a/b", "c/d"],
+      projectId: "p1",
+      kgID: "",
+      repoUrlsSupported: true,
+    })
+    expect(payload.projectId).toBe("p1")
+  })
+
+  it("drops the project when a mention adds a repository", () => {
+    const payload = buildCodeTaskPayload({
+      prompt: "Ship it",
+      contextMentions: [{ type: "github_repo", id: "e/f", token: "@repo:e/f" }],
+      workspace: ["a/b"],
+      projectId: "p1",
+      kgID: "",
+      repoUrlsSupported: true,
+    })
+    expect(payload.projectId).toBeUndefined()
+    expect(payload.repoUrls).toEqual([
+      "https://github.com/a/b",
+      "https://github.com/e/f",
+    ])
+  })
+})

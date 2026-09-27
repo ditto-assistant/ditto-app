@@ -26,8 +26,10 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import {
+  type CodeWorkspace,
   codeTaskPrefs,
   selectCodeTask,
   selectedCodeTask,
@@ -48,6 +50,7 @@ import {
   togglePinnedRepo,
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
+import { V2CodeProjectEditor } from "./V2CodeProjectEditor"
 
 // Short enough for the rail's right-hand column; the dot's accessible name
 // carries the full status.
@@ -105,6 +108,8 @@ export function V2CodeSidebarPanel(props: {
   const { user } = useAuth()
   const graph = useActiveGraphState()
   const list = useCodeTaskList()
+  const projects = useProjects()
+  const [editingProject, setEditingProject] = createSignal<string | null>(null)
   const uid = () => user()?.uid ?? ""
   const prefs = () => codeTaskPrefs(uid())
   const setPrefs = (patch: Partial<CodeTaskPrefs>) =>
@@ -129,8 +134,13 @@ export function V2CodeSidebarPanel(props: {
       pinned: prefs().pinned,
       order: prefs().order,
       extraRepos: pinnedRefs(),
+      projects: projects.byId(),
     })
   )
+  // With projects on the backend, a group is a project (one or more
+  // repositories); the organize menu says so.
+  const groupNoun = () =>
+    projects.available() ? t(msg("By project")) : t(msg("By repository"))
   const flat = createMemo(() => sortCodeTasks(list.jobs()))
   const selectedId = () => selectedCodeTask(uid(), graph().kgID)
   const scope = () => ({ uid: uid(), kgID: graph().kgID })
@@ -139,10 +149,17 @@ export function V2CodeSidebarPanel(props: {
     selectCodeTask({ uid: uid(), kgID: graph().kgID, jobId: job.id })
     props.onNavigate?.()
   }
-  const newTask = (url: string | null = null) => {
-    startCodeTask(scope(), url)
+  const newTask = (target: string | CodeWorkspace | null = null) => {
+    startCodeTask(scope(), target)
     props.onNavigate?.()
   }
+  /** "New task here" for a group: its project, its repository, or none. */
+  const groupWorkspace = (group: CodeTaskGroup): string | CodeWorkspace =>
+    group.repo.projectId
+      ? { repos: group.repo.repoUrls ?? [], projectId: group.repo.projectId }
+      : group.repo.key === NO_REPO_KEY
+        ? ""
+        : group.repo.url
   const toggleCollapsed = (key: string) => {
     const collapsed = new Set(prefs().collapsed)
     if (collapsed.has(key)) collapsed.delete(key)
@@ -175,9 +192,7 @@ export function V2CodeSidebarPanel(props: {
               <T>Group tasks</T>
             </span>
             <span class="v2-composer-menu-value">
-              {prefs().view === "list"
-                ? t(msg("One list"))
-                : t(msg("By repository"))}
+              {prefs().view === "list" ? t(msg("One list")) : groupNoun()}
             </span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
@@ -186,7 +201,7 @@ export function V2CodeSidebarPanel(props: {
               onChange={(value) => setPrefs({ view: value as CodeTaskView })}
             >
               <DropdownMenuRadioItem value="repo" closeOnSelect>
-                <T>By repository</T>
+                {groupNoun()}
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="list" closeOnSelect>
                 <T>One list</T>
@@ -197,7 +212,12 @@ export function V2CodeSidebarPanel(props: {
         <DropdownMenuSub>
           <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
             <span>
-              <T>Sort repositories by</T>
+              <Show
+                when={projects.available()}
+                fallback={<T>Sort repositories by</T>}
+              >
+                <T>Sort projects by</T>
+              </Show>
             </span>
             <span class="v2-composer-menu-value">
               {prefs().sort === "manual"
@@ -239,6 +259,7 @@ export function V2CodeSidebarPanel(props: {
   }) => {
     const repo = () => menu.group.repo
     const isBucket = () => repo().key === NO_REPO_KEY
+    const isProject = () => !!repo().projectId
     return (
       <DropdownMenu modal={false} placement="bottom-end">
         <DropdownMenuTrigger
@@ -251,10 +272,18 @@ export function V2CodeSidebarPanel(props: {
         </DropdownMenuTrigger>
         <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
           <DropdownMenuItem
-            onSelect={() => newTask(isBucket() ? "" : repo().url)}
+            onSelect={() => newTask(groupWorkspace(menu.group))}
           >
             <T>New task here</T>
           </DropdownMenuItem>
+          <Show when={isProject()}>
+            <DropdownMenuItem
+              onSelect={() => setEditingProject(repo().projectId ?? null)}
+              data-testid="code-project-edit"
+            >
+              <T>Edit project…</T>
+            </DropdownMenuItem>
+          </Show>
           <Show when={!isBucket()}>
             <DropdownMenuItem
               onSelect={() =>
@@ -263,8 +292,13 @@ export function V2CodeSidebarPanel(props: {
                 })
               }
             >
-              <Show when={menu.group.pinned} fallback={<T>Pin repository</T>}>
-                <T>Unpin repository</T>
+              <Show
+                when={menu.group.pinned}
+                fallback={
+                  isProject() ? <T>Pin project</T> : <T>Pin repository</T>
+                }
+              >
+                {isProject() ? <T>Unpin project</T> : <T>Unpin repository</T>}
               </Show>
             </DropdownMenuItem>
             <Show when={!menu.group.pinned}>
@@ -281,7 +315,12 @@ export function V2CodeSidebarPanel(props: {
                 <T>Move down</T>
               </DropdownMenuItem>
             </Show>
-            <Show when={/^https?:/i.test(repo().url)}>
+            <Show
+              when={
+                /^https?:/i.test(repo().url) &&
+                (repo().repoUrls?.length ?? 1) === 1
+              }
+            >
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() =>
@@ -343,12 +382,15 @@ export function V2CodeSidebarPanel(props: {
     const collapsed = () => prefs().collapsed.includes(key())
     const label = () =>
       key() === NO_REPO_KEY
-        ? t(msg("No repository"))
+        ? projects.available()
+          ? t(msg("No project"))
+          : t(msg("No repository"))
         : section.group.repo.fullName
     // The rail is narrow: show the repository name, and the owner too only
     // when another group shares the name. Accessible names keep owner/repo.
     const shortLabel = () =>
       key() === NO_REPO_KEY ||
+      !!section.group.repo.projectId ||
       ambiguousNames().has(section.group.repo.name.toLowerCase())
         ? label()
         : section.group.repo.name
@@ -390,9 +432,7 @@ export function V2CodeSidebarPanel(props: {
               class="v2-studio-icon-button v2-studio-section-action"
               aria-label={t(msg("New task in {{name}}"), { name: label() })}
               title={t(msg("New task in {{name}}"), { name: label() })}
-              onClick={() =>
-                newTask(key() === NO_REPO_KEY ? "" : section.group.repo.url)
-              }
+              onClick={() => newTask(groupWorkspace(section.group))}
             >
               <V2Icon name="plus" />
             </button>
@@ -496,8 +536,7 @@ export function V2CodeSidebarPanel(props: {
         <Match when={groups().length === 0}>
           <p class="v2-studio-sidebar-status">
             <T>
-              No code tasks yet. Start one to see it here, grouped by
-              repository.
+              No code tasks yet. Start one to see it here, grouped by project.
             </T>
           </p>
         </Match>
@@ -521,6 +560,15 @@ export function V2CodeSidebarPanel(props: {
           </For>
         </Match>
       </Switch>
+      <Show when={editingProject()}>
+        {(projectId) => (
+          <V2CodeProjectEditor
+            projectId={projectId()}
+            projects={projects}
+            onClose={() => setEditingProject(null)}
+          />
+        )}
+      </Show>
     </nav>
   )
 }
