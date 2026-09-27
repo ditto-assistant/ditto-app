@@ -20,6 +20,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     mutateAsync: mocks.createRecipe,
   }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => mocks.recordDecision ?? vi.fn(),
 }))

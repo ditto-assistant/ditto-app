@@ -1022,7 +1022,7 @@ export const AutomationForm: Component<{
             label={t(msg("Workflow"))}
             hint={t(
               msg(
-                "Manage workflows in Settings → Workflows. Only enabled workflows run."
+                "Manage workflows in Customize → Workflows. Only enabled workflows run."
               )
             )}
           >
@@ -1038,8 +1038,8 @@ export const AutomationForm: Component<{
                     fallback={
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          No recipes yet — create one in Settings → Recipes
-                          first.
+                          No multi-step workflows yet — create one in Customize
+                          → Workflows first.
                         </T>
                       </p>
                     }
