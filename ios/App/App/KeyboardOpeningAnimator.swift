@@ -152,7 +152,11 @@ final class KeyboardOpeningAnimator: NSObject {
                 let slow = -frequency * (damping - root)
                 let fast = -frequency * (damping + root)
                 let coefficient = (-spring.initialVelocity - fast) / (slow - fast)
-                return 1 - coefficient * exp(slow * elapsed) - (1 - coefficient) * exp(fast * elapsed)
+                // Keep the spring terms separate: older Swift type-checkers
+                // time out resolving the combined CGFloat/Double expression.
+                let slowTerm: Double = coefficient * exp(slow * elapsed)
+                let fastTerm: Double = (1 - coefficient) * exp(fast * elapsed)
+                return 1 - slowTerm - fastTerm
             }
             return 1 - (1 + (frequency - spring.initialVelocity) * elapsed) * exp(-frequency * elapsed)
         }
