@@ -1080,14 +1080,16 @@ const MessageActions: Component<{
       // the gesture again did nothing — the exact failure the deferred-tap
       // re-anchor was introduced to remove.
       const scrollTarget = event.target as HTMLElement | null
-      if (
-        scrollTarget?.classList?.contains("v2-connector-chat-scroll") &&
-        placedAt
-      ) {
-        const delta = scrollTarget.scrollTop - scrollBase
-        scrollBase = scrollTarget.scrollTop
-        placedAt = { x: placedAt.x, y: placedAt.y - delta }
-        place(placedAt)
+      if (scrollTarget?.classList?.contains("v2-connector-chat-scroll")) {
+        if (placedAt) {
+          const delta = scrollTarget.scrollTop - scrollBase
+          scrollBase = scrollTarget.scrollTop
+          placedAt = { x: placedAt.x, y: placedAt.y - delta }
+          place(placedAt)
+        }
+        // The quick picker is positioned inside its message row and already
+        // travels with it. It has no fixed menu point to re-anchor, but the
+        // same transcript scroll must not dismiss it before a choice is made.
         return
       }
       dismiss(event)

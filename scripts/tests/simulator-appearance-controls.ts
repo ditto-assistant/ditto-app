@@ -23,6 +23,16 @@ for (const scenario of [
         hasTouch: scenario.touch,
       })
       page.setDefaultTimeout(15_000)
+      const browserErrors: string[] = []
+      page.on("pageerror", (error) =>
+        browserErrors.push(error.stack ?? error.message)
+      )
+      page.on("console", (message) => {
+        if (message.type() === "error") browserErrors.push(message.text())
+      })
+      page.on("requestfailed", (request) => {
+        browserErrors.push(`${request.url()}: ${request.failure()?.errorText}`)
+      })
       try {
         await page.addInitScript((theme) => {
           localStorage.setItem("ditto-ui-theme", theme)
@@ -147,7 +157,26 @@ for (const scenario of [
             centerY
           )
           await page.waitForTimeout(80)
-          const current = (await slider.boundingBox())!
+          // The control restores its anchor in rAF. Sample after that callback
+          // in the same rendering frame, rather than between style/layout and
+          // the next paint on a loaded runner. Keep the two-pixel limit.
+          const current = await slider.evaluate(
+            (element) =>
+              new Promise<{
+                x: number
+                y: number
+                width: number
+                height: number
+              }>((resolve) => {
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    const { x, y, width, height } =
+                      element.getBoundingClientRect()
+                    resolve({ x, y, width, height })
+                  })
+                })
+              })
+          )
           const drift = Math.abs(current.y + current.height / 2 - centerY)
           maxDrift = Math.max(maxDrift, drift)
           assert(drift <= 2, `Range moved vertically during drag: ${drift}px`)
@@ -294,11 +323,14 @@ for (const scenario of [
               ).map((node) => node.textContent?.slice(0, 1000)),
             }))
             .then((state) =>
-              writeFile(`${prefix}.json`, JSON.stringify(state, null, 2))
+              writeFile(
+                `${prefix}.json`,
+                JSON.stringify({ ...state, browserErrors }, null, 2)
+              )
             ),
         ])
         console.error(
-          `${scenario.name}/${theme}: failure evidence at ${prefix}`
+          `${scenario.name}/${theme}: failure evidence at ${prefix}\n${browserErrors.join("\n")}`
         )
         throw error
       } finally {
