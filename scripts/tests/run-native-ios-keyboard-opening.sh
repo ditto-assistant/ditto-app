@@ -4,7 +4,11 @@ set -euo pipefail
 : "${CAPACITOR_SIMULATOR_FRAMEWORKS:?Set to the simulator build products containing Capacitor.framework and Cordova.framework}"
 IOS_SIMULATOR_ID="${IOS_SIMULATOR_ID:-booted}"
 PROBE_TEMP="$(mktemp -d "${TMPDIR:-/tmp}/ditto-keyboard-opening.XXXXXX")"
-trap 'rm -rf "$PROBE_TEMP"' EXIT
+cleanup() {
+  xcrun simctl terminate "$IOS_SIMULATOR_ID" ai.ditto.keyboard-opening-regression >/dev/null 2>&1 || true
+  rm -rf "$PROBE_TEMP"
+}
+trap cleanup EXIT
 PROBE_APP="$PROBE_TEMP/KeyboardOpeningProbe.app"
 mkdir -p "$PROBE_APP/Frameworks"
 cp -R "$CAPACITOR_SIMULATOR_FRAMEWORKS/Capacitor.framework" "$CAPACITOR_SIMULATOR_FRAMEWORKS/Cordova.framework" "$PROBE_APP/Frameworks/"
@@ -31,6 +35,19 @@ xcrun --sdk iphonesimulator swiftc -parse-as-library \
   -o "$PROBE_APP/KeyboardOpeningProbe"
 codesign --force --deep --sign - "$PROBE_APP"
 xcrun simctl install "$IOS_SIMULATOR_ID" "$PROBE_APP"
-xcrun simctl launch --terminate-running-process --console "$IOS_SIMULATOR_ID" \
-  ai.ditto.keyboard-opening-regression "${SIMULATOR_URL:-http://127.0.0.1:3001}" | tee "$PROBE_TEMP/result.log"
-rg -q 'KEYBOARD_OPENING_PASS run=2' "$PROBE_TEMP/result.log"
+# Bound even a wedged simctl/WebKit process; the Swift timeout only runs when
+# the app's main run loop is healthy. Python is present on macOS CI runners.
+python3 - "$IOS_SIMULATOR_ID" "${SIMULATOR_URL:-http://127.0.0.1:3001}" <<'PY' | tee "$PROBE_TEMP/result.log"
+import subprocess
+import sys
+
+try:
+    result = subprocess.run([
+        "xcrun", "simctl", "launch", "--terminate-running-process", "--console",
+        sys.argv[1], "ai.ditto.keyboard-opening-regression", sys.argv[2],
+    ], timeout=120)
+except subprocess.TimeoutExpired:
+    sys.exit("Native keyboard probe exceeded 120 seconds")
+sys.exit(result.returncode)
+PY
+grep -q 'KEYBOARD_OPENING_PASS run=2' "$PROBE_TEMP/result.log"
