@@ -306,17 +306,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
   let stopAckTimer: ReturnType<typeof setTimeout> | null = null
 
-  onMount(() => {
-    if (!import.meta.env.VITE_SIMULATOR) return
-    if (typeof window === "undefined") return
-    const params = new URL(window.location.href).searchParams
-    const snapshot = params.get("snapshot")
-    if (snapshot !== "live-mode" && snapshot !== "meeting-mode") return
-
+  // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
+  // realtime backend, so a session shows a scripted transcript instead of
+  // opening a socket. Also used by the `?snapshot=live-mode` screenshots.
+  function showSimulatorLiveSession(sessionMode: LiveSessionMode): void {
+    sessionStartedAt = Date.now()
     setIsActive(true)
     setState("listening")
-    setMode(snapshot === "meeting-mode" ? "meeting" : "live")
-    if (snapshot === "meeting-mode") {
+    setMode(sessionMode)
+    if (sessionMode === "meeting") {
       setTranscripts([
         {
           role: "user",
@@ -351,6 +349,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       name: "search_memories",
       args: { query: "Drive access CASA launch checklist investor memo" },
     })
+  }
+
+  onMount(() => {
+    if (!import.meta.env.VITE_SIMULATOR) return
+    if (typeof window === "undefined") return
+    const params = new URL(window.location.href).searchParams
+    const snapshot = params.get("snapshot")
+    if (snapshot !== "live-mode" && snapshot !== "meeting-mode") return
+    showSimulatorLiveSession(snapshot === "meeting-mode" ? "meeting" : "live")
   })
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
@@ -824,6 +831,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           duration: 5000,
         }
       )
+    }
+
+    if (import.meta.env.VITE_SIMULATOR) {
+      showSimulatorLiveSession(nextMode)
+      startLiveModeInFlight = false
+      return
     }
 
     setMode(nextMode)

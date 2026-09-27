@@ -126,6 +126,22 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
       step.run?.includes("bun test ./scripts/ci")
     )
   )
+  // The live demo (heyditto.ai) depends on simulator coverage staying
+  // complete; the required capabilities job must keep enforcing it.
+  for (const [name, source] of [
+    ["GitHub Actions", workflow],
+    ["Depot", depotWorkflow],
+  ] as const) {
+    const steps = parseWorkflow(source).jobs["capabilities"].steps
+    for (const run of [
+      "bun run check:simulator-coverage",
+      "bun test ./scripts/simulator-coverage",
+    ])
+      assert.ok(
+        steps.some((step) => step.run === run),
+        `${name}: capabilities runs ${run}`
+      )
+  }
   assert.ok(
     config.jobs["app-required"].steps.some((step) =>
       step.run?.includes("bun scripts/ci/required-app-gate.ts")

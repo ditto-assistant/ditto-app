@@ -1,0 +1,539 @@
+/**
+ * Developer apps and dedicated graphs: the Developer tab's app list and app
+ * settings, Settings → Spaces (create, rename, promote, share, transfer,
+ * graph keys and their thread scopes), incoming graph transfers, and the
+ * Memories picker's knowledge-graph list, alias resolution and deletion.
+ */
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { failure, noContent, route, type SimulatorRoute } from "./router"
+import {
+  accessibleKnowledgeGraphs,
+  appResponse,
+  findApp,
+  findCompany,
+  isManager,
+  nextWorkspaceId,
+  SIM_DIRECTORY_COMPANIES,
+  type SimApp,
+  slugifyHandle,
+  workspace,
+  workspaceNow,
+} from "./workspaceState"
+
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
+
+const METADATA_FIELDS = [
+  "description",
+  "landingURL",
+  "appURL",
+  "xURL",
+  "youtubeURL",
+  "instagramURL",
+  "linkedinURL",
+] as const
+
+/** People the transfer and share forms can address by @handle or email. */
+const SIM_PEOPLE = [
+  {
+    uid: "sim-member-2",
+    username: "maya",
+    email: "maya@example.com",
+    name: "Maya Chen",
+  },
+  {
+    uid: "sim-user-priya",
+    username: "priya",
+    email: "priya@northstarlabs.ai",
+    name: "Priya Shah",
+  },
+  {
+    uid: "sim-user-alex",
+    username: "alex",
+    email: "alex@example.com",
+    name: "Alex Kim",
+  },
+  {
+    uid: "sim-external-guest",
+    username: "jordan",
+    email: "jordan@fieldwork.studio",
+    name: "Jordan Lee",
+  },
+]
+
+const findPerson = (target: string) => {
+  const needle = target.replace(/^@/, "").toLowerCase()
+  return SIM_PEOPLE.find(
+    (p) => p.username === needle || p.email.toLowerCase() === needle
+  )
+}
+
+function newApp(fields: Partial<SimApp> & { name: string }): SimApp {
+  const n = nextWorkspaceId()
+  const slug = slugifyHandle(fields.name) || `space-${n}`
+  const appID = `sim-${slug}-${n}`
+  return {
+    appID,
+    kgID: `app_${appID.replace(/-/g, "_")}_${SIMULATOR_USER_ID.replace(/-/g, "_")}`,
+    slug,
+    path: slug,
+    kind: "graph",
+    companyId: "",
+    parentAppID: "",
+    parentGroupId: "",
+    isMain: false,
+    enabled: true,
+    archived: false,
+    createdAt: workspaceNow(),
+    metadata: {
+      description: "",
+      landingURL: "",
+      appURL: "",
+      xURL: "",
+      youtubeURL: "",
+      instagramURL: "",
+      linkedinURL: "",
+    },
+    ...fields,
+  }
+}
+
+/** Only graphs/apps the caller owns or manages through a company. */
+function ownedApp(appID: string) {
+  const app = findApp(appID)
+  if (!app) return { error: failure(404, "Not found") }
+  if (app.companyId) {
+    const company = findCompany(app.companyId)
+    if (!company || !isManager(company))
+      return { error: failure(403, "Only company managers can change this") }
+  }
+  return { app }
+}
+
+function removeApp(appID: string) {
+  workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
+  workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
+  delete workspace.graphShares[appID]
+  delete workspace.outgoingTransfers[appID]
+  delete workspace.publishRequests[appID]
+}
+
+const graphKeyResponse = (key: (typeof workspace.graphKeys)[number]) => ({
+  keyID: key.keyID,
+  name: key.name,
+  tools: key.tools,
+  createdAt: key.createdAt,
+})
+
+function keyThreads(key: (typeof workspace.graphKeys)[number]) {
+  const names = [...new Set([...key.read, ...key.write])]
+  return {
+    threads: names.map((name) => ({
+      threadId: `thread-${slugifyHandle(name)}`,
+      label: name,
+      canRead: key.read.includes(name),
+      canWrite: key.write.includes(name),
+    })),
+  }
+}
+
+const threadNames = (value: unknown) =>
+  Array.isArray(value)
+    ? [...new Set(value.map((v) => String(v).trim()).filter(Boolean))]
+    : []
+
+export const workspaceGraphRoutes: SimulatorRoute[] = [
+  // ----- developer apps -----
+  route("GET", "/api/v5/admin/apps", ({ query }) => {
+    const company = query.get("company")
+    return {
+      apps: workspace.apps
+        .filter((a) => a.kind === "app")
+        .filter((a) => !company || a.companyId === company)
+        .map(appResponse),
+    }
+  }),
+  route("POST", "/api/v5/admin/apps", ({ body }) => {
+    const name = text(body.name)
+    if (!name) return failure(422, "App name is required")
+    const app = newApp({
+      name,
+      kind: "app",
+      enabled: false,
+      companyId: text(body.companyId),
+    })
+    workspace.apps.push(app)
+    return appResponse(app)
+  }),
+  route("PATCH", "/api/v5/admin/apps/:appId", ({ params, body }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    if (body.name !== undefined) {
+      const name = text(body.name)
+      if (!name) return failure(422, "Name is required")
+      app.name = name
+    }
+    if (typeof body.enabled === "boolean") app.enabled = body.enabled
+    if (typeof body.archived === "boolean") app.archived = body.archived
+    for (const field of METADATA_FIELDS) {
+      if (typeof body[field] === "string")
+        app.metadata[field] = (body[field] as string).trim()
+    }
+    return appResponse(app)
+  }),
+  route("DELETE", "/api/v5/admin/apps/:appId", ({ params }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    removeApp(app.appID)
+    return { ok: true, appID: app.appID }
+  }),
+  route("PATCH", "/api/v5/admin/apps/:appId/slug", ({ params, body }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    const slug = slugifyHandle(text(body.slug))
+    if (!slug) return failure(422, "Use letters, numbers or dashes")
+    const clash = workspace.apps.some(
+      (a) =>
+        a.appID !== app.appID &&
+        a.companyId === app.companyId &&
+        a.slug === slug
+    )
+    if (clash) return failure(409, `${slug} is already used by another Space`)
+    const parentPath = app.path.includes("/")
+      ? app.path.slice(0, app.path.lastIndexOf("/") + 1)
+      : ""
+    app.slug = slug
+    app.path = `${parentPath}${slug}`
+    return { appID: app.appID, slug }
+  }),
+  route("POST", "/api/v5/admin/apps/:appId/transfer/cancel", ({ params }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    if (!workspace.outgoingTransfers[app.appID])
+      return failure(404, "No pending transfer for this Space")
+    delete workspace.outgoingTransfers[app.appID]
+    return { ok: true, appID: app.appID }
+  }),
+  route("POST", "/api/v5/admin/apps/:appId/transfer", ({ params, body }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    const companyId = text(body.targetCompanyId)
+    const companySlug = text(body.targetCompanySlug).replace(/^@/, "")
+    const target = text(body.target)
+    let transfer: { targetUsername: string; targetType: string; name: string }
+    if (companyId || companySlug) {
+      const company =
+        (companyId && findCompany(companyId)) ||
+        workspace.companies.find((c) => c.slug === companySlug) ||
+        SIM_DIRECTORY_COMPANIES.find(
+          (c) => c.id === companyId || c.slug === companySlug
+        )
+      if (!company) return failure(404, "No company with that handle")
+      if (company.id === app.companyId)
+        return failure(409, "This Space already belongs to that company")
+      transfer = {
+        targetUsername: company.slug,
+        targetType: "company",
+        name: company.name,
+      }
+    } else {
+      const person = target ? findPerson(target) : undefined
+      if (!target) return failure(422, "Enter a @handle or email")
+      if (!person) return failure(404, `No Ditto account matches ${target}`)
+      transfer = {
+        targetUsername: person.username,
+        targetType: "user",
+        name: "",
+      }
+    }
+    const record = {
+      transferId: 600 + nextWorkspaceId(),
+      appID: app.appID,
+      targetUsername: transfer.targetUsername,
+      targetType: transfer.targetType,
+      companyName: transfer.name,
+      expiresAt: workspaceNow(7),
+    }
+    workspace.outgoingTransfers[app.appID] = record
+    return { ok: true, ...record }
+  }),
+  route("GET", "/api/v5/admin/apps/:appId/publish-request", ({ params }) => {
+    const request = workspace.publishRequests[params.appId]
+    return request ? { ...request } : failure(404, "not found")
+  }),
+  route(
+    "POST",
+    "/api/v5/admin/apps/:appId/publish-request",
+    ({ params, body }) => {
+      const { app, error } = ownedApp(params.appId)
+      if (error) return error
+      const name = text(body.name) || app.name
+      const request = {
+        appId: app.appID,
+        name,
+        tagline: text(body.tagline),
+        description: text(body.description),
+        iconUrl: text(body.iconURL),
+        status: "pending",
+        reviewNotes: "",
+        requestedAt: workspaceNow(),
+        reviewedAt: null,
+      }
+      workspace.publishRequests[app.appID] = request
+      return { ...request }
+    }
+  ),
+
+  // ----- graph keys -----
+  route("POST", "/api/v5/admin/apps/:appId/graph-key", ({ params, body }) => {
+    const app = findApp(params.appId)
+    if (!app) return failure(404, "Space not found")
+    const keyID = 300 + nextWorkspaceId()
+    const tools = threadNames(body.tools)
+    const key = {
+      keyID,
+      appID: app.appID,
+      name: text(body.name) || `${app.name} key`,
+      tools: tools.length > 0 ? tools : null,
+      createdAt: workspaceNow(),
+      read: [],
+      write: [],
+    }
+    workspace.graphKeys.push(key)
+    return {
+      apiKey: `ditto_gk_${app.appID.replace(/[^a-z0-9]/gi, "")}_${keyID}x7Qm2`,
+      keyID,
+      name: key.name,
+      appID: app.appID,
+      alias: app.slug || app.appID,
+      kgID: app.kgID,
+      createdAt: key.createdAt,
+    }
+  }),
+  route("GET", "/api/v5/admin/apps/:appId/graph-keys", ({ params }) => ({
+    keys: workspace.graphKeys
+      .filter((k) => k.appID === params.appId)
+      .map(graphKeyResponse),
+  })),
+  route(
+    "DELETE",
+    "/api/v5/admin/apps/:appId/graph-keys/:keyId",
+    ({ params }) => {
+      const keyID = Number(params.keyId)
+      const key = workspace.graphKeys.find(
+        (k) => k.appID === params.appId && k.keyID === keyID
+      )
+      if (!key) return failure(404, "Key not found")
+      workspace.graphKeys = workspace.graphKeys.filter((k) => k !== key)
+      return { ok: true, keyID }
+    }
+  ),
+  route(
+    "GET",
+    "/api/v5/admin/apps/:appId/graph-keys/:keyId/threads",
+    ({ params }) => {
+      const key = workspace.graphKeys.find(
+        (k) => k.appID === params.appId && k.keyID === Number(params.keyId)
+      )
+      return key ? keyThreads(key) : failure(404, "Key not found")
+    }
+  ),
+  route(
+    "PUT",
+    "/api/v5/admin/apps/:appId/graph-keys/:keyId/threads",
+    ({ params, body }) => {
+      const key = workspace.graphKeys.find(
+        (k) => k.appID === params.appId && k.keyID === Number(params.keyId)
+      )
+      if (!key) return failure(404, "Key not found")
+      key.read = threadNames(body.read)
+      key.write = threadNames(body.write)
+      return keyThreads(key)
+    }
+  ),
+  route("PATCH", "/api/v5/admin/keys/:keyId/tools", ({ params, body }) => {
+    const keyID = Number(params.keyId)
+    const key = workspace.graphKeys.find((k) => k.keyID === keyID)
+    if (!key) return failure(404, "Key not found")
+    const tools = threadNames(body.tools)
+    key.tools = tools.length > 0 ? tools : null
+    return { keyID, tools: key.tools }
+  }),
+
+  // ----- dedicated graphs -----
+  route("GET", "/api/v5/graphs", () => ({
+    graphs: workspace.apps
+      .filter((a) => a.kind === "graph" && !a.companyId)
+      .map(appResponse),
+  })),
+  route("POST", "/api/v5/graphs", ({ body }) => {
+    const name = text(body.name)
+    if (!name) return failure(422, "Space name is required")
+    const companyId = text(body.companyId)
+    if (companyId) {
+      const company = findCompany(companyId)
+      if (!company) return failure(404, "Company not found")
+      if (!isManager(company))
+        return failure(403, "Only company managers can add Spaces")
+    }
+    const parentGroupId = text(body.parentGroupId)
+    const parent = parentGroupId ? findApp(parentGroupId) : undefined
+    const app = newApp({
+      name,
+      companyId,
+      parentAppID: text(body.parentAppID),
+      parentGroupId: parent ? parent.appID : "",
+    })
+    if (parent && !parent.isMain)
+      app.path = `${parent.path || parent.slug}/${app.slug}`
+    workspace.apps.push(app)
+    return appResponse(app)
+  }),
+  route("POST", "/api/v5/graphs/:appId/promote", ({ params, body }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    if (app.kind === "app") return failure(409, "This Space is already an app")
+    const company = findCompany(text(body.companyId))
+    if (!company) return failure(422, "Choose a company for the app")
+    if (!isManager(company))
+      return failure(403, "Only company managers can add apps")
+    app.kind = "app"
+    app.companyId = company.id
+    app.isMain = false
+    return { appID: app.appID, name: app.name, kind: app.kind }
+  }),
+  // Omni Aura's own share list stays with the legacy handler; every other
+  // graph keeps its shares here.
+  route("GET", "/api/v5/graphs/:appId/shares", ({ params }) => ({
+    shares: workspace.graphShares[params.appId] ?? [],
+  })),
+  route("POST", "/api/v5/graphs/:appId/shares", ({ params, body }) => {
+    const app = findApp(params.appId)
+    if (!app) return failure(404, "Space not found")
+    const role = text(body.role) || "viewer"
+    const shares = (workspace.graphShares[app.appID] ??= [])
+    const companyId = text(body.companyId)
+    let subject: {
+      subjectType: string
+      subjectId: string
+      subjectEmail: string
+      subjectUsername: string
+      subjectName: string
+    }
+    if (companyId) {
+      const company =
+        findCompany(companyId) ||
+        SIM_DIRECTORY_COMPANIES.find((c) => c.id === companyId)
+      if (!company) return failure(404, "Company not found")
+      subject = {
+        subjectType: "company",
+        subjectId: company.id,
+        subjectEmail: "",
+        subjectUsername: company.slug,
+        subjectName: company.name,
+      }
+    } else {
+      const lookup =
+        text(body.userUsername) || text(body.userEmail) || text(body.userUid)
+      const person =
+        SIM_PEOPLE.find((p) => p.uid === text(body.userUid)) ||
+        (lookup ? findPerson(lookup) : undefined)
+      if (!person && !text(body.userEmail))
+        return failure(404, "No Ditto account matches that handle")
+      subject = person
+        ? {
+            subjectType: "user",
+            subjectId: person.uid,
+            subjectEmail: person.email,
+            subjectUsername: person.username,
+            subjectName: person.name,
+          }
+        : {
+            subjectType: "user",
+            subjectId: `sim-guest-${nextWorkspaceId()}`,
+            subjectEmail: text(body.userEmail),
+            subjectUsername: "",
+            subjectName: "",
+          }
+    }
+    const existing = shares.find(
+      (s) =>
+        s.subjectType === subject.subjectType &&
+        s.subjectId === subject.subjectId
+    )
+    if (existing) {
+      existing.role = role
+      return { ...existing }
+    }
+    const share = { id: `sim-share-${nextWorkspaceId()}`, role, ...subject }
+    shares.push(share)
+    return { ...share }
+  }),
+  route("DELETE", "/api/v5/graphs/:appId/shares/:shareId", ({ params }) => {
+    const shares = workspace.graphShares[params.appId] ?? []
+    if (!shares.some((s) => s.id === params.shareId))
+      return failure(404, "Share not found")
+    workspace.graphShares[params.appId] = shares.filter(
+      (s) => s.id !== params.shareId
+    )
+    return noContent()
+  }),
+
+  // ----- incoming graph transfers -----
+  route("GET", "/api/v5/graph-transfers/incoming", () => ({
+    transfers: workspace.incomingTransfers.map((t) => ({ ...t })),
+  })),
+  route("POST", "/api/v5/graph-transfers/:transferId/accept", ({ params }) => {
+    const transferId = Number(params.transferId)
+    const transfer = workspace.incomingTransfers.find(
+      (t) => t.transferId === transferId
+    )
+    if (!transfer) return failure(404, "Transfer not found")
+    workspace.incomingTransfers = workspace.incomingTransfers.filter(
+      (t) => t !== transfer
+    )
+    if (!findApp(transfer.appID)) {
+      const slug = slugifyHandle(transfer.graphName) || transfer.appID
+      workspace.apps.push({
+        ...newApp({ name: transfer.graphName }),
+        appID: transfer.appID,
+        kgID: `app_${transfer.appID.replace(/-/g, "_")}_sim_user_priya`,
+        slug,
+        path: slug,
+      })
+    }
+    return { ok: true, appID: transfer.appID }
+  }),
+  route("POST", "/api/v5/graph-transfers/:transferId/decline", ({ params }) => {
+    const transferId = Number(params.transferId)
+    const transfer = workspace.incomingTransfers.find(
+      (t) => t.transferId === transferId
+    )
+    if (!transfer) return failure(404, "Transfer not found")
+    workspace.incomingTransfers = workspace.incomingTransfers.filter(
+      (t) => t !== transfer
+    )
+    return { ok: true, appID: transfer.appID }
+  }),
+
+  // ----- Memories picker -----
+  route("GET", "/api/v5/knowledge-graphs", () => ({
+    knowledgeGraphs: accessibleKnowledgeGraphs(),
+  })),
+  route("GET", "/api/v5/knowledge-graphs/resolve", ({ query }) => {
+    const alias = (query.get("alias") ?? "").trim().replace(/^@/, "")
+    const lower = alias.toLowerCase()
+    const graphs = accessibleKnowledgeGraphs()
+    const match =
+      graphs.find((g) => g.alias === alias) ??
+      graphs.find((g) => g.alias.toLowerCase() === lower || g.kgID === alias)
+    return match ?? failure(404, "No Space matches that address")
+  }),
+  route("DELETE", "/api/v5/knowledge-graphs/:appID", ({ params }) => {
+    const known = accessibleKnowledgeGraphs().some(
+      (g) => g.appID === params.appID && !g.isMain
+    )
+    if (!known) return failure(404, "Space not found")
+    workspace.deletedKnowledgeGraphs.add(params.appID)
+    return { ok: true }
+  }),
+]

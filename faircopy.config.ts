@@ -1,9 +1,13 @@
 import { defineConfig } from "@faircopy/config"
 import { solid } from "@faircopy/solid"
+import { fixtureStrings } from "./scripts/lint/faircopyFixtureStrings"
 
 export default defineConfig({
-  files: ["src/**/*.{tsx,jsx}"],
-  adapters: [solid()],
+  // JSX prose everywhere, plus prose string literals in the simulator's
+  // plain-.ts fixtures: the heyditto.ai demo shows that copy to visitors.
+  // Adapters are picked by extension, so `.ts` only reaches fixtureStrings.
+  files: ["src/**/*.{tsx,jsx}", "src/simulator/**/*.ts"],
+  adapters: [solid(), fixtureStrings()],
   rulesets: ["@faircopy/rules-nlp"],
   rules: {
     "no-em-dash": "error",

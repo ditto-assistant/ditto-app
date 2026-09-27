@@ -59,7 +59,7 @@ const makeSimulatorPartsMemory = (
 })
 
 const usageFooterRaceResponse =
-  "Hey Nick — good to hear from you again. Want another story tonight?"
+  "Hey Nick, good to hear from you again. Want another story tonight?"
 
 const usageFooterRacePart: ContentV2 = {
   type: "token_usage",
@@ -266,7 +266,7 @@ const toolStatusParts: ContentV2[] = [
     },
   },
   makeText(
-    "PR #42 is open. I couldn't read PR #9000 — GitHub rate-limited the app — and the last read was interrupted."
+    "PR #42 is open. I couldn't read PR #9000 (GitHub rate-limited the app), and the last read was interrupted."
   ),
 ]
 
@@ -1183,7 +1183,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
               "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
               "Marcus Webb: <https://aurora-launch--pr42.web.app/|the preview build>",
               "Jordan Avery: It needs the launch-week banner variant",
-              "Jordan Avery: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Jordan Avery: It's still very much WIP. The layout is there, textures aren't.",
               "Elena Sosa: When can I screenshot it for the announcement?",
             ].join("\n")
           ),
@@ -1206,7 +1206,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           makeText(
             [
               "Maya Chen: are we still on for the launch review Thursday?",
-              "Jordan Avery: yes \u2014 checklist is 80% done",
+              "Jordan Avery: yes, checklist is 80% done",
               "Jordan Avery: I'll send it tonight for comments",
               "Leo Park: perfect, I'll add the infra checks",
             ].join("\n")
@@ -1233,7 +1233,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       ),
       makeSimulatorMemory(
         "sim-main-4",
-        "I need the investor update to explain why full Drive access is a staged rollout, not a blocker.",
+        "I need the investor update to explain that full Drive access is a staged rollout that does not block launch.",
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
       ),
@@ -1631,7 +1631,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-maya",
         "Maya Chen",
-        "ok launch checklist time — who owns the status page?",
+        "ok launch checklist time: who owns the status page?",
         daysAgoAt(2, 9, 12)
       ),
       // A reply with reactions: the simulator has to exercise both, since they
@@ -1642,7 +1642,7 @@ export const simulatorConnectorThreadMessages = new Map<
             "tg",
             "U-jordan",
             "Jordan Avery",
-            "me — draft's done, wiring the uptime widget now",
+            "me, draft's done, wiring the uptime widget now",
             daysAgoAt(2, 9, 14),
             true
           ),
@@ -1672,7 +1672,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-riley",
         "Riley Novak",
-        "heads up — signup emails are landing in spam on the test domain",
+        "heads up: signup emails are landing in spam on the test domain",
         daysAgoAt(2, 16, 40)
       ),
       cm(
@@ -1686,7 +1686,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-riley",
         "Riley Novak",
-        "found it — dkim record had a typo. fixed and verified",
+        "found it, dkim record had a typo. fixed and verified",
         daysAgoAt(1, 10, 2)
       ),
       cm(
@@ -1729,7 +1729,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-jordan",
         "Jordan Avery",
-        "launch page is live — shipping the announcement now",
+        "launch page is live, shipping the announcement now",
         daysAgoAt(0, 11, 2),
         true,
         // An own image catches channel layouts accidentally retaining the
@@ -1776,7 +1776,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-priya",
         "Priya Raman",
-        "release branch is cut — launch-week freeze starts now",
+        "release branch is cut. launch-week freeze starts now",
         daysAgoAt(3, 21, 44)
       ),
       cm(
@@ -1798,7 +1798,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "It's still very much WIP — layout is there, textures aren't.",
+        "It's still very much WIP. The layout is there, textures aren't.",
         daysAgoAt(3, 21, 51),
         true
       ),
@@ -1827,7 +1827,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "on it — tracked as #412",
+        "on it, tracked as #412",
         daysAgoAt(1, 10, 40),
         true
       ),
@@ -1835,14 +1835,14 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-elena",
         "Elena Sosa",
-        "heads up: launch review moved to 3pm — decided in the Aurora Launch Crew group on Telegram",
+        "heads up: launch review moved to 3pm (decided in the Aurora Launch Crew group on Telegram",
         daysAgoAt(0, 9, 30)
       ),
       cm(
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "yep — updating the run of show now",
+        "yep, updating the run of show now",
         daysAgoAt(0, 9, 34),
         true
       ),
@@ -1912,7 +1912,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-pixelfox",
         "pixelfox",
-        "signed up day one — invite came through this morning",
+        "signed up day one, invite came through this morning",
         daysAgoAt(2, 19, 9)
       ),
       cm(
@@ -1941,7 +1941,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-jordan",
         "jordan_a",
-        "welcome aboard — drop feedback in #bug-reports",
+        "welcome aboard! drop feedback in #bug-reports",
         daysAgoAt(1, 8, 55),
         true
       ),
@@ -1956,7 +1956,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-jordan",
         "jordan_a",
-        "11am PT — see you there",
+        "11am PT, see you there",
         daysAgoAt(0, 11, 20),
         true
       ),
@@ -1988,12 +1988,12 @@ simulatorConversationsBySession.set("external:telegram-sim-1", [
   makeSimulatorMemory(
     "sim-private-tg-1",
     "Summarize where launch prep stands",
-    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker — signup emails landing in spam — turned out to be a DKIM typo that Riley fixed and verified.",
+    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker (signup emails landing in spam) turned out to be a DKIM typo that Riley fixed and verified.",
     daysAgoAt(1, 10, 15)
   ),
   makeSimulatorMemory(
     "sim-private-tg-batch",
-    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time — who owns the status page?\nJordan Avery: me — draft's done`,
+    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time: who owns the status page?\nJordan Avery: me, draft's done`,
     "Synced 2 messages from Aurora Launch Crew.",
     daysAgoAt(2, 12, 0)
   ),
@@ -2074,7 +2074,7 @@ export const seedSimulatorConnectorThread = (
   const lines = [
     "pushing the build now",
     "can you take a look at the staging numbers when you get a sec?",
-    "done — merged and deployed",
+    "done, merged and deployed",
     "the retry path still drops the last event, filing it",
     "nice, that's the third one this week",
     "moving the review to 3pm so everyone can make it",
@@ -2352,8 +2352,19 @@ const simulatorSubjects = [
   { id: "sim-subject-support", subjectText: "Customer support", pairCount: 3 },
 ] as const
 
+/** Renames made through the Memories surface (routes/memoryFixtures.ts). */
+const simulatorSubjectRenames = new Map<string, string>()
+
+export function renameSimulatorContextSubject(id: string, subjectText: string) {
+  simulatorSubjectRenames.set(id, subjectText)
+}
+
 export const simulatorTopSubjects = () =>
-  simulatorSubjects.map((subject) => ({ ...subject, isKeySubject: false }))
+  simulatorSubjects.map((subject) => ({
+    ...subject,
+    subjectText: simulatorSubjectRenames.get(subject.id) ?? subject.subjectText,
+    isKeySubject: false,
+  }))
 
 export const searchSimulatorSubjects = (query: string) => {
   const term = query.trim().toLowerCase()

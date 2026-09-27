@@ -24,6 +24,8 @@ vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeadersForUser: (...args: unknown[]) =>
     mockFetchWithDittoHeadersForUser(...args),
   waitForAuthReady: vi.fn(() => Promise.resolve(null)),
+  // The real helper is a plain fetch; keep the tests' global fetch stub.
+  fetchPresignedUpload: (url: string, init: RequestInit) => fetch(url, init),
 }))
 
 const mockPresignURLV2 = vi.fn()

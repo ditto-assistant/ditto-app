@@ -41,8 +41,7 @@ export function parseThreadTopic(
 }
 
 const REPLY_WORDS = [
-  "Sure",
-  "—",
+  "Sure,",
   "here's",
   "what",
   "I",
@@ -690,7 +689,7 @@ export const agentChatVariants: AgentChatVariant[] = [
     name: "agent-chat-slow",
     label: "Slow stream",
     description:
-      "Chunks every 350 ms — long streaming for scroll/reader-position checks.",
+      "Chunks every 350 ms: long streaming for scroll/reader-position checks.",
     timing: {
       startMs: 400,
       chunkMs: 350,
@@ -716,7 +715,7 @@ export const agentChatVariants: AgentChatVariant[] = [
     name: "agent-chat-manual",
     label: "Manual clock",
     description:
-      "Nothing streams until the clock is stepped (`solid-pulse scenario.step ms=100`) — deterministic frame-by-frame repros.",
+      "Nothing streams until the clock is stepped (`solid-pulse scenario.step ms=100`), for deterministic frame-by-frame repros.",
     timing: {
       startMs: 100,
       chunkMs: 100,

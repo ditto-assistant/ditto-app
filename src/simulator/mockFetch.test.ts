@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fetchWithDittoHeadersForUser } from "./mockFetch"
+import {
+  answeredByMockFetchLegacy,
+  fetchWithDittoHeadersForUser,
+  MOCK_FETCH_LEGACY_PATHS,
+} from "./mockFetch"
 
 describe("simulator account-pinned fetch", () => {
   afterEach(() => {
@@ -64,5 +68,60 @@ describe("simulator account-pinned fetch", () => {
 
     expect(response.status).toBe(401)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("legacy mockFetch paths", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // mockFetchDittoAPI defers these to mockFetch; each one must really be
+  // answered here, or deferring would send it to the network.
+  const samples: Array<[string, string]> = [
+    ["GET", "/api/v5/users/u/connectors/telegram/avatars/user:1"],
+    ["GET", "/api/v5/users/u/connectors/whatsapp/avatars/peer"],
+    ["PATCH", "/api/v4/users/u/google/settings"],
+    ["GET", "/api/v3/users/u/sessions"],
+    ["GET", "/api/v4/users/u/kg/subjects/top"],
+    ["GET", "/api/v4/users/u/kg/subjects/search?query=launch"],
+    ["GET", "/api/v4/users/u/memories/search-with-details?query=x"],
+    ["POST", "/api/v2/users/u/profile/avatar"],
+    ["DELETE", "/api/v2/users/u/discord/installs/i"],
+    ["PATCH", "/api/v2/users/u/slack/installs/sim-slack-install-1"],
+    ["GET", "/api/v2/users/u/slack/status"],
+    ["GET", "/api/v2/users/u/discord/status"],
+    ["GET", "/api/v2/users/u/github/status"],
+    ["GET", "/api/v2/users/u/github/repos"],
+  ]
+
+  it.each(samples)(
+    "%s %s is predicted and answered locally",
+    async (method, url) => {
+      expect(
+        answeredByMockFetchLegacy(new URL(url, "https://x").pathname, method)
+      ).toBe(true)
+      const fetchMock = vi.fn().mockRejectedValue(new Error("Network escaped"))
+      vi.stubGlobal("fetch", fetchMock)
+      const response = await fetchWithDittoHeadersForUser(
+        { uid: "u", email: "u@example.com", getIdToken: async () => "t" },
+        url,
+        { method, body: method === "GET" ? undefined : "{}" }
+      )
+      expect(response).toBeInstanceOf(Response)
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it("covers every predicate entry with a sample", () => {
+    for (const entry of MOCK_FETCH_LEGACY_PATHS) {
+      expect(
+        samples.some(
+          ([method, url]) =>
+            (entry.method === "*" || entry.method === method) &&
+            entry.pattern.test(new URL(url, "https://x").pathname)
+        )
+      ).toBe(true)
+    }
   })
 })

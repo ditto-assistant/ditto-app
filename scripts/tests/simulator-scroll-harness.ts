@@ -7402,7 +7402,7 @@ async function main() {
         id: "usage-footer-late-delta-order",
         run: async () => {
           const expectedResponse =
-            "Hey Nick — good to hear from you again. Want another story tonight?"
+            "Hey Nick, good to hear from you again. Want another story tonight?"
           await sendMessage(page, "usage footer race")
 
           const latestPair = page.locator(".message-pair").last()
