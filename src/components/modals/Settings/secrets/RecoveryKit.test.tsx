@@ -12,12 +12,18 @@ const mocks = vi.hoisted(() => ({
   qr: vi.fn(),
   pdf: vi.fn(),
   download: vi.fn(),
+  native: vi.fn(),
+  toastError: vi.fn(),
 }))
 vi.mock("@/lib/vaultRecoveryKit", () => ({
   recoveryQr: mocks.qr,
   recoveryPdf: mocks.pdf,
 }))
 vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob: mocks.download }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: mocks.native }))
+vi.mock("sonner-solid", () => ({
+  toast: { error: mocks.toastError, success: vi.fn() },
+}))
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
@@ -86,6 +92,47 @@ describe("RecoveryKit", () => {
     render(() => <RecoveryKit code="synthetic-code" />)
     await screen.findByRole("alert")
     expect(screen.getByRole("button", { name: "Try QR again" })).toBeTruthy()
+    expect(mocks.download).not.toHaveBeenCalled()
+  })
+
+  // Capacitor's iOS/Android shells ignore <a download>, so the web path
+  // "succeeds" while saving nothing. Native uses the share sheet instead.
+  it("saves through the share sheet in the native app", async () => {
+    mocks.native.mockReturnValue(true)
+    mocks.qr.mockResolvedValue("data:image/png;base64,test")
+    mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
+    const share = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { canShare: () => true, share })
+    try {
+      render(() => <RecoveryKit code="synthetic-code" />)
+      const button = screen.getByRole("button", {
+        name: "Download recovery kit (PDF)",
+      })
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+      fireEvent.click(button)
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+      const file = share.mock.calls[0][0].files[0] as File
+      expect(file.name).toBe("ditto-recovery-kit.pdf")
+      expect(mocks.download).not.toHaveBeenCalled()
+      expect(mocks.toastError).not.toHaveBeenCalled()
+    } finally {
+      Reflect.deleteProperty(navigator, "canShare")
+      Reflect.deleteProperty(navigator, "share")
+    }
+  })
+
+  it("says so instead of silently doing nothing when native cannot save", async () => {
+    mocks.native.mockReturnValue(true)
+    mocks.qr.mockResolvedValue("data:image/png;base64,test")
+    mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
+    render(() => <RecoveryKit code="synthetic-code" />)
+    const button = screen.getByRole("button", {
+      name: "Download recovery kit (PDF)",
+    })
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1))
+    expect(mocks.toastError.mock.calls[0][0]).toMatch(/can't save files/)
     expect(mocks.download).not.toHaveBeenCalled()
   })
 })

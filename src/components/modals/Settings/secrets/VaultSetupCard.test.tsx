@@ -107,4 +107,33 @@ describe("VaultSetupCard", () => {
     expect(create.hasAttribute("disabled")).toBe(true)
     expect(screen.getByText(/at least 12 characters/i)).toBeTruthy()
   })
+
+  // The form, and the button that had focus, is replaced by the recovery
+  // card. Without moving focus a screen reader announces nothing at all.
+  it("moves focus to the recovery kit when it appears", async () => {
+    render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    createVault("RECOVER-ME-1234")
+    await Promise.resolve()
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: /Save your recovery kit/i })
+    )
+  })
+
+  // The code on screen is the only copy. Leaving the page before Continue
+  // must be confirmed; after Continue it must not be.
+  it("asks before the page unloads while the only copy is on screen", () => {
+    const unload = () => {
+      const event = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    expect(unload()).toBe(false)
+    createVault("RECOVER-ME-1234")
+    expect(unload()).toBe(true)
+    fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }))
+    expect(unload()).toBe(false)
+  })
 })

@@ -1,5 +1,5 @@
 import { ShieldCheck } from "lucide-solid"
-import { createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -54,6 +54,19 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   let disposed = false
   onCleanup(() => {
     disposed = true
+  })
+
+  // The code on screen is the only copy that will ever exist. A reload, a
+  // closed tab or an accidental back-swipe before "Continue" throws it away
+  // with no way to show it again, so ask the browser to confirm first.
+  createEffect(() => {
+    if (!recoveryCode()) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ""
+    }
+    window.addEventListener("beforeunload", guard)
+    onCleanup(() => window.removeEventListener("beforeunload", guard))
   })
 
   const tooShort = () =>
@@ -167,7 +180,14 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     >
       {(code) => (
         <div class="mx-auto max-w-lg rounded-lg border border-[var(--status-warning,theme(colors.amber.500))] bg-card p-6">
-          <h3 class="text-base font-semibold">
+          {/* The form (and its focused submit button) is replaced by this
+              card, so focus would fall to <body> and a screen reader would
+              announce nothing. Land it on the heading instead. */}
+          <h3
+            ref={(el) => queueMicrotask(() => el.focus())}
+            tabindex="-1"
+            class="text-base font-semibold outline-none"
+          >
             <T>Save your recovery kit</T>
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
