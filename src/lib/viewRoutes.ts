@@ -38,6 +38,8 @@ import {
  *   /connections[/:tab]  connected apps, tools, devices, and storage
  *   /chat/archive        archived conversations
  *   /files/tasks         task execution (legacy /agents redirects here)
+ *   /code                Ditto Code mode (the agent-tasks surface's Code view;
+ *                        /tasks is an alias)
  *
  * Entity-bound modals (memory node viewer, subject viewer) hold full fetched
  * objects rather than re-fetchable ids, so they are intentionally not part of
@@ -50,6 +52,8 @@ export interface ParsedView {
   filesMemoryView?: FilesMemoryView
   artifactId?: string | null
   ownerAgentId?: string | null
+  /** `agent-tasks` only: the path named Ditto Code mode, not the Tasks folder. */
+  codeView?: boolean
   /** Only meaningful when `surface === "chat"`. */
   threadId: string | null
   /** Settings or memories subtab parsed from the path, when present. */
@@ -204,6 +208,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         settingsTab: null,
         memoriesTab: normalizeMemoriesTab(sub),
       }
+    case "code":
+    case "tasks":
+      return {
+        surface: "agent-tasks",
+        codeView: true,
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     case "agents":
       return {
         surface: "agent-tasks",
@@ -248,6 +261,7 @@ export function buildViewPath(args: {
   memoriesTab: MemoriesTab
   filesCategory?: V2FileCategory
   filesMemoryView?: FilesMemoryView
+  agentTasksView?: "tasks" | "code"
 }): string {
   switch (args.surface) {
     case "chat":
@@ -257,7 +271,7 @@ export function buildViewPath(args: {
     case "files":
       if (args.filesMemoryView === "list") return "/files/memories"
       if (args.filesMemoryView === "graph") return "/files/graph"
-      return args.filesCategory && args.filesCategory !== "docs"
+      return args.filesCategory && args.filesCategory !== "recents"
         ? `/files/${args.filesCategory}`
         : "/files"
     case "friends":
@@ -294,7 +308,7 @@ export function buildViewPath(args: {
           return "/files/graph"
       }
     case "agent-tasks":
-      return "/files/tasks"
+      return args.agentTasksView === "code" ? "/code" : "/files/tasks"
     case "new-chat":
     default:
       return "/"
@@ -308,8 +322,18 @@ function safeDecodeRouteSegment(value: string): string | null {
     return null
   }
 }
+/** `/files` alone is the Library's Suggested tab (`recents`). */
 function normalizeFilesCategory(value: string): V2FileCategory {
-  return ["recents", "docs", "projects", "images", "audio"].includes(value)
+  return [
+    "recents",
+    "favorites",
+    "folders",
+    "all",
+    "docs",
+    "projects",
+    "images",
+    "audio",
+  ].includes(value)
     ? (value as V2FileCategory)
-    : "docs"
+    : "recents"
 }

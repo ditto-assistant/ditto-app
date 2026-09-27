@@ -1,4 +1,4 @@
-import { type MainSurface } from "@/hooks/useHomeScreen"
+import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
@@ -14,6 +14,7 @@ export interface V2DestinationDefinition {
   label: string
   path:
     | "/"
+    | "/code"
     | "/friends"
     | "/files/recents"
     | "/ai/agents"
@@ -44,6 +45,12 @@ export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
  * registry, never through the visible list, so moving an entry into "More"
  * cannot leave a button pointing at a definition that no longer exists.
  */
+export const V2_CODE_DESTINATION: V2DestinationDefinition = {
+  id: "code",
+  label: msg("Code"),
+  path: "/code",
+}
+
 export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[0],
   V2_DOCK_DESTINATIONS[1],
@@ -51,6 +58,7 @@ export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "connections", label: msg("Connections"), path: "/connections/apps" },
   V2_DOCK_DESTINATIONS[2],
   V2_TEMPORARY_DESTINATION,
+  V2_CODE_DESTINATION,
 ]
 
 /**
@@ -60,6 +68,7 @@ export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
  */
 export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[0],
+  V2_CODE_DESTINATION,
   V2_DOCK_DESTINATIONS[1],
   V2_ALL_DESTINATIONS[2],
 ]
@@ -89,9 +98,12 @@ export function v2DestinationForSurface(
       return "chats"
     case "friends":
       return "friends"
+    case "agent-tasks":
+      // One surface, two pages: Ditto Code mode, or the Tasks folder that
+      // still lives in the Library.
+      return agentTasksView() === "code" ? "code" : "files"
     case "files":
     case "memories":
-    case "agent-tasks":
       return "files"
     case "temporary":
       return "temporary"
@@ -116,6 +128,7 @@ export function v2PanelShowsChats(surface: MainSurface): boolean {
   const destination = v2DestinationForSurface(surface)
   return (
     destination !== "files" &&
+    destination !== "code" &&
     destination !== "ai" &&
     destination !== "connections"
   )

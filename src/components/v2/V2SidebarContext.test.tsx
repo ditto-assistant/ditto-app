@@ -38,6 +38,20 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, boolean>,
 }))
 
+// The Library's Drive items come from their own query; these tests cover
+// Ditto's files, so the Library API reads as unavailable (a 404 backend).
+vi.mock("@/hooks/useLibraryItems", () => ({
+  useLibraryItems: () => ({
+    items: () => [],
+    sources: () => [],
+    available: () => false,
+    driveSource: () => undefined,
+    setFavorite: async () => {},
+    setHidden: async () => {},
+    setSourceEnabled: async () => {},
+  }),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openFiles: mocks.requestFiles,
@@ -69,6 +83,7 @@ vi.mock("@/api/friends", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
   mainSurface: () => mocks.surface,
   memoriesTab: () => mocks.memoriesTab,
   setSubjectsFilter: mocks.setSubjectsFilter,

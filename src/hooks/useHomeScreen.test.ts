@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import {
   agentTasksReturnSurface,
   autoOpenBrowser,
   browserOpen,
@@ -45,6 +49,17 @@ const resetHomeScreen = () => {
 describe("useHomeScreen settings navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+  })
+  it("abandons an unsent thread on navigation and does not restore it on return", () => {
+    requestNewChat()
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    requestNewChat()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    requestSettings()
+    expect(pendingAgentThread()).toBeNull()
+    returnFromSettings()
+    expect(mainSurface()).toBe("new-chat")
+    expect(pendingAgentThread()).toBeNull()
   })
 
   it("returns from settings to the surface that opened it", () => {

@@ -13,21 +13,24 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 
-/** The only agent action owned by Chats: open the canonical main thread editor. */
+/** Actions for one Ditto, shared by the desktop and mobile Chats sidebar. */
 export default function V2AgentRowMenu(props: {
   agentId: string
   agentName: string
   mainThreadId?: string
+  onNavigate?: () => void
 }) {
   const t = useT()
   const { user } = useAuth()
   const kg = useActiveGraphKgID()
   const threads = useThreads()
   const modal = useModal()
+  const surfaces = useSurfaceCoordinator()
   const [loading, setLoading] = createSignal(false)
   let request: AbortController | undefined
 
@@ -107,6 +110,18 @@ export default function V2AgentRowMenu(props: {
         <V2Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuItem
+          onSelect={() => {
+            surfaces.openNewChat({
+              agentId: props.agentId,
+              agentName: props.agentName,
+            })
+            props.onNavigate?.()
+          }}
+        >
+          <V2Icon name="chat-plus" aria-hidden="true" />
+          <T>New Thread</T>
+        </DropdownMenuItem>
         <DropdownMenuItem disabled={loading()} onClick={() => void configure()}>
           <V2Icon name="sliders" aria-hidden="true" />
           <Show when={loading()} fallback={<T>Configure</T>}>

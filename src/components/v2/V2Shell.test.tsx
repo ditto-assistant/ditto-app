@@ -455,6 +455,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  agentTasksView: () => "tasks",
   clearFileSuggestionReviewRequest: vi.fn(),
   fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
@@ -569,7 +570,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Library", "Customize"]) {
+    for (const destination of ["Chats", "Code", "Library", "Customize"]) {
       const button = within(navigation).getByRole("link", {
         name: destination,
       })
@@ -580,7 +581,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).queryByRole("link", { name: "Temporary" })
     ).toBeNull()
-    expect(within(navigation).getAllByRole("link")).toHaveLength(3)
+    expect(within(navigation).getAllByRole("link")).toHaveLength(4)
     expect(
       within(navigation).getByRole("button", { name: "More" })
     ).toBeInTheDocument()
@@ -910,7 +911,7 @@ describe("V2Shell desktop sidebar", () => {
     // Collapsed hides the context panel only; the rail keeps every destination.
     expect(pane).not.toBeVisible()
     expect(rail).toBeVisible()
-    for (const destination of ["Chats", "Library", "Customize"])
+    for (const destination of ["Chats", "Code", "Library", "Customize"])
       expect(
         within(rail).getByRole("link", { name: destination })
       ).toBeVisible()
@@ -944,7 +945,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(toggle)
     expect(pane).not.toBeVisible()
-    for (const destination of ["Chats", "Library", "Customize"])
+    for (const destination of ["Chats", "Code", "Library", "Customize"])
       expect(
         within(rail).getByRole("link", { name: destination })
       ).toBeVisible()

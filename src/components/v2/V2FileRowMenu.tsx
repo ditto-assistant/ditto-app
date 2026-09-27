@@ -66,6 +66,9 @@ export function v2ArtifactDetails(
 export default function V2FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
+  /** When given, the menu also offers Favorites (the Library's star). */
+  favorite?: boolean
+  onToggleFavorite?: () => void
 }) {
   const t = useT()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
@@ -105,6 +108,18 @@ export default function V2FileRowMenu(props: {
             <V2Icon name="doc" />
             <span>Open</span>
           </DropdownMenuItem>
+          <Show when={props.onToggleFavorite}>
+            {(toggle) => (
+              <DropdownMenuItem onClick={() => toggle()()}>
+                <V2Icon name="bookmark" />
+                <span>
+                  {props.favorite
+                    ? t(msg("Remove from Favorites"))
+                    : t(msg("Add to Favorites"))}
+                </span>
+              </DropdownMenuItem>
+            )}
+          </Show>
           <DropdownMenuItem onClick={openDetails}>
             <V2Icon name="info" />
             <span>Details</span>
