@@ -148,6 +148,8 @@ export const RecipeRunDetail: Component<{
   const runElapsed = () => {
     const r = run()
     if (!r) return null
+    // A settled run with no finish time has no honest duration.
+    if (!isActive() && !r.finishedAt) return null
     return elapsedMs(
       r.startedAt ?? r.createdAt,
       isActive() ? null : r.finishedAt,
