@@ -26,7 +26,15 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
+import {
+  createEffect,
+  createRoot,
+  createSignal,
+  type JSX,
+  on,
+  splitProps,
+  Suspense,
+} from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
@@ -9942,6 +9950,40 @@ describe("local card submission", () => {
       invalidateConversations: false,
     })
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("sends from the chats home into Main as the feed leaves the home surface", async () => {
+    const previousSurface = mainSurface()
+    // ChatFeed leaves the home/draft surface for Main the moment a turn starts
+    // on the displayed feed, synchronously. Mirror that reaction here: it is
+    // what made the composer read the send as "Workspace changed".
+    const stopFeed = createRoot((dispose) => {
+      createEffect(
+        on(
+          mockIsWaitingForResponse[0],
+          (waiting) => {
+            if (waiting && mainSurface() === "new-chat") setMainSurface("chat")
+          },
+          { defer: true }
+        )
+      )
+      return dispose
+    })
+    try {
+      setMainSurface("new-chat")
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "hello from home" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      expect(mainSurface()).toBe("chat")
+    } finally {
+      stopFeed()
+      setMainSurface(previousSurface)
+    }
   })
 
   it("keeps an explicit New Thread on an unused Main a child thread", async () => {
