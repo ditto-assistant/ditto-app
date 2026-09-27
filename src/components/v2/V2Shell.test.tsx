@@ -492,6 +492,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
+    mainDraftWritesMain: () => false,
     openChatDirectory: mocks.openNewChat,
     openFiles: mocks.openFiles,
     openAgentTasks: mocks.openAgentTasks,

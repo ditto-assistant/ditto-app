@@ -1268,6 +1268,13 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     const expanded = () => expandedAgents().has(props.contact().id)
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
+    const hasMainChatRow = () =>
+      props.contact().kind === "ditto" &&
+      props.contact().threads?.[0]?.id === null
+    // A draft that will write this Ditto's unused Main IS its Main chat, so
+    // it selects that row instead of adding a "New thread" beside it.
+    const draftIsMainChat = () =>
+      ownsPendingThread() && surfaces.mainDraftWritesMain()
     createEffect(
       on(pendingThread, (pending) => {
         if (pending && pending.agentId === props.contact().agentId)
@@ -1346,31 +1353,30 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </Show>
         </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
-          <Show when={ownsPendingThread()}>
+          <Show when={ownsPendingThread() && !draftIsMainChat()}>
             <PendingThreadRow />
           </Show>
-          <Show
-            when={
-              props.contact().kind === "ditto" &&
-              props.contact().threads?.[0]?.id === null
-            }
-          >
-            <button
-              type="button"
-              class="v2-studio-recent v2-studio-agent-main-chat"
-              onClick={() => {
-                if (props.contact().virtualMain)
-                  surfaces.openNewChat({
-                    agentId: props.contact().agentId ?? "main",
-                    agentName: props.contact().name,
-                  })
-                else surfaces.openMainAgent()
-                onNavigate?.()
-              }}
+          <Show when={draftIsMainChat() && !hasMainChatRow()}>
+            <PendingThreadRow title="Main chat" />
+          </Show>
+          <Show when={hasMainChatRow()}>
+            <div
+              class="v2-studio-recent-row is-agent-thread"
+              classList={{ "is-selected": draftIsMainChat() }}
             >
-              <V2Icon name="chat" size={15} />
-              <span>Main chat</span>
-            </button>
+              <button
+                type="button"
+                class="v2-studio-recent v2-studio-agent-main-chat"
+                aria-current={draftIsMainChat() ? "page" : undefined}
+                onClick={() => {
+                  surfaces.openMainAgent()
+                  onNavigate?.()
+                }}
+              >
+                <V2Icon name="chat" size={15} />
+                <span>Main chat</span>
+              </button>
+            </div>
           </Show>
           <Key each={threadsForAgent()} by="id">
             {(session) => (
@@ -1473,7 +1479,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </div>
     )
   }
-  const PendingThreadRow = () => (
+  const PendingThreadRow = (rowProps: { title?: string }) => (
     <div
       class="v2-studio-recent-row is-selected is-agent-thread"
       data-pending-agent-thread={pendingThread()?.agentId}
@@ -1485,9 +1491,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         onClick={() => onNavigate?.()}
       >
         <V2Icon name="chat" size={15} />
-        <em class="v2-studio-pending-thread-title">
-          <T>New thread</T>
-        </em>
+        <Show
+          when={rowProps.title}
+          fallback={
+            <em class="v2-studio-pending-thread-title">
+              <T>New thread</T>
+            </em>
+          }
+        >
+          {(title) => <span>{title()}</span>}
+        </Show>
       </button>
     </div>
   )

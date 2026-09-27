@@ -120,14 +120,16 @@ describe("ViewUrlSync", () => {
   })
 
   it.each(["/", "/chat", "/chat/"])(
-    "opens %s as a local Main child draft on launch",
+    "opens %s as a local Main draft on launch",
     (path) => {
       setPathname(path)
       setSearch("")
       render(() => <ViewUrlSync />)
+      // Opened as Main: a child thread, unless Main is still unused.
       expect(pendingAgentThread()).toEqual({
         agentId: "main",
         agentName: "Main Ditto",
+        main: true,
       })
       expect(threadId()).toBeNull()
       expect(mainSurface()).toBe("new-chat")

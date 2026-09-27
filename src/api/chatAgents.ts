@@ -274,6 +274,25 @@ export function createChatAgentThread(
   )
 }
 
+/**
+ * Materialize an owned Space's Main so a first send can write it directly.
+ * The send path never creates a Space Main (`main` there stores pairs under
+ * no Main row, and `main:<kg>` is refused until the row exists), while a Main
+ * PATCH without fields is the backend's explicit, idempotent Main write: it
+ * inserts `main:<kg>` once and changes nothing on an existing row. Personal
+ * Main needs no call; sending to `main` creates it.
+ */
+export function ensureSpaceMain(
+  uid: string,
+  kg: string
+): Promise<Result<Session>> {
+  return fetchDittoAPI(
+    `/api/v3/users/${seg(uid)}/sessions/main?kg=${seg(kg)}`,
+    ChatAgentThreadSchema,
+    { method: "PATCH", body: {} }
+  )
+}
+
 export function createAgentConnection(
   agentId: string,
   input: CreateAgentConnectionInput

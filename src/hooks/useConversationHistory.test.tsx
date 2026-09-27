@@ -16,6 +16,10 @@ import {
   closeBrowser,
   rearmBrowserAutoOpen,
 } from "@/hooks/useHomeScreen"
+import {
+  personalMainIsEmpty,
+  setPersonalMainIsEmpty,
+} from "@/hooks/usePendingAgentThread"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -196,6 +200,63 @@ describe("cached conversation startup", () => {
     expect(fallback).not.toHaveBeenCalled()
     expect(view.getByRole("textbox")).toBe(textarea)
     expect(document.activeElement).toBe(textarea)
+  })
+})
+
+describe("personal Main emptiness", () => {
+  const memory = {
+    id: "pair-1",
+    prompt: "hello",
+    response: "hi",
+    timestamp: "2026-09-27T12:00:00Z",
+  }
+  beforeEach(() => setPersonalMainIsEmpty(false))
+
+  it("reports an unused Main only after its own feed settles empty", async () => {
+    let resolveFetch!: (page: { items: []; nextCursor: string }) => void
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFetch = resolve
+      })
+    )
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    expect(personalMainIsEmpty()).toBe(false)
+    resolveFetch({ items: [], nextCursor: "" })
+    await waitFor(() => expect(personalMainIsEmpty()).toBe(true))
+  })
+
+  it.each([
+    ["saved history", { items: [memory], nextCursor: "" }],
+    ["an older page", { items: [], nextCursor: "older" }],
+  ])("keeps a Main with %s non-empty", async (_label, page) => {
+    fetchMock.mockResolvedValue(page)
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["conversations", "user-1", "", "main"])
+          ?.status
+      ).toBe("success")
+    )
+    expect(personalMainIsEmpty()).toBe(false)
+  })
+
+  it("does not speak for Main while a child thread is open", async () => {
+    activeThreadIdAccessor = () => "child-thread"
+    renderProvider()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState([
+          "conversations",
+          "user-1",
+          "",
+          "child-thread",
+        ])?.status
+      ).toBe("success")
+    )
+    expect(personalMainIsEmpty()).toBe(false)
   })
 })
 
