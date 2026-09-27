@@ -83,6 +83,7 @@ import { FLAG_APPS, FLAG_COMPANIES, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
 import {
   clearPendingAgentThread,
+  pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
@@ -143,6 +144,7 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
   openNewChat: vi.fn(),
+  mainDraftWritesMain: (() => false) as () => boolean,
   openChatDirectory: vi.fn(),
   openArchive: vi.fn(),
   returnFromSettings: vi.fn(),
@@ -316,6 +318,7 @@ beforeEach(() => {
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
   mocks.surface = "chat"
+  mocks.mainDraftWritesMain = () => false
   mocks.readSurface = undefined
   mocks.readTab = () => "general"
   mocks.featureVersion = () => 0
@@ -402,6 +405,38 @@ describe("Studio sidebar live navigation", () => {
     )
     clearPendingAgentThread()
     expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+  })
+  it("shows a draft that writes an unused Main as its selected Main chat, not a second row", () => {
+    mocks.readSurface = () => "new-chat"
+    mocks.rows = () => []
+    // The coordinator decides; the sidebar only renders its answer.
+    mocks.mainDraftWritesMain = () => pendingAgentThread()?.main === true
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    render(() => <V2StudioSidebar />)
+    const main = screen.getByRole("region", { name: "Main Ditto threads" })
+    const mainChat = within(main).getByRole("button", { name: "Main chat" })
+    expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+    expect(document.querySelector("[data-pending-agent-thread]")).toBeNull()
+    expect(within(main).getAllByRole("button", { name: "Main chat" })).toEqual([
+      mainChat,
+    ])
+    expect(mainChat).toHaveAttribute("aria-current", "page")
+    expect(mainChat.closest(".v2-studio-recent-row")).toHaveClass("is-selected")
+
+    // An explicit New Thread on Main Ditto is still a child draft beside it.
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    expect(
+      within(main).getByRole("button", { name: "New thread" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(mainChat).not.toHaveAttribute("aria-current")
+
+    clearPendingAgentThread()
+    expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+    expect(mainChat).not.toHaveAttribute("aria-current")
   })
   it("keeps Ditto creation available before the first saved chat", () => {
     mocks.rows = () => []

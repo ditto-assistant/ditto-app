@@ -22,6 +22,8 @@ import {
   Layers,
   Loader2,
   Mic,
+  MoreHorizontal,
+  Navigation,
   Paperclip,
   Pencil,
   PhoneCall,
@@ -57,6 +59,7 @@ import {
 import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_QUEUE_REORDER_CAPABILITY,
+  CHAT_QUEUE_STEER_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -142,6 +145,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
   mainSurface,
+  requestMainAgent,
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -150,7 +154,7 @@ import {
   clearPendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { createChatAgentThread } from "@/api/chatAgents"
+import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
 import { generateThreadTitle } from "@/api/threadTitles"
 import {
   markThreadTitlePending,
@@ -195,6 +199,7 @@ import {
   renewChatQueueEdit,
   reorderChatQueueMessage,
   steerChatQueueMessage,
+  steerInlineChatQueueMessage,
 } from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -1999,6 +2004,9 @@ export default function SendMessage(props: SendMessageProps) {
   const usesBackendQueueScheduler = () =>
     import.meta.env.VITE_DISABLE_CHAT_COMMANDS !== "true" &&
     chatSocket.supports(CHAT_COMMAND_CAPABILITY)
+  const supportsInlineSteer = () =>
+    usesBackendQueueScheduler() &&
+    chatSocket.supports(CHAT_QUEUE_STEER_CAPABILITY)
 
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
@@ -4027,6 +4035,45 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Steer = run THIS queued message right after the running turn's next tool
+  // call. The server ends that turn cleanly at the boundary (everything it
+  // produced is kept) and the steered row runs next; if the turn ends first,
+  // the row is simply next in line.
+  const steerQueuedMessageInline = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const topic = activeThreadTopic()
+    const messageID = queueRowID(row)
+    if (!topic || !messageID) return
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+    try {
+      const result = await steerInlineChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to steer message"))
+      )
+    }
+  }
+
+  // Inline steer only helps while a turn is running here; otherwise the
+  // message just runs next and "Run now" already covers it.
+  const canSteerQueuedRow = (row: ChatSocketEvent) =>
+    row.status === "queued" &&
+    supportsInlineSteer() &&
+    isActiveAgentStreamingForQueueing()
+
+  const isQueueRowSteering = (row: ChatSocketEvent) =>
+    row.status === "queued" && row.metadata?.steer === true
+
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
     if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
@@ -4619,7 +4666,40 @@ export default function SendMessage(props: SendMessageProps) {
       // A thread started from an agent's write icon is created only now, on
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
-      if (pendingAgent && !targetThreadId) {
+      // A Main draft whose Main has nothing in it writes Main itself: one
+      // conversation, not a child beside an empty Main.
+      const draftWritesMain =
+        !!pendingAgent &&
+        !targetThreadId &&
+        composerSurfaces.mainDraftWritesMain()
+      if (pendingAgent && draftWritesMain) {
+        if (target.kgID) {
+          const ensured = await ensureSpaceMain(userID, target.kgID)
+          if (ensured.err || !ensured.ok) {
+            notifyError(ensured.err, t, {
+              operation: t(msg("Couldn't start the chat")),
+              where: "Chat composer",
+            })
+            return { status: "blocked", reason: "Couldn't start the chat." }
+          }
+          if (
+            authUser()?.uid !== userID ||
+            !activeGraphTargetMatches(target, activeGraph()) ||
+            pendingAgentThread() !== pendingAgent
+          ) {
+            return {
+              status: "blocked",
+              reason: "The chat target changed before the message was sent.",
+            }
+          }
+          targetThreadId = ensured.ok.id
+          registerThreadMetadata(ensured.ok)
+        }
+        // Personal Main stays the `main` alias; that send creates its row.
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+      } else if (pendingAgent && !targetThreadId) {
         const created = await createChatAgentThread(
           pendingAgent.agentId,
           {},
@@ -4674,6 +4754,22 @@ export default function SendMessage(props: SendMessageProps) {
       const shouldActivateTargetThread =
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
       const commandDrivenSubmit = usesBackendQueueScheduler()
+
+      // The draft is personal Main now, whose feed is on screen. Show Main
+      // before this turn's stream starts: ChatFeed leaves the draft surface
+      // the moment a stream begins on the displayed feed, and a surface change
+      // the draft did not carry reads as the chat having changed under it.
+      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+        const mayTransferDraft = composerRevisions.owns(
+          submissionRevision,
+          observeComposerRevision()
+        )
+        requestMainAgent()
+        if (mayTransferDraft) {
+          submissionRevision = observeComposerRevision()
+          ownedSubmission.revision = submissionRevision
+        }
+      }
 
       if (!commandDrivenSubmit) {
         setIsWaitingForResponse(true)
@@ -7040,7 +7136,14 @@ export default function SendMessage(props: SendMessageProps) {
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
                                       </Show>
-                                      {row.status}
+                                      <Show
+                                        when={isQueueRowSteering(row)}
+                                        fallback={row.status}
+                                      >
+                                        <T>
+                                          steering · after the next tool call
+                                        </T>
+                                      </Show>
                                     </div>
                                   </div>
                                   {/* A running row is executing — no actions.
@@ -7050,8 +7153,124 @@ export default function SendMessage(props: SendMessageProps) {
                                     to opacity-60 at rest and reveals full on hover /
                                     keyboard focus, while pointer/hover-less devices
                                     (mobile) keep them fully visible. */}
-                                  <Show when={row.status === "queued"}>
+                                  {/* Phones collapse every action into one
+                                    three-dots menu (Steer first) so the
+                                    message text keeps its width. */}
+                                  <Show
+                                    when={
+                                      row.status === "queued" &&
+                                      isPhoneComposer()
+                                    }
+                                  >
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger
+                                        as={Button}
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-9 w-9 shrink-0"
+                                        disabled={queueReorderInteractionActive()}
+                                        aria-label={t(
+                                          msg("Queued message actions")
+                                        )}
+                                      >
+                                        <MoreHorizontal class="h-4 w-4" />
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <Show when={canSteerQueuedRow(row)}>
+                                          <DropdownMenuItem
+                                            class="gap-2"
+                                            disabled={isQueueRowSteering(row)}
+                                            onClick={() =>
+                                              void steerQueuedMessageInline(row)
+                                            }
+                                          >
+                                            <Navigation class="h-4 w-4" />
+                                            <div class="flex flex-col items-start text-left">
+                                              <T>Steer</T>
+                                              <span class="text-xs text-muted-foreground">
+                                                <T>
+                                                  Send after the next tool call
+                                                </T>
+                                              </span>
+                                            </div>
+                                          </DropdownMenuItem>
+                                        </Show>
+                                        <DropdownMenuItem
+                                          class="gap-2"
+                                          onClick={() =>
+                                            runQueuedMessageFromPanel(row)
+                                          }
+                                        >
+                                          <CornerDownRight class="h-4 w-4" />
+                                          <Show
+                                            when={usesBackendQueueScheduler()}
+                                            fallback={<T>Run now</T>}
+                                          >
+                                            <T>Move to next</T>
+                                          </Show>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          class="gap-2"
+                                          onClick={() =>
+                                            startEditQueuedMessage(row)
+                                          }
+                                        >
+                                          <Pencil class="h-4 w-4" />
+                                          <T>Edit</T>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          class="gap-2 text-destructive focus:text-destructive"
+                                          onClick={() =>
+                                            void cancelQueuedMessage(row)
+                                          }
+                                        >
+                                          <Trash2 class="h-4 w-4" />
+                                          <T>Cancel</T>
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </Show>
+                                  <Show
+                                    when={
+                                      row.status === "queued" &&
+                                      !isPhoneComposer()
+                                    }
+                                  >
                                     <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                                      <Show when={canSteerQueuedRow(row)}>
+                                        <Tooltip>
+                                          <TooltipTrigger
+                                            as={Button}
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            class="h-7 gap-1 px-2 text-xs"
+                                            disabled={
+                                              isQueueRowSteering(row) ||
+                                              queueReorderInteractionActive()
+                                            }
+                                            onClick={() =>
+                                              void steerQueuedMessageInline(row)
+                                            }
+                                            aria-label={t(
+                                              msg(
+                                                "Steer: send this message after the agent's next tool call"
+                                              )
+                                            )}
+                                          >
+                                            <Navigation class="h-3.5 w-3.5" />
+                                            <T>Steer</T>
+                                          </TooltipTrigger>
+                                          <TooltipContent>
+                                            <T>
+                                              Send this message right after the
+                                              agent's next tool call instead of
+                                              waiting for it to finish
+                                            </T>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      </Show>
                                       <Button
                                         type="button"
                                         variant="ghost"

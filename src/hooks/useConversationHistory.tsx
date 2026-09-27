@@ -12,6 +12,7 @@ import {
   JSX,
   on,
   onCleanup,
+  untrack,
   useContext,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
@@ -50,6 +51,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
@@ -1029,6 +1031,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // that stale query as soon as connectivity returns.
     refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
+
+  // Personal Main has never been written when its own feed (not a placeholder
+  // carried over from another key) settled with no pairs. A Main draft loads
+  // exactly this feed, so the answer is free; read from the cache, never
+  // `query.data`, so this effect cannot register a Suspense boundary.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    const key = conversationKeys.list(uid ?? "", "", "main")
+    const empty =
+      !!uid &&
+      activeKgID() === "" &&
+      activeThreadId() === null &&
+      query.status === "success" &&
+      !hasActivePendingMessage() &&
+      untrack(() => {
+        const data =
+          queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+        return (
+          !!data &&
+          data.pages.every((page) => !page.items.length && !page.nextCursor)
+        )
+      })
+    setPersonalMainIsEmpty(empty)
+  })
 
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the

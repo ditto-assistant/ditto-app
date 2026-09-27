@@ -6,6 +6,7 @@
  * Imported by mockFetchDittoAPI.ts: keep this module free of imports from it.
  */
 import { simulatorTimestamp } from "../mockChatState"
+import { isEmptyAccountScenario } from "../simulatorScenario"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const nowISO = () => new Date().toISOString()
@@ -22,30 +23,33 @@ type SimulatorAgentAccount = {
   threadGrantCount: number
 }
 
-const agentAccounts: SimulatorAgentAccount[] = [
-  {
-    id: "sim-account-1",
-    agentUserID: "agent-user-1",
-    agentCaller: "Research agent",
-    status: "active",
-    readonly: false,
-    readScope: "restricted",
-    claimedAt: simulatorTimestamp,
-    lastUsedAt: simulatorTimestamp,
-    threadGrantCount: 1,
-  },
-  {
-    id: "sim-account-2",
-    agentUserID: "agent-user-2",
-    agentCaller: "Writing agent",
-    status: "paused",
-    readonly: true,
-    readScope: "all",
-    claimedAt: simulatorTimestamp,
-    lastUsedAt: simulatorTimestamp,
-    threadGrantCount: 0,
-  },
-]
+// The completely empty account has claimed no coding agent yet.
+const agentAccounts: SimulatorAgentAccount[] = isEmptyAccountScenario()
+  ? []
+  : [
+      {
+        id: "sim-account-1",
+        agentUserID: "agent-user-1",
+        agentCaller: "Research agent",
+        status: "active",
+        readonly: false,
+        readScope: "restricted",
+        claimedAt: simulatorTimestamp,
+        lastUsedAt: simulatorTimestamp,
+        threadGrantCount: 1,
+      },
+      {
+        id: "sim-account-2",
+        agentUserID: "agent-user-2",
+        agentCaller: "Writing agent",
+        status: "paused",
+        readonly: true,
+        readScope: "all",
+        claimedAt: simulatorTimestamp,
+        lastUsedAt: simulatorTimestamp,
+        threadGrantCount: 0,
+      },
+    ]
 const threadGrants = new Map<string, string[]>([["sim-account-1", ["main"]]])
 
 /** Served by the legacy GET /api/v5/agents handler in mockFetchDittoAPI.ts. */

@@ -18,6 +18,7 @@
  * Prints one JSON line and exits non-zero when no streamed reply arrived.
  */
 import { chromium, type Page } from "playwright"
+import { passOnboardingIfShown } from "./onboardingFlow"
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL
 const email = process.env.VITE_TEST_EMAIL
@@ -55,19 +56,18 @@ const stats: WSStats = {
  * overlay surfaces as the send failure it causes.
  */
 async function dismissBlockingOverlays(page: Page): Promise<void> {
+  // Terms and first-run setup are a route now, not a dialog.
+  await passOnboardingIfShown(page).catch(() => false)
   // The greeting dialogs mount a beat after the composer; give them a moment
   // to appear so an early "no overlay" is not mistaken for a clear screen.
   await page
-    .locator(
-      '[data-slot="dialog-overlay"], #onboarding-combined-acknowledgement'
-    )
+    .locator('[data-slot="dialog-overlay"]')
     .first()
     .waitFor({ timeout: 4_000 })
     .catch(() => {})
   let clearChecks = 0
   for (let attempt = 0; attempt < 12; attempt += 1) {
     await acceptTermsIfShown(page)
-    await completeOnboardingIfShown(page)
     const overlays = await page.locator('[data-slot="dialog-overlay"]').count()
     if (overlays === 0) {
       // Confirm twice: a dialog may be replacing another (consent → handle).
@@ -89,30 +89,6 @@ async function dismissBlockingOverlays(page: Page): Promise<void> {
     }
     await page.waitForTimeout(500)
   }
-}
-
-/**
- * A brand-new account (every preview test account is one) is greeted by the
- * combined Terms + AI-processing acknowledgement; agree so the composer is
- * reachable. The optional "claim your handle" dialog that follows is closed by
- * dismissBlockingOverlays like any other modal.
- */
-async function completeOnboardingIfShown(page: Page): Promise<void> {
-  const consent = page.locator("#onboarding-combined-acknowledgement")
-  if (!(await consent.count())) return
-  if (!(await consent.isChecked())) await consent.check({ force: true })
-  const agree = page.getByRole("button", { name: "Agree and Continue" })
-  await agree.waitFor({ state: "visible", timeout: 5_000 })
-  await page.waitForFunction(
-    () =>
-      !Array.from(document.querySelectorAll("button")).find(
-        (b) => b.textContent?.trim() === "Agree and Continue" && b.disabled
-      ),
-    undefined,
-    { timeout: 5_000 }
-  )
-  await agree.click()
-  await page.waitForTimeout(1_000)
 }
 
 async function acceptTermsIfShown(page: Page): Promise<void> {

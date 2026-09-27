@@ -2,16 +2,31 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import { setMainSurface } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
-  activateV2Onboarding,
-  skipRemainingV2OnboardingCards,
-} from "./v2OnboardingState"
+  EMPTY_ONBOARDING_PROFILE,
+  type OnboardingProfile,
+} from "@/api/onboardingProfile"
+
+const onboardingMocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  profile: null as OnboardingProfile | null,
+}))
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => onboardingMocks.navigate,
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  useOnboardingProfile: () => ({
+    profile: () => onboardingMocks.profile ?? EMPTY_ONBOARDING_PROFILE,
+    settled: () => true,
+    unavailable: () => false,
+  }),
+}))
 
 const composeMocks = vi.hoisted(() => ({
   setMessage: vi.fn(),
@@ -118,24 +133,48 @@ describe("V2ThreadEmptyState", () => {
   })
 
   it("does not offer to resume setup an account never started or never skipped", () => {
+    onboardingMocks.profile = null
+    render(() => <V2ThreadEmptyState />)
+    expect(
+      screen.queryByRole("button", { name: "Finish setting up Ditto" })
+    ).not.toBeInTheDocument()
+
+    onboardingMocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      steps: { terms: "completed", role: "completed" },
+    }
     render(() => <V2ThreadEmptyState />)
     expect(
       screen.queryByRole("button", { name: "Finish setting up Ditto" })
     ).not.toBeInTheDocument()
   })
 
-  it("offers skipped setup back, and takes the offer away once resumed", async () => {
-    activateV2Onboarding("empty-state-user")
-    skipRemainingV2OnboardingCards("empty-state-user")
+  it("offers a skipped or dismissed setup back through the onboarding route", async () => {
+    onboardingMocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      dismissedAt: "2026-09-27T12:00:00Z",
+      steps: { terms: "completed", apps: "skipped" },
+    }
     render(() => <V2ThreadEmptyState />)
 
-    const resume = screen.getByRole("button", {
-      name: "Finish setting up Ditto",
-    })
-    await fireEvent.click(resume)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Finish setting up Ditto" })
+    )
+    expect(onboardingMocks.navigate).toHaveBeenCalledWith(
+      "/onboarding?resume=1"
+    )
+  })
 
-    expect(mainSurface()).toBe("chat")
-
+  it("never offers setup back to an account that finished it", () => {
+    onboardingMocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      completedAt: "2026-09-27T12:00:00Z",
+      steps: { apps: "skipped" },
+    }
+    render(() => <V2ThreadEmptyState />)
     expect(
       screen.queryByRole("button", { name: "Finish setting up Ditto" })
     ).not.toBeInTheDocument()

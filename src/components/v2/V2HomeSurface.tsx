@@ -1,17 +1,17 @@
+import { useNavigate } from "@solidjs/router"
 import { createEffect, createMemo, For, Show, untrack } from "solid-js"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import {
-  hasUnfinishedV2OnboardingWork,
-  resumeV2Onboarding,
-  v2OnboardingStateRevision,
-} from "@/components/v2/v2OnboardingState"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
-import { requestMainAgent } from "@/hooks/useHomeScreen"
+import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
+import {
+  effectiveOnboardingProfile,
+  onboardingLocalRevision,
+} from "@/lib/onboardingLocalState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -76,8 +76,24 @@ function V2NarrowChatHome() {
   return <V2ThreadEmptyState />
 }
 
+/**
+ * The router's navigate when this surface is mounted under one (the app), or a
+ * full navigation when it is not (isolated mounts). The empty state should not
+ * depend on where it is hosted just to offer a way back into setup.
+ */
+function useOptionalNavigate(): (path: string) => void {
+  try {
+    const navigate = useNavigate()
+    return (path) => navigate(path)
+  } catch {
+    return (path) => window.location.assign(path)
+  }
+}
+
 export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   const auth = useAuth()
+  const navigate = useOptionalNavigate()
+  const onboarding = useOnboardingProfile()
   const compose = useComposeContext()
   const welcomeSuggestions = useWelcomeSuggestions()
   const starters = createMemo(() =>
@@ -90,8 +106,17 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   // Skipping a setup card should never be a one-way door. An account that put
   // setup off gets it back here — the one screen it is guaranteed to return to.
   const canResumeSetup = () => {
-    v2OnboardingStateRevision()
-    return hasUnfinishedV2OnboardingWork(auth.user()?.uid ?? "")
+    onboardingLocalRevision()
+    if (!onboarding.settled()) return false
+    const profile = effectiveOnboardingProfile(
+      auth.user()?.uid ?? "",
+      onboarding.profile(),
+      onboarding.unavailable()
+    )
+    if (!profile.exists || profile.completedAt) return false
+    return (
+      !!profile.dismissedAt || Object.values(profile.steps).includes("skipped")
+    )
   }
 
   return (
@@ -137,10 +162,7 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
             <button
               type="button"
               class="v2-onboarding-resume"
-              onClick={() => {
-                resumeV2Onboarding(auth.user()?.uid ?? "")
-                requestMainAgent()
-              }}
+              onClick={() => navigate("/onboarding?resume=1")}
             >
               <V2Icon name="card-stack-check" />
               Finish setting up Ditto

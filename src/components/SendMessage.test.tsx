@@ -26,7 +26,8 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX, Suspense } from "solid-js"
+import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
@@ -37,13 +38,20 @@ import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
+  pendingAgentThread,
+  setPersonalMainIsEmpty,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
-const agentThreads = vi.hoisted(() => ({ create: vi.fn() }))
+const agentThreads = vi.hoisted(() => ({
+  create: vi.fn(),
+  ensureSpaceMain: vi.fn(),
+  kgID: undefined as string | undefined,
+}))
 vi.mock("@/api/chatAgents", () => ({
   createChatAgentThread: agentThreads.create,
+  ensureSpaceMain: agentThreads.ensureSpaceMain,
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
@@ -836,7 +844,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => agentThreads.kgID ?? "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -1311,21 +1319,24 @@ vi.mock("@/components/ui/tooltip", () => ({
       {props.children}
     </span>
   ),
+  // Polymorphic triggers (`as={Button}`) keep their props, like Kobalte.
   TooltipTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
-    as?: string
+    as?: string | ((props: Record<string, unknown>) => JSX.Element)
     disabled?: boolean
     "aria-label"?: string
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
-  }) =>
-    props.asChild ? (
-      <>{props.children}</>
-    ) : props.as === "div" ? (
-      <div class={props.class}>{props.children}</div>
-    ) : (
+  }) => {
+    const [local, rest] = splitProps(props, ["as", "asChild"])
+    if (local.asChild) return <>{props.children}</>
+    if (typeof local.as === "function")
+      return <Dynamic component={local.as} {...rest} />
+    if (local.as === "div")
+      return <div class={props.class}>{props.children}</div>
+    return (
       <button
         disabled={props.disabled}
         aria-label={props["aria-label"]}
@@ -1335,7 +1346,8 @@ vi.mock("@/components/ui/tooltip", () => ({
       >
         {props.children}
       </button>
-    ),
+    )
+  },
 }))
 
 // Mock lucide-solid icons as simple spans
@@ -1356,6 +1368,8 @@ vi.mock("lucide-solid", () => ({
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
+  MoreHorizontal: () => <span data-testid="icon-more" />,
+  Navigation: () => <span data-testid="icon-navigation" />,
   Network: () => <span data-testid="icon-network" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
@@ -1465,6 +1479,9 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 
 beforeEach(() => {
   clearPendingAgentThread()
+  setPersonalMainIsEmpty(false)
+  agentThreads.kgID = undefined
+  agentThreads.ensureSpaceMain.mockReset()
   agentThreads.create.mockReset().mockResolvedValue({
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
@@ -7082,6 +7099,68 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
+    it("steers a queued row into the running turn with the Steer button", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockChatQueueState = { items: [queueRow()] }
+      mockSocketExecuteCommand.mockResolvedValueOnce({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          message: queueRow({ metadata: { steer: true } }),
+        },
+      })
+      renderSendMessage()
+
+      fireEvent.click(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      )
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.steer",
+            target: expect.objectContaining({ threadID: "main" }),
+            payload: { turnID: "row-1" },
+          })
+        )
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+    })
+
+    it("hides Steer when no turn is running on the visible agent", () => {
+      mockCommandProtocolEnabled[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).not.toBeInTheDocument()
+    })
+
+    it("marks a steered row as waiting for the next tool call", () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockChatQueueState = {
+        items: [queueRow({ metadata: { steer: true } })],
+      }
+      renderSendMessage()
+
+      expect(
+        screen.getByText("steering · after the next tool call")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).toBeDisabled()
+    })
+
     it("submits an idle turn through the command protocol instead of /prompt", async () => {
       mockCommandProtocolEnabled[1](true)
       mockActiveThreadId[1]("agent-b")
@@ -9697,6 +9776,87 @@ describe("local card submission", () => {
       expect(agentThreads.create).toHaveBeenCalledWith("research", {}, "")
     )
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("sends an unused personal Main's draft into Main itself, not a child", async () => {
+    const previousSurface = mainSurface()
+    try {
+      setMainSurface("new-chat")
+      setPersonalMainIsEmpty(true)
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "first words" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      // The draft surface becomes Main's conversation, which now holds the turn.
+      expect(mainSurface()).toBe("chat")
+    } finally {
+      setMainSurface(previousSurface)
+    }
+  })
+
+  it("materializes an unused Space Main and sends into it, not a child", async () => {
+    const kgID = "app_design_test-user-123"
+    const mainID = `main:${kgID}`
+    agentThreads.kgID = kgID
+    Object.assign(mockActiveGraph.state, {
+      alias: "design",
+      kgID,
+      status: "resolved",
+      ready: true,
+    })
+    agentThreads.ensureSpaceMain.mockResolvedValue({
+      ok: { id: mainID, agentId: mainID, kgID, threadKind: "main" },
+    })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "first Space words" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).toHaveBeenCalledExactlyOnceWith(
+      "test-user-123",
+      kgID
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
+      invalidateConversations: false,
+    })
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("keeps an explicit New Thread on an unused Main a child thread", async () => {
+    setPersonalMainIsEmpty(true)
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "a separate thread" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
   })
 
   it("does not send across a Space change while creating the owned chat", async () => {
