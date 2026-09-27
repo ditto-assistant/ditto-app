@@ -36,8 +36,18 @@ while time.monotonic() < deadline:
         # A first-boot SystemUI ANR left a 60% dim layer over otherwise-correct
         # navigation pixels on hosted runners. Recover only that system dialog,
         # before Ditto is installed; application ANRs remain hard test failures.
-        shell("uiautomator", "dump", "/sdcard/ditto-native-boot.xml")
-        xml = shell("cat", "/sdcard/ditto-native-boot.xml")
+        try:
+            output = shell("uiautomator", "dump", "/sdcard/ditto-native-boot.xml")
+            with (EVIDENCE / "boot-accessibility.log").open("a") as evidence:
+                evidence.write(output + "\n")
+            # uiautomator can return zero before accessibility is ready, without
+            # writing its hierarchy. Retry within the existing overall deadline.
+            xml = shell("cat", "/sdcard/ditto-native-boot.xml")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"Cold-boot accessibility is not ready: {error}", flush=True)
+            clear_since = None
+            time.sleep(min(2, max(0, deadline - time.monotonic())))
+            continue
         (EVIDENCE / "boot-systemui-dialog.xml").write_text(xml)
         root = ET.fromstring(xml)
         wait_button = next((node for node in root.iter("node")

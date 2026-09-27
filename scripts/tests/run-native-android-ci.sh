@@ -13,6 +13,12 @@ capture_evidence() {
 trap capture_evidence EXIT
 adb wait-for-device
 python3 scripts/tests/prepare-native-android-emulator.py
+# The AOSP image must supply real platform rendering and a software keyboard.
+# Fail during setup with provider evidence if a future SDK image omits either.
+adb shell dumpsys webviewupdate | tee artifacts/native-android/webview-provider.txt
+grep -Eq 'Current WebView package .*: \([^,]+, ' artifacts/native-android/webview-provider.txt
+adb shell ime list -s | tee artifacts/native-android/input-methods.txt
+grep -q 'LatinIME' artifacts/native-android/input-methods.txt
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put system accelerometer_rotation 0
 # These are motion tests: the emulator action must not disable animations.
