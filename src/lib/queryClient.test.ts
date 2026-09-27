@@ -147,6 +147,34 @@ describe("persistOptions", () => {
     expect(persistOptions.persister).toBeDefined()
   })
 
+  // A mutation made offline is PAUSED, and TanStack's default dehydration
+  // persists paused mutations — variables included — so a vault passphrase,
+  // recovery code or secret value typed while offline would be written to
+  // IndexedDB in plaintext for up to maxAge. Nothing registers mutation
+  // defaults, so a restored mutation could never resume anyway.
+  it("never persists a paused mutation's variables", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate, onlineManager } =
+      await import("@tanstack/query-core")
+    const client = new QueryClient()
+    onlineManager.setOnline(false)
+    try {
+      const mutation = client.getMutationCache().build(client, {
+        mutationFn: async (v: string) => v,
+      })
+      void mutation.execute("synthetic vault passphrase")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mutation.state.isPaused).toBe(true)
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(JSON.stringify(persisted)).not.toContain(
+        "synthetic vault passphrase"
+      )
+    } finally {
+      onlineManager.setOnline(true)
+      client.clear()
+    }
+  })
+
   it("persister key includes the active API base", async () => {
     await freshImport()
     expect(capturedKey).toBe("ditto-solid-query:http-localhost-3400")
