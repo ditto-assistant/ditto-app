@@ -4,6 +4,7 @@ import {
   type Session,
   SessionMetadataSchema,
   SessionSchema,
+  ThreadKindSchema,
 } from "@/api/sessions"
 
 const DateLikeSchema = z.coerce.date().transform((date) => date.toISOString())
@@ -35,7 +36,9 @@ const ChatSidebarItemRawSchema = z.object({
   updatedAt: DateLikeSchema,
   lastActivityAt: DateLikeSchema.optional(),
   agentId: z.string().optional().default(""),
-  threadKind: z.enum(["main", "normal", "subagent", "mcp_session"]).optional(),
+  // One unknown kind used to reject every page of the sidebar ("Couldn't load
+  // chats") — router_session threads did exactly that. Unknown reads as absent.
+  threadKind: ThreadKindSchema.optional().catch(undefined),
   provider: z.string().optional().default(""),
   unread: z.boolean().optional(),
   unreadMessages: z.number().int().optional(),
