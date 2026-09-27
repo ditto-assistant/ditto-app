@@ -19,6 +19,13 @@ function searchableQuery(value: string): string {
   return (m ? m[1] : value).toLowerCase().trim()
 }
 
+// The dropdown scrolls, so it can list far more than the eight rows it used to
+// cap at — that cap made connected repos look missing for anyone with more than
+// eight of them. Keep an upper bound anyway: the backend paginates through every
+// accessible repo, so an org member can come back with hundreds, and rendering
+// all of them would be a lot of DOM for a picker you can type into.
+const MAX_VISIBLE_REPOS = 50
+
 /**
  * RepoPicker is the repository selector for the New Agent modal. When the user
  * is connected to GitHub it offers a searchable dropdown of their repos plus
@@ -45,18 +52,18 @@ export function RepoPicker(props: RepoPickerProps) {
     reposQuery.isPending ? [] : (reposQuery.data ?? [])
   )
 
-  const filtered = createMemo(() => {
+  const matching = createMemo(() => {
     const q = searchableQuery(props.value)
     const list = repos()
-    if (!q) return list.slice(0, 8)
-    return list
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+    if (!q) return list
+    return list.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) || r.fullName.toLowerCase().includes(q)
+    )
   })
+
+  const filtered = createMemo(() => matching().slice(0, MAX_VISIBLE_REPOS))
+  const hiddenCount = () => matching().length - filtered().length
 
   const pickRepo = (repo: GitHubRepo) => {
     props.onChange(repo.htmlUrl)
@@ -203,6 +210,13 @@ export function RepoPicker(props: RepoPickerProps) {
                     </button>
                   )}
                 </For>
+                <Show when={hiddenCount() > 0}>
+                  <div class="px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                    {t(msg("{{count}} more — keep typing to narrow the list"), {
+                      count: hiddenCount(),
+                    })}
+                  </div>
+                </Show>
               </Match>
             </Switch>
           </div>
