@@ -1,9 +1,10 @@
 import { createSignal } from "solid-js"
-import { requestCode } from "@/hooks/useHomeScreen"
+import { agentTasksView, mainSurface, requestCode } from "@/hooks/useHomeScreen"
 import {
   type CodeTaskPrefs,
   loadCodeTaskPrefs,
   persistCodeTaskPrefs,
+  repoRefFromUrl,
 } from "./codeTasks"
 
 /**
@@ -50,6 +51,18 @@ export function selectedCodeTask(
   }
 }
 
+/**
+ * Code mode's start view is on screen: the page with no task open. The chat
+ * composer turns into the new-task composer there (see codeComposer.ts).
+ */
+export function codeStartViewActive(uid: string, kgID: string): boolean {
+  return (
+    mainSurface() === "agent-tasks" &&
+    agentTasksView() === "code" &&
+    !selectedCodeTask(uid, kgID)
+  )
+}
+
 /** Open a task in Code mode. */
 export function selectCodeTask(target: CodeTaskTarget): void {
   if (!target.uid || !target.jobId) return
@@ -72,55 +85,113 @@ export function clearCodeTask(uid: string, kgID: string): void {
   }
 }
 
-const lastRepoKey = (uid: string) =>
+/**
+ * Where a new task works: zero or more repositories. Remembered per account so
+ * the composer opens on the workspace the user last started in. An empty list
+ * is a scratch task with no repository.
+ */
+export interface CodeWorkspace {
+  repos: string[]
+}
+
+const workspaceKey = (uid: string) =>
+  `ditto:code-workspace:${encodeURIComponent(uid)}`
+// The single-repository key this replaced; read once so nobody loses their
+// last repository on upgrade.
+const legacyLastRepoKey = (uid: string) =>
   `ditto:code-last-repo:${encodeURIComponent(uid)}`
 
-/** The repository the composer starts with: the last one the user started in. */
-export function loadLastCodeRepo(uid: string): string {
-  if (!uid) return ""
+function loadCodeWorkspace(uid: string): CodeWorkspace {
+  if (!uid) return { repos: [] }
   try {
-    return localStorage.getItem(lastRepoKey(uid)) ?? ""
+    const raw = localStorage.getItem(workspaceKey(uid))
+    if (raw) {
+      const parsed = JSON.parse(raw) as { repos?: unknown }
+      if (Array.isArray(parsed.repos)) {
+        return {
+          repos: parsed.repos.filter(
+            (repo): repo is string => typeof repo === "string" && !!repo
+          ),
+        }
+      }
+    }
+    const legacy = localStorage.getItem(legacyLastRepoKey(uid))
+    return { repos: legacy ? [legacy] : [] }
   } catch {
-    return ""
+    return { repos: [] }
   }
 }
 
-export function persistLastCodeRepo(uid: string, url: string): void {
+function persistCodeWorkspace(uid: string, workspace: CodeWorkspace): void {
   if (!uid) return
   try {
-    if (url) localStorage.setItem(lastRepoKey(uid), url)
-    else localStorage.removeItem(lastRepoKey(uid))
+    localStorage.setItem(workspaceKey(uid), JSON.stringify(workspace))
+    localStorage.removeItem(legacyLastRepoKey(uid))
   } catch {
     /* best-effort */
   }
 }
 
-/**
- * A request for the composer to switch to a repository and take focus, from
- * "New task" in the panel. The nonce makes repeated requests for the same
- * repository still fire.
- */
-export interface ComposerRepoRequest {
-  url: string | null
-  nonce: number
+const [workspaceState, setWorkspaceState] = createSignal<{
+  uid: string
+  workspace: CodeWorkspace
+} | null>(null)
+
+/** The composer's workspace for this account. */
+export function codeWorkspace(uid: string): CodeWorkspace {
+  const current = workspaceState()
+  if (current && current.uid === uid) return current.workspace
+  const loaded = loadCodeWorkspace(uid)
+  queueMicrotask(() => {
+    if (workspaceState()?.uid !== uid) {
+      setWorkspaceState({ uid, workspace: loaded })
+    }
+  })
+  return loaded
 }
-const [composerRequest, setComposerRequest] =
-  createSignal<ComposerRepoRequest | null>(null)
+
+export function setCodeWorkspace(uid: string, workspace: CodeWorkspace): void {
+  const repos = dedupeRepos(workspace.repos)
+  const next = { repos }
+  setWorkspaceState({ uid, workspace: next })
+  persistCodeWorkspace(uid, next)
+}
+
+function dedupeRepos(repos: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const repo of repos) {
+    const key = repoRefFromUrl(repo).key
+    if (!repo || seen.has(key)) continue
+    seen.add(key)
+    out.push(repo)
+  }
+  return out
+}
+
+/**
+ * A request for the composer to take focus, from "New task" in the panel. The
+ * nonce makes repeated requests still fire.
+ */
+const [composerRequest, setComposerRequest] = createSignal<number>(0)
 let nonce = 0
 
-export const codeComposerRequest = composerRequest
+export const codeComposerFocusRequest = composerRequest
 
 /**
  * Start a new task, optionally in a repository (`null` keeps the composer's
- * current repository). Leaves any open task so the composer is visible.
+ * current workspace). Leaves any open task so the composer is visible.
  */
 export function startCodeTask(
   scope: { uid: string; kgID: string },
   url: string | null = null
 ): void {
-  if (scope.uid) clearCodeTask(scope.uid, scope.kgID)
+  if (scope.uid) {
+    clearCodeTask(scope.uid, scope.kgID)
+    if (url !== null) setCodeWorkspace(scope.uid, { repos: url ? [url] : [] })
+  }
   nonce += 1
-  setComposerRequest({ url, nonce })
+  setComposerRequest(nonce)
   requestCode()
 }
 

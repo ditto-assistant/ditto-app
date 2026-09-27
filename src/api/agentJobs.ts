@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import type { PromptContextMention } from "@/api/LLM"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -229,6 +230,11 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // Every repository the task works in (Code mode's workspace). Backends that
+  // predate multi-repo tasks read only repoUrl and the prompt.
+  repoUrls?: string[]
+  // Structured @mentions, the same wire shape a chat message carries.
+  contextMentions?: PromptContextMention[]
   // Execution harness (#1962); omitted = user default → ditto-code.
   harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server

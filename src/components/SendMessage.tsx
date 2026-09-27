@@ -200,6 +200,10 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
+import {
+  mentionAllowedByPolicy,
+  mentionToolPolicy,
+} from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
   chatAppProviderIsSelected,
@@ -219,6 +223,19 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import {
+  CODE_NEW_TASK_DRAFT_AGENT,
+  codeTaskDraft,
+  codeTaskStarting,
+  setCodeTaskDraft,
+  setCodeTaskStarting,
+  startCodeTaskFromComposer,
+} from "@/components/code/codeComposer"
+import {
+  codeComposerFocusRequest,
+  codeStartViewActive,
+} from "@/components/code/codeModeState"
+import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
 import {
   cancellationWasConfirmed,
   type ComposerRevision,
@@ -262,6 +279,7 @@ import {
   type MentionOption,
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
+import { useAgentTools } from "@/hooks/useAgentTools"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
@@ -906,6 +924,33 @@ export default function SendMessage(props: SendMessageProps) {
   // verbatim.
   const composerSurfaces = useSurfaceCoordinator()
   const temporaryComposerActive = (): boolean => mainSurface() === "temporary"
+  // Code mode's start view borrows this composer to write a new code task:
+  // same mentions, drafts and keyboard as Chats, but submit hands the prompt
+  // to the Code surface instead of sending a chat turn (codeComposer.ts).
+  const codeComposerAuth = useAuth()
+  const codeComposerActive = (): boolean =>
+    codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
+  // Like the temporary draft: local-only (a new task has no server thread),
+  // account-scoped, re-seeded on hydration without overwriting typed text.
+  const codeDraft = useComposerDraft({
+    agentID: () => CODE_NEW_TASK_DRAFT_AGENT,
+    kgID: () => activeGraph().kgID,
+    localOnly: true,
+  })
+  let lastAppliedCodeDraft: string | null = null
+  createEffect(() => {
+    const scopeKey = codeDraft.scopeKey()
+    const resolved = codeDraft.hydration()
+    if (!scopeKey || !resolved) return
+    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedCodeDraft) return
+    lastAppliedCodeDraft = identity
+    untrack(() => {
+      const current = codeTaskDraft()
+      if (current !== "" && current !== resolved.prompt) return
+      setCodeTaskDraft(resolved.prompt)
+    })
+  })
   /**
    * The Temporary Chats draft, made durable.
    *
@@ -942,8 +987,16 @@ export default function SendMessage(props: SendMessageProps) {
   const composerText = (): string =>
     temporaryComposerActive()
       ? composerSurfaces.temporaryChatDraft()
-      : message()
+      : codeComposerActive()
+        ? codeTaskDraft()
+        : message()
   const setComposerText = (value: string): void => {
+    if (codeComposerActive()) {
+      setCodeTaskDraft(value)
+      if (value === "") codeDraft.discard()
+      else codeDraft.save(value)
+      return
+    }
     if (temporaryComposerActive()) {
       composerSurfaces.setTemporaryChatDraft(value)
       if (value === "") temporaryDraft.discard()
@@ -953,7 +1006,7 @@ export default function SendMessage(props: SendMessageProps) {
     setMessage(value)
   }
   const appendToComposerText = (text: string): void => {
-    if (temporaryComposerActive()) {
+    if (temporaryComposerActive() || codeComposerActive()) {
       setComposerText(composerText() + text)
       return
     }
@@ -1208,6 +1261,7 @@ export default function SendMessage(props: SendMessageProps) {
     setActiveThreadId,
     registerThreadMetadata,
     applyThreadTitle,
+    sessions: threadSessions,
   } = useThreads()
 
   /**
@@ -1577,6 +1631,25 @@ export default function SendMessage(props: SendMessageProps) {
     status: "connected",
     limit: 100,
   }))
+  // The agent's tool allow-list decides which apps, MCP servers and repos a
+  // mention may offer (see mentionToolPolicy). Only a restricted agent needs
+  // the tool catalog, and only while a mention is open.
+  const activeAllowedTools = createMemo(() => {
+    const id = activeThreadId() ?? MAIN_SESSION_ID
+    return threadSessions().find((session) => session.id === id)?.metadata
+      ?.allowed_tools
+  })
+  const agentToolCatalog = useAgentTools(
+    () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
+  )
+  const mentionPolicy = createMemo(() =>
+    mentionToolPolicy(
+      activeAllowedTools(),
+      agentToolCatalog.status === "success"
+        ? untrackedQueryData(agentToolCatalog)?.tools
+        : undefined
+    )
+  )
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
@@ -1760,8 +1833,15 @@ export default function SendMessage(props: SendMessageProps) {
               contextMention: { type: "artifact", id: file.id, token },
             }
           })
+    const policy = mentionPolicy()
     retainedMentionScope = scope
-    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos].filter(
+      (item) =>
+        mentionAllowedByPolicy(
+          { kind: item.kind, id: item.contextMention?.id ?? "" },
+          policy
+        )
+    )
     return retainedMentionItems
   })
 
@@ -1827,7 +1907,7 @@ export default function SendMessage(props: SendMessageProps) {
     serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
-    const msg = message()
+    const msg = composerText()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const replacementLength = mentionOpenedFromMenu()
@@ -1856,7 +1936,7 @@ export default function SendMessage(props: SendMessageProps) {
         },
       ])
     }
-    setMessage(nextMessage)
+    setComposerText(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
@@ -1874,7 +1954,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const openMobileMentionMenu = () => {
-    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
     setMentionQuery("")
@@ -2134,13 +2214,16 @@ export default function SendMessage(props: SendMessageProps) {
   // can be busy without making the current composer look like it is typing.
   const isVisibleAgentStreaming = createMemo(
     () =>
+      // The new-task composer has no running turn of its own; a chat that is
+      // still streaming elsewhere must not turn its Send into Stop.
+      !codeComposerActive() &&
       // A temporary chat streams outside the conversation store; the surface
       // reports it here so Stop shows in the composer as it does for a thread.
-      (temporaryComposerActive() && v2TemporaryChatStreaming()) ||
-      isActiveAgentStreamingForQueueing() ||
-      (isWaitingForResponse() &&
-        !isAnyThreadWaiting() &&
-        localStreamAgentID() === null)
+      ((temporaryComposerActive() && v2TemporaryChatStreaming()) ||
+        isActiveAgentStreamingForQueueing() ||
+        (isWaitingForResponse() &&
+          !isAnyThreadWaiting() &&
+          localStreamAgentID() === null))
   )
   // Queue routing is app-wide: a concrete local/remote stream in any agent
   // serializes new sends into the visible agent's queue. Do not use the legacy
@@ -2157,6 +2240,7 @@ export default function SendMessage(props: SendMessageProps) {
   const composerHasContent = () =>
     composerHasText() ||
     (!temporaryComposerActive() &&
+      !codeComposerActive() &&
       (images().length > 0 || documents().length > 0 || audios().length > 0))
   const showStopInSendSlot = () =>
     isVisibleAgentStreaming() && !composerHasContent()
@@ -2181,6 +2265,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (visibleScrollToBottomControl()) return "scroll"
     if (isMobileModelPickerOpen()) return "picker"
     if (isV2ContextMenuOpen()) return "model"
+    // Where a code task works is part of the task, not an option behind a
+    // focus: the workspace chip stays on the deck in Code mode.
+    if (codeComposerActive()) return "context"
     return composerHasText() ||
       isTextareaFocused() ||
       isV2ContextFocused() ||
@@ -2527,6 +2614,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const shouldQueueSubmit = createMemo(
     () =>
+      !codeComposerActive() &&
       canUseThreadQueue() &&
       (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
   )
@@ -2536,7 +2624,11 @@ export default function SendMessage(props: SendMessageProps) {
     return composerHasContent() ? "ready" : "idle"
   }
   const defaultComposerPlaceholder = (): string =>
-    temporaryComposerActive() ? "Temporary message" : "Message Ditto"
+    codeComposerActive()
+      ? t(msg("What should Ditto Code do?"))
+      : temporaryComposerActive()
+        ? "Temporary message"
+        : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -4389,11 +4481,56 @@ export default function SendMessage(props: SendMessageProps) {
     onCleanup(() => observer.disconnect())
   })
 
+  // Code mode's start view: the prompt starts a code task in the picked
+  // workspace instead of a chat turn. Mentions travel as structured context,
+  // exactly as they do for a chat message, and the draft clears only once the
+  // task was accepted.
+  const submitCodeTask = async (): Promise<ComposeSubmitReceipt> => {
+    if (codeTaskStarting()) {
+      return { status: "blocked", reason: "A task is already starting." }
+    }
+    const text = currentComposerMessage()
+    if (!text.trim()) {
+      return { status: "blocked", reason: "There is no message to send." }
+    }
+    const mentions = [...composerMentions()]
+    const catalog = [...mentionItems()]
+    setCodeTaskStarting(true)
+    try {
+      const consentGranted = await ensureAIDataConsent("chat_send")
+      if (!consentGranted) {
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
+        return {
+          status: "blocked",
+          reason: "AI processing permission is required before sending.",
+        }
+      }
+      const result = await startCodeTaskFromComposer({
+        prompt: serializeComposerMentions(text, mentions).trim(),
+        displayPrompt: text.trim(),
+        contextMentions: contextMentionsForMessage(text, mentions, catalog),
+      })
+      if (result.status !== "started") return result
+      // Clear only what was sent: text typed while the task was starting
+      // stays as the next draft.
+      if (codeComposerActive() && composerText() === text) {
+        setComposerText("")
+        setComposerMentions([])
+      }
+      return { status: "started" }
+    } finally {
+      setCodeTaskStarting(false)
+    }
+  }
+
   const handleSubmit = async (
     event?: Event,
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    if (codeComposerActive()) return submitCodeTask()
     // On Temporary Chats, submitting sends into the local temporary chat
     // rather than starting a saved turn. The surface owns the turn (see
     // useTemporaryChatTurn); handing the text over keeps this composer's
@@ -5722,7 +5859,7 @@ export default function SendMessage(props: SendMessageProps) {
       )
       if (removal) {
         e.preventDefault()
-        setMessage(removal.message)
+        setComposerText(removal.message)
         scheduleMentionTextareaFocus({
           force: true,
           caretPosition: removal.caret,
@@ -5743,7 +5880,7 @@ export default function SendMessage(props: SendMessageProps) {
       )
       if (removal) {
         e.preventDefault()
-        setMessage(removal.message)
+        setComposerText(removal.message)
         scheduleMentionTextareaFocus({
           force: true,
           caretPosition: removal.caret,
@@ -6891,7 +7028,13 @@ export default function SendMessage(props: SendMessageProps) {
                   ChatFeed boundary where it would tear down and remount the
                   textarea sibling below (dropping focus + keystrokes mid-type). */}
               <Suspense fallback={null}>
-                <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
+                <Show
+                  when={
+                    !codeComposerActive() &&
+                    canUseThreadQueue() &&
+                    activeQueuedCount() > 0
+                  }
+                >
                   <div
                     data-testid="chat-queue-panel"
                     class="col-span-full mb-2 w-full rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
@@ -7224,7 +7367,7 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="flex flex-wrap gap-2" aria-label="Attached files">
                 <For
                   each={activeComposerContextMentions(
-                    message(),
+                    composerText(),
                     composerMentions()
                   ).filter(({ mention }) => mention.type === "artifact")}
                 >
@@ -7280,7 +7423,11 @@ export default function SendMessage(props: SendMessageProps) {
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
-                  aria-label={t(msg("Message Ditto"))}
+                  aria-label={
+                    codeComposerActive()
+                      ? t(msg("Describe the code task"))
+                      : t(msg("Message Ditto"))
+                  }
                   autofocus={shouldUseMobileAutofocus()}
                   aria-keyshortcuts={shortcutAriaKeyShortcuts(
                     keyboardShortcut("focus-chat-input"),
@@ -7423,153 +7570,163 @@ export default function SendMessage(props: SendMessageProps) {
                         )
                       }}
                     >
-                      <DropdownMenu
-                        open={isV2RecallMenuOpen()}
-                        onOpenChange={setIsV2RecallMenuOpen}
+                      <Show
+                        when={!codeComposerActive()}
+                        fallback={
+                          <V2CodeComposerWorkspace triggerClass="v2-composer-context-chip v2-code-workspace-chip" />
+                        }
                       >
-                        <DropdownMenuTrigger
-                          class="v2-composer-context-chip v2-composer-recall-chip"
-                          title={
-                            memoryRecallEnabled()
-                              ? t(msg("Memory recall on"))
-                              : t(msg("Memory recall off"))
+                        <DropdownMenu
+                          open={isV2RecallMenuOpen()}
+                          onOpenChange={setIsV2RecallMenuOpen}
+                        >
+                          <DropdownMenuTrigger
+                            class="v2-composer-context-chip v2-composer-recall-chip"
+                            title={
+                              memoryRecallEnabled()
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
+                            }
+                            aria-label={
+                              memoryRecallEnabled()
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
+                            }
+                            aria-pressed={memoryRecallEnabled()}
+                            tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                            disabled={!isV2ContextPanelVisible()}
+                            oncapture:pointerdown={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              preserveV2ComposerContextFocus(event)
+                            }}
+                            oncapture:pointerup={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              if (completeV2ComposerContextTap(event)) {
+                                setIsV2RecallMenuOpen(!isV2RecallMenuOpen())
+                              }
+                            }}
+                            oncapture:pointercancel={(
+                              event: PointerEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              event.stopPropagation()
+                              cancelV2ComposerContextTap(event)
+                            }}
+                            oncapture:click={(
+                              event: MouseEvent & {
+                                currentTarget: HTMLButtonElement
+                              }
+                            ) => {
+                              if (event.detail === 0) return
+                              event.preventDefault()
+                              event.stopPropagation()
+                            }}
+                          >
+                            <V2Icon name="bookmark" />
+                            <span class="v2-composer-recall-label">
+                              Memory {memoryRecallEnabled() ? "on" : "off"}
+                            </span>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            onEscapeKeyDown={() => setIsV2ContextFocused(true)}
+                          >
+                            {recallMenuItems()}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        <button
+                          ref={v2ModelContextTriggerRef}
+                          type="button"
+                          class="v2-composer-context-chip v2-composer-model-chip"
+                          aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
+                          aria-expanded={
+                            isV2ContextMenuOpen() || isMobileModelPickerOpen()
                           }
-                          aria-label={
-                            memoryRecallEnabled()
-                              ? t(msg("Memory recall on"))
-                              : t(msg("Memory recall off"))
+                          aria-controls={
+                            isMobileModelPickerOpen()
+                              ? "v2-composer-model-picker"
+                              : "v2-composer-model-drawer"
                           }
-                          aria-pressed={memoryRecallEnabled()}
                           tabIndex={isV2ContextPanelVisible() ? 0 : -1}
-                          disabled={!isV2ContextPanelVisible()}
-                          oncapture:pointerdown={(
-                            event: PointerEvent & {
-                              currentTarget: HTMLButtonElement
+                          disabled={!isV2ContextPanelVisible() || isUploading()}
+                          onClick={(event) => {
+                            if (event.detail === 0) {
+                              toggleV2ModelDrawer()
+                              return
                             }
-                          ) => {
+                            event.preventDefault()
                             event.stopPropagation()
-                            preserveV2ComposerContextFocus(event)
                           }}
-                          oncapture:pointerup={(
-                            event: PointerEvent & {
-                              currentTarget: HTMLButtonElement
-                            }
-                          ) => {
+                          onPointerDown={(event) => {
                             event.stopPropagation()
-                            if (completeV2ComposerContextTap(event)) {
-                              setIsV2RecallMenuOpen(!isV2RecallMenuOpen())
+                            if (isDesktopViewport()) {
+                              if (event.button !== 0) return
+                              event.preventDefault()
+                              vibrateLight()
+                              toggleV2ModelDrawer()
+                            } else {
+                              preserveV2ComposerContextFocus(event)
                             }
                           }}
-                          oncapture:pointercancel={(
-                            event: PointerEvent & {
-                              currentTarget: HTMLButtonElement
+                          onPointerUp={(event) => {
+                            event.stopPropagation()
+                            if (
+                              !isDesktopViewport() &&
+                              completeV2ComposerContextTap(event)
+                            ) {
+                              toggleV2ModelDrawer()
                             }
-                          ) => {
+                          }}
+                          onPointerCancel={(event) => {
                             event.stopPropagation()
                             cancelV2ComposerContextTap(event)
                           }}
-                          oncapture:click={(
-                            event: MouseEvent & {
-                              currentTarget: HTMLButtonElement
+                        >
+                          <Show
+                            when={
+                              !fusionActive() &&
+                              currentModelButtonState() === "ready" &&
+                              availableReasoningLevels().length > 0
                             }
-                          ) => {
-                            if (event.detail === 0) return
-                            event.preventDefault()
-                            event.stopPropagation()
-                          }}
-                        >
-                          <V2Icon name="bookmark" />
-                          <span class="v2-composer-recall-label">
-                            Memory {memoryRecallEnabled() ? "on" : "off"}
+                          >
+                            <span class="v2-composer-model-reasoning">
+                              {t(msg("Reasoning: {{level}}"), {
+                                level: currentReasoningLabel(),
+                              })}
+                            </span>
+                          </Show>
+                          <span
+                            class="v2-composer-model-logo"
+                            aria-hidden="true"
+                          >
+                            {getModelIcon(
+                              currentModelDisplayName(),
+                              currentModelDetails()?.provider as
+                                | Vendor
+                                | undefined,
+                              "size-4"
+                            ) ?? <Bot class="size-4" />}
                           </span>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent
-                          onEscapeKeyDown={() => setIsV2ContextFocused(true)}
-                        >
-                          {recallMenuItems()}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <button
-                        ref={v2ModelContextTriggerRef}
-                        type="button"
-                        class="v2-composer-context-chip v2-composer-model-chip"
-                        aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
-                        aria-expanded={
-                          isV2ContextMenuOpen() || isMobileModelPickerOpen()
-                        }
-                        aria-controls={
-                          isMobileModelPickerOpen()
-                            ? "v2-composer-model-picker"
-                            : "v2-composer-model-drawer"
-                        }
-                        tabIndex={isV2ContextPanelVisible() ? 0 : -1}
-                        disabled={!isV2ContextPanelVisible() || isUploading()}
-                        onClick={(event) => {
-                          if (event.detail === 0) {
-                            toggleV2ModelDrawer()
-                            return
-                          }
-                          event.preventDefault()
-                          event.stopPropagation()
-                        }}
-                        onPointerDown={(event) => {
-                          event.stopPropagation()
-                          if (isDesktopViewport()) {
-                            if (event.button !== 0) return
-                            event.preventDefault()
-                            vibrateLight()
-                            toggleV2ModelDrawer()
-                          } else {
-                            preserveV2ComposerContextFocus(event)
-                          }
-                        }}
-                        onPointerUp={(event) => {
-                          event.stopPropagation()
-                          if (
-                            !isDesktopViewport() &&
-                            completeV2ComposerContextTap(event)
-                          ) {
-                            toggleV2ModelDrawer()
-                          }
-                        }}
-                        onPointerCancel={(event) => {
-                          event.stopPropagation()
-                          cancelV2ComposerContextTap(event)
-                        }}
-                      >
-                        <Show
-                          when={
-                            !fusionActive() &&
-                            currentModelButtonState() === "ready" &&
-                            availableReasoningLevels().length > 0
-                          }
-                        >
-                          <span class="v2-composer-model-reasoning">
-                            {t(msg("Reasoning: {{level}}"), {
-                              level: currentReasoningLabel(),
-                            })}
+                          <span class="v2-composer-model-name">
+                            {fusionActive()
+                              ? `Fusion · ${fusion.count()}`
+                              : currentModelDisplayName()}
                           </span>
-                        </Show>
-                        <span class="v2-composer-model-logo" aria-hidden="true">
-                          {getModelIcon(
-                            currentModelDisplayName(),
-                            currentModelDetails()?.provider as
-                              | Vendor
-                              | undefined,
-                            "size-4"
-                          ) ?? <Bot class="size-4" />}
-                        </span>
-                        <span class="v2-composer-model-name">
-                          {fusionActive()
-                            ? `Fusion · ${fusion.count()}`
-                            : currentModelDisplayName()}
-                        </span>
-                        <ChevronDown
-                          class="size-3 shrink-0"
-                          aria-hidden="true"
-                        />
-                      </button>
+                          <ChevronDown
+                            class="size-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </Show>
                     </div>
 
                     <div
@@ -7782,7 +7939,11 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
 
                       <Show
-                        when={!shouldUseCompactMediaControls() && hasCamera()}
+                        when={
+                          !codeComposerActive() &&
+                          !shouldUseCompactMediaControls() &&
+                          hasCamera()
+                        }
                       >
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -7812,233 +7973,247 @@ export default function SendMessage(props: SendMessageProps) {
                         </Tooltip>
                       </Show>
 
-                      {/* Media/action menu. The three media sources come
-                          from the shared composer control, so this composer,
-                          a connector thread, and the private Ditto rail all
-                          offer the same doors in the same order. */}
-                      <div class="v2-composer-plus-slot">
-                        <ComposerAttachMenu
-                          disabled={!!mediaInputDisabledReason()}
-                          disabledReason={mediaInputDisabledReason()}
-                          sourceDisabledReason={(source) =>
-                            source === "files"
-                              ? fileInputDisabledReason()
-                              : imageInputDisabledReason()
-                          }
-                          triggerLabel={t(msg("Add"))}
-                          triggerAriaLabel={t(msg("Add context or action"))}
-                          triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          filesAccept={documentPickerAccept()}
-                          onCamera={() => {
-                            if (isSimulator) return gate()
-                            if (rejectUnsupportedImageInput()) return
-                            track("media", {
-                              action: "view",
-                              context: "camera",
-                            })
-                            props.onCameraOpen()
-                          }}
-                          onFiles={(picked) => void attachPickedFiles(picked)}
-                        >
-                          <Show when={hasAudioInput()}>
-                            <DropdownMenuItem
-                              onClick={startLiveMode}
-                              disabled={isUploading() || isWaitingForResponse()}
-                              onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
-                            >
-                              <PhoneCall class="v2-icon" />
-                              <span>Live mode</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={startMeetingMode}
-                              disabled={isUploading() || isWaitingForResponse()}
-                              onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
-                            >
-                              <FileText class="v2-icon" />
-                              <span>Meeting mode</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={startVoiceRecording}
-                              disabled={isUploading()}
-                              onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
-                            >
-                              <V2Icon name="mic" />
-                              <span>Audio message</span>
-                            </DropdownMenuItem>
-                          </Show>
-                          <DropdownMenuItem
-                            onClick={requestAgentTasksContextual}
-                            onPointerDown={vibrateLight}
-                            class="v2-composer-menu-item"
+                      {/* Code mode: chat-only media doors and the model picker
+                          step aside — a code task starts from text and
+                          mentions, its model comes from Settings → Ditto Code,
+                          and its workspace chip sits on the context deck. */}
+                      <Show when={!codeComposerActive()}>
+                        {/* Media/action menu. The three media sources come
+                            from the shared composer control, so this composer,
+                            a connector thread, and the private Ditto rail all
+                            offer the same doors in the same order. */}
+                        <div class="v2-composer-plus-slot">
+                          <ComposerAttachMenu
+                            disabled={!!mediaInputDisabledReason()}
+                            disabledReason={mediaInputDisabledReason()}
+                            sourceDisabledReason={(source) =>
+                              source === "files"
+                                ? fileInputDisabledReason()
+                                : imageInputDisabledReason()
+                            }
+                            triggerLabel={t(msg("Add"))}
+                            triggerAriaLabel={t(msg("Add context or action"))}
+                            triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            filesAccept={documentPickerAccept()}
+                            onCamera={() => {
+                              if (isSimulator) return gate()
+                              if (rejectUnsupportedImageInput()) return
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            onFiles={(picked) => void attachPickedFiles(picked)}
                           >
-                            <V2Icon name="check" />
-                            <span>
-                              <T>Create task</T>
-                            </span>
-                          </DropdownMenuItem>
-                        </ComposerAttachMenu>
-                      </div>
-
-                      {/* Model switch button */}
-                      <div
-                        data-testid="model-button-slot"
-                        class={cn(
-                          "min-w-0",
-                          shouldAdaptPhoneModelButton()
-                            ? "flex-[0_1_auto]"
-                            : isPhoneComposer()
-                              ? "flex-1"
-                              : "flex-none"
-                        )}
-                        style={{ "max-width": modelButtonMaxWidth() }}
-                      >
-                        <Tooltip>
-                          <TooltipTrigger
-                            as="div"
-                            class={cn(
-                              "block max-w-full",
-                              shouldAdaptPhoneModelButton()
-                                ? "w-auto"
-                                : "w-full"
-                            )}
-                          >
-                            <Button
-                              variant="ghost"
-                              onClick={(event) => {
-                                openModelSwitch("inline", event.currentTarget)
-                              }}
-                              disabled={isUploading()}
-                              aria-label={currentModelAriaLabel()}
-                              aria-keyshortcuts={shortcutAriaKeyShortcuts(
-                                keyboardShortcut("switch-model"),
-                                isMac
-                              )}
-                              class={cn(
-                                "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
-                                shouldAdaptPhoneModelButton()
-                                  ? "w-auto max-w-full px-2.5"
-                                  : "w-full px-3",
-                                currentModelButtonState() === "loading" &&
-                                  "text-muted-foreground",
-                                currentModelButtonState() === "error" &&
-                                  "text-destructive ring-destructive/40 hover:ring-destructive/70"
-                              )}
-                              onPointerDown={vibrateLight}
-                            >
-                              <Show
-                                when={fusionActive()}
-                                fallback={
-                                  <>
-                                    <Switch>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() ===
-                                          "loading"
-                                        }
-                                      >
-                                        <Loader2
-                                          class="h-5 w-5 shrink-0 animate-spin"
-                                          aria-hidden="true"
-                                        />
-                                      </Match>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() === "error"
-                                        }
-                                      >
-                                        <AlertTriangle
-                                          class="h-5 w-5 shrink-0"
-                                          aria-hidden="true"
-                                        />
-                                      </Match>
-                                      <Match
-                                        when={
-                                          currentModelButtonState() === "ready"
-                                        }
-                                      >
-                                        {getModelIcon(
-                                          currentModelLabel(),
-                                          currentModelDetails()?.provider as
-                                            | Vendor
-                                            | undefined,
-                                          "h-5 w-5 shrink-0"
-                                        ) ?? <Bot class="h-5 w-5 shrink-0" />}
-                                      </Match>
-                                    </Switch>
-                                    <span class="min-w-0 truncate">
-                                      {currentModelLabel()}
-                                    </span>
-                                  </>
+                            <Show when={hasAudioInput()}>
+                              <DropdownMenuItem
+                                onClick={startLiveMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
                                 }
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
                               >
-                                <Layers
-                                  class="h-5 w-5 shrink-0 text-primary"
-                                  aria-hidden="true"
-                                />
-                                <span class="min-w-0 truncate font-medium">
-                                  <T>
-                                    Fusion · <Var>{fusion.count()}</Var>
-                                  </T>
-                                </span>
-                              </Show>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {isUploading()
-                              ? t(msg("Uploading files..."))
-                              : currentModelTooltip()}
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
+                                <PhoneCall class="v2-icon" />
+                                <span>Live mode</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startMeetingMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <FileText class="v2-icon" />
+                                <span>Meeting mode</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startVoiceRecording}
+                                disabled={isUploading()}
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <V2Icon name="mic" />
+                                <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <DropdownMenuItem
+                              onClick={requestAgentTasksContextual}
+                              onPointerDown={vibrateLight}
+                              class="v2-composer-menu-item"
+                            >
+                              <V2Icon name="check" />
+                              <span>
+                                <T>Create task</T>
+                              </span>
+                            </DropdownMenuItem>
+                          </ComposerAttachMenu>
+                        </div>
+
+                        {/* Model switch button */}
+                        <div
+                          data-testid="model-button-slot"
+                          class={cn(
+                            "min-w-0",
+                            shouldAdaptPhoneModelButton()
+                              ? "flex-[0_1_auto]"
+                              : isPhoneComposer()
+                                ? "flex-1"
+                                : "flex-none"
+                          )}
+                          style={{ "max-width": modelButtonMaxWidth() }}
+                        >
+                          <Tooltip>
+                            <TooltipTrigger
+                              as="div"
+                              class={cn(
+                                "block max-w-full",
+                                shouldAdaptPhoneModelButton()
+                                  ? "w-auto"
+                                  : "w-full"
+                              )}
+                            >
+                              <Button
+                                variant="ghost"
+                                onClick={(event) => {
+                                  openModelSwitch("inline", event.currentTarget)
+                                }}
+                                disabled={isUploading()}
+                                aria-label={currentModelAriaLabel()}
+                                aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                                  keyboardShortcut("switch-model"),
+                                  isMac
+                                )}
+                                class={cn(
+                                  "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                                  shouldAdaptPhoneModelButton()
+                                    ? "w-auto max-w-full px-2.5"
+                                    : "w-full px-3",
+                                  currentModelButtonState() === "loading" &&
+                                    "text-muted-foreground",
+                                  currentModelButtonState() === "error" &&
+                                    "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                                )}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Show
+                                  when={fusionActive()}
+                                  fallback={
+                                    <>
+                                      <Switch>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "loading"
+                                          }
+                                        >
+                                          <Loader2
+                                            class="h-5 w-5 shrink-0 animate-spin"
+                                            aria-hidden="true"
+                                          />
+                                        </Match>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "error"
+                                          }
+                                        >
+                                          <AlertTriangle
+                                            class="h-5 w-5 shrink-0"
+                                            aria-hidden="true"
+                                          />
+                                        </Match>
+                                        <Match
+                                          when={
+                                            currentModelButtonState() ===
+                                            "ready"
+                                          }
+                                        >
+                                          {getModelIcon(
+                                            currentModelLabel(),
+                                            currentModelDetails()?.provider as
+                                              | Vendor
+                                              | undefined,
+                                            "h-5 w-5 shrink-0"
+                                          ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                                        </Match>
+                                      </Switch>
+                                      <span class="min-w-0 truncate">
+                                        {currentModelLabel()}
+                                      </span>
+                                    </>
+                                  }
+                                >
+                                  <Layers
+                                    class="h-5 w-5 shrink-0 text-primary"
+                                    aria-hidden="true"
+                                  />
+                                  <span class="min-w-0 truncate font-medium">
+                                    <T>
+                                      Fusion · <Var>{fusion.count()}</Var>
+                                    </T>
+                                  </span>
+                                </Show>
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {isUploading()
+                                ? t(msg("Uploading files..."))
+                                : currentModelTooltip()}
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </Show>
                     </div>
 
                     <div
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <div class="v2-composer-memory-slot">
-                        <DropdownMenu placement="top-end">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <DropdownMenuTrigger
-                                aria-label={
-                                  memoryRecallEnabled()
-                                    ? t(msg("Memory recall on"))
-                                    : t(msg("Memory recall off"))
-                                }
-                                aria-pressed={memoryRecallEnabled()}
-                                class={cn(
-                                  "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
-                                  !memoryRecallEnabled() &&
-                                    "text-muted-foreground/60 ring-dashed"
-                                )}
-                                onPointerDown={vibrateLight}
-                              >
-                                <Brain
+                      <Show when={!codeComposerActive()}>
+                        <div class="v2-composer-memory-slot">
+                          <DropdownMenu placement="top-end">
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger
+                                  aria-label={
+                                    memoryRecallEnabled()
+                                      ? t(msg("Memory recall on"))
+                                      : t(msg("Memory recall off"))
+                                  }
+                                  aria-pressed={memoryRecallEnabled()}
                                   class={cn(
-                                    "h-5 w-5",
-                                    !memoryRecallEnabled() && "opacity-50"
+                                    "inline-flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface outline-none hover:scale-110 hover:ring-primary hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-all",
+                                    !memoryRecallEnabled() &&
+                                      "text-muted-foreground/60 ring-dashed"
                                   )}
-                                  aria-hidden="true"
-                                />
-                              </DropdownMenuTrigger>
-                            </TooltipTrigger>
-                            <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
-                              {memoryRecallEnabled()
-                                ? t(MEMORY_RECALL_ON_MESSAGE)
-                                : t(MEMORY_RECALL_OFF_MESSAGE)}
-                            </TooltipContent>
-                          </Tooltip>
-                          <DropdownMenuContent>
-                            {recallMenuItems()}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Brain
+                                    class={cn(
+                                      "h-5 w-5",
+                                      !memoryRecallEnabled() && "opacity-50"
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                                {memoryRecallEnabled()
+                                  ? t(MEMORY_RECALL_ON_MESSAGE)
+                                  : t(MEMORY_RECALL_OFF_MESSAGE)}
+                              </TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent>
+                              {recallMenuItems()}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </Show>
 
-                      <Show when={hasAudioInput()}>
+                      <Show when={hasAudioInput() && !codeComposerActive()}>
                         <Show
                           when={shouldUseCompactMediaControls()}
                           fallback={
@@ -8175,42 +8350,44 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <div class="v2-composer-temporary-slot">
-                        <Tooltip>
-                          <TooltipTrigger
-                            type="button"
-                            data-testid="composer-temporary-chat"
-                            classList={{ "is-active": isTemporaryContext() }}
-                            aria-label={t(msg("Temporary chat"))}
-                            aria-pressed={isTemporaryContext()}
-                            data-active={isTemporaryContext()}
-                            onClick={() => {
-                              // A toggle: on the surface already, pressing it
-                              // again returns to Chats instead of re-opening
-                              // what is already open.
-                              if (temporaryComposerActive()) {
+                      <Show when={!codeComposerActive()}>
+                        <div class="v2-composer-temporary-slot">
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              data-testid="composer-temporary-chat"
+                              classList={{ "is-active": isTemporaryContext() }}
+                              aria-label={t(msg("Temporary chat"))}
+                              aria-pressed={isTemporaryContext()}
+                              data-active={isTemporaryContext()}
+                              onClick={() => {
+                                // A toggle: on the surface already, pressing it
+                                // again returns to Chats instead of re-opening
+                                // what is already open.
+                                if (temporaryComposerActive()) {
+                                  track("temporary_chat", {
+                                    action: "close",
+                                    entry: "composer",
+                                  })
+                                  composerSurfaces.openNewChat()
+                                  return
+                                }
                                 track("temporary_chat", {
-                                  action: "close",
+                                  action: "view",
                                   entry: "composer",
                                 })
-                                composerSurfaces.openNewChat()
-                                return
-                              }
-                              track("temporary_chat", {
-                                action: "view",
-                                entry: "composer",
-                              })
-                              props.onTemporaryChatOpen()
-                            }}
-                            onPointerDown={vibrateLight}
-                          >
-                            <V2Icon name="temporary-chat" />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <T>Temporary chat. Not saved to memory.</T>
-                          </TooltipContent>
-                        </Tooltip>
-                      </div>
+                                props.onTemporaryChatOpen()
+                              }}
+                              onPointerDown={vibrateLight}
+                            >
+                              <V2Icon name="temporary-chat" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <T>Temporary chat. Not saved to memory.</T>
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </Show>
 
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
