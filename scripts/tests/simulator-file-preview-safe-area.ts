@@ -4,6 +4,7 @@
  */
 import { strict as assert } from "node:assert"
 import { chromium, webkit } from "playwright"
+import { openReadySimulator } from "./simulator-mobile-ready"
 
 const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
 for (const scenario of [
@@ -32,8 +33,7 @@ for (const scenario of [
         ),
       })
     })
-    await page.goto(url, { waitUntil: "domcontentloaded" })
-    await page.waitForFunction(() => !!window.__dittoSimulator)
+    await openReadySimulator(page, url)
     await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
     await page.getByRole("button", { name: "New", exact: true }).click()
     await page.getByRole("menuitem", { name: "Document", exact: true }).click()
