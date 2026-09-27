@@ -5,6 +5,7 @@ import {
   Index,
   JSX,
   Show,
+  Suspense,
   useContext,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -213,7 +214,11 @@ export function ModalProvider(props: ModalProviderProps) {
       {/* Render modals with ErrorBoundary to catch chunk load failures*/}
       <ErrorBoundary fallback={modalErrorFallback}>
         <Index each={modals}>
-          {(modal) => <Show when={modal()}>{(m) => m().component()}</Show>}
+          {(modal) => (
+            <Show when={modal()}>
+              {(m) => <Suspense>{m().component()}</Suspense>}
+            </Show>
+          )}
         </Index>
       </ErrorBoundary>
     </ModalContext.Provider>

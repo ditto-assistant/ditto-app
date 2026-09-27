@@ -82,6 +82,10 @@ import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_COMPANIES, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
 import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import {
   clearThreadTitlePending,
   markThreadTitlePending,
 } from "@/hooks/useThreadTitlePending"
@@ -116,6 +120,13 @@ vi.mock("./V2AgentRowMenu", () => ({
     <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
   ),
 }))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 10 },
+  useModal: () => ({
+    createOpenHandler: mocks.createOpenHandler,
+    getModalState: () => undefined,
+  }),
+}))
 vi.mock("./V2FilesSurface", () => ({
   V2FilesSidebarDirectory: () => <nav aria-label="File folders" />,
 }))
@@ -125,6 +136,9 @@ vi.mock("@/components/code/V2CodeSidebarPanel", () => ({
 }))
 const mocks = vi.hoisted(() => ({
   openPrimary: vi.fn(),
+  createOpenHandler: vi.fn(),
+  openEditor: vi.fn(),
+  setEditingSession: vi.fn(),
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
@@ -139,6 +153,7 @@ const mocks = vi.hoisted(() => ({
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
   avatarPaths: [] as string[],
+  avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
   rows: (() => []) as () => Session[],
   surface: "chat",
@@ -161,8 +176,14 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/api/connectors", () => ({
   fetchConnectorAvatar: (path: string | ((uid: string) => string)) => {
-    mocks.avatarPaths.push(typeof path === "string" ? path : path("viewer"))
-    return Promise.resolve({ ok: new Blob(["photo"], { type: "image/png" }) })
+    const url = typeof path === "string" ? path : path("viewer")
+    mocks.avatarPaths.push(url)
+    const blob = new Blob(["photo"], { type: "image/png" })
+    mocks.avatarUrls.set(
+      blob,
+      url.includes("user:42") ? "blob:telegram-dm" : "blob:telegram-group"
+    )
+    return Promise.resolve({ ok: blob })
   },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -247,6 +268,7 @@ vi.mock("./V2ProfileMenu", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sessions: () => mocks.rows(),
+    setEditingSession: mocks.setEditingSession,
     sidebarAgents: () => mocks.agents,
     sidebarCounts: () => mocks.counts(),
     activeThreadId: () => "pinned",
@@ -283,12 +305,14 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  clearPendingAgentThread()
   codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
   chatSectionsState.available = true
   chatSectionsState.sections = []
   chatSectionsState.created = 0
   vi.clearAllMocks()
+  mocks.createOpenHandler.mockReturnValue(mocks.openEditor)
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
   mocks.surface = "chat"
@@ -321,6 +345,99 @@ afterEach(() => {
 })
 
 describe("Studio sidebar live navigation", () => {
+  it("shows one italic draft under its owner and replaces it with the saved thread", async () => {
+    const [surface, setSurface] = createSignal("new-chat")
+    const [rows, setRows] = createSignal<Session[]>([])
+    mocks.rows = rows
+    mocks.readSurface = surface
+    mocks.agents = [
+      {
+        id: "research",
+        name: "Research",
+        kind: "chat",
+        mainThreadId: "research-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    const navigate = vi.fn()
+    render(() => <V2StudioSidebar onNavigate={navigate} />)
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const owner = screen.getByRole("region", { name: "Research threads" })
+    const draft = within(owner).getByRole("button", { name: "New thread" })
+    expect(draft).toBeVisible()
+    expect(draft).toHaveAttribute("aria-current", "page")
+    expect(draft.querySelector("em")).toHaveTextContent("New thread")
+    await fireEvent.click(
+      within(owner).getByRole("button", { name: "Collapse Research threads" })
+    )
+    expect(draft).not.toBeVisible()
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    expect(draft).toBeVisible()
+    await fireEvent.click(draft)
+    expect(navigate).toHaveBeenCalledOnce()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    clearPendingAgentThread()
+    setRows([
+      session("saved", {
+        title: "Research plan",
+        agentId: "research",
+        threadKind: "normal",
+      }),
+    ])
+    setSurface("chat")
+    expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+    expect(
+      within(owner).getByRole("button", { name: "Research plan" })
+    ).toBeVisible()
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    setSurface("new-chat")
+    expect(screen.getAllByRole("button", { name: "New thread" })).toHaveLength(
+      1
+    )
+    clearPendingAgentThread()
+    expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
+  })
+  it("keeps Ditto creation available before the first saved chat", () => {
+    mocks.rows = () => []
+    render(() => <V2StudioSidebar />)
+    expect(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "Ditto options" }
+      )
+    ).toBeVisible()
+  })
+  it.each([false, true])(
+    "opens Ditto creation from its group menu (mobile=%s)",
+    async (mobile) => {
+      const navigate = vi.fn()
+      render(() => <V2StudioSidebar mobile={mobile} onNavigate={navigate} />)
+      const group = screen.getByRole("region", { name: "Ditto" })
+      const trigger = within(group).getByRole("button", {
+        name: "Ditto options",
+      })
+      await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      await fireEvent.keyDown(
+        await screen.findByRole("menuitem", { name: "New Ditto" }),
+        { key: "Enter" }
+      )
+      expect(mocks.setEditingSession).toHaveBeenCalledWith(null)
+      expect(mocks.createOpenHandler).toHaveBeenCalledWith(
+        10,
+        undefined,
+        "agent"
+      )
+      expect(mocks.openEditor).toHaveBeenCalledOnce()
+      expect(navigate).toHaveBeenCalledOnce()
+    }
+  )
+
   it("groups real sessions and routes every chat to its actual ID", async () => {
     const navigate = vi.fn()
     render(() => <V2StudioSidebar onNavigate={navigate} />)
@@ -600,10 +717,10 @@ describe("Studio sidebar live navigation", () => {
   })
   it("shows Telegram DM and group photos only after expanding their app", async () => {
     const nativeUrl = URL
-    const createObjectURL = vi
-      .fn()
-      .mockReturnValueOnce("blob:telegram-dm")
-      .mockReturnValueOnce("blob:telegram-group")
+    // Fetch completion order is independent of row order.
+    const createObjectURL = vi.fn(
+      (blob: Blob) => mocks.avatarUrls.get(blob) ?? "blob:unknown"
+    )
     const revokeObjectURL = vi.fn()
     vi.stubGlobal(
       "URL",
