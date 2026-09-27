@@ -33,11 +33,22 @@ export function installNativeKeyboardMotion() {
     | undefined
   const android = getPlatformInfo().isAndroid
   let ownsAndroidKeyboard = false
+  let ownsGeometry = false
+  let ownsIOSGeometry = false
   const releaseGeometry = () => {
     cancelMotion?.()
     cancelMotion = undefined
-    document.body.classList.remove("native-keyboard-motion")
+    if (!ownsGeometry) return
+    ownsGeometry = false
+    iosPaddingTracker = undefined
+    document.body.classList.remove("native-keyboard-motion", "kb-open")
     document.documentElement.style.removeProperty("--native-keyboard-height")
+    document.documentElement.style.removeProperty("--keyboard-height")
+    if (ownsIOSGeometry) {
+      ownsIOSGeometry = false
+      document.body.classList.remove("ios-keyboard-open")
+      document.documentElement.style.removeProperty("--ios-keyboard-height")
+    }
   }
   const selectOwner = (target: EventTarget | null) => {
     if (!android || !(target instanceof Element)) return
@@ -88,17 +99,21 @@ export function installNativeKeyboardMotion() {
     const keyboardHeight = Math.max(0, motion.height * scale - end)
     const open = keyboardHeight > 150
     const root = document.documentElement
+    ownsGeometry = true
     document.body.classList.add("native-keyboard-motion")
     document.body.classList.toggle("kb-open", open)
     root.style.setProperty("--native-keyboard-height", `${end}px`)
     root.style.setProperty("--keyboard-height", `${keyboardHeight}px`)
     if (document.body.classList.contains("platform-ios")) {
+      ownsIOSGeometry = true
       document.body.classList.toggle("ios-keyboard-open", open)
       root.style.setProperty("--ios-keyboard-height", `${keyboardHeight}px`)
     }
 
     const shell = document.querySelector<HTMLElement>(".v2-product-shell")
-    const startTime = motion.startedAt - performance.timeOrigin
+    // Reconcile the clocks at delivery: performance.now() can pause while the
+    // device sleeps, so timeOrigin is no longer the native wall-clock offset.
+    const startTime = performance.now() - (Date.now() - motion.startedAt)
     const iosSnapshotPadding = iosFooter
       ? (iosPaddingTracker ??= createIOSKeyboardPaddingTracker())(
           iosFooter,
