@@ -138,7 +138,8 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           const titleSelector =
             innerWidth < 1024
               ? ".v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span"
-              : ".v2-shell-header [data-header-page-title] .v2-studio-header-title"
+              : // Desktop: the section switcher in the top bar names the page.
+                ".v2-shell-header [data-header-page-title] .v2-settings-header-trigger > span"
           return {
             width: innerWidth,
             tab,
@@ -194,15 +195,8 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
           metrics.clippedCopy.length
         )
           fail("horizontal overflow or clipped controls/copy")
-        const expectedTitleText =
-          width >= 1024
-            ? tab === "general"
-              ? "Settings"
-              : tab === "keyboard"
-                ? "Keyboard Shortcuts"
-                : label
-            : label
-        if (metrics.title?.text !== expectedTitleText)
+        // Both layouts name the active section with its navigation label.
+        if (metrics.title?.text !== label)
           fail("settings title does not match the active section")
         const expectedTitle = width >= 1024 ? [12, 18, 600] : [28, 36, 800]
         for (const [role, expected] of [

@@ -901,6 +901,10 @@
   font: inherit;
   cursor: pointer;
 }
+/* The shell's button reset sets 400; the section is the page title (600). */
+html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
+  font-weight: 600;
+}
 .v2-settings-header-trigger > span {
   min-width: 0;
   overflow: hidden;
