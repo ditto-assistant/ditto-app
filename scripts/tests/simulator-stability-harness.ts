@@ -4231,6 +4231,32 @@ async function runV2ConnectorMessageParity(page: Page) {
     await messageRow.getByTestId("action-react").click()
     await messageRow
       .getByTestId("reaction-picker")
+      .waitFor({ state: "visible" })
+    // Transcript scrolling can land between opening and selecting (incoming
+    // messages, layout settling, or browser scroll-into-view). Force that real
+    // event here: the inline picker must follow its row and remain usable.
+    await messageRow.evaluate(
+      (row) =>
+        new Promise<void>((resolve, reject) => {
+          const scroller = row.closest<HTMLElement>(
+            ".v2-connector-chat-scroll"
+          )!
+          const timeout = window.setTimeout(() => {
+            scroller.removeEventListener("scroll", moved)
+            reject(
+              new Error("Reaction fixture did not produce a transcript scroll")
+            )
+          }, 10_000)
+          const moved = () => {
+            clearTimeout(timeout)
+            resolve()
+          }
+          scroller.addEventListener("scroll", moved, { once: true })
+          scroller.scrollTop += scroller.scrollTop > 0 ? -1 : 1
+        })
+    )
+    await messageRow
+      .getByTestId("reaction-picker")
       .getByRole("menuitem", { name: `React with ${emoji}`, exact: true })
       .click()
   }

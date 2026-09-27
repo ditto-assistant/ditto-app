@@ -47,6 +47,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Reserve disk for the Android system image and userdata
+        run: |
+          # Disposable hosted runner only. These preinstalled toolchains are
+          # unused by the Java/Kotlin build and occupy the emulator's disk budget.
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc
+          df -h /
       - run: bun install --frozen-lockfile
       - name: Build the real app with offline simulator data
         run: |
@@ -66,12 +72,14 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
-          # The default 6GB userdata partition exceeds the hosted runner's
-          # remaining disk after the SDK and app build. One test app fits in 2GB.
-          disk-size: 2048M
           emulator-boot-timeout: 300
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # Android 36's userdata image has a minimum size even when the AVD
+          # requests a smaller partition. Fail before boot if space is missing.
+          pre-emulator-launch-script: |
+            df -h "$ANDROID_AVD_HOME"
+            python3 -c 'import os, shutil; free = shutil.disk_usage(os.environ["ANDROID_AVD_HOME"]).free; assert free >= 8 * 1024**3, f"Android emulator needs at least 8 GiB free; available: {free / 1024**3:.2f} GiB"'
           script: bash scripts/tests/run-native-android-ci.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
