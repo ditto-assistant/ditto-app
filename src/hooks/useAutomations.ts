@@ -3,6 +3,7 @@ import { toast } from "sonner-solid"
 import {
   applyAutomationAction,
   type Automation,
+  type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
   AutomationToolsResponseSchema,
@@ -170,7 +171,10 @@ export function useCreateAutomation() {
       toast.success(t(msg("Workflow scheduled")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to schedule workflow"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't schedule the workflow")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -192,7 +196,10 @@ export function useUpdateAutomation() {
       toast.success(t(msg("Schedule updated")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to update schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -209,7 +216,10 @@ export function useDeleteAutomation() {
       toast.success(t(msg("Schedule removed")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to remove schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't remove the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -250,15 +260,19 @@ export function useSetAutomationEnabled() {
       )
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to update schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
+/** Start a workflow now. Resolves to the new run so callers can open it. */
 export function useRunAutomationNow() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
-  return useMutation<unknown, Error, string>(() => ({
+  return useMutation<AutomationRun, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await runAutomationNow(user()!.uid, id)),
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
@@ -267,7 +281,11 @@ export function useRunAutomationNow() {
       track("automations", { action: "run_now", context: id })
       toast.success(t(msg("Run started")))
     },
-    onError: (e) => toast.error(e.message || t(msg("Failed to start run"))),
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't start the run")),
+        where: "Workflows › run now",
+      }),
   }))
 }
 
