@@ -111,6 +111,7 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -589,6 +590,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "recipe_update_proposal",
   "settings_proposal",
   "ui_action",
+  "tool_approval_proposal",
   "workflow_approval_proposal",
 ])
 
@@ -1822,6 +1824,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
             return <ArtifactDeleteApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tool_approval_proposal") {
+          const proposal = parseToolApprovalProposal(interactiveOutput)
+          if (proposal) {
+            return <ToolApprovalCard proposal={proposal} />
           }
         }
 

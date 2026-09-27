@@ -185,7 +185,17 @@ describe("APIKeysTabContent", () => {
 
   it("returns to the pending job when an existing provider key is enabled", async () => {
     const onProviderReady = vi.fn()
-    mocks.keys = [{ provider: "openai", configured: true, enabled: false }]
+    mocks.keys = [
+      {
+        id: "",
+        label: "",
+        modelAllow: [],
+        modelDeny: [],
+        provider: "openai",
+        configured: true,
+        enabled: false,
+      },
+    ]
     mocks.updateMutateAsync.mockResolvedValue({
       keys: [{ provider: "openai", configured: true, enabled: true }],
     })
@@ -235,6 +245,10 @@ describe("APIKeysTabContent", () => {
     mocks.providers[0].acceptsBaseUrl = true
     mocks.keys = [
       {
+        id: "",
+        label: "",
+        modelAllow: [],
+        modelDeny: [],
         provider: "openai",
         configured: true,
         enabled: true,
@@ -293,6 +307,10 @@ describe("APIKeysTabContent", () => {
     mocks.providers[0].acceptsBaseUrl = true
     mocks.keys = [
       {
+        id: "",
+        label: "",
+        modelAllow: [],
+        modelDeny: [],
         provider: "openai",
         configured: true,
         enabled: true,

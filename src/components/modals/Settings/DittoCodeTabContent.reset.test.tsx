@@ -199,6 +199,7 @@ describe("Ditto Code settings query resets", () => {
         "Other user"
       )
     )
+    expect(screen.getByText("openai/gpt-6-sol (default)")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     client.setQueryData(
       ["keyStorage", "b"],

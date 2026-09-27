@@ -78,6 +78,10 @@ function setup(
   }
 }
 const key = (provider: string, enabled: boolean): KeyStorageStatus => ({
+  id: "",
+  label: "",
+  modelAllow: [],
+  modelDeny: [],
   provider,
   enabled,
   configured: true,

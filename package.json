@@ -170,6 +170,7 @@
     "@types/node": "^25.9.3",
     "@types/qrcode": "^1.5.6",
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
+    "ai": "^4.3.19",
     "esbuild": "^0.28.0",
     "faircopy": "1.11.0",
     "fake-indexeddb": "^6.2.5",

@@ -61,6 +61,36 @@ describe("chat sidebar API adapters", () => {
     expect(chats.searchParams.get("agentId")).toBe("Agent:Case")
     expect(chats.searchParams.get("view")).toBeNull()
   })
+  it("loads typed Router and MCP sessions under their Ditto", () => {
+    const response = ChatSidebarListSchema.parse({
+      items: [
+        {
+          id: "router",
+          type: "external",
+          threadKind: "router_session",
+          agentId: "ditto",
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: "mcp",
+          type: "chat",
+          threadKind: "mcp_session",
+          agentId: "ditto",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    })
+
+    expect(
+      response.items.map((item) => [item.agentId, item.threadKind])
+    ).toEqual([
+      ["ditto", "router_session"],
+      ["ditto", "mcp_session"],
+    ])
+  })
+
   it.each(["recent", "pinned"])(
     "loads the %s lane when a pinned seeded chat has a compact numeric-string ID",
     (lane) => {
