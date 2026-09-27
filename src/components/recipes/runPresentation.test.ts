@@ -1,0 +1,283 @@
+import { describe, expect, it } from "vitest"
+import type {
+  Recipe,
+  RecipeProposedAction,
+  RecipeRunEvent,
+  RecipeStepRun,
+} from "@/api/recipes"
+import {
+  elapsedMs,
+  findSavedFiles,
+  formatDuration,
+  hasBranching,
+  humanize,
+  outputToMarkdown,
+  runProgress,
+  selectFinalOutput,
+  selectResultStep,
+  stepToolNames,
+  toolLabel,
+  triggerLabel,
+  upcomingSteps,
+} from "./runPresentation"
+
+const identity = (k: string) => k
+
+const step = (over: Partial<RecipeStepRun>): RecipeStepRun => ({
+  id: "sr",
+  recipeRunId: "run",
+  stepId: "s",
+  position: 0,
+  name: "Step",
+  kind: "agentic",
+  status: "completed",
+  inputTokens: 0,
+  outputTokens: 0,
+  costMillicents: 0,
+  toolCalls: 0,
+  iteration: 0,
+  edgeTaken: "",
+  errorMessage: "",
+  createdAt: "2026-09-27T10:00:00Z",
+  ...over,
+})
+
+const recipe = (kinds: string[], edgeKinds: string[] = []): Recipe =>
+  ({
+    id: "r",
+    userId: "u",
+    name: "Weekly digest",
+    steps: kinds.map((kind, i) => ({
+      id: `s${i}`,
+      position: i,
+      name: `Step ${i + 1}`,
+      kind,
+    })),
+    edges: edgeKinds.map((kind) => ({ kind })),
+  }) as unknown as Recipe
+
+const event = (type: string, payload: unknown): RecipeRunEvent => ({
+  id: Math.random().toString(36),
+  stepRunId: "sr",
+  type,
+  payload,
+  createdAt: "2026-09-27T10:00:00Z",
+})
+
+describe("formatDuration", () => {
+  it("reads compactly at every scale", () => {
+    expect(formatDuration(0)).toBe("0s")
+    expect(formatDuration(400)).toBe("<1s")
+    expect(formatDuration(18_400)).toBe("18s")
+    expect(formatDuration(125_000)).toBe("2m 05s")
+    expect(formatDuration(3_780_000)).toBe("1h 03m")
+  })
+
+  it("renders nothing for a nonsensical duration", () => {
+    expect(formatDuration(-5)).toBe("")
+    expect(formatDuration(Number.NaN)).toBe("")
+  })
+})
+
+describe("elapsedMs", () => {
+  it("measures between start and finish", () => {
+    expect(elapsedMs("2026-09-27T10:00:00Z", "2026-09-27T10:00:18Z")).toBe(
+      18_000
+    )
+  })
+
+  it("measures to now while still running", () => {
+    const now = Date.parse("2026-09-27T10:01:00Z")
+    expect(elapsedMs("2026-09-27T10:00:00Z", null, now)).toBe(60_000)
+  })
+
+  it("is null without a usable start", () => {
+    expect(elapsedMs(null, null)).toBeNull()
+    expect(elapsedMs("not a date", null)).toBeNull()
+  })
+})
+
+describe("labels", () => {
+  it("names the trigger in the user's words", () => {
+    expect(triggerLabel("manual")).toBe("Started by you")
+    expect(triggerLabel("scheduled")).toBe("Scheduled")
+    expect(triggerLabel("chat")).toBe("Started from chat")
+  })
+
+  it("uses a known tool label, else humanizes the wire name", () => {
+    expect(toolLabel("read_links", identity)).toBe("Read web pages")
+    expect(toolLabel("save_artifact", identity)).toBe("Save a file")
+    expect(toolLabel("create_linear_issue", identity)).toBe(
+      "Create linear issue"
+    )
+    expect(humanize("gmail__send_message")).toBe("Gmail: send message")
+  })
+})
+
+describe("outputToMarkdown", () => {
+  it("passes prose through", () => {
+    expect(outputToMarkdown("  # Hi\n\nThere ")).toBe("# Hi\n\nThere")
+  })
+
+  it("prefers a well-known text field of an object", () => {
+    expect(outputToMarkdown({ summary: "All good", count: 3 })).toBe("All good")
+  })
+
+  it("lists an array of strings", () => {
+    expect(outputToMarkdown(["a", "b"])).toBe("- a\n- b")
+  })
+
+  it("fences anything else as JSON", () => {
+    expect(outputToMarkdown({ count: 3 })).toBe(
+      '```json\n{\n  "count": 3\n}\n```'
+    )
+  })
+
+  it("is empty for no output", () => {
+    expect(outputToMarkdown(null)).toBe("")
+    expect(outputToMarkdown(undefined)).toBe("")
+    expect(outputToMarkdown("   ")).toBe("")
+  })
+})
+
+describe("selectFinalOutput", () => {
+  it("picks the last step that produced output", () => {
+    const steps = [
+      step({ id: "a", output: "first" }),
+      step({ id: "b", output: "second" }),
+      step({ id: "c", output: "" }),
+    ]
+    expect(selectFinalOutput(steps)?.id).toBe("b")
+  })
+
+  it("passes over routers and skipped steps", () => {
+    const steps = [
+      step({ id: "a", output: "answer" }),
+      step({ id: "b", kind: "router", output: { branch: "yes" } }),
+      step({ id: "c", status: "skipped", output: "stale" }),
+    ]
+    expect(selectFinalOutput(steps)?.id).toBe("a")
+  })
+
+  it("is null when nothing produced output", () => {
+    expect(selectFinalOutput([step({ output: undefined })])).toBeNull()
+  })
+})
+
+describe("selectResultStep", () => {
+  const digest = "## Digest\n\n- one\n- two"
+  const steps = [
+    step({ id: "write", output: digest }),
+    step({ id: "save", output: "Saved the digest to `d/w39.md`." }),
+  ]
+
+  it("leads with the substance when the last step only confirms a save", () => {
+    expect(selectResultStep(steps, true)?.id).toBe("write")
+  })
+
+  it("keeps the final output when nothing was saved", () => {
+    expect(selectResultStep(steps, false)?.id).toBe("save")
+  })
+
+  it("keeps a substantial final output even when a file was saved", () => {
+    const long = [...steps, step({ id: "report", output: digest })]
+    expect(selectResultStep(long, true)?.id).toBe("report")
+  })
+})
+
+describe("findSavedFiles", () => {
+  const saved = {
+    id: "art-1",
+    path: "digests/w39.md",
+    revision: 1,
+    status: "saved",
+  }
+
+  it("reads the tool result recorded in a model turn's input", () => {
+    const events = [
+      event("agent_turn", {
+        input: [
+          {
+            role: "tool",
+            name: "save_artifact",
+            content: JSON.stringify(saved),
+          },
+          {
+            role: "tool",
+            name: "search_web",
+            content: '{"id":"x","path":"y"}',
+          },
+        ],
+      }),
+    ]
+    expect(findSavedFiles([], [], events)).toEqual([
+      { id: "art-1", path: "digests/w39.md" },
+    ])
+  })
+
+  it("reads an applied action and a script output, deduplicated", () => {
+    const action = {
+      toolName: "save_artifact",
+      status: "applied",
+      result: saved,
+    } as unknown as RecipeProposedAction
+    const steps = [step({ output: { ok: true, file: saved } })]
+    expect(findSavedFiles(steps, [action], [])).toEqual([
+      { id: "art-1", path: "digests/w39.md" },
+    ])
+  })
+
+  it("ignores a rejected action", () => {
+    const action = {
+      toolName: "save_artifact",
+      status: "rejected",
+      result: saved,
+    } as unknown as RecipeProposedAction
+    expect(findSavedFiles([], [action], [])).toEqual([])
+  })
+})
+
+describe("stepToolNames", () => {
+  it("collects distinct tools in first-use order", () => {
+    expect(
+      stepToolNames([
+        event("agent_turn", { toolCalls: [{ name: "search_web" }] }),
+        event("tool_call", { tool: "search_web" }),
+        event("action_auto_applied", { tool: "read_links" }),
+        event("run_started", { trigger: "manual" }),
+      ])
+    ).toEqual(["search_web", "read_links"])
+  })
+})
+
+describe("progress", () => {
+  it("counts step N of M for a linear recipe", () => {
+    const r = recipe(["agentic", "agentic", "script"])
+    const p = runProgress(
+      [
+        step({ id: "a", stepId: "s0" }),
+        step({ id: "b", stepId: "s1", status: "running" }),
+      ],
+      r
+    )
+    expect(p.current?.id).toBe("b")
+    expect(p.index).toBe(2)
+    expect(p.total).toBe(3)
+    expect(p.completed).toBe(1)
+    expect(upcomingSteps([step({ stepId: "s0" })], r).map((s) => s.id)).toEqual(
+      ["s1", "s2"]
+    )
+  })
+
+  it("has no total and no upcoming list for a branching graph", () => {
+    const r = recipe(["agentic", "router", "agentic"], ["branch"])
+    expect(hasBranching(r)).toBe(true)
+    expect(runProgress([], r).total).toBe(0)
+    expect(upcomingSteps([], r)).toEqual([])
+  })
+
+  it("treats a straight chain of steps as linear", () => {
+    expect(hasBranching(recipe(["agentic", "script"], ["seq"]))).toBe(false)
+    expect(hasBranching(undefined)).toBe(false)
+  })
+})

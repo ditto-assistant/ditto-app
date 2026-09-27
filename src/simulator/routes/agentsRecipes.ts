@@ -57,9 +57,291 @@ function pushEvent(
   run.events = [...run.events, row]
 }
 
-function stepOutput(step: Recipe["steps"][number]) {
-  if (step.kind === "script") return "Script finished and saved its result."
-  return `${step.name}: ${step.goal || "done"} Summary saved for the next step.`
+/** Each simulated step "works" this long, so a run is watchable end to end. */
+const STEP_MS = 3_500
+
+// Per-run execution cursor: which recipe step runs next and when it started.
+const cursors = new Map<string, { index: number; stepStartedMs: number }>()
+
+const slug = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "result"
+
+function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
+  if (step.kind === "script") return { status: "ok", itemsProcessed: 12 }
+  if (step.allowedTools.includes("save_artifact"))
+    return `Saved **${recipe.name}** to \`${savedPath(recipe)}\`.`
+  return [
+    `### ${step.name}`,
+    "",
+    step.goal || "Done.",
+    "",
+    "- **Launch checklist** is on track; design review moved to Thursday.",
+    "- **Billing migration** needs a decision on the grace period.",
+    "- **Hiring**: two onsite loops scheduled, one offer out.",
+    "",
+    "**Open questions**",
+    "",
+    "1. Who owns the grace-period call?",
+    "2. Do we slip the beta by a week to fit the design review?",
+  ].join("\n")
+}
+
+const savedPath = (recipe: Recipe) =>
+  `workflows/${slug(recipe.name)}-${new Date().toISOString().slice(0, 10)}.md`
+
+/**
+ * A step that calls save_artifact files a real simulator artifact, and records
+ * the call and its result the way the backend does: the model turn that chose
+ * it, then the next turn's input carrying the tool result.
+ */
+function saveArtifactFor(
+  run: RecipeRun,
+  recipe: Recipe,
+  stepRun: RecipeStepRun
+) {
+  const path = savedPath(recipe)
+  const id = `sim-workflow-artifact-${run.id}`
+  const content = `# ${recipe.name}\n\n${run.stepRuns
+    .map((s) => (typeof s.output === "string" ? s.output : ""))
+    .filter(Boolean)
+    .join("\n\n")}\n`
+  const at = nowISO()
+  // Loaded lazily: mockFetchDittoAPI imports this module.
+  void import("../mockFetchDittoAPI").then(({ updateSimulatorArtifacts }) =>
+    updateSimulatorArtifacts((artifacts) => [
+      {
+        id,
+        userId: SIMULATOR_USER_ID,
+        agentId: "main",
+        path,
+        title: recipe.name,
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown; charset=utf-8",
+        content,
+        downloadURL: "",
+        fileURL: "",
+        previewURL: "",
+        storageKey: "",
+        fileID: "",
+        originalFilename: path,
+        sourcePairID: "",
+        messageRole: "assistant",
+        contentIndex: 0,
+        metadata: { source: "workflow", recipeRunId: run.id },
+        revision: 1,
+        editable: true,
+        sizeBytes: new TextEncoder().encode(content).length,
+        totalLines: content.split("\n").length,
+        createdAt: at,
+        updatedAt: at,
+      },
+      ...artifacts.filter((a) => a.id !== id),
+    ])
+  )
+  pushEvent(
+    run,
+    "agent_turn",
+    {
+      turn: 0,
+      text: "",
+      toolCalls: [
+        {
+          name: "save_artifact",
+          arguments: JSON.stringify({ path, content: "…" }),
+        },
+      ],
+      inputTokens: 1_900,
+      outputTokens: 220,
+      finishReason: "tool_calls",
+    },
+    stepRun.id
+  )
+  pushEvent(
+    run,
+    "tool_call",
+    { tool: "save_artifact", tier: "write" },
+    stepRun.id
+  )
+  pushEvent(
+    run,
+    "agent_turn",
+    {
+      turn: 1,
+      input: [
+        {
+          role: "tool",
+          name: "save_artifact",
+          content: JSON.stringify({ id, path, revision: 1, status: "saved" }),
+        },
+      ],
+      text: stepRun.output,
+      inputTokens: 2_300,
+      outputTokens: 60,
+      finishReason: "stop",
+    },
+    stepRun.id
+  )
+}
+
+/** A script step whose code throws fails the run with that message. */
+function scriptFailure(step: Recipe["steps"][number]) {
+  const thrown = (step.script ?? "").match(/throw new Error\((["'`])(.*?)\1\)/)
+  return thrown ? `script error: Error: ${thrown[2]}` : ""
+}
+
+function totals(run: RecipeRun) {
+  run.inputTokens = run.stepRuns.reduce((sum, s) => sum + s.inputTokens, 0)
+  run.outputTokens = run.stepRuns.reduce((sum, s) => sum + s.outputTokens, 0)
+  run.costMillicents = run.stepRuns.reduce(
+    (sum, s) => sum + s.costMillicents,
+    0
+  )
+}
+
+function syncRecipe(run: RecipeRun) {
+  const recipe = findSimulatorRecipe(run.recipeId)
+  if (!recipe) return
+  saveSimulatorRecipe({
+    ...recipe,
+    lastRunAt: run.startedAt ?? recipe.lastRunAt,
+    lastRunStatus: run.status,
+    pendingActionsCount: run.actions.filter((a) => a.status === "pending")
+      .length,
+  })
+}
+
+function completeStep(
+  run: RecipeRun,
+  recipe: Recipe,
+  step: Recipe["steps"][number],
+  stepRun: RecipeStepRun,
+  finishedAt: string
+) {
+  Object.assign(stepRun, {
+    status: "completed",
+    output: stepOutput(recipe, step),
+    inputTokens: 4_200,
+    outputTokens: 640,
+    costMillicents: 90,
+    toolCalls: Math.max(1, step.allowedTools.length),
+    finishedAt,
+  })
+  for (const tool of step.allowedTools.filter((t) => t !== "save_artifact"))
+    pushEvent(run, "tool_call", { tool, tier: "read" }, stepRun.id)
+  if (step.allowedTools.includes("save_artifact"))
+    saveArtifactFor(run, recipe, stepRun)
+  pushEvent(run, "step_completed", {}, stepRun.id)
+}
+
+/**
+ * Moves a run forward to wall-clock time: each step runs for STEP_MS, parks
+ * when it reaches a gated tool it isn't pre-authorized for, fails when its
+ * script throws, and the run completes after the last step. Called on every
+ * read, so polling the run shows running → completed like the real backend.
+ */
+function advance(run: RecipeRun) {
+  const cursor = cursors.get(run.id)
+  const recipe = findSimulatorRecipe(run.recipeId)
+  if (!cursor || !recipe) return
+  const steps = [...recipe.steps].sort((a, b) => a.position - b.position)
+  const now = Date.now()
+  while (run.status === "running") {
+    const step = steps[cursor.index]
+    if (!step) {
+      run.status = "completed"
+      run.finishedAt = new Date(cursor.stepStartedMs).toISOString()
+      run.currentStep = Math.max(0, steps.length - 1)
+      pushEvent(run, "run_completed", {})
+      break
+    }
+    let stepRun = run.stepRuns.find((s) => s.stepId === step.id)
+    if (!stepRun) {
+      stepRun = {
+        id: `${run.id}-step-${cursor.index + 1}`,
+        recipeRunId: run.id,
+        stepId: step.id,
+        position: step.position,
+        name: step.name,
+        kind: step.kind,
+        status: "running",
+        inputTokens: 0,
+        outputTokens: 0,
+        costMillicents: 0,
+        toolCalls: 0,
+        iteration: 0,
+        edgeTaken: "",
+        errorMessage: "",
+        startedAt: new Date(cursor.stepStartedMs).toISOString(),
+        finishedAt: null,
+        createdAt: new Date(cursor.stepStartedMs).toISOString(),
+      }
+      run.stepRuns = [...run.stepRuns, stepRun]
+      run.currentStep = cursor.index
+    }
+    const doneAt = cursor.stepStartedMs + STEP_MS
+    if (now < doneAt) break
+    const finishedAt = new Date(doneAt).toISOString()
+    const gated = step.allowedTools.find(
+      (tool) => GATED_TOOLS.has(tool) && !step.autoApproveTools.includes(tool)
+    )
+    if (gated && !run.actions.some((a) => a.stepRunId === stepRun.id)) {
+      actionCounter += 1
+      const action: RecipeProposedAction = {
+        id: `sim-recipe-action-${actionCounter}`,
+        stepRunId: stepRun.id,
+        recipeRunId: run.id,
+        userId: SIMULATOR_USER_ID,
+        toolName: gated,
+        toolCallId: `sim-recipe-call-${actionCounter}`,
+        args: {
+          to: "priya@northstarlabs.ai",
+          subject: `${recipe.name}: update`,
+          body: "Hi Priya, the workflow finished its review. Two items need your eyes this week.",
+        },
+        summary: "Email the review to priya@northstarlabs.ai",
+        status: "pending",
+        createdAt: finishedAt,
+        resolvedAt: null,
+      }
+      run.actions = [...run.actions, action]
+      Object.assign(stepRun, {
+        status: "awaiting_approval",
+        inputTokens: 3_100,
+        outputTokens: 410,
+        costMillicents: 60,
+      })
+      run.status = "awaiting_approval"
+      pushEvent(
+        run,
+        "action_parked",
+        { tool: gated, action_id: action.id },
+        stepRun.id
+      )
+      break
+    }
+    const failure = step.kind === "script" ? scriptFailure(step) : ""
+    if (failure) {
+      Object.assign(stepRun, {
+        status: "failed",
+        errorMessage: failure,
+        finishedAt,
+      })
+      run.status = "failed"
+      run.errorMessage = `step "${step.name}": ${failure}`
+      run.finishedAt = finishedAt
+      pushEvent(run, "run_failed", { error: run.errorMessage })
+      break
+    }
+    completeStep(run, recipe, step, stepRun, finishedAt)
+    cursor.index += 1
+    cursor.stepStartedMs = doneAt
+  }
+  totals(run)
+  syncRecipe(run)
 }
 
 function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
@@ -86,118 +368,27 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     events: [],
   }
   pushEvent(run, "run_started", { trigger: "manual" })
-  let parked = false
-  recipe.steps.forEach((step, index) => {
-    const stepRun: RecipeStepRun = {
-      id: `${run.id}-step-${index + 1}`,
-      recipeRunId: run.id,
-      stepId: step.id,
-      position: step.position,
-      name: step.name,
-      kind: step.kind,
-      status: parked ? "pending" : "completed",
-      inputTokens: parked ? 0 : 4_200,
-      outputTokens: parked ? 0 : 640,
-      costMillicents: parked ? 0 : 90,
-      toolCalls: parked ? 0 : 2,
-      iteration: 0,
-      edgeTaken: "",
-      errorMessage: "",
-      startedAt: parked ? null : at,
-      finishedAt: parked ? null : at,
-      createdAt: at,
-    }
-    const gated = parked
-      ? undefined
-      : step.allowedTools.find(
-          (tool) =>
-            GATED_TOOLS.has(tool) && !step.autoApproveTools.includes(tool)
-        )
-    if (gated) {
-      parked = true
-      actionCounter += 1
-      const action: RecipeProposedAction = {
-        id: `sim-recipe-action-${actionCounter}`,
-        stepRunId: stepRun.id,
-        recipeRunId: run.id,
-        userId: SIMULATOR_USER_ID,
-        toolName: gated,
-        toolCallId: `sim-recipe-call-${actionCounter}`,
-        args: {
-          to: "priya@northstarlabs.ai",
-          subject: `${recipe.name}: update`,
-          body: "Hi Priya, the workflow finished its review. Two items need your eyes this week.",
-        },
-        summary: "Email the review to priya@northstarlabs.ai",
-        status: "pending",
-        createdAt: at,
-        resolvedAt: null,
-      }
-      run.actions = [...run.actions, action]
-      Object.assign(stepRun, {
-        status: "awaiting_approval",
-        finishedAt: null,
-        output: undefined,
-      })
-      run.currentStep = index
-      pushEvent(run, "action_parked", { actionId: action.id }, stepRun.id)
-    } else if (!parked) {
-      stepRun.output = stepOutput(step)
-      pushEvent(run, "step_completed", { output: stepRun.output }, stepRun.id)
-    }
-    run.stepRuns = [...run.stepRuns, stepRun]
-  })
-  run.inputTokens = run.stepRuns.reduce((sum, s) => sum + s.inputTokens, 0)
-  run.outputTokens = run.stepRuns.reduce((sum, s) => sum + s.outputTokens, 0)
-  run.costMillicents = run.stepRuns.reduce(
-    (sum, s) => sum + s.costMillicents,
-    0
-  )
-  if (parked) run.status = "awaiting_approval"
-  else {
-    run.status = "completed"
-    run.finishedAt = at
-    run.currentStep = Math.max(0, recipe.steps.length - 1)
-    pushEvent(run, "run_completed", {})
-  }
+  cursors.set(run.id, { index: 0, stepStartedMs: Date.parse(at) })
   runs.unshift(run)
-  saveSimulatorRecipe({
-    ...recipe,
-    lastRunAt: at,
-    lastRunStatus: run.status,
-    pendingActionsCount: run.actions.filter((a) => a.status === "pending")
-      .length,
-  })
+  advance(run)
   return run
 }
 
-/** Finish the remaining steps once a run has nothing left waiting on the user. */
+/** Resume a parked run once nothing is left waiting on the user. */
 function continueRun(run: RecipeRun) {
   if (run.actions.some((action) => action.status === "pending")) return
-  const at = nowISO()
+  const cursor = cursors.get(run.id)
   const recipe = findSimulatorRecipe(run.recipeId)
-  run.stepRuns = run.stepRuns.map((stepRun) => {
-    if (stepRun.status === "completed") return stepRun
-    const step = recipe?.steps.find(
-      (candidate) => candidate.id === stepRun.stepId
-    )
-    return {
-      ...stepRun,
-      status: "completed",
-      output: step ? stepOutput(step) : "Done.",
-      startedAt: stepRun.startedAt ?? at,
-      finishedAt: at,
-    }
-  })
-  run.status = "completed"
-  run.finishedAt = at
-  pushEvent(run, "run_completed", {})
-  if (recipe)
-    saveSimulatorRecipe({
-      ...recipe,
-      lastRunStatus: "completed",
-      pendingActionsCount: 0,
-    })
+  const parked = run.stepRuns.find((s) => s.status === "awaiting_approval")
+  const step = recipe?.steps.find((s) => s.id === parked?.stepId)
+  const at = nowISO()
+  if (parked && step && recipe) completeStep(run, recipe, step, parked, at)
+  run.status = "running"
+  if (cursor) {
+    cursor.index += 1
+    cursor.stepStartedMs = Date.parse(at)
+  }
+  advance(run)
 }
 
 function decide(
@@ -332,12 +523,19 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
   }),
 
   route("GET", `${USER}/recipes/:id/runs`, ({ params }) => ({
-    runs: runs.filter((run) => run.recipeId === params.id).map(summary),
+    runs: runs
+      .filter((run) => run.recipeId === params.id)
+      .map((run) => {
+        advance(run)
+        return summary(run)
+      }),
   })),
 
   route("GET", `${USER}/recipe-runs/:runId`, ({ params }) => {
     const run = runs.find((candidate) => candidate.id === params.runId)
-    return run ? { ...run } : failure(404, "This run no longer exists.")
+    if (!run) return failure(404, "This run no longer exists.")
+    advance(run)
+    return { ...run }
   }),
 
   route(
