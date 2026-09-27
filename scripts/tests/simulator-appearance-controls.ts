@@ -3,8 +3,9 @@
  * Native CSS is enabled for mobile; this does not exercise the Capacitor bridge or hardware.
  */
 import assert from "node:assert/strict"
-import { mkdir } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import { chromium, webkit } from "playwright"
+import { openReadySimulator } from "./simulator-mobile-ready"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const output = process.env.APPEARANCE_QA_OUTPUT ?? "/tmp/ditto-appearance-qa"
@@ -26,8 +27,7 @@ for (const scenario of [
         await page.addInitScript((theme) => {
           localStorage.setItem("ditto-ui-theme", theme)
         }, theme)
-        await page.goto(baseURL, { waitUntil: "domcontentloaded" })
-        await page.waitForFunction(() => !!window.__dittoSimulator)
+        await openReadySimulator(page, baseURL)
         await page.evaluate((platform) => {
           if (platform !== "desktop")
             document.body.classList.add(
@@ -271,6 +271,36 @@ for (const scenario of [
         console.log(
           `${scenario.name} ${theme}: spacing, switch states, 85–200% drag, keyboard, release PASS; max drift ${maxDrift.toFixed(2)}px`
         )
+      } catch (error) {
+        const prefix = `${output}/${scenario.name}-${theme}-failure`
+        await Promise.allSettled([
+          page.screenshot({ path: `${prefix}.png` }),
+          page.content().then((html) => writeFile(`${prefix}.html`, html)),
+          page
+            .evaluate(() => ({
+              url: location.href,
+              bodyClass: document.body.className,
+              mainContent: !!document.querySelector("#main-content"),
+              sliders: Array.from(
+                document.querySelectorAll('input[type="range"]')
+              ).map((node) => ({
+                label: node.getAttribute("aria-label"),
+                hiddenAncestor: node
+                  .closest('[aria-hidden="true"], [inert]')
+                  ?.outerHTML.slice(0, 500),
+              })),
+              dialogs: Array.from(
+                document.querySelectorAll('[role="dialog"]')
+              ).map((node) => node.textContent?.slice(0, 1000)),
+            }))
+            .then((state) =>
+              writeFile(`${prefix}.json`, JSON.stringify(state, null, 2))
+            ),
+        ])
+        console.error(
+          `${scenario.name}/${theme}: failure evidence at ${prefix}`
+        )
+        throw error
       } finally {
         await page.close()
       }

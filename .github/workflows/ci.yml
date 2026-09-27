@@ -327,16 +327,13 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # stability uses a browser image; scroll retains the host browser cache.
+  # WebKit system libraries require a runner with package-install access.
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.browser == 'true' }}
-    # Browser binaries and system libraries are provided together by the image.
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    # The self-hosted fallback cannot sudo to install WebKit's system libraries.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # Keep the image version aligned with Playwright in bun.lock.
-    container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
     strategy:
       fail-fast: false
       matrix:
@@ -344,7 +341,7 @@ jobs:
         # nondeterministic; use direct runs for HMR investigations.
         simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
 
     steps:
@@ -355,10 +352,6 @@ jobs:
           clean: true
           persist-credentials: false
 
-      - name: Install Bun extraction dependency
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends unzip
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
@@ -368,6 +361,12 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+
+      - name: Ensure Chromium is installed
+        run: bunx playwright install chromium
+
+      - name: Install WebKit and its system dependencies
+        run: bunx playwright install --with-deps webkit
 
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
