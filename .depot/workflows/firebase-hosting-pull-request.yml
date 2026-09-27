@@ -187,6 +187,7 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
+        id: link_backend
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -242,6 +243,16 @@ jobs:
               }
             }
 
+      - name: Link companion frontend without rebuilding the shared backend
+        if: steps.backend_alias.outputs.kind == 'preview'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
+
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step. Firebase users are per-PR (deleted on close); every
       # previewctl-managed backend (PR previews and compatibility lanes, which
@@ -278,6 +289,7 @@ jobs:
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
+          PREVIEW_LINKED_APP_URL: ${{ steps.link_backend.outputs.linked_app_url }}
         run: bun scripts/tests/unified-preview-smoke.ts
 
       - name: Upload unified preview QA evidence
