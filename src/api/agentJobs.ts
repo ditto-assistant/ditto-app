@@ -228,6 +228,8 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  /** All selected repositories; repoUrl remains the primary checkout for older servers. */
+  repoUrls?: string[]
   // Execution harness (#1962); omitted = user default → ditto-code.
   harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server

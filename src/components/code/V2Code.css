@@ -178,6 +178,34 @@
   font-size: 12px;
 }
 
+.v2-code-selected-repos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 4px;
+}
+.v2-code-selected-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: pointer;
+  font-size: 12px;
+}
+.v2-code-mention-list {
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0 10px 6px;
+  padding: 4px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: var(--v2-surface);
+}
+
 /* Repository picker */
 .v2-code-repo-trigger {
   display: inline-flex;

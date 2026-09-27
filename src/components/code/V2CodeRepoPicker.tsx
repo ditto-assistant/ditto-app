@@ -1,4 +1,4 @@
-import { FolderGit2, Lock } from "lucide-solid"
+import { Check, FolderGit2, Lock } from "lucide-solid"
 import {
   createMemo,
   createSignal,
@@ -92,14 +92,25 @@ export function buildRepoOptions(input: {
   return out
 }
 
+export function toggleRepoSelection(
+  values: readonly string[],
+  url: string
+): string[] {
+  if (!url) return []
+  const key = repoRefFromUrl(url).key
+  return values.some((value) => repoRefFromUrl(value).key === key)
+    ? values.filter((value) => repoRefFromUrl(value).key !== key)
+    : [...values, url]
+}
+
 /**
  * The composer's repository chip. Opens a searchable list — pinned, recent,
  * then GitHub — with "No repository" and "Use <typed URL>" escape hatches.
  * Keyboard: type to filter, arrows to move, Enter to pick, Escape to close.
  */
 export function V2CodeRepoPicker(props: {
-  value: string
-  onChange: (url: string) => void
+  value: readonly string[]
+  onChange: (urls: string[]) => void
   pinned: readonly { key: string; fullName: string; url: string }[]
   /** GitHub is connected, so the repository list can load. */
   githubReady: boolean
@@ -135,14 +146,13 @@ export function V2CodeRepoPicker(props: {
       github: githubRepos(),
     })
   )
-  const selected = () => repoRefFromUrl(props.value)
+  const selected = () => props.value.map(repoRefFromUrl)
   const optionId = (index: number) => `${listboxId}-${index}`
-  // Row 0 is always "No repository"; options follow it.
+  // Row 0 clears all repositories; options toggle independently.
   const rowCount = () => options().length + 1
 
   const pick = (url: string) => {
-    props.onChange(url)
-    setOpen(false)
+    props.onChange(toggleRepoSelection(props.value, url))
     setQuery("")
   }
   const onKeyDown = (event: KeyboardEvent) => {
@@ -180,7 +190,7 @@ export function V2CodeRepoPicker(props: {
       open={open()}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) setActive(props.value ? 1 : 0)
+        if (next) setActive(props.value.length ? 1 : 0)
         else setQuery("")
       }}
       placement="bottom-start"
@@ -192,15 +202,23 @@ export function V2CodeRepoPicker(props: {
         class="v2-code-repo-trigger"
         disabled={props.disabled}
         aria-label={
-          props.value
-            ? t(msg("Repository: {{name}}"), { name: selected().fullName })
+          props.value.length
+            ? t(msg("Repositories: {{names}}"), {
+                names: selected()
+                  .map((repo) => repo.fullName)
+                  .join(", "),
+              })
             : t(msg("Repository: none"))
         }
         data-testid="code-repo-picker"
       >
         <FolderGit2 class="h-4 w-4" aria-hidden="true" />
         <span class="v2-code-repo-trigger-label">
-          {props.value ? selected().fullName : t(msg("No repository"))}
+          {props.value.length
+            ? selected()
+                .map((repo) => repo.fullName)
+                .join(", ")
+            : t(msg("No repository"))}
         </span>
         <V2Icon name="down" size={12} />
       </PopoverTrigger>
@@ -245,7 +263,7 @@ export function V2CodeRepoPicker(props: {
                 <T>No repository</T>
               </span>
               <span class="v2-code-repo-option-meta">
-                <T>scratch workspace</T>
+                <T>Clear selection</T>
               </span>
             </button>
             <For each={options()}>
@@ -270,7 +288,9 @@ export function V2CodeRepoPicker(props: {
                     class="v2-code-repo-option"
                     classList={{
                       "is-active": active() === index() + 1,
-                      "is-current": option.key === selected().key,
+                      "is-current": selected().some(
+                        (repo) => repo.key === option.key
+                      ),
                     }}
                     onMouseEnter={() => setActive(index() + 1)}
                     onClick={() => pick(option.url)}
@@ -283,6 +303,11 @@ export function V2CodeRepoPicker(props: {
                         {t(msg("Use {{name}}"), { name: option.fullName })}
                       </Show>
                     </span>
+                    <Show
+                      when={selected().some((repo) => repo.key === option.key)}
+                    >
+                      <Check class="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </Show>
                     <Show when={option.private}>
                       <Lock
                         class="h-3 w-3 shrink-0"

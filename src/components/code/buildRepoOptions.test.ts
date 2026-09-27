@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { GitHubRepo } from "@/api/github"
-import { buildRepoOptions } from "./V2CodeRepoPicker"
+import { buildRepoOptions, toggleRepoSelection } from "./V2CodeRepoPicker"
 
 const repo = (
   fullName: string,
@@ -16,6 +16,18 @@ const repo = (
   language: "",
   defaultBranch: "main",
   ...extra,
+})
+
+describe("toggleRepoSelection", () => {
+  it("adds multiple repos, toggles equivalent URLs, and clears the selection", () => {
+    const first = toggleRepoSelection([], "https://github.com/acme/app")
+    const both = toggleRepoSelection(first, "https://github.com/acme/backend")
+    expect(both).toHaveLength(2)
+    expect(
+      toggleRepoSelection(both, "https://github.com/acme/app.git")
+    ).toEqual(["https://github.com/acme/backend"])
+    expect(toggleRepoSelection(both, "")).toEqual([])
+  })
 })
 
 describe("buildRepoOptions", () => {
