@@ -331,33 +331,48 @@ for (const platform of ["android", "ios"] as const) {
         "Reversal retains focus"
       )
       if (platform === "ios") {
-        const errors = await page.evaluate(async () => {
-          const footer = document.querySelector<HTMLElement>(
-            ".v2-mobile-command-region"
-          )!
-          const openHeight = footer.getBoundingClientRect().height
-          const errors: number[] = []
-          // UIKit sends current geometry, without a timeline, during a swipe.
-          for (const height of [540, 600, 680, 720, 780, 844]) {
-            window.__dittoKeyboardMotion = {
-              width: 390,
-              height: 844,
-              heights: [height],
-              duration: 0,
-              startedAt: Date.now(),
+        const { paddingErrors, bottomErrors } = await page.evaluate(
+          async () => {
+            const footer = document.querySelector<HTMLElement>(
+              ".v2-mobile-command-region"
+            )!
+            const paddingErrors: number[] = []
+            const bottomErrors: number[] = []
+            // UIKit sends current geometry, without a timeline, during a swipe.
+            for (const height of [540, 600, 680, 720, 780, 844]) {
+              window.__dittoKeyboardMotion = {
+                width: 390,
+                height: 844,
+                heights: [height],
+                duration: 0,
+                startedAt: Date.now(),
+              }
+              window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
+              await new Promise((resolve) => requestAnimationFrame(resolve))
+              // Context and Jump to latest have different content heights and
+              // can switch during resize. Measure the safe-area padding itself,
+              // rather than treating a content change as a padding discontinuity.
+              const expectedPadding = 12 + (22 * (height - 508)) / (844 - 508)
+              paddingErrors.push(
+                Math.abs(
+                  parseFloat(getComputedStyle(footer).paddingBottom) -
+                    expectedPadding
+                )
+              )
+              bottomErrors.push(
+                Math.abs(footer.getBoundingClientRect().bottom - height)
+              )
             }
-            window.dispatchEvent(new Event("ditto:native-keyboard-motion"))
-            await new Promise((resolve) => requestAnimationFrame(resolve))
-            const expected = openHeight + (22 * (height - 508)) / (844 - 508)
-            errors.push(
-              Math.abs(footer.getBoundingClientRect().height - expected)
-            )
+            return { paddingErrors, bottomErrors }
           }
-          return errors
-        })
+        )
         assert.ok(
-          errors.every((error) => error <= 2),
-          `iOS/${mode}: interactive dismissal padding follows position: ${errors}`
+          paddingErrors.every((error) => error <= 2),
+          `iOS/${mode}: interactive dismissal padding follows position: ${paddingErrors}`
+        )
+        assert.ok(
+          bottomErrors.every((error) => error <= 2),
+          `iOS/${mode}: interactive dismissal bottom follows position: ${bottomErrors}`
         )
       }
       console.log(
