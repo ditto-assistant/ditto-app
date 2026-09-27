@@ -8,7 +8,6 @@ import {
   destroyVault,
   type Grant,
   GrantSchema,
-  type Keyring,
   KeyringSchema,
   patchSecret,
   type PatchSecretInput,
@@ -17,6 +16,8 @@ import {
   putSecret,
   type PutSecretInput,
   recoverPassphrase,
+  type RecoveryKitResponse,
+  reissueRecoveryKit,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
@@ -28,7 +29,7 @@ import {
   type UnlockInput,
   unlockSecrets,
 } from "@/api/secrets"
-import { vaultErrorMessage } from "@/api/secretsErrors"
+import { vaultActionErrorMessage, vaultErrorMessage } from "@/api/secretsErrors"
 import { toast } from "sonner-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -159,7 +160,7 @@ export function useRotatePassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    { status: string },
     Error,
     { currentPassphrase: string; newPassphrase: string }
   >(() => ({
@@ -185,7 +186,7 @@ export function useRecoverPassphrase() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
   return useMutation<
-    Keyring,
+    { status: string },
     Error,
     { recoveryCode: string; newPassphrase: string }
   >(() => ({
@@ -197,18 +198,40 @@ export function useRecoverPassphrase() {
     onSuccess: () => {
       invalidate()
       // The backend keeps the recovery wrapping on use, so the kit the user
-      // just typed from still works. Say so: otherwise the natural assumption
-      // is that it was spent and they are now unprotected.
+      // just typed from still works. RotatePassphraseDialog follows this with
+      // the offer to replace it; the toast only confirms the reset.
       toast.success(
         t(
           msg(
-            "Passphrase reset. Your recovery kit still works, so keep it somewhere safe."
+            "Passphrase reset. Your recovery kit still works until you replace it."
           )
         )
       )
     },
     onError: (error: Error) =>
       toast.error(vaultErrorMessage(error, "recover", t)),
+  }))
+}
+
+/**
+ * Replace the recovery kit. The old code stops working when this resolves, and
+ * the new one exists only in the returned value — the caller must show it.
+ * No success toast: the next screen IS the confirmation, and a toast saying
+ * "done" over a code the user has not saved yet invites them to look away.
+ */
+export function useReissueRecoveryKit() {
+  const t = useT()
+  const invalidate = useInvalidateSecrets()
+  return useMutation<RecoveryKitResponse, Error, string>(() => ({
+    mutationFn: async (currentPassphrase) => {
+      const result = await reissueRecoveryKit(currentPassphrase)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    // The access log gained a row; nothing else about the vault changed.
+    onSuccess: () => invalidate(),
+    onError: (error: Error) =>
+      toast.error(vaultErrorMessage(error, "reissue", t)),
   }))
 }
 
@@ -226,7 +249,10 @@ export function useDestroyVault() {
       toast.success(t(msg("Vault destroyed")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't destroy the vault"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't destroy the vault")))
+      ),
   }))
 }
 
@@ -246,7 +272,10 @@ export function usePutSecret() {
       toast.success(t(msg("Secret saved")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that secret"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't save that secret")))
+      ),
   }))
 }
 
@@ -264,7 +293,10 @@ export function usePatchSecret() {
       toast.success(t(msg("Secret updated")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't update that secret"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't update that secret")))
+      ),
   }))
 }
 
@@ -286,7 +318,10 @@ export function useDeleteSecret() {
       toast.success(t(msg("Secret deleted")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't delete that secret"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't delete that secret")))
+      ),
   }))
 }
 
@@ -306,7 +341,10 @@ export function useUnlockSecrets() {
       toast.success(t(msg("Unlocked")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't unlock"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't unlock")))
+      ),
   }))
 }
 
@@ -324,7 +362,10 @@ export function useRevokeGrant() {
       toast.success(t(msg("Unlock revoked")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't revoke that unlock"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't revoke that unlock")))
+      ),
   }))
 }
 
@@ -348,7 +389,10 @@ export function usePutBrowserLogin() {
       toast.success(t(msg("Login saved")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that login"))),
+      toast.error(
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't save that login")))
+      ),
   }))
 }
 
@@ -369,7 +413,8 @@ export function useBindAutomationSecrets() {
     },
     onError: (error: Error) =>
       toast.error(
-        error.message || t(msg("Couldn't authorize that automation"))
+        vaultActionErrorMessage(error, t) ??
+          (error.message || t(msg("Couldn't authorize that automation")))
       ),
   }))
 }

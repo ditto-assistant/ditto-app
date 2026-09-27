@@ -5,9 +5,11 @@ import {
   BrowserLoginSchema,
   GrantSchema,
   KeyringSchema,
+  RecoveryKitResponseSchema,
   SecretMetadataSchema,
   SecretsVocabularySchema,
   SetupKeyringResponseSchema,
+  StatusSchema,
 } from "./secrets"
 import { z } from "zod"
 
@@ -51,6 +53,8 @@ describe("secrets API contract", () => {
       "grants_list",
       "keyring_absent",
       "keyring_present",
+      "keyring_recovery_kit",
+      "keyring_rotate",
       "keyring_setup",
       "secret_patch",
       "secret_put",
@@ -68,6 +72,21 @@ describe("secrets API contract", () => {
     expect(vocab.surfaces.length).toBeGreaterThan(0)
     expect(vocab.tiers).toContain("sealed")
     expect(vocab.accessModes).toContain("always")
+  })
+
+  it("matches the replacement recovery kit", () => {
+    const kit = expectValid(RecoveryKitResponseSchema, "keyring_recovery_kit")
+    const setup = expectValid(SetupKeyringResponseSchema, "keyring_setup")
+    expect(kit.recoveryCode).toMatch(/^ditto_rec_[0-9a-f]{64}$/)
+    expect(kit.recoveryCode).not.toBe(setup.recoveryCode)
+    expect(Number.isNaN(Date.parse(kit.issuedAt))).toBe(false)
+  })
+
+  // The change/recover routes answer a bare status. Parsing them as a keyring
+  // turned every successful passphrase reset into a reported failure.
+  it("parses the passphrase change as a status, not a keyring", () => {
+    expect(expectValid(StatusSchema, "keyring_rotate").status).toBe("rotated")
+    expect(KeyringSchema.safeParse(f.keyring_rotate).success).toBe(false)
   })
 
   it("matches the keyring in both its states", () => {
@@ -177,6 +196,9 @@ describe("secrets API contract", () => {
       "denied_sealed",
       "denied_not_found",
       "failed_unlock",
+      "failed_recovery",
+      "passphrase_recovered",
+      "recovery_kit_reissued",
     ])
     for (const entry of log.entries) {
       expect(known.has(entry.outcome)).toBe(true)

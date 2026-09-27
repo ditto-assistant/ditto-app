@@ -198,6 +198,7 @@ import {
   shouldShowV2Dock,
   V2_DESKTOP_MEDIA_QUERY,
 } from "@/lib/v2Shell"
+import { recoveryCodeOnScreen } from "@/lib/recoveryCodeOnScreen"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -1659,6 +1660,9 @@ const SettingsSurface: Component = () => {
       if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
         return
       }
+      // Leaving Settings unmounts a vault recovery code that exists nowhere
+      // else. The card showing it has its own "Continue".
+      if (recoveryCodeOnScreen()) return
       event.preventDefault()
       closeSettingsSurface("keyboard_escape")
     },
