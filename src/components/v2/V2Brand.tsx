@@ -35,6 +35,7 @@ export type V2IconName =
   | "code-mode"
   | "companies-settings"
   | "connections-settings"
+  | "customize"
   | "danger-zone-settings"
   | "developer-settings"
   | "dev-settings"

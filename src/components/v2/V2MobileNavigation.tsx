@@ -111,7 +111,7 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
     case "files":
       return "doc"
     case "ai":
-      return "agents-settings"
+      return "customize"
     case "connections":
       return "connections-settings"
     case "friends":

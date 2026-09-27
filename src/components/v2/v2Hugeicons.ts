@@ -157,6 +157,7 @@ export type V2HugeiconSemanticName = Exclude<
   | "code-mode"
   | "companies-settings"
   | "connections-settings"
+  | "customize"
   | "danger-zone-settings"
   | "developer-settings"
   | "dev-settings"
