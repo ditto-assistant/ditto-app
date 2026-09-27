@@ -4548,6 +4548,68 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Endpoint health panel (#2648): what the endpoint routes to right now.
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/status$/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        checkedAt: simulatorTimestamp,
+        model: "anthropic/claude-sonnet-5",
+        failoverReturn: "session",
+        degraded: false,
+        providers: [
+          {
+            provider: "anthropic",
+            model: "anthropic/claude-sonnet-5",
+            state: "healthy",
+            reason: "",
+            since: simulatorTimestamp,
+            windowCalls: 84,
+            windowErrors: 0,
+            windowTimeouts: 0,
+            p95TtftMs: 640,
+            baselineP95TtftMs: 610,
+          },
+        ],
+        probes: [],
+      },
+    }
+  }
+
+  // Status webhooks: list/create/delete. The demo keeps none subscribed, and a
+  // created one is echoed back with a secret exactly once, as the API does.
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/webhooks$/.test(path)) {
+    if (method === "POST") {
+      const input = (options.body ?? {}) as {
+        url?: string
+        events?: string[]
+        description?: string
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          id: "webhook_sim_1",
+          url: input.url ?? "",
+          events: input.events ?? [],
+          enabled: true,
+          description: input.description ?? "",
+          createdAt: simulatorTimestamp,
+          secret: "whsec_simulator",
+        },
+      }
+    }
+    return { handled: true, status: 200, body: { webhooks: [] } }
+  }
+
+  if (
+    method === "DELETE" &&
+    /^\/api\/v5\/inference\/endpoints\/[^/]+\/webhooks\/[^/]+$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: {} }
+  }
+
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/savings$/.test(path)) {
     return { handled: true, status: 200, body: simInferenceSavings }
   }
