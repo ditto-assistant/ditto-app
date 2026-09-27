@@ -109,14 +109,17 @@ const SessionTypeSchema = z
 /**
  * Where a thread sits inside its agent: the agent's `main` thread (today's
  * "agent" row), a `normal` thread the user or a session opened under it, or a
- * `subagent` thread, or an `mcp_session` data thread created by a time-windowed
- * MCP connection. Older payloads omit it; treat those as main threads.
+ * `subagent` thread, an `mcp_session` data thread created by a time-windowed
+ * MCP connection, or a `router_session` thread a coding harness (or a Ditto
+ * Code task) records through Ditto Router. Older payloads omit it; treat those
+ * as main threads.
  */
 export const ThreadKindSchema = z.enum([
   "main",
   "normal",
   "subagent",
   "mcp_session",
+  "router_session",
 ])
 export type ThreadKind = z.infer<typeof ThreadKindSchema>
 
@@ -137,7 +140,9 @@ const SessionBaseSchema = z.object({
   // First-class agents: every thread belongs to one. Absent on payloads from a
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
-  threadKind: ThreadKindSchema.optional(),
+  // A kind this build does not know yet must not fail the whole list: it
+  // reads as absent (a main thread) instead.
+  threadKind: ThreadKindSchema.optional().catch(undefined),
   // Canonical v3 metadata carries the resolved Space for alias validation.
   kgID: z.string().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),

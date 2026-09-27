@@ -9,6 +9,28 @@ import {
 const now = "2026-09-13T18:00:00.000Z"
 
 describe("chat sidebar API adapters", () => {
+  it("keeps a page whose threads include router sessions or an unknown kind", () => {
+    const item = (id: string, threadKind: string) => ({
+      id,
+      kgID: "",
+      type: "external",
+      title: id,
+      status: "active",
+      pinned: false,
+      metadata: {},
+      createdAt: now,
+      updatedAt: now,
+      threadKind,
+    })
+    const router = ChatSidebarItemSchema.parse(item("r1", "router_session"))
+    expect(router.threadKind).toBe("router_session")
+    // A kind this build does not know reads as absent instead of rejecting
+    // the whole sidebar ("Couldn't load chats").
+    const future = ChatSidebarItemSchema.parse(item("f1", "some_future_kind"))
+    expect(future.id).toBe("f1")
+    expect(future.threadKind).toBeUndefined()
+  })
+
   it("encodes independent directory and exact agent chat scopes", () => {
     const directory = new URL(
       chatSidebarListUrl("user", {
