@@ -1,3 +1,4 @@
+import { withoutDittoCode } from "./dittoCodeFilter"
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
 import {
@@ -80,6 +81,10 @@ export function buildV2SidebarHierarchy(
   kgID?: string,
   providerCounts: readonly { provider: string; total: number }[] = []
 ): V2SidebarHierarchy {
+  // Ditto Code tasks and their endpoint live in Code, not in Chats.
+  const filtered = withoutDittoCode(sessions, chatAgents)
+  sessions = filtered.sessions
+  chatAgents = filtered.agents
   const mainIdentity = resolveMainAgentIdentity(kgID, chatAgents, sessions)
   const mainAgentID = mainIdentity.agentId
   const now = Date.now()

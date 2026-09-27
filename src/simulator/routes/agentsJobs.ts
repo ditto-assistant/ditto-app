@@ -28,6 +28,10 @@ import {
   updateSimulatorAgentWorkflow,
 } from "../simulatorAgentData"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import {
+  createSimulatorCodeTaskThread,
+  simulatorCodeRouterEnabled,
+} from "../simulatorCodeRouter"
 import { resolveSimulatorProject } from "./agentsProjects"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
@@ -206,6 +210,23 @@ export const agentJobRoutes: SimulatorRoute[] = [
       repoUrls,
       projectId,
     })
+    // ?simCodeRouter=1: the task runs on Ditto Router, so it is a chat thread.
+    if (simulatorCodeRouterEnabled()) {
+      const thread = createSimulatorCodeTaskThread({
+        jobId: job.id,
+        prompt,
+        repoUrls,
+        projectId,
+      })
+      return (
+        updateSimulatorAgentJob(job.id, {
+          ...thread,
+          harness: "pi",
+          status: "running",
+          firstEventAt: new Date().toISOString(),
+        }) ?? job
+      )
+    }
     return (
       runSimulatorAgentJob(job.id, taskPlan(prompt, text(body.harness))) ?? job
     )

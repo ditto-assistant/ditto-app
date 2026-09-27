@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { setActiveCodeThreadId } from "@/lib/codeThreads"
 import {
   requestAgentTasks,
   requestCode,
@@ -78,6 +79,12 @@ describe("V2 shell destination registry", () => {
 
   it("maps both chat states to the Chats destination", () => {
     expect(v2DestinationForSurface("new-chat")).toBe("chats")
+    expect(v2DestinationForSurface("chat")).toBe("chats")
+    // A Ditto Code task's thread is a chat thread framed as Code.
+    setActiveCodeThreadId("thread-code-1")
+    expect(v2DestinationForSurface("chat")).toBe("code")
+    expect(v2PanelShowsChats("chat")).toBe(false)
+    setActiveCodeThreadId(null)
     expect(v2DestinationForSurface("chat")).toBe("chats")
   })
 
