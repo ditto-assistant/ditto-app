@@ -96,6 +96,24 @@ export function rememberOnboardingPatch(
 }
 
 /**
+ * Carry HOW this browser finished setup (completed vs skipped) into the
+ * timestamps consumers read, when the server copy does not show it yet.
+ */
+function localFinishMarkers(
+  server: OnboardingProfile,
+  local: LocalOnboardingState
+): Pick<OnboardingProfile, "completedAt" | "dismissedAt"> {
+  if (!local.touched) {
+    return { completedAt: server.completedAt, dismissedAt: server.dismissedAt }
+  }
+  const marker = "local"
+  return {
+    completedAt: server.completedAt || (local.completed ? marker : null),
+    dismissedAt: server.dismissedAt || (local.dismissed ? marker : null),
+  }
+}
+
+/**
  * The profile the flow should act on: the server's, with this browser's latest
  * answers laid over it when the server is unreachable or behind.
  */
@@ -111,6 +129,7 @@ export function effectiveOnboardingProfile(
     const steps = { ...server.steps, ...local.steps }
     return {
       ...server,
+      ...localFinishMarkers(server, local),
       exists,
       role,
       roleDetail: server.roleDetail || local.roleDetail,
@@ -122,11 +141,13 @@ export function effectiveOnboardingProfile(
     }
   }
   const serverFinished = Boolean(server.completedAt || server.dismissedAt)
-  // A local "finished" that the server never heard about (failed PATCH) still
-  // counts; a local resume (both false) defers to the server.
+  // A local "finished" that the server never heard about (failed PATCH, or a
+  // cache snapshot restored from before the write landed) still counts; a
+  // local resume (both false) defers to the server.
   const localFinished = local.touched && (local.completed || local.dismissed)
   return {
     ...server,
+    ...localFinishMarkers(server, local),
     steps: { ...local.steps, ...server.steps },
     finished: serverFinished || localFinished,
   }

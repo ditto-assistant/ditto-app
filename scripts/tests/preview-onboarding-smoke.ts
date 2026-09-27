@@ -86,13 +86,20 @@ const browser = await chromium.launch({ headless: true })
 const issues: string[] = []
 
 async function signIn(handle: string, path: string): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 860 },
+  })
   const page = await context.newPage()
   page.on("pageerror", (error) => issues.push(`${handle}: ${error.message}`))
-  await page.goto(`${APP}/login?method=email&redirect=${encodeURIComponent(path)}`)
+  await page.goto(
+    `${APP}/login?method=email&redirect=${encodeURIComponent(path)}`
+  )
   await page.locator('input[type="email"]').fill(email(handle))
   await page.locator('input[type="password"]').fill(PASSWORD)
-  await page.getByRole("button", { name: /^sign in$/i }).first().click()
+  await page
+    .getByRole("button", { name: /^sign in$/i })
+    .first()
+    .click()
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
     timeout: 45_000,
   })
@@ -146,6 +153,8 @@ async function freshAccount() {
   if (profileAtApps.credits?.eligible) {
     await page.getByText(/more free tokens/).waitFor()
   }
+  // App icons load lazily; let them settle before the evidence screenshot.
+  await page.waitForTimeout(2_000)
   await page.screenshot({ path: `${OUT}/free-02-apps.png` })
   await page.getByRole("button", { name: "I'll connect apps later" }).click()
 
@@ -174,6 +183,11 @@ async function freshAccount() {
   assert(
     !new URL(page.url()).pathname.startsWith("/onboarding"),
     "a finished account was sent back into onboarding"
+  )
+  assert.equal(
+    await page.getByRole("button", { name: "Finish setting up Ditto" }).count(),
+    0,
+    "a completed setup still offers 'Finish setting up Ditto'"
   )
   await page.screenshot({ path: `${OUT}/free-04-app.png` })
   await page.context().close()

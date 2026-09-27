@@ -32,7 +32,10 @@ export function useOnboardingProfile(
     schema: OnboardingProfileSchema,
     initialData: EMPTY_ONBOARDING_PROFILE,
     initialDataUpdatedAt: 0,
-    staleTime: 30_000,
+    // Tiny payload, and a restored snapshot from before the last write must
+    // never decide whether someone is sent back into setup.
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: 1,
     refetchOnWindowFocus: false,
     enabled: options.enabled,

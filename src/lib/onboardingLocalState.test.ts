@@ -70,4 +70,21 @@ describe("onboarding local mirror", () => {
     )
     expect(effective.finished).toBe(true)
   })
+
+  it("tells completed from skipped when only this browser knows", () => {
+    rememberOnboardingPatch("a", { completed: true })
+    const completed = effectiveOnboardingProfile(
+      "a",
+      server({ exists: true, completedAt: null, dismissedAt: null }),
+      false
+    )
+    expect(completed.completedAt).toBeTruthy()
+    expect(completed.dismissedAt).toBeNull()
+
+    localStorage.clear()
+    rememberOnboardingPatch("b", { dismissed: true })
+    const skipped = effectiveOnboardingProfile("b", server(), true)
+    expect(skipped.dismissedAt).toBeTruthy()
+    expect(skipped.completedAt).toBeNull()
+  })
 })
