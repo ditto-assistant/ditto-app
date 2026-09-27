@@ -27,6 +27,7 @@ import {
   tierDescription,
   tierLabel,
 } from "./secretsFormat"
+import ForgotPassphraseLink from "./ForgotPassphraseLink"
 
 interface SecretFormDialogProps {
   open: boolean
@@ -416,6 +417,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 onInput={(e) => setPassphrase(e.currentTarget.value)}
                 disabled={pending()}
               />
+              <ForgotPassphraseLink context="secret_form" />
               <Show when={isEdit()}>
                 <p class="text-xs text-muted-foreground">
                   <T>

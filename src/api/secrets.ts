@@ -58,7 +58,8 @@ export const SetupKeyringResponseSchema = z.object({
 })
 export type SetupKeyringResponse = z.infer<typeof SetupKeyringResponseSchema>
 
-const StatusSchema = z.object({ status: z.string() })
+/** The bare `{"status": …}` acknowledgement several keyring routes answer. */
+export const StatusSchema = z.object({ status: z.string() })
 
 export function getKeyring(): Promise<Result<Keyring>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", KeyringSchema)
@@ -78,11 +79,18 @@ export function setupKeyring(
   })
 }
 
+/**
+ * Change and recovery answer `{"status":"rotated"|"recovered"}`, not a
+ * keyring. They were parsed with KeyringSchema, which requires `configured`,
+ * so every SUCCESSFUL change or recovery failed validation client-side and was
+ * reported as a failure — the locked-out user who had just reset their
+ * passphrase was told it had not worked, and the dialog stayed open.
+ */
 export function rotatePassphrase(
   currentPassphrase: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/rotate", KeyringSchema, {
+): Promise<Result<{ status: string }>> {
+  return fetchDittoAPI("/api/v5/secrets/keyring/rotate", StatusSchema, {
     method: "POST",
     body: { currentPassphrase, newPassphrase },
   })
@@ -91,11 +99,33 @@ export function rotatePassphrase(
 export function recoverPassphrase(
   recoveryCode: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/recover", KeyringSchema, {
+): Promise<Result<{ status: string }>> {
+  return fetchDittoAPI("/api/v5/secrets/keyring/recover", StatusSchema, {
     method: "POST",
     body: { recoveryCode, newPassphrase },
   })
+}
+
+export const RecoveryKitResponseSchema = z.object({
+  recoveryCode: z.string(),
+  issuedAt: z.string(),
+})
+export type RecoveryKitResponse = z.infer<typeof RecoveryKitResponseSchema>
+
+/**
+ * Issue a new recovery kit, authorised by the CURRENT passphrase. The code it
+ * replaces stops working the moment this succeeds, and the new one is shown
+ * exactly once — the caller must put it in front of the user before anything
+ * else, exactly like setup.
+ */
+export function reissueRecoveryKit(
+  currentPassphrase: string
+): Promise<Result<RecoveryKitResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recovery-kit",
+    RecoveryKitResponseSchema,
+    { method: "POST", body: { currentPassphrase } }
+  )
 }
 
 /** Irreversible: deletes the keyring and every secret under it. */

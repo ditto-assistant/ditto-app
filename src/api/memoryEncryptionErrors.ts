@@ -1,4 +1,5 @@
 import { msg } from "@/i18n"
+import { isVaultLockedError, vaultLockedMessage } from "@/api/secretsErrors"
 import {
   getErrorCode,
   getErrorStatus,
@@ -100,6 +101,8 @@ export function memoryEncryptionErrorMessage(
   error: unknown,
   t: TranslateFn
 ): string {
+  // Needs the wait from the response, so it cannot be a fixed CODE_COPY line.
+  if (isVaultLockedError(error)) return vaultLockedMessage(error, t)
   const code = getErrorCode(error)
   const copy = code && code !== "invalid_request" ? copyFor(code) : undefined
   if (copy) return t(copy)

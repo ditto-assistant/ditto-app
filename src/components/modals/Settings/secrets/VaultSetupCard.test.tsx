@@ -137,3 +137,16 @@ describe("VaultSetupCard", () => {
     expect(unload()).toBe(false)
   })
 })
+
+describe("VaultSetupCard copy", () => {
+  // Wrong passphrases now lock the vault. Telling users there is "no attempt
+  // limit" was false, and it undercut the lockout's own messaging.
+  it("does not claim there is no attempt limit", () => {
+    render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    fireEvent.input(screen.getByLabelText(/Choose a passphrase/i), {
+      target: { value: "short" },
+    })
+    expect(screen.getByText(/at least 12 characters/i)).toBeTruthy()
+    expect(document.body.textContent ?? "").not.toMatch(/attempt limit/i)
+  })
+})

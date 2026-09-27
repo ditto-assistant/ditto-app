@@ -25,6 +25,7 @@ vi.mock("@/components/v2/V2AppIcons", () => {
     <svg {...props} />
   )
   return {
+    KeyRound: Icon,
     RefreshCw: Icon,
     Trash2: Icon,
     Pencil: Icon,
@@ -94,6 +95,7 @@ vi.mock("@/hooks/useSecrets", () => ({
   useSetupVault: () => idleMutation(mocks.setupVault),
   useRotatePassphrase: () => idleMutation(vi.fn()),
   useRecoverPassphrase: () => idleMutation(vi.fn()),
+  useReissueRecoveryKit: () => idleMutation(vi.fn()),
   usePutSecret: () => idleMutation(vi.fn()),
   usePatchSecret: () => idleMutation(vi.fn()),
   useUnlockSecrets: () => idleMutation(vi.fn()),
