@@ -2014,7 +2014,7 @@ describe("V2Shell desktop sidebar", () => {
 
     const expectedDestinations = [
       ["Library", "files", "files-folder-stack"],
-      ["Customize", "ai", "agents-settings-sparkles"],
+      ["Customize", "ai", "customize-toggles"],
     ] as const
 
     for (const [label, destination, providedIcon] of expectedDestinations) {

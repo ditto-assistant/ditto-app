@@ -11,6 +11,7 @@ export type V2ProvidedIconName =
   | "code-mode"
   | "companies-settings"
   | "connections-settings"
+  | "customize"
   | "danger-zone-settings"
   | "developer-settings"
   | "dev-settings"
@@ -57,6 +58,7 @@ export const V2_PROVIDED_ICON_SOURCE = {
   "code-mode": "code-mode-terminal",
   "companies-settings": "companies-settings-building",
   "connections-settings": "connections-settings-linked-nodes",
+  customize: "customize-toggles",
   "danger-zone-settings": "danger-zone-settings-containment",
   "developer-settings": "developer-settings-head-code",
   "dev-settings": "dev-settings-microscope",
@@ -105,6 +107,7 @@ export function isV2ProvidedIconName(name: string): name is V2ProvidedIconName {
     name === "code-mode" ||
     name === "companies-settings" ||
     name === "connections-settings" ||
+    name === "customize" ||
     name === "danger-zone-settings" ||
     name === "developer-settings" ||
     name === "dev-settings" ||
@@ -328,6 +331,17 @@ export function V2ProvidedGlyph(props: {
         <path d="M21.8454 14.3883C21.2943 12.226 19.3339 10.627 17 10.627C15.7978 10.627 14.6947 11.0513 13.8322 11.7583M18.1844 20.4859C17.8047 20.5781 17.4081 20.627 17 20.627C14.2386 20.627 12 18.3884 12 15.627C12 15.0915 12.0842 14.5757 12.24 14.0921" />
         <path d="M15.7961 3.37305C16.5466 4.24764 17 5.38454 17 6.62736C17 8.7915 15.6251 10.6345 13.7011 11.3306M8.20393 3.37305C7.45347 4.24764 7.00003 5.38454 7.00003 6.62736C7.00003 8.70549 8.26784 10.4875 10.0722 11.2422" />
         <path d="M17.8113 15.0421C17.5256 15.6105 17.159 16.1312 16.7266 16.5891M7.27362 16.5891C6.84119 16.1312 6.47456 15.6105 6.18887 15.0421M11.0029 5.70296C11.328 5.65292 11.661 5.62695 12.0001 5.62695C12.3392 5.62695 12.6722 5.65292 12.9973 5.70296" />
+      </g>
+    )
+  }
+
+  if (props.name === "customize") {
+    return (
+      <g fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M6.5 3H17.5C19.433 3 21 4.567 21 6.5C21 8.433 19.433 10 17.5 10H6.5C4.567 10 3 8.433 3 6.5C3 4.567 4.567 3 6.5 3Z" />
+        <path d="M3 6.5C3 8.433 4.567 10 6.5 10C8.433 10 10 8.433 10 6.5C10 4.567 8.433 3 6.5 3C4.567 3 3 4.567 3 6.5Z" />
+        <path d="M17.5 14H6.5C4.567 14 3 15.567 3 17.5C3 19.433 4.567 21 6.5 21H17.5C19.433 21 21 19.433 21 17.5C21 15.567 19.433 14 17.5 14Z" />
+        <path d="M21 17.5C21 19.433 19.433 21 17.5 21C15.567 21 14 19.433 14 17.5C14 15.567 15.567 14 17.5 14C19.433 14 21 15.567 21 17.5Z" />
       </g>
     )
   }
