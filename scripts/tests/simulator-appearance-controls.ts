@@ -147,7 +147,26 @@ for (const scenario of [
             centerY
           )
           await page.waitForTimeout(80)
-          const current = (await slider.boundingBox())!
+          // The control restores its anchor in rAF. Sample after that callback
+          // in the same rendering frame, rather than between style/layout and
+          // the next paint on a loaded runner. Keep the two-pixel limit.
+          const current = await slider.evaluate(
+            (element) =>
+              new Promise<{
+                x: number
+                y: number
+                width: number
+                height: number
+              }>((resolve) => {
+                requestAnimationFrame(() => {
+                  requestAnimationFrame(() => {
+                    const { x, y, width, height } =
+                      element.getBoundingClientRect()
+                    resolve({ x, y, width, height })
+                  })
+                })
+              })
+          )
           const drift = Math.abs(current.y + current.height / 2 - centerY)
           maxDrift = Math.max(maxDrift, drift)
           assert(drift <= 2, `Range moved vertically during drag: ${drift}px`)
