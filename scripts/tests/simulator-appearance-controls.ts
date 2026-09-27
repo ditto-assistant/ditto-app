@@ -7,6 +7,37 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { chromium, webkit } from "playwright"
 import { openReadySimulator } from "./simulator-mobile-ready"
 
+async function bounded<T>(
+  label: string,
+  promise: Promise<T>,
+  timeout = 15_000
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${label} exceeded ${timeout}ms`)),
+          timeout
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+let currentPhase = "start"
+const phase = (value: string) => {
+  currentPhase = value
+  console.log(`[appearance] ${new Date().toISOString()} ${value}`)
+}
+const deadline = setTimeout(() => {
+  console.error(`[appearance] 180s deadline exceeded at ${currentPhase}`)
+  process.exit(1)
+}, 180_000)
+deadline.unref()
+
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001"
 const output = process.env.APPEARANCE_QA_OUTPUT ?? "/tmp/ditto-appearance-qa"
 await mkdir(output, { recursive: true })
@@ -15,13 +46,18 @@ for (const scenario of [
   { name: "android", engine: chromium, width: 393, height: 852, touch: true },
   { name: "desktop", engine: chromium, width: 1440, height: 900, touch: false },
 ]) {
+  phase(`${scenario.name}: launch browser`)
   const browser = await scenario.engine.launch({ headless: true })
   try {
     for (const theme of ["signal-light", "dark"]) {
-      const page = await browser.newPage({
-        viewport: { width: scenario.width, height: scenario.height },
-        hasTouch: scenario.touch,
-      })
+      phase(`${scenario.name}/${theme}: create page`)
+      const page = await bounded(
+        currentPhase,
+        browser.newPage({
+          viewport: { width: scenario.width, height: scenario.height },
+          hasTouch: scenario.touch,
+        })
+      )
       page.setDefaultTimeout(15_000)
       const browserErrors: string[] = []
       page.on("pageerror", (error) =>
@@ -37,7 +73,9 @@ for (const scenario of [
         await page.addInitScript((theme) => {
           localStorage.setItem("ditto-ui-theme", theme)
         }, theme)
-        await openReadySimulator(page, baseURL)
+        phase(`${scenario.name}/${theme}: boot`)
+        await bounded(currentPhase, openReadySimulator(page, baseURL), 45_000)
+        phase(`${scenario.name}/${theme}: open preferences`)
         await page.evaluate((platform) => {
           if (platform !== "desktop")
             document.body.classList.add(
@@ -54,7 +92,12 @@ for (const scenario of [
           exact: true,
         })
         await slider.waitFor({ state: "attached" })
-        await page.evaluate(() => document.fonts.ready)
+        phase(`${scenario.name}/${theme}: fonts ready`)
+        await bounded(
+          currentPhase,
+          page.evaluate(() => document.fonts.ready)
+        )
+        phase(`${scenario.name}/${theme}: layout assertions`)
         if (scenario.touch) {
           for (const [width, gutter] of [
             [393, 20],
@@ -107,6 +150,7 @@ for (const scenario of [
         await page.screenshot({
           path: `${output}/${scenario.name}-${theme}-intro.png`,
         })
+        phase(`${scenario.name}/${theme}: motion control`)
         const motion = page.getByRole("switch", { name: "Interface motion" })
         await motion.scrollIntoViewIfNeeded()
         for (const checked of [true, false]) {
@@ -140,6 +184,7 @@ for (const scenario of [
           })
           await motion.click()
         }
+        phase(`${scenario.name}/${theme}: slider gesture`)
         await slider.scrollIntoViewIfNeeded()
         await page.waitForTimeout(250)
         const original = (await slider.boundingBox())!
@@ -152,6 +197,7 @@ for (const scenario of [
         await page.mouse.down()
         let maxDrift = 0
         for (const fraction of [0.35, 0.6, 0.9, 1, 0.7, 0.25, 0, 0.15 / 1.15]) {
+          phase(`${scenario.name}/${theme}: slider fraction ${fraction}`)
           await page.mouse.move(
             original.x + 12 + (original.width - 24) * fraction,
             centerY
@@ -160,22 +206,26 @@ for (const scenario of [
           // The control restores its anchor in rAF. Sample after that callback
           // in the same rendering frame, rather than between style/layout and
           // the next paint on a loaded runner. Keep the two-pixel limit.
-          const current = await slider.evaluate(
-            (element) =>
-              new Promise<{
-                x: number
-                y: number
-                width: number
-                height: number
-              }>((resolve) => {
-                requestAnimationFrame(() => {
+          const current = await bounded(
+            currentPhase,
+            slider.evaluate(
+              (element) =>
+                new Promise<{
+                  x: number
+                  y: number
+                  width: number
+                  height: number
+                }>((resolve) => {
                   requestAnimationFrame(() => {
-                    const { x, y, width, height } =
-                      element.getBoundingClientRect()
-                    resolve({ x, y, width, height })
+                    requestAnimationFrame(() => {
+                      const { x, y, width, height } =
+                        element.getBoundingClientRect()
+                      resolve({ x, y, width, height })
+                    })
                   })
                 })
-              })
+            ),
+            5_000
           )
           const drift = Math.abs(current.y + current.height / 2 - centerY)
           maxDrift = Math.max(maxDrift, drift)
@@ -210,6 +260,7 @@ for (const scenario of [
           "Release must retain the anchor"
         )
         // Keyboard has no pointerdown; it must still preserve the viewport anchor.
+        phase(`${scenario.name}/${theme}: slider keyboard`)
         await slider.focus()
         for (const key of ["End", "Home", "ArrowRight"]) {
           const before = (await slider.boundingBox())!
@@ -247,6 +298,7 @@ for (const scenario of [
           "",
           "Browser anchoring is restored"
         )
+        phase(`${scenario.name}/${theme}: presets`)
         const presets = page.getByRole("radiogroup", {
           name: "Global font size",
         })
@@ -301,43 +353,59 @@ for (const scenario of [
           `${scenario.name} ${theme}: spacing, switch states, 85–200% drag, keyboard, release PASS; max drift ${maxDrift.toFixed(2)}px`
         )
       } catch (error) {
+        console.error(`[appearance] failed at ${currentPhase}:`, error)
         const prefix = `${output}/${scenario.name}-${theme}-failure`
-        await Promise.allSettled([
-          page.screenshot({ path: `${prefix}.png` }),
-          page.content().then((html) => writeFile(`${prefix}.html`, html)),
-          page
-            .evaluate(() => ({
-              url: location.href,
-              bodyClass: document.body.className,
-              mainContent: !!document.querySelector("#main-content"),
-              sliders: Array.from(
-                document.querySelectorAll('input[type="range"]')
-              ).map((node) => ({
-                label: node.getAttribute("aria-label"),
-                hiddenAncestor: node
-                  .closest('[aria-hidden="true"], [inert]')
-                  ?.outerHTML.slice(0, 500),
-              })),
-              dialogs: Array.from(
-                document.querySelectorAll('[role="dialog"]')
-              ).map((node) => node.textContent?.slice(0, 1000)),
-            }))
-            .then((state) =>
-              writeFile(
-                `${prefix}.json`,
-                JSON.stringify({ ...state, browserErrors }, null, 2)
-              )
-            ),
-        ])
+        await bounded(
+          "failure evidence",
+          Promise.allSettled([
+            page.screenshot({ path: `${prefix}.png` }),
+            page.content().then((html) => writeFile(`${prefix}.html`, html)),
+            page
+              .evaluate(() => ({
+                url: location.href,
+                bodyClass: document.body.className,
+                visibilityState: document.visibilityState,
+                hasFocus: document.hasFocus(),
+                fontsStatus: document.fonts.status,
+                mainContent: !!document.querySelector("#main-content"),
+                sliders: Array.from(
+                  document.querySelectorAll('input[type="range"]')
+                ).map((node) => ({
+                  label: node.getAttribute("aria-label"),
+                  hiddenAncestor: node
+                    .closest('[aria-hidden="true"], [inert]')
+                    ?.outerHTML.slice(0, 500),
+                })),
+                dialogs: Array.from(
+                  document.querySelectorAll('[role="dialog"]')
+                ).map((node) => node.textContent?.slice(0, 1000)),
+              }))
+              .then((state) =>
+                writeFile(
+                  `${prefix}.json`,
+                  JSON.stringify(
+                    { ...state, phase: currentPhase, browserErrors },
+                    null,
+                    2
+                  )
+                )
+              ),
+          ]),
+          10_000
+        ).catch((captureError) => console.error(captureError))
         console.error(
           `${scenario.name}/${theme}: failure evidence at ${prefix}\n${browserErrors.join("\n")}`
         )
         throw error
       } finally {
-        await page.close()
+        phase(`${scenario.name}/${theme}: close page`)
+        await bounded(currentPhase, page.close(), 5_000)
       }
     }
   } finally {
-    await browser.close()
+    phase(`${scenario.name}: close browser`)
+    await bounded(currentPhase, browser.close(), 5_000)
   }
 }
+
+clearTimeout(deadline)
