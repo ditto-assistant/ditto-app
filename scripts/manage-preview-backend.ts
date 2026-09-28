@@ -124,6 +124,10 @@ function reportedDatabaseMode(
  * One round trip to the coordinator. The request is JSON on stdin, never
  * interpolated into a remote shell command, because PR titles and branch
  * names are attacker-controlled text.
+ *
+ * prod-2 pins this key to exactly the command below (infra#187), so the host
+ * runs the coordinator whatever is sent; production prod-1 rejects the key.
+ * scripts/ci/preview-ssh-key-contract.test.ts keeps every caller in step.
  */
 function callPreviewHost(request: Record<string, unknown>): Manifest {
   if (!process.env.DITTOBOX_SSH_KEY)
