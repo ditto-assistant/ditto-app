@@ -1457,8 +1457,34 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
       `returning to the bottom did not resume following (${Math.round(maxResumedDist)}px)`
     )
 
+  // 3b. Back at the bottom by hand, then the run goes quiet (a long tool
+  // call, as on a preview: `sleep 60`). One more change arrives, and nothing
+  // after it re-pins the reader: the anchor kept from scrolling up must not
+  // pull them back to where they had been (observed 1.8 s after reaching the
+  // bottom, at the exact earlier position).
+  await page.mouse.wheel(0, -600)
+  await page.waitForTimeout(400)
+  await toolRound()
+  await page.waitForTimeout(300)
+  const secondReaderTop = (await readScroll(page)).scrollTop
+  await page.mouse.wheel(0, 100_000)
+  await page.waitForTimeout(400)
+  const returnedSince = await now()
+  await emit({
+    type: "chat.content",
+    content: "Waiting for the long command to finish.\n\n",
+  })
+  await page.waitForTimeout(1_500)
+  const returned = await framesSince(returnedSince)
+  const pulledBack = returned.filter((frame) => frame.dist > 40)
+  if (pulledBack.length > 0)
+    throw new Error(
+      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): top ${Math.round(pulledBack[0].top)}, ${Math.round(pulledBack[0].dist)}px above the run (scrolled up to ${Math.round(secondReaderTop)})`
+    )
+
   // 4. The finished turn keeps its trace and every tool row.
-  const beforeDone = resumed[resumed.length - 1]
+  const beforeDone =
+    returned[returned.length - 1] ?? resumed[resumed.length - 1]
   const doneSince = await now()
   await emit({ type: "stream.done", data: { pairID } })
   await page.waitForTimeout(2_500)
@@ -1484,6 +1510,7 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
     readerFrames: reading.length,
     readerTop: Math.round(readerTop),
     maxResumedDist: Math.round(maxResumedDist),
+    returnedFrames: returned.length,
     toolRows: beforeDone.tools,
     finishedFrames: finished.length,
   }

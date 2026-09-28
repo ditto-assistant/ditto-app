@@ -262,10 +262,20 @@ export const agentJobRoutes: SimulatorRoute[] = [
   }),
 
   route("POST", `${USER}/agent/jobs/:jobId/cancel`, ({ params }) => {
-    const job = cancelSimulatorAgentJob(params.jobId)
+    const before = simulatorAgentJobById(params.jobId)
+    const wasActive =
+      before?.status === "running" || before?.status === "pending"
+    // A run that already ended stays as it ended, as on the backend: the
+    // cancel is a successful no-op.
+    const ended =
+      before?.status === "completed" ||
+      before?.status === "failed" ||
+      before?.status === "cancelled"
+    const job = ended ? before : cancelSimulatorAgentJob(params.jobId)
     // ?simCodeRouter=1: the task's run streams on its thread from Ditto
     // Router; stopping the job ends that run (and its follow-up's queue row).
-    if (job?.threadId) cancelSimulatorRouterRun(job.threadId)
+    if (wasActive && job?.threadId)
+      cancelSimulatorRouterRun(job.threadId, job.id)
     return job
       ? { status: job.status }
       : failure(404, "This task no longer exists.")

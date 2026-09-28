@@ -91,6 +91,7 @@ import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconc
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -582,7 +583,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.settleUnstartedRemoteStream(
             sessionID,
             event.graphID,
-            event.turnID || event.messageID || undefined
+            event.turnID || event.messageID || undefined,
+            // Only a Ditto Code thread: there a stopped follow-up leaves no
+            // trace in the thread, while a chat thread's Stop keeps its
+            // "Stopped" reply.
+            {
+              canceled:
+                event.status === "canceled" &&
+                (activeCodeThreadId() === sessionID ||
+                  !!codeThreadJobId(sessionID)),
+            }
           )
         }
       }

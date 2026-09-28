@@ -345,6 +345,18 @@ async function checkRouterFollowUps(viewport: {
   await page.waitForTimeout(500)
   await page.getByRole("button", { name: "Stop generation" }).first().click()
   await composerSettled("a follow-up was stopped before its run streamed")
+  // Nothing was recorded for a follow-up that never ran, so nothing of it may
+  // stay in the thread either: its optimistic bubble goes with the stop.
+  await page.waitForTimeout(1_500)
+  const strays = await feed
+    .locator('.message-pair[data-message-id^="remote-"]')
+    .filter({ hasText: "Stop this one before it runs" })
+    .count()
+  assert.equal(
+    strays,
+    0,
+    `[${label}] the stopped follow-up's optimistic row stayed in the thread`
+  )
   console.log(
     `PASS code mode (Router) ${label}: the composer settles after a finished follow-up and after Stop mid-run and before the run streams`
   )

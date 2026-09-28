@@ -19,6 +19,12 @@ import {
   addSimulatorPartsConversation,
   simulatorSessions,
 } from "@/simulator/mockChatState"
+import {
+  addSimulatorAgentJob,
+  makeSimulatorAgentJob,
+  simulatorAgentJobList,
+  updateSimulatorAgentJob,
+} from "@/simulator/simulatorAgentData"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 import type { ContentV2 } from "@/types/memory"
 
@@ -249,6 +255,13 @@ function agentChatStreams(timing: Timing) {
                 SIMULATOR_USER_ID,
                 String(target.threadID ?? "main")
               )
+              const routerRow = routerRowsByTurn.get(
+                String(payload.turnID ?? "")
+              )
+              if (routerRow) {
+                cancelRouterRow(ctx, socket, topic, commandID, routerRow)
+                return
+              }
               cancelTurn(
                 ctx,
                 socket,
@@ -694,21 +707,148 @@ interface RouterRun {
   start: () => void
   /** Stopping the task's job: the live turn errors, its queue row cancels. */
   cancel: () => void
+  /** Whether the run has started (its queue row is running). */
+  started: () => boolean
+  /**
+   * The follow-up's continuation job, once its row runs. A run played by the
+   * `routerTurn` action has none: it belongs to the task's own job.
+   */
+  jobID: () => string
+  /** The follow-up's queue row, when the run answers one. */
+  queueMessageID?: string
 }
 
 /** Router runs going (or waiting) per code task thread, oldest first. */
 const routerRunsByThread = new Map<string, RouterRun[]>()
 
+/** Follow-up queue rows on code task threads, by turn id, while not settled. */
+const routerRowsByTurn = new Map<string, { threadID: string; run: RouterRun }>()
+
+let continuationJobCounter = 0
+
 /**
  * Stop the running Router turn on a code task's thread, as cancelling its job
  * does on the backend (`closeCodeTaskRun` errors the live turn; the dispatcher
- * settles the follow-up's queue row as canceled). Returns whether one ran.
+ * settles the follow-up's queue row as canceled). Only the job that owns the
+ * run stops it: cancelling a finished earlier run changes nothing. Returns
+ * whether one ran.
  */
-export function cancelSimulatorRouterRun(threadID: string): boolean {
+export function cancelSimulatorRouterRun(
+  threadID: string,
+  jobID?: string
+): boolean {
   const current = routerRunsByThread.get(threadID)?.[0]
-  if (!current) return false
+  if (!current || !current.started()) return false
+  const owner = current.jobID()
+  if (owner && jobID && owner !== jobID) return false
   current.cancel()
   return true
+}
+
+/**
+ * turn.cancel on a code task follow-up's row (backend code_task_queue.go): a
+ * queued row is cancelled outright; for a running row the dispatcher cancels
+ * its job, which ends the run.
+ */
+function cancelRouterRow(
+  ctx: {
+    clock: { after(ms: number, fn: () => void, label?: string): unknown }
+    streams: {
+      publish(
+        topic: string,
+        data: Record<string, unknown>
+      ): { eventID: string } | unknown
+    }
+  },
+  socket: SimSocket,
+  topic: string,
+  commandID: string,
+  row: { threadID: string; run: RouterRun }
+) {
+  const { run, threadID } = row
+  const turnID = run.queueMessageID ?? ""
+  const running = run.started()
+  if (!running) {
+    const runs = routerRunsByThread.get(threadID) ?? []
+    const index = runs.indexOf(run)
+    if (index >= 0) runs.splice(index, 1)
+    routerRowsByTurn.delete(turnID)
+  }
+  const ackMessage = {
+    type: "message",
+    id: turnID,
+    messageID: turnID,
+    turnID,
+    threadID,
+    graphID: "",
+    role: "user",
+    status: running ? "running" : "canceled",
+  }
+  const published = ctx.streams.publish(topic, ackMessage) as {
+    eventID?: string
+  }
+  socket.send({
+    type: "command.ack",
+    commandID,
+    topic,
+    threadID,
+    data: {
+      turnID,
+      messageID: turnID,
+      disposition: "",
+      revision: 2,
+      message: { ...ackMessage, topic, eventID: published?.eventID ?? "" },
+    },
+  })
+  if (!running) return
+  // The dispatcher's next poll tick cancels the row's job.
+  ctx.clock.after(
+    300,
+    () => {
+      const jobID = run.jobID()
+      if (jobID)
+        updateSimulatorAgentJob(jobID, {
+          status: "cancelled",
+          completedAt: new Date().toISOString(),
+        })
+      run.cancel()
+    },
+    "router row cancel"
+  )
+}
+
+/**
+ * The continuation job a follow-up's row starts (backend
+ * codeTaskQueueTurn): a new job on the same thread, created once the earlier
+ * run has ended — which the backend guarantees, since it runs one job per
+ * thread at a time.
+ */
+function startContinuationJob(threadID: string, prompt: string): string {
+  const jobs = simulatorAgentJobList().jobs.filter(
+    (job) => job.threadId === threadID
+  )
+  const parent = jobs[0]
+  const at = new Date().toISOString()
+  for (const job of jobs) {
+    if (job.status === "running" || job.status === "pending")
+      updateSimulatorAgentJob(job.id, { status: "completed", completedAt: at })
+  }
+  continuationJobCounter += 1
+  const job = addSimulatorAgentJob(
+    makeSimulatorAgentJob({
+      ...(parent ?? {}),
+      id: `sim-continuation-job-${continuationJobCounter}`,
+      prompt,
+      status: "running",
+      threadId: threadID,
+      startedAt: at,
+      firstEventAt: at,
+      completedAt: null,
+      createdAt: at,
+      updatedAt: at,
+    })
+  )
+  return job.id
 }
 
 interface RouterTurnOptions {
@@ -752,6 +892,7 @@ function routerTurn(
   const runs = routerRunsByThread.get(threadID) ?? []
   routerRunsByThread.set(threadID, runs)
   const finishRun = () => {
+    if (options.queueMessageID) routerRowsByTurn.delete(options.queueMessageID)
     runs.shift()
     if (runs.length === 0) routerRunsByThread.delete(threadID)
     else runs[0].start()
@@ -847,6 +988,8 @@ function routerTurn(
   })
   let streamStarted = false
   let ended = false
+  let runStarted = false
+  let jobID = ""
   let recorded: { output?: ContentV2[] } | null = null
   // The pair as recorded after the request that ran step `index` (the first
   // tool round ends with its result, four steps in).
@@ -868,10 +1011,13 @@ function routerTurn(
   const firstRoundSteps = tools > 0 ? 4 : steps.length
   const firstRoundParts = tools > 0 ? 3 : output.length
   const start = () => {
+    runStarted = true
     // The queue row runs once its job starts; the job's first model request,
     // and so the stream, comes later.
-    if (options.queueMessageID)
+    if (options.queueMessageID) {
+      jobID = startContinuationJob(threadID, options.prompt)
       ctx.streams.publish(topic, queueMessage("running"))
+    }
     ctx.clock.after(
       options.startMs ?? 120,
       () => {
@@ -903,6 +1049,11 @@ function routerTurn(
             ended = true
             record(output.length)
             frame("stream.done", ++seq, { data: { pairID } })
+            if (jobID)
+              updateSimulatorAgentJob(jobID, {
+                status: "completed",
+                completedAt: new Date().toISOString(),
+              })
             if (options.queueMessageID)
               ctx.streams.publish(topic, queueMessage("completed"))
             finishRun()
@@ -923,7 +1074,16 @@ function routerTurn(
       ctx.streams.publish(topic, queueMessage("canceled"))
     finishRun()
   }
-  runs.push({ start, cancel })
+  const run: RouterRun = {
+    start,
+    cancel,
+    started: () => runStarted,
+    jobID: () => jobID,
+    queueMessageID: options.queueMessageID,
+  }
+  if (options.queueMessageID)
+    routerRowsByTurn.set(options.queueMessageID, { threadID, run })
+  runs.push(run)
   if (runs.length === 1) start()
   return { streamID, pairID }
 }

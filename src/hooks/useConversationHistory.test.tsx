@@ -1593,6 +1593,64 @@ describe("Ditto Router turns", () => {
     expect(get().streamingAssistant()).toBeNull()
   })
 
+  it("drops a stopped follow-up's unanswered bubble with its placeholder", async () => {
+    // Observed on a preview: after Stop before the run streamed, the
+    // follow-up's `remote-*` bubble stayed until a reload, which shows nothing
+    // for a turn that never ran.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-canceled"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-canceled",
+    })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toContain(bubbleID)
+    )
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-canceled", {
+      canceled: true,
+    })
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).not.toContain(bubbleID)
+    )
+  })
+
+  it("keeps a failed follow-up's bubble for its failure to explain", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Failed early" }],
+      "main",
+      "queue-turn-failed"
+    )
+    get().startRemoteStream("main", "Failed early", "", {
+      turnID: "queue-turn-failed",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-failed")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toContain(bubbleID)
+  })
+
   it("leaves a started stream to its own terminal frame", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

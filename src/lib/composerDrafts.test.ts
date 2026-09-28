@@ -432,6 +432,58 @@ describe("server sync", () => {
     expect(api.remove).toHaveBeenCalledWith("main", "")
   })
 
+  it("applies a send's DELETE after a PATCH that was already in flight", async () => {
+    // Observed on a preview: a fragment of a sent follow-up came back as the
+    // thread's draft on the next load, in front of the text typed next. The
+    // PATCH of the half-typed text was in flight when Enter was pressed, and
+    // the server applied it after the send's DELETE.
+    vi.useFakeTimers()
+    let server: string | null = null
+    const inFlight: Array<() => void> = []
+    const slowSave = async (...args: unknown[]) => {
+      await new Promise<void>((resolve) => inFlight.push(resolve))
+      server = args[2] as string
+      return { ok: {} }
+    }
+    const defaultSave = api.save.getMockImplementation()
+    const defaultRemove = api.remove.getMockImplementation()
+    api.save.mockImplementation(slowSave)
+    api.remove.mockImplementation(async () => {
+      server = null
+      return { ok: {} }
+    })
+    try {
+      saveDraft(scope(), {
+        prompt: "Run the shell command `sleep 60` and",
+        updatedAt: 1,
+      })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.save).toHaveBeenCalledTimes(1)
+      // More typing debounces while the first PATCH is still out...
+      saveDraft(scope(), {
+        prompt: "Run the shell command `sleep 60` and then reply",
+        updatedAt: 2,
+      })
+      await vi.advanceTimersByTimeAsync(350)
+      // ...and then the message is sent.
+      discardDraft(scope())
+      await vi.advanceTimersByTimeAsync(0)
+      while (inFlight.length > 0) {
+        inFlight.shift()?.()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      await vi.advanceTimersByTimeAsync(350)
+      expect(server).toBeNull()
+      // The write queued behind the in-flight one belongs to text that was sent.
+      expect(api.save).toHaveBeenCalledTimes(1)
+      expect(api.remove).toHaveBeenCalledTimes(1)
+    } finally {
+      while (inFlight.length > 0) inFlight.shift()?.()
+      api.save.mockImplementation(defaultSave!)
+      api.remove.mockImplementation(defaultRemove!)
+    }
+  })
+
   it("abandons a debounced write whose account is no longer signed in", async () => {
     vi.useFakeTimers()
     let currentUID = "user-a"
