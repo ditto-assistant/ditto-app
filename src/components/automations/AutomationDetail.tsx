@@ -80,7 +80,6 @@ export const AutomationDetail: Component<{
     const x = a()
     const out: Array<[string, string | undefined]> = [
       [t(msg("Schedule")), schedule()],
-      [t(msg("Mode")), x.executionMode],
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
@@ -273,13 +272,11 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Full configuration */}
+        {/* Schedule, model and last/next run up front; limits and budgets are
+            for the few who tune them. */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Configuration</T>
-          </h4>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows()}>
+            <For each={rows().slice(0, 4)}>
               {([k, v]) => (
                 <>
                   <dt class="text-muted-foreground">{k}</dt>
@@ -288,6 +285,21 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer text-muted-foreground">
+              <T>More settings</T>
+            </summary>
+            <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+              <For each={rows().slice(4)}>
+                {([k, v]) => (
+                  <>
+                    <dt class="text-muted-foreground">{k}</dt>
+                    <dd class="min-w-0 break-words">{v}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </details>
         </section>
 
         {/* Run history */}
