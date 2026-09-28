@@ -3280,10 +3280,12 @@ export default function SendMessage(props: SendMessageProps) {
       requestV2TemporaryChatStop()
       return
     }
-    // In a code task's thread, Stop stops the task's run. The run's live
-    // turn can also be a running queue row (always for a follow-up, and for a
-    // first run once the Router streams it), and cancelling that turn alone
-    // does not stop the job, so cancel the run itself, then the queue turn.
+    // In a code task's thread, Stop stops the task's run: cancelling the job
+    // closes its live turn and settles the follow-up's queue row (the backend
+    // publishes both), exactly like the task bar's Stop. A turn.cancel on top
+    // would race that settle and never be confirmed. It is only the fallback
+    // when the recorded run already ended while a newer follow-up runs: the
+    // dispatcher then cancels that follow-up's job.
     if (codeThreadComposerActive()) {
       const jobId = codeThreadJobId(activeCodeThreadId())
       const uid = authUser()?.uid
@@ -3295,16 +3297,18 @@ export default function SendMessage(props: SendMessageProps) {
             queryKey: ["agent-job", jobId, activeKgID(), uid],
             exact: true,
           })
+          return
         } catch (error) {
-          // The recorded run may already have ended while a newer follow-up
-          // runs; the queue turn below still stops that one.
-          if (!queueTurn)
+          if (!queueTurn) {
             notifyError(error, t, {
               operation: t(msg("Couldn't stop the task")),
             })
+            return
+          }
         }
+      } else if (!queueTurn) {
+        return
       }
-      if (!queueTurn) return
     }
     if (isArtifactAssistantStreamActive() || stoppingHere()) return
     const scope = composerScopeKey()
@@ -6986,7 +6990,10 @@ export default function SendMessage(props: SendMessageProps) {
           }}
         >
           <Show when={stopRequestHere()}>
-            <p class="px-2 py-1 text-sm text-muted-foreground" role="status">
+            <p
+              class="col-span-full px-2 py-1 text-sm text-muted-foreground"
+              role="status"
+            >
               {stopRequestHere()?.state === "requesting"
                 ? t(msg("Requesting stop…"))
                 : stopRequestHere()?.state === "accepted"
