@@ -2058,20 +2058,56 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         DEFAULT_CHAT_SCROLL_SELECTOR
       )) as HTMLElement | null
 
+  // Bumped whenever the reader goes back to following, so a restore already
+  // waiting on its frames cannot pull them back to where they had been.
+  let streamReaderRestoreRun = 0
+
+  const stopRestoringStreamReader = () => {
+    userScrollDuringStream = false
+    streamReaderSnapshot = null
+    streamReaderRestoreRun += 1
+  }
+
   const restoreStreamReaderSnapshotAfterLayout = (frames = 2) => {
     if (!userScrollDuringStream) return
     const scrollContainer = getStreamScrollContainer()
     if (!scrollContainer) return
-    const snapshot = streamReaderSnapshot ?? getChatStreamReaderSnapshot()
-    restoreReaderScrollAfterLayout(snapshot, {
-      container: scrollContainer,
-      frames,
-    })
+    const run = streamReaderRestoreRun
+    // Decide when the frames have passed, not now: the reader may have come
+    // back to the bottom in between, and the anchor to use is the latest one.
+    const restore = (remaining: number) => {
+      if (run !== streamReaderRestoreRun || !userScrollDuringStream) return
+      if (remaining > 0) {
+        requestAnimationFrame(() => restore(remaining - 1))
+        return
+      }
+      const snapshot = streamReaderSnapshot ?? getChatStreamReaderSnapshot()
+      restoreReaderScrollAfterLayout(snapshot, {
+        container: scrollContainer,
+        frames: 0,
+      })
+    }
+    restore(frames)
   }
 
   const captureStreamReaderSnapshot = () => {
     if (!userScrollDuringStream) return
     const scrollContainer = getStreamScrollContainer()
+    // A followed run: scrolling back down to the bottom by hand is following
+    // again, exactly like "Jump to latest". The anchor from the earlier
+    // scroll-up must go with it, or the next content change restores it.
+    if (
+      props.followStreamTail &&
+      scrollContainer &&
+      scrollContainer.scrollHeight -
+        scrollContainer.clientHeight -
+        scrollContainer.scrollTop <=
+        STREAM_TAIL_PIN_TOLERANCE_PX
+    ) {
+      stopRestoringStreamReader()
+      clearChatStreamReaderSnapshot()
+      return
+    }
     const existingSnapshot =
       streamReaderSnapshot ?? getChatStreamReaderSnapshot()
     const snapshot = captureChatScrollState(scrollContainer)
@@ -2176,9 +2212,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     // mid-stream: drop the stored reader anchor so the per-token restore stops
     // pulling the reader back to where they had scrolled.
     const resumeFollow = () => {
-      userScrollDuringStream = false
+      stopRestoringStreamReader()
       readerWasAwayBeforeStream = false
-      streamReaderSnapshot = null
     }
 
     document.addEventListener("wheel", markUserScroll, {
@@ -2348,8 +2383,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           if (userScrollDuringStream && !wasAtBottom) return
           // Back at the bottom is following again: a reader anchor kept from
           // an earlier scroll-up must not pull them up on the next token.
-          userScrollDuringStream = false
-          streamReaderSnapshot = null
+          stopRestoringStreamReader()
           clearChatStreamReaderSnapshot()
           pinToBottom()
         })

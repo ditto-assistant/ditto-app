@@ -497,12 +497,14 @@ interface ConversationContextType {
   ) => void
   /**
    * Settle the send's placeholder when its queue row ended (canceled or
-   * failed) before any stream started for it.
+   * failed) before any stream started for it. `canceled` also drops the
+   * send's still-unanswered bubble (a stopped Ditto Code follow-up).
    */
   settleUnstartedRemoteStream: (
     sessionId: string,
     graphID?: string,
-    turnID?: string
+    turnID?: string,
+    options?: { canceled?: boolean }
   ) => void
   /** Drop a matching session stream without finalizing (stop/resume miss). */
   clearRemoteStream: (
@@ -3523,22 +3525,45 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // gets no stream terminal, so the placeholder the send opened for it would
   // stay live. Settle it like a stopped stream; a started stream ends on its
   // own terminal frame instead.
+  //
+  // `canceled`: the row was stopped before it ran. Nothing was recorded for
+  // it — a turn that never started has no pair, so a reload shows no trace of
+  // it — and its optimistic bubble, still unanswered, is dropped with the
+  // placeholder rather than left as a row that only this tab shows. A bubble
+  // that holds an answer (a "Stopped" reply, streamed text) is kept.
   const settleUnstartedRemoteStream = (
     sessionId: string,
     graphID = activeConversationGraphID(),
-    turnID?: string
+    turnID?: string,
+    options: { canceled?: boolean } = {}
   ) => {
     if (!turnID) return
     const slot =
       streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
     if (
-      !slot?.pendingMessageId?.startsWith("remote-") ||
-      slot.remoteStreamID ||
-      slot.remoteTurnID !== turnID
+      slot?.pendingMessageId?.startsWith("remote-") &&
+      !slot.remoteStreamID &&
+      slot.remoteTurnID === turnID
     ) {
-      return
+      clearRemoteStream(sessionId, graphID, { turnID })
     }
-    clearRemoteStream(sessionId, graphID, { turnID })
+    if (!options.canceled) return
+    const pendingMessageId = `remote-${turnID}`
+    const bubble = pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find((message) => message.id === pendingMessageId)
+    if (!bubble || (bubble.output?.length ?? 0) > 0) return
+    const live =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    // A stream that took this bubble over is still answering it.
+    if (live?.pendingMessageId === pendingMessageId) return
+    discardCommandMessage(sessionId, graphID, turnID)
   }
 
   // Drop a matching session stream without finalizing (explicit stop or a

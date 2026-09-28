@@ -456,11 +456,52 @@ export const setDraftWriteGuard = (
   writeGuard = guard
 }
 
-const runWrite = async (key: string): Promise<void> => {
+/**
+ * The tail of the network writes already issued for each draft key.
+ *
+ * A PATCH and the DELETE that follows a send travel on separate requests, and
+ * the server applies whichever it receives last. Issued concurrently, a PATCH
+ * of half-typed text that was still in flight when the user pressed Enter can
+ * land AFTER the send's DELETE and leave that fragment as the thread's draft —
+ * which the next page load then hydrates into the composer, in front of what
+ * the user types. So every write for one key waits for the previous one to
+ * finish before it is sent.
+ */
+const writeChains = new Map<string, Promise<void>>()
+
+/**
+ * Bumped by every discard. A write captured before a discard, still waiting
+ * behind an in-flight request, is dropped instead of re-creating the row.
+ */
+const discardGenerations = new Map<string, number>()
+
+const enqueueNetworkWrite = (
+  key: string,
+  write: () => Promise<void>
+): Promise<void> => {
+  const previous = writeChains.get(key) ?? Promise.resolve()
+  const tail = previous.then(write).catch((error: unknown) => {
+    console.error("Error saving draft:", error)
+  })
+  writeChains.set(key, tail)
+  void tail.then(() => {
+    if (writeChains.get(key) === tail) writeChains.delete(key)
+  })
+  return tail
+}
+
+const runWrite = (key: string): Promise<void> => {
   const entry = pending.get(key)
-  if (!entry) return
+  if (!entry) return Promise.resolve()
   pending.delete(key)
-  const { scope, record } = entry
+  const generation = discardGenerations.get(key) ?? 0
+  return enqueueNetworkWrite(key, async () => {
+    if ((discardGenerations.get(key) ?? 0) !== generation) return
+    await sendWrite(entry)
+  })
+}
+
+const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   // A debounced write belongs to the account that typed it. If auth moved on
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
@@ -559,8 +600,12 @@ export const discardDraft = (scope: DraftScope): void => {
     clearLocalDraft(scope)
     return
   }
+  discardGenerations.set(key, (discardGenerations.get(key) ?? 0) + 1)
   writeLocalDraft(scope, { prompt: "", updatedAt: Date.now(), dirty: true })
-  void deleteAgentDraft(scope.agentID, scope.kgID).then((result) => {
+  // Behind any write already in flight, so the DELETE is the last thing the
+  // server applies for this key.
+  void enqueueNetworkWrite(key, async () => {
+    const result = await deleteAgentDraft(scope.agentID, scope.kgID)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
 }

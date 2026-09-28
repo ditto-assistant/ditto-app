@@ -246,8 +246,12 @@ import {
   codeStartViewActive,
 } from "@/components/code/codeModeState"
 import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
-import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
-import { cancelAgentJob } from "@/api/agentJobs"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
+import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
   cancellationWasConfirmed,
   type ComposerRevision,
@@ -1283,6 +1287,7 @@ export default function SendMessage(props: SendMessageProps) {
     startRemoteStream,
     clearRemoteStream,
     finishRemoteStream,
+    settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const {
@@ -3300,6 +3305,38 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
+  /**
+   * The code task thread's active run (pending or running), fresh from the
+   * server; the backend runs at most one per thread. When the list cannot be
+   * read, `fallBackToRecorded` returns the recorded run instead — the only
+   * candidate when no queue row could be stopped in its place.
+   */
+  const activeCodeThreadRun = async (
+    uid: string,
+    threadId: string,
+    fallBackToRecorded: boolean
+  ): Promise<string | undefined> => {
+    if (!threadId) return undefined
+    try {
+      const { jobs } = await listAgentJobs(uid, {
+        limit: 50,
+        kg: activeKgID(),
+      })
+      const active = jobs
+        .filter(
+          (job) =>
+            job.threadId === threadId &&
+            (job.status === "pending" || job.status === "running")
+        )
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+      if (!active) return undefined
+      rememberCodeThread(threadId, active.id, active.createdAt)
+      return active.id
+    } catch {
+      return fallBackToRecorded ? codeThreadJobId(threadId) : undefined
+    }
+  }
+
   const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
       requestV2TemporaryChatStop()
@@ -3308,13 +3345,28 @@ export default function SendMessage(props: SendMessageProps) {
     // In a code task's thread, Stop stops the task's run: cancelling the job
     // closes its live turn and settles the follow-up's queue row (the backend
     // publishes both), exactly like the task bar's Stop. A turn.cancel on top
-    // would race that settle and never be confirmed. It is only the fallback
-    // when the recorded run already ended while a newer follow-up runs: the
-    // dispatcher then cancels that follow-up's job.
+    // would race that settle and never be confirmed.
+    //
+    // The run to stop is the one active NOW, asked of the server: the
+    // recorded run (`codeThreadJobId`) is only the newest one this tab has
+    // listed, and a follow-up's continuation job starts after the send, so
+    // until the task list refetches it names the previous, finished run —
+    // and cancelling that is a successful no-op that leaves the new run going.
+    // With no active run the follow-up has not started one yet (its row is
+    // queued, or claimed but not handed to a job): turn.cancel stops the row,
+    // and the dispatcher cancels the job of a row it has already started.
     if (codeThreadComposerActive()) {
-      const jobId = codeThreadJobId(activeCodeThreadId())
+      const threadId = activeCodeThreadId() ?? ""
       const uid = authUser()?.uid
-      const queueTurn = activeRunningMessages().length > 0
+      const queueTurn = () =>
+        activeRunningMessages().length > 0 ||
+        activeQueuedMessages().length > 0 ||
+        activeCommandTurnID() !== ""
+      const jobId = uid
+        ? await activeCodeThreadRun(uid, threadId, !queueTurn())
+        : undefined
+      if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
+        return
       if (jobId && uid) {
         try {
           await cancelAgentJob(uid, jobId)
@@ -3324,14 +3376,22 @@ export default function SendMessage(props: SendMessageProps) {
           })
           return
         } catch (error) {
-          if (!queueTurn) {
+          if (!queueTurn()) {
             notifyError(error, t, {
               operation: t(msg("Couldn't stop the task")),
             })
             return
           }
         }
-      } else if (!queueTurn) {
+      } else if (!queueTurn()) {
+        // Nothing is running and nothing is waiting to: whatever still says
+        // busy is stale, so Stop settles the composer rather than doing
+        // nothing.
+        const agentID = activeAgentId()
+        if (!isSessionStreaming(agentID)) {
+          setThreadWaiting(agentID, false)
+          setIsWaitingForResponse(isAnyThreadWaiting())
+        }
         return
       }
     }
@@ -3448,14 +3508,21 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return
         }
-        // The turn was still queued and never ran; finalize its row here.
-        finishRemoteStream(
-          agentID,
-          "",
-          graphID,
-          { turnID },
-          STOPPED_REPLY_MESSAGE
-        )
+        // The turn was still queued and never ran; finalize its row here. A
+        // code task's follow-up that never ran leaves nothing in the thread,
+        // so its bubble goes too rather than outliving a reload.
+        if (codeThreadComposerActive())
+          settleUnstartedRemoteStream(agentID, graphID, turnID, {
+            canceled: true,
+          })
+        else
+          finishRemoteStream(
+            agentID,
+            "",
+            graphID,
+            { turnID },
+            STOPPED_REPLY_MESSAGE
+          )
         setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
