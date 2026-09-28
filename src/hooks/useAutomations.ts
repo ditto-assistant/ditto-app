@@ -19,6 +19,7 @@ import {
   runAutomationNow,
   updateAutomation,
 } from "@/api/automations"
+import { formatCron } from "@/components/automations/cronFormat"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -168,7 +169,19 @@ export function useCreateAutomation() {
         )
       }
       track("automations", { action: "create", context: a.id })
-      toast.success(t(msg("Workflow scheduled")))
+      // Say WHICH schedule: a template can carry one ("every Monday") the
+      // person never set themselves.
+      const when =
+        a.triggerType === "once"
+          ? a.runAt
+            ? t(msg("Runs once at {{time}}"), {
+                time: new Date(a.runAt).toLocaleString(),
+              })
+            : ""
+          : formatCron(a.cronExpr, a.timezone)
+      toast.success(t(msg("Workflow scheduled")), {
+        description: when || undefined,
+      })
     },
     onError: (e) =>
       notifyError(e, t, {

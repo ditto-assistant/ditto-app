@@ -1,0 +1,47 @@
+import { msg, type TranslateFn } from "@/i18n"
+
+// Reader-facing names for workflow wire values (run triggers, step kinds), so
+// every workflow surface says "Started by you" / "AI step" rather than
+// "manual" / "agentic". Return msg() keys; callers translate with t().
+
+/** Who or what started a run, in the user's words. */
+export function triggerLabel(trigger: string): string {
+  switch (trigger) {
+    case "scheduled":
+      return msg("Scheduled")
+    case "chat":
+      return msg("Started from chat")
+    default:
+      return msg("Started by you")
+  }
+}
+
+/** A step kind as a reader names it, not the executor's wire value. */
+export function stepKindLabel(kind: string): string {
+  switch (kind) {
+    case "agentic":
+      return msg("AI step")
+    case "script":
+      return msg("Script step")
+    case "router":
+      return msg("Decision")
+    case "fanout":
+      return msg("Parallel step")
+    case "subrecipe":
+      return msg("Sub-workflow")
+    default:
+      return kind
+  }
+}
+
+// The backend's proposal outline tags each step with its wire kind: "1. Draft
+// (agentic)", "Route (router): if … → …". Swap the tag for the reader's name.
+const SUMMARY_KIND = / \((agentic|script|router|fanout|subrecipe)\)(?=:|$)/
+
+/** "1. Draft (agentic)" → "1. Draft · AI step". */
+export function humanizeStepSummary(line: string, t: TranslateFn): string {
+  return line.replace(
+    SUMMARY_KIND,
+    (_, kind: string) => ` · ${t(stepKindLabel(kind))}`
+  )
+}

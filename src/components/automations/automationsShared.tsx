@@ -47,16 +47,16 @@ function variantForStatus(status: string): BadgeVariant {
 // Human-readable (translatable) labels for the known statuses; unknown statuses
 // fall back to the underscores-to-spaces form untranslated.
 const STATUS_LABELS: Record<string, string> = {
-  completed: msg("completed"),
-  failed: msg("failed"),
-  cancelled: msg("cancelled"),
-  awaiting_approval: msg("awaiting approval"),
-  applied: msg("applied"),
-  rejected: msg("rejected"),
-  expired: msg("expired"),
-  skipped: msg("skipped"),
-  running: msg("running"),
-  pending: msg("pending"),
+  completed: msg("Completed"),
+  failed: msg("Failed"),
+  cancelled: msg("Cancelled"),
+  awaiting_approval: msg("Awaiting approval"),
+  applied: msg("Applied"),
+  rejected: msg("Rejected"),
+  expired: msg("Expired"),
+  skipped: msg("Skipped"),
+  running: msg("Running"),
+  pending: msg("Pending"),
 }
 
 /** StatusBadge renders a run/action/automation status as a colored pill. */

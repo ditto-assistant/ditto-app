@@ -52,6 +52,44 @@ const jsQuery = (q: string): string => {
 }
 const jsQueries = (qs: string[]): string => `[${qs.map(jsQuery).join(", ")}]`
 
+// Built-in tools return envelopes, not bare arrays (see the backend's
+// automationexec tools.go): search_web → { queries: [{ query, results: [{ url,
+// title, … }] }] }, read_links → { results: [{ url, content }] },
+// search_memories / fetch_memories → { memories: [...] }. WEB_URLS collects the
+// unique result URLs of a search_web call stored in `results` into `urls`.
+const WEB_URLS =
+  "const urls = []\nfor (const q of (results && results.queries) || []) for (const r of q.results || []) if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url)"
+const readPages = (limit: number) =>
+  `urls.length ? (tools.read_links({ urls: urls.slice(0, ${limit}) }) || {}).results || [] : []`
+
+// Every workflow runs unattended — on a schedule or in the background — so an
+// agentic step that asks a question just ends the run with that question as its
+// "result". Appended to every template's agentic goal.
+export const UNATTENDED_GOAL =
+  " This runs unattended: never ask me questions or wait for a reply — make reasonable assumptions, and if something is missing, say so briefly in the result."
+
+// withUnattended appends UNATTENDED_GOAL to every agentic goal and fan-out
+// sub-goal in a set of templates.
+const withUnattended = (templates: RecipeTemplate[]): RecipeTemplate[] =>
+  templates.map((t) => ({
+    ...t,
+    spec: {
+      ...t.spec,
+      steps: t.spec.steps.map((st) => {
+        if (st.kind === "agentic" && st.goal)
+          return { ...st, goal: st.goal + UNATTENDED_GOAL }
+        const sub = (st.control as { subGoal?: string } | null | undefined)
+          ?.subGoal
+        if (sub)
+          return {
+            ...st,
+            control: { ...st.control, subGoal: sub + UNATTENDED_GOAL },
+          }
+        return st
+      }),
+    },
+  }))
+
 // The tools a reasoning-only agentic step may use. An EMPTY allowedTools means
 // "every connected tool", which sends every schema on every turn (slow, and it
 // can overflow the context), so a step that only reasons over what earlier
@@ -116,7 +154,7 @@ const saveArtifact = (
     allowedTools: ["save_artifact"],
     // Timestamp the filename so re-running the recipe never collides with an
     // already-saved artifact (save_artifact rejects a duplicate path).
-    script: `const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst p = "${base}-" + stamp + ".md"\ntools.save_artifact({ path: p, title: "${title} (" + stamp.slice(0, 10) + ")", content: context.${fromKey} })\nreturn "saved " + p`,
+    script: `const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst p = "${base}-" + stamp + ".md"\nreturn tools.save_artifact({ path: p, title: "${title} (" + stamp.slice(0, 10) + ")", content: context.${fromKey} })`,
     inputMapping: { [fromKey]: fromKey },
   }
 }
@@ -203,10 +241,8 @@ const gatherStep = (g: {
     autoApproveTools.push("read_links")
     lines.push(
       `const results = tools.search_web({ queries: ${jsQueries(g.web)} })`,
-      "const urls = []",
-      "const push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }",
-      "for (const r of (Array.isArray(results) ? results : [])) { if (Array.isArray(r)) r.forEach(push); else push(r) }",
-      `out.pages = urls.length ? tools.read_links({ urls: urls.slice(0, ${g.readLimit ?? 6}) }) : []`
+      WEB_URLS,
+      `out.pages = ${readPages(g.readLimit ?? 6)}`
     )
   }
   for (const [k, q] of Object.entries(g.memory ?? {})) {
@@ -245,7 +281,7 @@ const saveAndRemember = (opts: {
   // instead of colliding on a fixed path (save_artifact rejects duplicates).
   const lines = [
     'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")',
-    `tools.save_artifact({ path: "${base}-" + stamp + ".md", title: "${opts.title} (" + stamp.slice(0, 10) + ")", content: context.${opts.fromKey} })`,
+    `const file = tools.save_artifact({ path: "${base}-" + stamp + ".md", title: "${opts.title} (" + stamp.slice(0, 10) + ")", content: context.${opts.fromKey} })`,
   ]
   const allowedTools = ["save_artifact"]
   if (opts.remember) {
@@ -254,7 +290,9 @@ const saveAndRemember = (opts: {
       `tools.save_memory({ content: context.${opts.fromKey}, source_context: "${opts.remember}" })`
     )
   }
-  lines.push('return "saved"')
+  // Return the saved file ({ id, path, status }) so the run shows what was
+  // written, not a bare "saved".
+  lines.push("return file")
   return {
     name: opts.name ?? "Save the result",
     kind: "script" as const,
@@ -264,7 +302,7 @@ const saveAndRemember = (opts: {
   }
 }
 
-export const RECIPE_TEMPLATES: RecipeTemplate[] = [
+export const RECIPE_TEMPLATES: RecipeTemplate[] = withUnattended([
   // ── Workflows (graph-shaped: branch, loop, parallel, fan-out) ─────────────
   // These showcase the full workflow engine — typed inputs, a router that
   // branches and rejoins, a bounded self-revision loop, parallel gathering, and
@@ -300,8 +338,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           kind: "script",
           allowedTools: ["search_web", "read_links"],
           autoApproveTools: ["read_links"],
-          script:
-            'const q = context.inputs.topic\nconst results = tools.search_web({ queries: [q, q + " overview", q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nconst pages = urls.length ? tools.read_links({ urls: urls.slice(0, 8) }) : []\nreturn { pages: pages, count: urls.length }',
+          script: `const q = context.inputs.topic\nconst results = tools.search_web({ queries: [q, q + " overview", q + " latest"] })\n${WEB_URLS}\nconst pages = ${readPages(8)}\nreturn { pages: pages, count: urls.length }`,
           outputKey: "gathered",
         },
         { key: "route", name: "How deep?", kind: "router" },
@@ -329,7 +366,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Save the brief",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst brief = context.deepBrief || context.quickBrief\ntools.save_artifact({ path: "research/" + stamp + ".md", title: "Research brief", content: brief })\nreturn "saved " + stamp',
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst brief = context.deepBrief || context.quickBrief\nreturn tools.save_artifact({ path: "research/" + stamp + ".md", title: "Research brief", content: brief })',
           inputMapping: { deepBrief: "deepBrief", quickBrief: "quickBrief" },
         },
       ],
@@ -400,7 +437,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Publish",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "writing/" + stamp + ".md", title: "Draft", content: context.draft })\nreturn "published " + stamp',
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nreturn tools.save_artifact({ path: "writing/" + stamp + ".md", title: "Draft", content: context.draft })',
           inputMapping: { draft: "draft" },
         },
       ],
@@ -476,7 +513,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Save the digest",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "digests/fanout-" + stamp + ".md", title: "Research digest", content: context.digest })\nreturn "saved " + stamp',
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nreturn tools.save_artifact({ path: "digests/fanout-" + stamp + ".md", title: "Research digest", content: context.digest })',
           inputMapping: { digest: "digest" },
         },
       ],
@@ -555,7 +592,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Save the report",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "reports/parallel-agents-" + stamp + ".md", title: "Parallel agent report", content: context.report })\nreturn "saved " + stamp',
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nreturn tools.save_artifact({ path: "reports/parallel-agents-" + stamp + ".md", title: "Parallel agent report", content: context.report })',
           inputMapping: { report: "report" },
         },
       ],
@@ -592,8 +629,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           kind: "script",
           allowedTools: ["search_web", "read_links"],
           autoApproveTools: ["read_links"],
-          script:
-            'const q = context.plan.topic\nconst results = tools.search_web({ queries: [q, q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nreturn urls.length ? tools.read_links({ urls: urls.slice(0, 6) }) : []',
+          script: `const q = context.plan.topic\nconst results = tools.search_web({ queries: [q, q + " latest"] })\n${WEB_URLS}\nreturn ${readPages(6)}`,
           outputKey: "web",
         },
         {
@@ -617,7 +653,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Save & remember",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "briefs/" + stamp + ".md", title: "Brief", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: "parallel brief" })\nreturn "saved " + stamp',
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst file = tools.save_artifact({ path: "briefs/" + stamp + ".md", title: "Brief", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: "parallel brief" })\nreturn file',
           inputMapping: { brief: "brief" },
         },
       ],
@@ -1270,12 +1306,10 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
 const topic = context.inputs.topic
 const queries = [topic + " breakthroughs", topic + " best writing this week"]
 const keywords = Array.isArray(context.inputs.keywords) ? context.inputs.keywords : []
+// search_web returns { queries: [{ query, results: [{ url, title, … }] }] }.
 const results = tools.search_web({ queries: queries })
 const flat = []
-for (const r of (Array.isArray(results) ? results : [])) {
-  if (Array.isArray(r)) flat.push(...r)
-  else if (r) flat.push(r)
-}
+for (const q of (results && results.queries) || []) flat.push(...(q.results || []))
 const seen = {}
 const scored = []
 for (let i = 0; i < flat.length; i++) {
@@ -1511,7 +1545,7 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
       ],
     },
   },
-]
+])
 
 // Category order for the picker (any category not listed falls to the end).
 // "GitHub" only ever appears when the user has the GitHub MCP connected — its
@@ -1882,7 +1916,7 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
     })
   }
 
-  return out
+  return withUnattended(out)
 }
 
 // Short, high-value guidance shown on the New Recipe page.

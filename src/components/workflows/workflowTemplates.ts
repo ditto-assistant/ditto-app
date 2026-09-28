@@ -1,6 +1,9 @@
 import type { AutomationWriteSpec } from "@/api/automations"
 import type { RecipeWriteSpec } from "@/api/recipes"
-import { RECIPE_TEMPLATES } from "@/components/recipes/recipeTemplates"
+import {
+  RECIPE_TEMPLATES,
+  UNATTENDED_GOAL,
+} from "@/components/recipes/recipeTemplates"
 
 // One-step ("simple") workflow templates. These live here, next to their only
 // consumer, rather than in AutomationForm: they are gallery content, not form
@@ -29,7 +32,7 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       name: "Daily memory digest",
       description: "Summarize yesterday's memories every morning",
       cronExpr: "0 8 * * *",
-      goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
+      goal: `Call search_memories with broad queries — for example ["today", "work", "plans", "people", "ideas"] — and since: "1d" to cover the past day. Always pass queries; never call it with only a time window. Write a concise digest of the key themes and takeaways (if nothing turned up, say so in one line), then save it with save_artifact under digests/ named with today's date.${UNATTENDED_GOAL}`,
       allowedTools: ["search_memories", "save_artifact"],
     },
   },
@@ -41,7 +44,7 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       name: "Weekly recap",
       description: "A summary of the past week every Monday",
       cronExpr: "0 9 * * 1",
-      goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
+      goal: `Call search_memories with broad queries — for example ["this week", "work", "projects", "people", "open threads"] — and since: "7d". Always pass queries. Produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it with save_memory.${UNATTENDED_GOAL}`,
       allowedTools: ["search_memories", "save_memory"],
     },
   },
@@ -59,20 +62,21 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       script: `// Change TOPIC to what you want to watch.
 const TOPIC = "AI agents"
 // Search, dedupe in code, and only save when coverage clears a threshold.
-const results = tools.search_web({ queries: [TOPIC + " news today"] })
-const flat = []
-for (const r of (Array.isArray(results) ? results : [])) {
-  if (Array.isArray(r)) flat.push(...r)
-  else if (r) flat.push(r)
-}
+// search_web returns { queries: [{ query, results: [{ url, title, … }] }] }.
+const found = tools.search_web({ queries: [TOPIC + " news today"] })
 const seen = {}
-const fresh = flat.filter((r) => r && r.url && !seen[r.url] && (seen[r.url] = true))
+const fresh = []
+for (const q of (found && found.queries) || [])
+  for (const r of q.results || [])
+    if (r && r.url && !seen[r.url]) fresh.push((seen[r.url] = r))
 if (fresh.length < 3) return "Only " + fresh.length + " items — below threshold, nothing saved."
 
-const pages = tools.read_links({ urls: fresh.slice(0, 5).map((r) => r.url) })
-let body = "# Topic watch (" + fresh.length + " items)\\n"
-for (const p of (Array.isArray(pages) ? pages : [])) {
-  body += "\\n- " + (p.title || p.url || "untitled")
+// read_links returns { results: [{ url, content }] }.
+const read = tools.read_links({ urls: fresh.slice(0, 5).map((r) => r.url) })
+let body = "# Topic watch: " + TOPIC + " (" + fresh.length + " items)\\n"
+for (const p of (read && read.results) || []) {
+  const title = (seen[p.url] && seen[p.url].title) || p.url
+  body += "\\n## [" + title + "](" + p.url + ")\\n\\n" + String(p.content || "").slice(0, 600) + "\\n"
 }
 tools.save_artifact({
   path: "watch/topic-" + new Date().toISOString().slice(0, 10) + ".md",
@@ -100,8 +104,9 @@ const areas = {
 const counts = {}
 let total = 0
 for (const name of Object.keys(areas)) {
-  const found = tools.search_memories({ queries: areas[name] })
-  counts[name] = Array.isArray(found) ? found.length : 0
+  // search_memories returns { memories: [...] }, not a bare array.
+  const found = tools.search_memories({ queries: areas[name], since: "7d", limit: 50 })
+  counts[name] = found && Array.isArray(found.memories) ? found.memories.length : 0
   total += counts[name]
 }
 if (total === 0) return "No memory activity this week."

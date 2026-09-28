@@ -20,6 +20,7 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
 import { RecipeIssues } from "./RecipeIssues"
 import {
@@ -152,7 +153,6 @@ export const RecipeDetail: Component<{
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              title={t(msg("Run in Personal Main"))}
               onClick={() =>
                 inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
               }
@@ -190,12 +190,6 @@ export const RecipeDetail: Component<{
             </Button>
           </div>
         </div>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Scheduled runs and runs started here use Personal Main. To run this
-            workflow in a company workspace, ask Ditto from that workspace.
-          </T>
-        </p>
 
         {/* What is certain to fail, and the one click that fixes it. */}
         <RecipeIssues
@@ -221,13 +215,20 @@ export const RecipeDetail: Component<{
         </Show>
 
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
-            simple vertical spine). */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Flow</T>
-          </h4>
-          <RecipeCanvas nodes={canvasNodes()} edges={canvasEdges()} readOnly />
-        </section>
+            simple vertical spine). One step has no flow to draw; the Steps list
+            below already shows it. */}
+        <Show when={(recipe().steps ?? []).length > 1}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Flow</T>
+            </h4>
+            <RecipeCanvas
+              nodes={canvasNodes()}
+              edges={canvasEdges()}
+              readOnly
+            />
+          </section>
+        </Show>
 
         {/* Steps overview */}
         <section>
@@ -244,8 +245,8 @@ export const RecipeDetail: Component<{
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                       <span class="truncate text-sm font-medium">{s.name}</span>
-                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
-                        {s.kind}
+                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                        {t(stepKindLabel(s.kind))}
                       </span>
                       <Show when={s.outputKey}>
                         <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
@@ -319,7 +320,7 @@ export const RecipeDetail: Component<{
                       <div class="flex items-center gap-2">
                         <StatusBadge status={r.status} />
                         <span class="truncate text-xs text-muted-foreground">
-                          {r.trigger} ·{" "}
+                          {t(triggerLabel(r.trigger))} ·{" "}
                           {fmtDateTime(r.startedAt || r.createdAt)}
                         </span>
                       </div>

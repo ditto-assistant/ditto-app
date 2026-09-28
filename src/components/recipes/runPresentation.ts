@@ -56,35 +56,8 @@ export function elapsedMs(
   return Math.max(0, to - from)
 }
 
-/** Who or what started the run, in the user's words. */
-export function triggerLabel(trigger: RecipeRun["trigger"]): string {
-  switch (trigger) {
-    case "scheduled":
-      return msg("Scheduled")
-    case "chat":
-      return msg("Started from chat")
-    default:
-      return msg("Started by you")
-  }
-}
-
-/** A step kind as a reader names it, not the executor's wire value. */
-export function stepKindLabel(kind: string): string {
-  switch (kind) {
-    case "agentic":
-      return msg("AI step")
-    case "script":
-      return msg("Script step")
-    case "router":
-      return msg("Decision")
-    case "fanout":
-      return msg("Parallel step")
-    case "subrecipe":
-      return msg("Sub-workflow")
-    default:
-      return humanize(kind)
-  }
-}
+// Trigger and step-kind names are shared with the workflow page and chat cards.
+export { stepKindLabel, triggerLabel } from "./recipeLabels"
 
 // The workflow tool vocabulary (automationexec's catalog) in plain words. Any
 // tool not listed — an MCP server's, or one added later — falls back to its

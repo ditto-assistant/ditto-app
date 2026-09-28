@@ -12,6 +12,7 @@ import {
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 
 /**
  * AutomationRunDetail makes a single run fully observable: terminal status,
@@ -99,38 +100,42 @@ export const AutomationRunDetail: Component<{
           </Show>
         }
       >
-        {/* Header: status + when */}
-        <div class="flex flex-wrap items-center gap-2">
-          <StatusBadge status={run()!.status} />
-          <span class="text-xs text-muted-foreground">
-            <T>
-              <Var>{run()!.trigger}</Var> · started{" "}
-              <Var>{fmtDateTime(run()!.startedAt)}</Var>
-            </T>
-            <Show when={run()!.finishedAt}>
-              {" · "}
+        {/* Header: status + when. A multi-step workflow's trigger run defers
+            to the dispatched run below, which carries its own status, timing
+            and cost — two headers for one run disagreed with each other. */}
+        <Show when={!dispatchedRunId()}>
+          <div class="flex flex-wrap items-center gap-2">
+            <StatusBadge status={run()!.status} />
+            <span class="text-xs text-muted-foreground">
+              {t(triggerLabel(run()!.trigger))} ·{" "}
               <T>
-                finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+                started <Var>{fmtDateTime(run()!.startedAt)}</Var>
               </T>
-            </Show>
-          </span>
-        </div>
+              <Show when={run()!.finishedAt}>
+                {" · "}
+                <T>
+                  finished <Var>{fmtDateTime(run()!.finishedAt)}</Var>
+                </T>
+              </Show>
+            </span>
+          </div>
 
-        {/* Usage metrics */}
-        <div class="grid grid-cols-3 gap-2 text-sm">
-          <Metric
-            label={t(msg("Cost"))}
-            value={fmtCost(run()!.costMillicents)}
-          />
-          <Metric
-            label={t(msg("Input tokens"))}
-            value={run()!.inputTokens.toLocaleString()}
-          />
-          <Metric
-            label={t(msg("Output tokens"))}
-            value={run()!.outputTokens.toLocaleString()}
-          />
-        </div>
+          {/* Usage metrics */}
+          <div class="grid grid-cols-3 gap-2 text-sm">
+            <Metric
+              label={t(msg("Cost"))}
+              value={fmtCost(run()!.costMillicents)}
+            />
+            <Metric
+              label={t(msg("Input tokens"))}
+              value={run()!.inputTokens.toLocaleString()}
+            />
+            <Metric
+              label={t(msg("Output tokens"))}
+              value={run()!.outputTokens.toLocaleString()}
+            />
+          </div>
+        </Show>
 
         <Show when={run()!.errorMessage}>
           <div class="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-destructive">
@@ -201,12 +206,12 @@ export const AutomationRunDetail: Component<{
             </Show>
           }
         >
-          <section>
-            <h4 class="mb-1 text-sm font-medium">
-              <T>Workflow run</T>
-            </h4>
-            <RecipeRunDetail runId={dispatchedRunId()!} />
-          </section>
+          {/* The dispatched run was recorded as "scheduled" because this run
+              fired it; say who actually started it. */}
+          <RecipeRunDetail
+            runId={dispatchedRunId()!}
+            trigger={run()!.trigger}
+          />
         </Show>
 
         {/* Resolved actions (audit) */}

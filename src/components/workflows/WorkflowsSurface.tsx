@@ -642,7 +642,14 @@ const WorkflowsSurface: Component = () => {
     setOpeningCreated(true)
     if (saved.automationId) openAutomation(saved.automationId)
     else openRecipe(saved.recipeId)
-    void refetched.then(() => setOpeningCreated(false))
+    void refetched.then(() => {
+      setOpeningCreated(false)
+      // The selection effect resets scroll when ?r=/?a= changes, but the page
+      // itself only renders once the list lands, after the router's transition
+      // — by then the editor's scroll offset had come back. Start the new page
+      // at its title once it has actually painted.
+      requestAnimationFrame(() => scrollRoot()?.scrollTo?.({ top: 0 }))
+    })
   }
   onCleanup(() => setOpeningCreated(false))
 

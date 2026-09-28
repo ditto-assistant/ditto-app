@@ -11,6 +11,7 @@ import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
+import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -112,7 +113,9 @@ export const RecipeRunProposalCard: Component<{
             <ol class="mt-2 flex flex-col gap-0.5">
               <For each={summary()}>
                 {(line) => (
-                  <li class="text-sm text-muted-foreground">{line}</li>
+                  <li class="text-sm text-muted-foreground">
+                    {humanizeStepSummary(line, t)}
+                  </li>
                 )}
               </For>
             </ol>

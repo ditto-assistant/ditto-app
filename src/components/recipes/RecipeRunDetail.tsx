@@ -98,6 +98,10 @@ export const RecipeRunDetail: Component<{
   // Omitted when this is embedded inside another run's detail (a scheduled
   // workflow's trigger run), which supplies its own back affordance.
   onBack?: () => void
+  // Who started the run, when an embedding run knows better than the record:
+  // a one-step workflow's trigger run dispatches this run as "scheduled" even
+  // when the user pressed Run now.
+  trigger?: RecipeRun["trigger"]
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -294,7 +298,7 @@ export const RecipeRunDetail: Component<{
                   ·
                 </span>
                 <span class="w-full text-muted-foreground sm:w-auto">
-                  {t(triggerLabel(r().trigger))}
+                  {t(triggerLabel(props.trigger ?? r().trigger))}
                   <Show when={r().startedAt ?? r().createdAt}>
                     {(at) => (
                       <>
@@ -615,7 +619,7 @@ export const RecipeRunDetail: Component<{
                   <dt class="text-muted-foreground">
                     <T>Trigger</T>
                   </dt>
-                  <dd class="font-mono">{r().trigger}</dd>
+                  <dd>{t(triggerLabel(props.trigger ?? r().trigger))}</dd>
                   <dt class="text-muted-foreground">
                     <T>Started</T>
                   </dt>
@@ -1030,13 +1034,14 @@ const StepTechnical: Component<{
   step: RecipeStepRun
   events: RecipeRunEvent[]
 }> = (props) => {
+  const t = useT()
   const s = () => props.step
   const [showEvents, setShowEvents] = createSignal(false)
   return (
     <div class="rounded-lg border border-border p-2.5 text-xs">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-medium text-foreground">{s().name}</span>
-        <span class="font-mono text-muted-foreground">{s().kind}</span>
+        <span class="text-muted-foreground">{t(stepKindLabel(s().kind))}</span>
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
