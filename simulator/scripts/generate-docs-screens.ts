@@ -68,7 +68,8 @@ const screens: DocScreenSpec[] = [
     snapshot: "chat",
     viewport: { width: 390, height: 780 },
     prepare: async (page) => {
-      await page.click('[aria-label="Open menu"]')
+      // V2 renders the trigger in both the shell header and the profile menu.
+      await page.locator('[aria-label="Open app menu"]:visible').first().click()
       await page.waitForTimeout(700)
     },
   },
@@ -110,7 +111,7 @@ const screens: DocScreenSpec[] = [
     viewport: DESKTOP,
     query: { source: "chatgpt" },
     prepare: async (page) => {
-      const source = page.locator('[aria-label="Passport source vendor"]')
+      const source = page.locator('select[aria-label="Import source"]')
       await source.locator('option[value="chatgpt"]').waitFor({
         state: "attached",
       })
