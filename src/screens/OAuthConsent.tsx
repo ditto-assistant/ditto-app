@@ -498,9 +498,7 @@ export default function OAuthConsent() {
           </Show>
           <Show when={hasValidParams()}>
             <Show
-              when={
-                consentState() === "success" || consentState() === "denied"
-              }
+              when={consentState() === "success" || consentState() === "denied"}
               fallback={
                 <>
                   <Show when={consentState() === "error"}>
