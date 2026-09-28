@@ -497,7 +497,7 @@ export default function OAuthConsent() {
                   <ActingAccountChooser
                     id="oauth-consent"
                     heading={<T>Connecting as</T>}
-                    disabled={consentState() === "authorizing"}
+                    disabled={busy()}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
                       setErrorMessage("")
