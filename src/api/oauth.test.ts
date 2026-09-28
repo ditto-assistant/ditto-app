@@ -507,27 +507,50 @@ describe("consent API base from the link", () => {
 })
 
 describe("isNavigableOAuthRedirect", () => {
+  const cursorCallback = "cursor://anysphere.cursor-mcp/oauth/callback"
+
   it.each([
-    "https://client.example.com/cb?code=1&state=s",
-    "http://localhost:3000/cb?error=access_denied",
-    "http://127.0.0.1:8123/cb",
-    "cursor://anysphere.cursor-mcp/oauth/callback?code=1",
-  ])("allows %s", (url) => {
-    expect(isNavigableOAuthRedirect(url)).toBe(true)
+    ["https://client.example.com/cb?code=1&state=s", "https://client.example.com/cb"],
+    ["https://client.example.com/cb?x=1&code=1", "https://client.example.com/cb?x=1"],
+    ["http://localhost:3000/cb?error=access_denied", "http://localhost:3000/cb"],
+    ["http://127.0.0.1:8123/cb", "http://127.0.0.1:8123/cb"],
+    ["http://[::1]:8123/cb?code=1", "http://[::1]:8123/cb"],
+    [`${cursorCallback}?code=1&state=s`, cursorCallback],
+    [`${cursorCallback}?error=access_denied&state=s`, cursorCallback],
+  ])("allows %s for redirect_uri %s", (url, redirectUri) => {
+    expect(isNavigableOAuthRedirect(url, redirectUri)).toBe(true)
   })
 
   it.each([
-    "javascript:alert(document.domain)//?error=access_denied&state=s",
-    "JavaScript:alert(1)",
-    "data:text/html,<script>alert(1)</script>",
-    "vbscript:msgbox(1)",
-    "blob:https://app.heyditto.ai/uuid",
-    "file:///etc/passwd",
-    "http://attacker.example/cb",
-    "/relative/path",
-    "",
-  ])("refuses %s", (url) => {
-    expect(isNavigableOAuthRedirect(url)).toBe(false)
+    // Schemes that run, embed or read content, or launch arbitrary handlers,
+    // even when the redirect_uri claims the same scheme.
+    ["javascript:alert(document.domain)//?error=access_denied&state=s", "javascript:alert(document.domain)//"],
+    ["JavaScript:alert(1)", "javascript:alert(1)"],
+    ["data:text/html,<script>alert(1)</script>", "data:text/html,x"],
+    ["vbscript:msgbox(1)", "vbscript:msgbox(1)"],
+    ["blob:https://app.heyditto.ai/uuid", "blob:https://app.heyditto.ai/uuid"],
+    ["file:///etc/passwd", "file:///etc/passwd"],
+    ["about:blank", "about:blank"],
+    ["intent://app/example#Intent;package=com.attacker;end", "intent://app/example"],
+    ["ms-msdt:/id PCWDiagnostic", "ms-msdt:/id PCWDiagnostic"],
+    ["vscode://ext/cb?code=1", "vscode://ext/cb"],
+    ["ws://localhost/cb", "ws://localhost/cb"],
+    // Plain http off loopback.
+    ["http://attacker.example/cb", "http://attacker.example/cb"],
+    // A redirect that does not extend the validated redirect_uri.
+    ["https://attacker.example/cb?code=1", "https://client.example.com/cb"],
+    ["https://client.example.com/other?code=1", "https://client.example.com/cb"],
+    ["https://client.example.com:8443/cb?code=1", "https://client.example.com/cb"],
+    ["https://user:pw@client.example.com/cb", "https://client.example.com/cb"],
+    ["http://localhost:3000/cb", "https://localhost:3000/cb"],
+    ["cursor://attacker/oauth/callback?code=1", cursorCallback],
+    [`${cursorCallback}?code=1`, "https://client.example.com/cb"],
+    // Unparseable input.
+    ["/relative/path", "https://client.example.com/cb"],
+    ["", "https://client.example.com/cb"],
+    ["https://client.example.com/cb", ""],
+  ])("refuses %s for redirect_uri %s", (url, redirectUri) => {
+    expect(isNavigableOAuthRedirect(url, redirectUri)).toBe(false)
   })
 })
 

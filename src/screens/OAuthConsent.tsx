@@ -41,7 +41,13 @@ import {
 } from "@/lib/oauthSpendingConsent"
 import { getErrorMessage } from "@/types/errors"
 
-type ConsentState = "idle" | "authorizing" | "denying" | "success" | "error"
+type ConsentState =
+  | "idle"
+  | "authorizing"
+  | "denying"
+  | "success"
+  | "denied"
+  | "error"
 
 /** The backend caps an authorization at 30 days, so `never` is not offered. */
 export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
@@ -59,6 +65,18 @@ export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
  */
 function isAppRedirect(redirectUri: string): boolean {
   return !/^https?:\/\//i.test(redirectUri.trim())
+}
+
+/** What happens next once the page has handed the user back to the client. */
+function ReturnHint(props: { redirectUri: string }) {
+  return (
+    <Show
+      when={isAppRedirect(props.redirectUri)}
+      fallback={<T>Redirecting you back…</T>}
+    >
+      <T>You can close this window and return to the application.</T>
+    </Show>
+  )
 }
 
 /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
@@ -371,10 +389,10 @@ export default function OAuthConsent() {
     }
     if (
       result.ok?.redirect_url &&
-      isNavigableOAuthRedirect(result.ok.redirect_url)
+      isNavigableOAuthRedirect(result.ok.redirect_url, body.redirect_uri)
     ) {
       // Trigger the redirect, then show success. For native-app schemes
-      // (cursor://, vscode://) the browser hands off to the app but leaves this
+      // (cursor://) the browser hands off to the app but leaves this
       // tab on the consent page, so the success screen tells the user they can
       // close it. For http(s) targets the tab navigates away before it renders.
       window.location.href = result.ok.redirect_url
@@ -401,8 +419,11 @@ export default function OAuthConsent() {
       apiBase()
     )
     const target = result.ok?.redirect_url
-    if (target && isNavigableOAuthRedirect(target)) {
+    if (target && isNavigableOAuthRedirect(target, redirectUri())) {
+      // A native-app scheme hands off without unloading this tab, so leave it
+      // on a final "declined" screen rather than a disabled, busy form.
       window.location.href = target
+      setConsentState("denied")
       return
     }
     setConsentState("error")
@@ -487,7 +508,9 @@ export default function OAuthConsent() {
           </Show>
           <Show when={hasValidParams()}>
             <Show
-              when={consentState() === "success"}
+              when={
+                consentState() === "success" || consentState() === "denied"
+              }
               fallback={
                 <>
                   {/* Which Ditto account the app is connecting to. Agents are
@@ -892,23 +915,31 @@ export default function OAuthConsent() {
                 </>
               }
             >
-              <div class="flex flex-col items-center gap-3 py-2 text-center">
-                <CheckCircle class="h-16 w-16 text-green-500" />
-                <h3 class="text-lg font-semibold">
-                  <T>Authorization complete</T>
-                </h3>
-                <p class="text-sm text-muted-foreground">
-                  <T>You've authorized</T> <strong>{appName()}</strong>.{" "}
-                  <Show
-                    when={isAppRedirect(redirectUri())}
-                    fallback={<T>Redirecting you back…</T>}
-                  >
-                    <T>
-                      You can close this window and return to the application.
-                    </T>
-                  </Show>
-                </p>
-              </div>
+              <Show
+                when={consentState() === "denied"}
+                fallback={
+                  <div class="flex flex-col items-center gap-3 py-2 text-center">
+                    <CheckCircle class="h-16 w-16 text-green-500" />
+                    <h3 class="text-lg font-semibold">
+                      <T>Authorization complete</T>
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      <T>You've authorized</T> <strong>{appName()}</strong>.{" "}
+                      <ReturnHint redirectUri={redirectUri()} />
+                    </p>
+                  </div>
+                }
+              >
+                <div class="flex flex-col items-center gap-3 py-2 text-center">
+                  <h3 class="text-lg font-semibold">
+                    <T>Request declined</T>
+                  </h3>
+                  <p class="text-sm text-muted-foreground">
+                    <T>You declined the request.</T>{" "}
+                    <ReturnHint redirectUri={redirectUri()} />
+                  </p>
+                </div>
+              </Show>
             </Show>
           </Show>
         </CardContent>
