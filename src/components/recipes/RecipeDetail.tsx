@@ -131,7 +131,7 @@ export const RecipeDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> <T>All workflows</T>
+          <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
         <div class="flex items-start justify-between gap-3">
