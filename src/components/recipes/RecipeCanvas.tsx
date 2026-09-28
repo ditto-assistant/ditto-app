@@ -386,7 +386,9 @@ export const RecipeCanvas: Component<{
     }
     for (const e of ins)
       parts.push(t(msg("follows {{name}}"), { name: nameOf(e.from) }))
-    return parts.length ? parts.join("; ") : t(msg("not yet connected"))
+    if (parts.length) return parts.join("; ")
+    // A lone step has nothing to connect to; "not yet connected" read as a fault.
+    return props.nodes.length > 1 ? t(msg("not yet connected")) : ""
   }
 
   // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
@@ -1062,10 +1064,16 @@ export const RecipeCanvas: Component<{
                     >
                       {/* SR-only wiring description (aria-describedby target). */}
                       <span id={`rc-desc-${key}`} class="sr-only">
-                        {`${t(msg("{{kind}} step. {{connections}}."), {
-                          kind: t(KIND_LABEL[node().kind]),
-                          connections: connectionsText(key),
-                        })}${
+                        {`${
+                          connectionsText(key)
+                            ? t(msg("{{kind}} step. {{connections}}."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                                connections: connectionsText(key),
+                              })
+                            : t(msg("{{kind}} step."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                              })
+                        }${
                           st() !== "idle"
                             ? ` ${t(msg("Status: {{status}}."), {
                                 status: t(

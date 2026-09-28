@@ -30,6 +30,10 @@ import {
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
+import {
+  humanizeStepSummary,
+  stepKindLabel,
+} from "@/components/recipes/recipeLabels"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
@@ -793,8 +797,8 @@ export const RecipeApprovalCard: Component<{
                         </span>
                         <div class="min-w-0">
                           <span class="font-medium">{s.name}</span>{" "}
-                          <span class="text-xs uppercase text-primary">
-                            {s.kind}
+                          <span class="text-xs text-primary">
+                            {t(stepKindLabel(s.kind))}
                           </span>
                           <p class="line-clamp-2 text-xs text-muted-foreground">
                             {nodeSummary(s)}
@@ -807,7 +811,9 @@ export const RecipeApprovalCard: Component<{
               >
                 <For each={summary()}>
                   {(line) => (
-                    <li class="text-sm text-muted-foreground">{line}</li>
+                    <li class="text-sm text-muted-foreground">
+                      {humanizeStepSummary(line, t)}
+                    </li>
                   )}
                 </For>
               </Show>
@@ -863,8 +869,7 @@ export const RecipeApprovalCard: Component<{
                   <T>
                     A script can't pause to ask for approval, so a tool it calls
                     that needs approval will fail without this permission. Keep
-                    the box checked, or ask Ditto to make the step agentic
-                    instead.
+                    the box checked, or ask Ditto to make it an AI step instead.
                   </T>
                 </span>
               </p>

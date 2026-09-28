@@ -2,6 +2,7 @@ import { ArrowLeft, Check, CheckCheck, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type {
   RecipeProposedAction,
+  RecipeRun,
   RecipeRunEvent,
   RecipeStepRun,
 } from "@/api/recipes"
@@ -19,6 +20,7 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 import {
   type CanvasHighlight,
   RecipeCanvas,
@@ -37,6 +39,10 @@ export const RecipeRunDetail: Component<{
   // Omitted when this is embedded inside another run's detail (a scheduled
   // workflow's trigger run), which supplies its own back affordance.
   onBack?: () => void
+  // Who started the run, when an embedding run knows better than the record:
+  // a one-step workflow's trigger run dispatches this run as "scheduled" even
+  // when the user pressed Run now.
+  trigger?: RecipeRun["trigger"]
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -162,7 +168,7 @@ export const RecipeRunDetail: Component<{
         <div class="flex flex-wrap items-center gap-2">
           <StatusBadge status={run()!.status} />
           <span class="text-xs text-muted-foreground">
-            {run()!.trigger} ·{" "}
+            {t(triggerLabel(props.trigger ?? run()!.trigger))} ·{" "}
             <T>
               started <Var>{fmtDateTime(run()!.startedAt)}</Var>
             </T>

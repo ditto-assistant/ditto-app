@@ -20,6 +20,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
@@ -334,7 +335,8 @@ export const AutomationDetail: Component<{
                     <div class="flex min-w-0 items-center gap-2">
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
-                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        {t(triggerLabel(r.trigger))} ·{" "}
+                        {fmtDateTime(r.createdAt)}
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">
