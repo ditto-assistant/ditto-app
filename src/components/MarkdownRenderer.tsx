@@ -1,3 +1,4 @@
+import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
 import {
   createEffect,
@@ -25,14 +26,21 @@ import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
+// Markup parsed here is never inserted as-is: elements created in this inert
+// document do not fetch images or run inline handlers, unlike a detached
+// element owned by the live document.
+const inertDocument = document.implementation.createHTMLDocument("")
+
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
 const escapeDiv = document.createElement("div")
+// Text-node escaping only: it leaves quotes alone, so never use it inside an
+// attribute value. Use escapeHtmlAttribute there.
 const escapeHtml = (text: string) => {
   escapeDiv.textContent = text
   return escapeDiv.innerHTML
 }
 const escapeHtmlAttribute = (text: string) =>
-  escapeHtml(text).replace(/"/g, "&quot;")
+  escapeHtml(text).replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 
 const normalizeCodeLanguage = (language?: string | null) => {
   const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
@@ -47,7 +55,7 @@ const unescapeHtml = (html: string) => {
 
 // Plain-text extraction for the blockquote copy button: block boundaries and
 // <br>s become newlines so multi-paragraph quotes copy readably.
-const quoteTextContainer = document.createElement("div")
+const quoteTextContainer = inertDocument.createElement("div")
 const extractQuotePlainText = (html: string) => {
   quoteTextContainer.innerHTML = html
   quoteTextContainer
@@ -351,7 +359,7 @@ export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
 
 /** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
 export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
-  const container = document.createElement("div")
+  const container = inertDocument.createElement("div")
   container.innerHTML = html
 
   container
@@ -543,7 +551,7 @@ marked.use({
         : ""
       const escapedCode = escapeHtml(text)
 
-      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtml(language)}"` : ""}>
+      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
         ${languageLabel}
         <div class="copy-button-container">
           <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
@@ -601,10 +609,10 @@ marked.use({
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
         const label = escapeHtml(display.label)
-        const accessibleLabel = escapeHtml(display.accessibleLabel)
+        const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
         if (display.href) {
-          return `<a href="${escapeHtml(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
+          return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
@@ -624,9 +632,9 @@ marked.use({
         return renderLinkText(text)
       }
       // Regular links - open in new tab
-      const escapedHref = href ? escapeHtml(href) : ""
+      const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const renderedText = renderLinkText(text)
-      const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
+      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
       return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
     },
     image({
@@ -642,13 +650,41 @@ marked.use({
       if (!isSafeImageSrc(href ?? "")) {
         return text ? escapeHtml(text) : ""
       }
-      const escapedHref = href ? escapeHtml(href) : ""
-      const escapedAlt = text ? escapeHtml(text) : ""
-      const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" onload="this.classList.add('loaded')" /></div>`
+      const escapedHref = href ? escapeHtmlAttribute(href) : ""
+      const escapedAlt = text ? escapeHtmlAttribute(text) : ""
+      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+      // The `loaded` class is added by a delegated listener, not an inline
+      // handler, so rendered markdown never needs inline script.
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
     },
   },
 })
+
+// Last line of defence over the whole rendered string. The renderers above
+// already escape and allowlist, so this should be a no-op; it exists so one
+// missed escape cannot become script. It keeps what they legitimately emit:
+// styles, data-/aria- attributes, copy buttons, inline SVG icons and links'
+// target="_blank".
+const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
+  ADD_ATTR: ["target"],
+}
+
+const renderMarkdownToHtml = (source: string) => {
+  const preprocessed = decorateContextMentionsForMarkdown(
+    sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+  )
+  const parsed = marked.parse(preprocessed) as string
+  return DOMPurify.sanitize(
+    repairStyledInlineSpansInParsedMarkdown(parsed),
+    renderedMarkdownPurifyConfig
+  )
+}
+
+const markLoadedMarkdownImage = (event: Event) => {
+  const target = event.target
+  if (target instanceof HTMLImageElement && target.matches(".markdown-image"))
+    target.classList.add("loaded")
+}
 
 interface MarkdownRendererProps {
   class?: string
@@ -708,11 +744,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    const preprocessed = decorateContextMentionsForMarkdown(
-      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-    )
-    const parsed = marked.parse(preprocessed) as string
-    return repairStyledInlineSpansInParsedMarkdown(parsed)
+    return renderMarkdownToHtml(source)
   })
 
   let contentElement: HTMLDivElement | undefined
@@ -857,6 +889,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       <div
         ref={(element) => {
           contentElement = element
+          // load does not bubble, so listen in the capture phase.
+          element.addEventListener("load", markLoadedMarkdownImage, true)
         }}
         class={`markdown-content ${cssClass()}`}
         innerHTML={htmlContent()}
