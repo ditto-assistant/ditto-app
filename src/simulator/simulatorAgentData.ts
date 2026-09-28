@@ -499,12 +499,26 @@ export interface SimulatorAgentJobStep {
   content: string
 }
 
+/**
+ * One event a run records at `atMs` after it starts, as a harness streams
+ * them (pi: startup phases, then tool calls, `Reasoning` and `Assistant`
+ * fragments). Reads emit whatever is due, so the run grows while it runs.
+ */
+export interface SimulatorAgentJobTimelineEvent {
+  atMs: number
+  eventType: string
+  payload: Record<string, unknown>
+}
+
 interface SimulatorAgentJobPlan {
   finishAt: number
   /** Set while paused: the time left on the run when it was paused. */
   pausedRemainingMs: number | null
   output: string
   steps: SimulatorAgentJobStep[]
+  startedAt: number
+  /** Timeline events not yet recorded, in order. */
+  timeline: SimulatorAgentJobTimelineEvent[]
 }
 
 const SIMULATOR_AGENT_WORKFLOWS: AgentWorkflow[] = []
@@ -587,30 +601,60 @@ export function runSimulatorAgentJob(
   plan: {
     durationMs: number
     output: string
-    firstStep: SimulatorAgentJobStep
+    firstStep?: SimulatorAgentJobStep
     steps: SimulatorAgentJobStep[]
+    /** Events recorded over the run instead of a first step now. */
+    timeline?: SimulatorAgentJobTimelineEvent[]
   }
 ): AgentJob | undefined {
   const startedAt = nowISO()
+  const timeline = plan.timeline ?? []
   const job = updateSimulatorAgentJob(id, {
     status: "running",
     startedAt,
-    firstEventAt: startedAt,
+    // A streamed run has no work event yet: the backend stamps
+    // firstEventAt with the agent's first event.
+    firstEventAt: timeline.length > 0 ? null : startedAt,
     cloudRunStatus: "RUNNING",
   })
   if (!job) return undefined
-  appendSimulatorAgentJobEvent(id, "status_change", {
-    status: "running",
-    message: "Sandbox ready. Starting the task.",
-  })
-  appendSimulatorAgentJobEvent(id, "agent_action", { ...plan.firstStep })
+  if (timeline.length === 0) {
+    appendSimulatorAgentJobEvent(id, "status_change", {
+      status: "running",
+      message: "Sandbox ready. Starting the task.",
+    })
+    if (plan.firstStep)
+      appendSimulatorAgentJobEvent(id, "agent_action", { ...plan.firstStep })
+  }
   plannedJobs.set(id, {
     finishAt: Date.now() + plan.durationMs,
     pausedRemainingMs: null,
     output: plan.output,
     steps: plan.steps,
+    startedAt: Date.now(),
+    timeline: [...timeline],
   })
   return job
+}
+
+/** Records a running job's timeline events whose time has come. */
+function recordDueTimelineEvents(
+  id: string,
+  plan: SimulatorAgentJobPlan,
+  now: number
+) {
+  const job = storedJob(id)
+  if (!job || job.status !== "running") return
+  while (plan.timeline.length > 0) {
+    const next = plan.timeline[0]
+    const at = plan.startedAt + next.atMs
+    if (at > now) break
+    plan.timeline.shift()
+    const createdAt = new Date(at).toISOString()
+    appendSimulatorAgentJobEvent(id, next.eventType, next.payload, createdAt)
+    if (!job.firstEventAt && next.eventType.startsWith("agent_"))
+      Object.assign(job, { firstEventAt: createdAt })
+  }
 }
 
 export function pauseSimulatorAgentJob(id: string): boolean {
@@ -650,7 +694,9 @@ export function cancelSimulatorAgentJob(id: string): AgentJob | undefined {
 /** Finishes every scheduled job whose time has come. Reads call this first. */
 export function settleSimulatorAgentJobs(now = Date.now()) {
   for (const [id, plan] of plannedJobs) {
-    if (plan.pausedRemainingMs !== null || now < plan.finishAt) continue
+    if (plan.pausedRemainingMs !== null) continue
+    recordDueTimelineEvents(id, plan, Math.min(now, plan.finishAt))
+    if (now < plan.finishAt) continue
     plannedJobs.delete(id)
     const job = storedJob(id)
     if (!job || job.status !== "running") continue

@@ -52,6 +52,283 @@ async function chooseGrouping(page: Page, choice: string): Promise<void> {
   }
 }
 
+type LegacyFrame = {
+  t: number
+  dist: number
+  top: number
+  transcriptTop: number
+  replies: number
+  placeholder: string | null
+  jump: boolean
+  done: boolean
+}
+
+/**
+ * A Ditto Code task on the legacy (non-Router) path, as production runs it
+ * until the Router canary: pi, replayed in the simulator from a real run's
+ * events (src/simulator/piJobFixture.ts). Sampled after every paint:
+ * - the reply ends on pi's answer, with its `Assistant` and `Reasoning`
+ *   fragments read as prose — never the raw session log pi's runner stores
+ *   as the job's output, never "Reasoning — No result recorded" rows;
+ * - a reader at the bottom follows the run; scrolled up they stay put, with a
+ *   "Jump to latest"; back at the bottom they follow again;
+ * - nothing shifts the transcript when the run completes ("View project in
+ *   Files" and "Files produced" used to be inserted above it);
+ * - the Steer bar stops saying "Agent is starting up…" once the agent's
+ *   first reply is on screen;
+ * - the Code panel's row leaves Running when the run ends;
+ * - loading /code opens the new-task start view, not the last task.
+ */
+async function checkLegacyPiTask(viewport: { width: number; height: number }) {
+  const label = `${viewport.width}x${viewport.height}`
+  const desktop = viewport.width >= 1024
+  const context = await browser.newContext({ viewport })
+  const page = await context.newPage()
+  const query = "simGitHub=ready&simCodeTasks=1"
+  await page.goto(`${BASE}/code?${query}`, { timeout: 300_000 })
+  await page.waitForFunction(() => !!window.__dittoSimulator, null, {
+    timeout: 300_000,
+  })
+  await page.evaluate(() => window.__dittoSimulator!.openCode())
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.waitFor({ timeout: 60_000 })
+  await page.getByTestId("code-workspace-picker").click()
+  await page.getByTestId("code-workspace-none").click()
+  await composer.fill("Write four small Python scripts and run each one")
+  await composer.press("Enter")
+  const transcript = page.getByTestId("job-transcript")
+  await transcript.waitFor({ timeout: 30_000 })
+  await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".v2-code-surface-main")!
+    const frames: LegacyFrame[] = []
+    ;(window as unknown as { __legacyFrames: LegacyFrame[] }).__legacyFrames =
+      frames
+    // After the frame's paint, skipping a frame whose DOM changed after it
+    // began (that state was not painted yet).
+    let changedSinceFrame = false
+    new MutationObserver(() => {
+      changedSinceFrame = true
+    }).observe(view, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    })
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      if (changedSinceFrame) return
+      const tr = view.querySelector<HTMLElement>("[data-testid=job-transcript]")
+      if (!tr) return
+      const steer = view.querySelector<HTMLInputElement>(
+        ".v2-code-task-view input[type=text]"
+      )
+      frames.push({
+        t: performance.now(),
+        dist: view.scrollHeight - view.clientHeight - view.scrollTop,
+        top: view.scrollTop,
+        transcriptTop:
+          tr.getBoundingClientRect().top -
+          view.getBoundingClientRect().top +
+          view.scrollTop,
+        replies: tr.querySelectorAll(".chat-message-row:not(.is-user)").length,
+        placeholder: steer?.getAttribute("placeholder") ?? null,
+        jump: !!view.querySelector("[data-testid=job-jump-to-latest]"),
+        done: /View project in Files/.test(view.innerText),
+      })
+    }
+    const loop = () => {
+      if (frames.length > 40_000) return
+      changedSinceFrame = false
+      channel.port2.postMessage(0)
+      requestAnimationFrame(loop)
+    }
+    requestAnimationFrame(loop)
+  })
+  const frames = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __legacyFrames: LegacyFrame[] }).__legacyFrames
+    )
+  const now = () => page.evaluate(() => performance.now())
+  const scroller = page.locator(".v2-code-surface-main")
+  const box = (await scroller.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3)
+
+  // 1. The first reply: the Steer bar is ready with it.
+  await transcript
+    .locator(".chat-message-row:not(.is-user)")
+    .first()
+    .waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(500)
+  const stale = (await frames()).filter(
+    (frame) =>
+      frame.replies > 0 && frame.placeholder === "Agent is starting up…"
+  )
+  assert.equal(
+    stale.length,
+    0,
+    `[${label}] the Steer bar said "Agent is starting up…" under the agent's reply in ${stale.length} painted frame(s)`
+  )
+
+  // 2. At the bottom, the run is followed as it grows past the viewport. The
+  // reader opens the run's Details to watch its tool calls; they stay open
+  // as the run grows.
+  const details = transcript
+    .locator("[aria-expanded]")
+    .filter({ hasText: /Details|Working/ })
+    .first()
+  await details.click()
+  try {
+    await page.waitForFunction(
+      () => {
+        const view = document.querySelector<HTMLElement>(
+          ".v2-code-surface-main"
+        )!
+        return view.scrollHeight > view.clientHeight + 150
+      },
+      null,
+      { timeout: 30_000 }
+    )
+  } catch {
+    assert.fail(
+      `[${label}] the run never grew past the viewport with its Details open (Details aria-expanded=${await details.getAttribute("aria-expanded")})`
+    )
+  }
+  const tallSince = await now()
+  await page.waitForTimeout(3_500)
+  const followed = (await frames()).filter((frame) => frame.t >= tallSince)
+  assert.equal(
+    await transcript
+      .locator("[aria-expanded]")
+      .filter({ hasText: /Details|Working/ })
+      .first()
+      .getAttribute("aria-expanded"),
+    "true",
+    `[${label}] the run's Details closed again as the run grew`
+  )
+  const maxFollow = Math.max(...followed.map((frame) => frame.dist))
+  assert.ok(
+    maxFollow <= 40,
+    `[${label}] a reader at the bottom was left ${Math.round(maxFollow)}px above the running task`
+  )
+
+  // 3. Scrolled up by hand, the reader stays put and can jump back.
+  await page.mouse.wheel(0, -500)
+  await page.waitForTimeout(500)
+  const readerSince = await now()
+  const readerTop = (await frames()).at(-1)!.top
+  await page.waitForTimeout(4_000)
+  const reading = (await frames()).filter((frame) => frame.t >= readerSince)
+  const moved = reading.filter((frame) => Math.abs(frame.top - readerTop) > 2)
+  assert.equal(
+    moved.length,
+    0,
+    `[${label}] a reader who scrolled up was moved (${Math.round(readerTop)} -> ${Math.round(moved[0]?.top ?? 0)})`
+  )
+  assert.ok(
+    reading.some((frame) => frame.jump),
+    `[${label}] no "Jump to latest" while scrolled up in a running task`
+  )
+
+  // 4. Back at the bottom by hand, following resumes.
+  await page.mouse.wheel(0, 100_000)
+  await page.waitForTimeout(500)
+  const resumedSince = await now()
+  await page.waitForTimeout(3_500)
+  const resumed = (await frames()).filter(
+    (frame) => frame.t >= resumedSince && !frame.done
+  )
+  const maxResumed = Math.max(0, ...resumed.map((frame) => frame.dist))
+  assert.ok(
+    maxResumed <= 40,
+    `[${label}] returning to the bottom did not resume following (${Math.round(maxResumed)}px)`
+  )
+
+  // 5. Completion adds the run's results without moving the transcript.
+  await page.getByText("View project in Files").waitFor({ timeout: 40_000 })
+  await page.waitForTimeout(2_000)
+  const all = await frames()
+  const tops = all.filter((frame) => frame.replies > 0)
+  const shift =
+    Math.max(...tops.map((frame) => frame.transcriptTop)) -
+    Math.min(...tops.map((frame) => frame.transcriptTop))
+  assert.ok(
+    shift <= 2,
+    `[${label}] the transcript moved ${Math.round(shift)}px while the run completed`
+  )
+
+  // 6. The reply ends on pi's answer; no raw session log, no empty rows.
+  const replyText = await transcript
+    .locator(".chat-message-row:not(.is-user)")
+    .last()
+    .innerText()
+  assert.match(replyText, /All four ran successfully\.\s*$/)
+  const transcriptText = await transcript.innerText()
+  for (const raw of ["openai-completions", "stopReason", "toolCallId"]) {
+    assert.ok(
+      !transcriptText.includes(raw),
+      `[${label}] the transcript shows pi's raw session log (${raw})`
+    )
+  }
+  assert.ok(
+    !/\b(Assistant|Reasoning)\b[^\n]*\n?[^\n]*No result recorded/.test(
+      transcriptText
+    ),
+    `[${label}] pi's Assistant/Reasoning rendered as empty tool rows`
+  )
+
+  // 7. The Code panel's row leaves Running with the run.
+  if (desktop) {
+    const dot = page
+      .locator(
+        'nav[aria-label="Code tasks"] [data-code-task-id^="sim-created-"]'
+      )
+      .first()
+      .locator(".v2-code-status-dot")
+    try {
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector(
+              'nav[aria-label="Code tasks"] [data-code-task-id^="sim-created-"] .v2-code-status-dot'
+            )
+            ?.getAttribute("data-status") === "completed",
+        null,
+        { timeout: 4_000 }
+      )
+    } catch {
+      assert.fail(
+        `[${label}] the Code panel row still says ${await dot.getAttribute("data-status")} after the run completed`
+      )
+    }
+  }
+
+  // 8. Loading /code is the new-task start view, not the last task.
+  await page.goto(`${BASE}/code?${query}`, { timeout: 300_000 })
+  await page.waitForFunction(() => !!window.__dittoSimulator, null, {
+    timeout: 300_000,
+  })
+  await page.locator('[data-main-surface="code"]').waitFor({ timeout: 60_000 })
+  try {
+    await page
+      .getByTestId("chat-composer-textarea")
+      .waitFor({ timeout: 30_000 })
+  } catch {
+    assert.fail(
+      `[${label}] /code showed no new-task composer (task view open: ${(await page.locator(".v2-code-task-view").count()) > 0})`
+    )
+  }
+  assert.equal(
+    await page.locator(".v2-code-task-view").count(),
+    0,
+    `[${label}] /code reopened the last task instead of the start view`
+  )
+  console.log(
+    `PASS code mode (legacy pi) ${label}: pi's answer ends the reply as prose, the run is followed, completion shifts nothing (${Math.round(shift)}px), Steer is ready with the first reply, /code starts a new task (frames=${all.length}, maxFollow=${Math.round(maxFollow)})`
+  )
+  await context.close()
+}
+
 type FollowUpFrame = {
   t: number
   ids: string[]
@@ -558,6 +835,8 @@ try {
   )
   await routed.context().close()
 
+  await checkLegacyPiTask({ width: 1440, height: 900 })
+  await checkLegacyPiTask({ width: 390, height: 844 })
   await checkRouterFollowUps({ width: 1440, height: 900 })
   await checkRouterFollowUps({ width: 390, height: 844 })
 } finally {

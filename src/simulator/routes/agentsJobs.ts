@@ -23,11 +23,13 @@ import {
   SIMULATOR_CREATED_JOB_PREFIX,
   simulatorAgentJobById,
   type SimulatorAgentJobStep,
+  type SimulatorAgentJobTimelineEvent,
   simulatorAgentWorkflowById,
   updateSimulatorAgentJob,
   updateSimulatorAgentWorkflow,
 } from "../simulatorAgentData"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { PI_JOB_EVENTS, PI_JOB_OUTPUT } from "../piJobFixture"
 import { cancelSimulatorRouterRun } from "../scenarios/agentChat"
 import {
   createSimulatorCodeTaskThread,
@@ -83,6 +85,41 @@ function taskPlan(prompt: string, harness = "") {
     ] satisfies SimulatorAgentJobStep[],
     output: `Done: ${clip(prompt.trim(), 120)}. The changes are saved with this task and the checks pass.`,
   }
+}
+
+/**
+ * A Ditto Code (pi) run, replayed from a real one: startup phases, then the
+ * run's recorded events spread over it — tool calls with their results, and
+ * `Reasoning` / `Assistant` fragments split where pi split them. Its output
+ * is what the backend stores for pi: the tail of the session log, not prose.
+ */
+function piPlan() {
+  const durationMs = 40_000
+  const startup: SimulatorAgentJobTimelineEvent[] = [
+    ["container_started", "Container started"],
+    ["preparing_workspace", "Preparing workspace"],
+    ["ready", "Agent ready"],
+  ].map(([phase, label], index) => ({
+    atMs: 600 + index * 700,
+    eventType: "startup_phase",
+    payload: { phase, label },
+  }))
+  const work = PI_JOB_EVENTS.filter(
+    (event) =>
+      event.eventType === "agent_action" ||
+      event.eventType === "agent_observation"
+  )
+  const first = 3_500
+  const span = durationMs - 1_000 - first
+  const timeline = [
+    ...startup,
+    ...work.map((event, index) => ({
+      atMs: first + Math.round((span * index) / Math.max(1, work.length - 1)),
+      eventType: event.eventType,
+      payload: { ...event.payload },
+    })),
+  ]
+  return { durationMs, output: PI_JOB_OUTPUT, steps: [], timeline }
 }
 
 const docxPlan = (title: string) => ({
@@ -228,9 +265,11 @@ export const agentJobRoutes: SimulatorRoute[] = [
         }) ?? job
       )
     }
-    return (
-      runSimulatorAgentJob(job.id, taskPlan(prompt, text(body.harness))) ?? job
-    )
+    const harness = text(body.harness)
+    // Ditto Code runs pi unless another harness is picked.
+    const plan =
+      harness === "" || harness === "pi" ? piPlan() : taskPlan(prompt, harness)
+    return runSimulatorAgentJob(job.id, plan) ?? job
   }),
 
   route("DELETE", `${USER}/agent/jobs/:jobId`, ({ params }) =>

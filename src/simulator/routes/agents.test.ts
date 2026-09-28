@@ -176,16 +176,19 @@ describe("agent task routes", () => {
     vi.setSystemTime(new Date("2026-09-26T10:05:00.000Z"))
     expect((await getAgentJob(uid, job.id)).status).toBe("running")
     await resumeAgentJob(uid, job.id)
-    vi.setSystemTime(new Date("2026-09-26T10:05:30.000Z"))
+    vi.setSystemTime(new Date("2026-09-26T10:05:45.000Z"))
 
     const done = await getAgentJob(uid, job.id)
     expect(done.status).toBe("completed")
-    expect(done.output).toContain("loading skeleton")
+    // A Ditto Code task runs pi: its output is pi's session log, and its
+    // answer is the run's last `Assistant` event.
+    expect(done.output).toContain('"stopReason"')
     const { events } = await listAgentJobEvents(uid, job.id)
     const types = events.map((event) => event.eventType)
     expect(types).toContain("user_message")
     expect(types).toContain("agent_answer")
     expect(types.at(-1)).toBe("status_change")
+    expect(events.at(-2)?.payload.label).toBe("Assistant")
     await expect(pauseAgentJob(uid, job.id)).rejects.toSatisfy(
       (error) => statusOf(error) === 409
     )

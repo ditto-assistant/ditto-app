@@ -1,4 +1,4 @@
-import { createMemo, For, type JSX, Show } from "solid-js"
+import { createMemo, Index, type JSX, Show } from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { JobStartupProgress } from "./JobStartupProgress"
@@ -39,25 +39,29 @@ export function JobTranscript(props: {
     !turns().some((turn) => turn.role === "assistant")
   return (
     <div class="flex flex-col gap-3" data-testid="job-transcript">
-      <For each={turns()}>
+      {/* By position, not by object: every poll rebuilds the turns, and a
+          keyed <For> would remount each message on each poll — collapsing
+          Details the reader opened and churning the DOM under them. A turn
+          only ever grows at its position, so its row updates in place. */}
+      <Index each={turns()}>
         {(turn, index) => (
           <ChatMessage
-            isUser={turn.role === "user"}
+            isUser={turn().role === "user"}
             // The latest reply of a running job is still being written: its
             // open tool calls are running, not "no result".
             isOptimistic={
               props.isRunning &&
-              turn.role === "assistant" &&
-              index() === turns().length - 1
+              turn().role === "assistant" &&
+              index === turns().length - 1
             }
-            inputParts={turn.role === "user" ? turn.parts : undefined}
-            outputParts={turn.role === "assistant" ? turn.parts : undefined}
-            timestamp={new Date(turn.at)}
-            menuProps={{ id: turn.id }}
+            inputParts={turn().role === "user" ? turn().parts : undefined}
+            outputParts={turn().role === "assistant" ? turn().parts : undefined}
+            timestamp={new Date(turn().at)}
+            menuProps={{ id: turn().id }}
             hideActions={{ delete: true, feedback: true }}
           />
         )}
-      </For>
+      </Index>
       <Show when={booting()}>
         <JobStartupProgress
           createdAt={props.createdAt}

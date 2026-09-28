@@ -14,8 +14,8 @@ import {
  * task in the panel opens it on the page, and "New task in repo" in the panel
  * fills the page's composer.
  *
- * Selection is scoped by account + graph, like the Tasks folder's, but kept in
- * its own key so the two views never select for each other.
+ * Selection is scoped by account + graph, like the Tasks folder's, but kept
+ * apart from it so the two views never select for each other.
  */
 
 export interface CodeTaskTarget {
@@ -24,32 +24,27 @@ export interface CodeTaskTarget {
   jobId: string
 }
 
-const selectionKey = (uid: string, kgID: string) =>
-  `code:selected:${encodeURIComponent(uid)}:${encodeURIComponent(kgID || "main")}`
-
 // `equals: false` so re-selecting the open task still notifies (it scrolls
 // the page back to the top of the task).
 const [selection, setSelection] = createSignal<CodeTaskTarget | null>(null, {
   equals: false,
 })
 
-/** The selected task for this scope: in-memory first, then this tab's reload. */
+/**
+ * The selected task for this scope. In memory only: `/code` names no task, so
+ * loading it — a reload, a link, typing the address — opens the new-task
+ * start view rather than whichever task this tab showed last. Moving around
+ * the app keeps the selection.
+ */
 export function selectedCodeTask(
   uid: string,
   kgID: string
 ): string | undefined {
   const current = selection()
-  if (current) {
-    return current.uid === uid && current.kgID === kgID
-      ? current.jobId || undefined
-      : undefined
-  }
-  if (!uid) return undefined
-  try {
-    return sessionStorage.getItem(selectionKey(uid, kgID)) || undefined
-  } catch {
-    return undefined
-  }
+  if (!current || !uid) return undefined
+  return current.uid === uid && current.kgID === kgID
+    ? current.jobId || undefined
+    : undefined
 }
 
 /**
@@ -68,11 +63,6 @@ export function codeStartViewActive(uid: string, kgID: string): boolean {
 export function selectCodeTask(target: CodeTaskTarget): void {
   if (!target.uid || !target.jobId) return
   setSelection(target)
-  try {
-    sessionStorage.setItem(selectionKey(target.uid, target.kgID), target.jobId)
-  } catch {
-    // The in-memory selection still works without storage.
-  }
   requestCode()
 }
 
@@ -97,11 +87,6 @@ export function openCodeTask(
 /** Back to the start view. An empty jobId records "nothing selected". */
 export function clearCodeTask(uid: string, kgID: string): void {
   setSelection({ uid, kgID, jobId: "" })
-  try {
-    sessionStorage.removeItem(selectionKey(uid, kgID))
-  } catch {
-    // Selection persistence is progressive enhancement.
-  }
 }
 
 /**

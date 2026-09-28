@@ -11,9 +11,13 @@ import type { ContentV2 } from "@/types/memory"
  * - `agent_action` → a `tool_call` part, and the `agent_observation` that
  *   follows it → that call's `tool_result`;
  * - "think"/"message" actions, `agent_answer` and DOCX progress → text;
+ * - pi's streamed prose: `Assistant` actions → the reply's text and
+ *   `Reasoning` actions → reasoning, each run of adjacent fragments joined
+ *   back into one part exactly as streamed;
  * - status, startup and harness bookkeeping events → dropped (the task header
  *   shows the run's status).
- * The job's final output closes the transcript when no event carried it.
+ * The job's final output closes the transcript when no event carried it and
+ * it is prose — never a harness's raw session log (see isHarnessSessionLog).
  */
 export interface JobTranscriptTurn {
   id: string
@@ -71,6 +75,8 @@ export function collapseAdjacentDuplicateActions(
   for (const event of events) {
     const previous = collapsed.at(-1)
     if (
+      // Streamed prose repeats legitimately (" the", " the"): never collapse it.
+      streamedProseKind(event) === null &&
       previous?.eventType === "agent_action" &&
       event.eventType === "agent_action" &&
       previous.payload.label === event.payload.label &&
@@ -84,6 +90,35 @@ export function collapseAdjacentDuplicateActions(
 }
 
 const text = (content: string): ContentV2 => ({ type: "text", content })
+
+/**
+ * pi streams its reply and its reasoning as `agent_action` rows labelled
+ * `Assistant` and `Reasoning`, one row per fragment, split anywhere (mid-word,
+ * mid-code-span). They are prose, not tool calls.
+ */
+function streamedProseKind(event: AgentJobEvent): "text" | "reasoning" | null {
+  if (event.eventType !== "agent_action") return null
+  const label = stringField(event.payload, "label").trim().toLowerCase()
+  if (label === "assistant") return "text"
+  if (label === "reasoning") return "reasoning"
+  return null
+}
+
+/**
+ * Whether a job's `output` is a harness's raw session log rather than the
+ * answer. pi's runner stores the last ~4,000 characters of its session JSONL
+ * there: a tail that starts mid-token and is dense with JSON keys
+ * (`"role":`, `"stopReason":`, `"api":"openai-completions"`), sometimes one
+ * level escaped (`\"role\":`). Prose — even prose that quotes some JSON in a
+ * code block — has almost no quoted keys outside its code fences, so the test
+ * is key density with fenced code removed, not a list of pi field names.
+ */
+export function isHarnessSessionLog(output: string): boolean {
+  const prose = output.replace(/```[\s\S]*?(```|$)/g, "")
+  const keys = prose.match(/\\?"[A-Za-z_][\w-]*\\?"\s*:/g)?.length ?? 0
+  if (keys < 6) return false
+  return keys / Math.max(prose.length, 1) >= 1 / 120
+}
 
 /** A tool call's arguments: the action's JSON as-is, else its text. */
 function toolArgs(content: string): string {
@@ -114,6 +149,9 @@ export function jobTranscript(input: {
   }
   let assistant: JobTranscriptTurn | null = null
   let openCall: string | null = null
+  // The streamed-prose part being extended, with its untrimmed source: pi's
+  // fragments carry their own leading spaces (" current", " memory").
+  let prose: { part: ContentV2; raw: string } | null = null
   const reply = (event: AgentJobEvent): JobTranscriptTurn => {
     if (!assistant) {
       assistant = {
@@ -130,10 +168,33 @@ export function jobTranscript(input: {
   for (const event of collapseAdjacentDuplicateActions(input.events)) {
     const type = event.eventType
     if (DROPPED_TYPES.has(type)) continue
+    const kind = streamedProseKind(event)
+    if (kind) {
+      const fragment = stringField(event.payload, "content")
+      if (!fragment) continue
+      const turn = reply(event)
+      if (
+        prose &&
+        prose.part.type === kind &&
+        turn.parts.at(-1) === prose.part
+      ) {
+        // A new reasoning block opens with its bold title; keep it apart.
+        const joiner =
+          kind === "reasoning" && fragment.startsWith("**") ? "\n\n" : ""
+        prose.raw += joiner + fragment
+      } else {
+        prose = { part: { type: kind, content: "" }, raw: fragment }
+        turn.parts.push(prose.part)
+      }
+      prose.part.content = prose.raw.trim()
+      continue
+    }
+    prose = null
     const body = eventText(event)
     if (type === "user_message") {
       if (!body) continue
       assistant = null
+      prose = null
       openCall = null
       turns.push({
         id: `${input.jobId}:user:${event.id}`,
@@ -189,7 +250,7 @@ export function jobTranscript(input: {
   }
 
   const output = (input.output ?? "").trim()
-  if (output) {
+  if (output && !isHarnessSessionLog(output)) {
     const last = turns.at(-1)
     const lastText =
       last?.role === "assistant"
@@ -206,5 +267,9 @@ export function jobTranscript(input: {
         })
     }
   }
-  return turns.filter((turn) => turn.parts.length > 0)
+  return turns.filter(
+    (turn) =>
+      turn.parts.length > 0 &&
+      turn.parts.some((part) => part.type !== "text" || part.content !== "")
+  )
 }

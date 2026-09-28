@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { AgentJobEvent } from "@/api/agentJobs"
 import {
+  PI_JOB_EVENTS,
+  PI_JOB_OUTPUT,
+  PI_JOB_PROMPT,
+} from "@/simulator/piJobFixture"
+import {
   collapseAdjacentDuplicateActions,
+  isHarnessSessionLog,
   jobTranscript,
 } from "./jobTranscript"
 
@@ -131,5 +137,89 @@ describe("jobTranscript", () => {
     expect(turns).toHaveLength(1)
     expect(turns[0].parts[0].toolCall?.args).toBe('{"input":"npm test"}')
     expect(turns[0].parts.filter((p) => p.content === "done")).toHaveLength(1)
+  })
+})
+
+describe("jobTranscript on a real pi run", () => {
+  const turns = () =>
+    jobTranscript({
+      jobId: "pi-job",
+      prompt: PI_JOB_PROMPT,
+      createdAt: "2026-09-28T07:51:00Z",
+      output: PI_JOB_OUTPUT,
+      events: PI_JOB_EVENTS,
+    })
+  const reply = () => turns().filter((turn) => turn.role === "assistant")
+
+  it("ends on pi's answer, never on the stored session log", () => {
+    // Observed on a preview: the reply ended with ~4,000 characters of pi's
+    // session JSON ("api":"openai-completions", "stopReason":"toolUse").
+    const parts = reply().flatMap((turn) => turn.parts)
+    const last = parts.at(-1)
+    expect(last).toEqual({
+      type: "text",
+      content:
+        "Created and ran each script immediately after writing it:\n\n- `fibonacci-generator/w.py` → `1`\n- `fibonacci-generator/x.py` → `2`\n- `fibonacci-generator/y.py` → `3`\n- `fibonacci-generator/z.py` → `5`\n\nAll four ran successfully.",
+    })
+    const everything = JSON.stringify(turns())
+    expect(everything).not.toContain("openai-completions")
+    expect(everything).not.toContain("stopReason")
+  })
+
+  it("reads Assistant and Reasoning as prose, not as empty tool rows", () => {
+    const parts = reply().flatMap((turn) => turn.parts)
+    const toolNames = parts
+      .filter((part) => part.type === "tool_call")
+      .map((part) => part.toolCall?.name)
+    expect(toolNames).not.toContain("Assistant")
+    expect(toolNames).not.toContain("Reasoning")
+    // Fragments join back exactly as streamed, with no run of adjacent rows.
+    const reasoning = parts.filter((part) => part.type === "reasoning")
+    expect(reasoning.map((part) => part.content)).toEqual([
+      expect.stringMatching(
+        /^\*\*Choosing Fibonacci numbers\*\*[\s\S]*search again\. I know that might be unnecessary/
+      ),
+      expect.stringMatching(
+        /no Git repo to make a commit\. The user wants[\s\S]*"ditto-code" feeding in consistent content/
+      ),
+      expect.stringMatching(
+        /focus on using unique identifiers for each vendor ID to prevent issues\.$/
+      ),
+    ])
+    parts.forEach((part, index) => {
+      if (part.type !== "reasoning" && part.type !== "text") return
+      expect(parts[index + 1]?.type).not.toBe(part.type)
+    })
+  })
+
+  it("keeps every tool call paired with its result", () => {
+    const parts = reply().flatMap((turn) => turn.parts)
+    const calls = parts.filter((part) => part.type === "tool_call")
+    const results = parts.filter((part) => part.type === "tool_result")
+    expect(calls.length).toBeGreaterThan(5)
+    expect(results.map((part) => part.toolCallResponse?.id)).toEqual(
+      calls.map((part) => part.toolCall?.id)
+    )
+  })
+})
+
+describe("isHarnessSessionLog", () => {
+  it("recognises pi's stored session log", () => {
+    expect(isHarnessSessionLog(PI_JOB_OUTPUT)).toBe(true)
+    // The same log one level escaped, cut mid-token as the runner stores it.
+    expect(
+      isHarnessSessionLog(
+        'itle\\":\\"Hello\\",\\"source\\":\\"ditto-code\\",\\"preview\\":\\"x\\",\\"match\\":\\"both\\",\\"charLen\\":242},{\\"id\\":\\"a\\",\\"timestamp\\":\\"t\\"}'
+      )
+    ).toBe(true)
+  })
+
+  it("keeps prose, including prose that quotes JSON in a code block", () => {
+    expect(isHarnessSessionLog("There are two files.")).toBe(false)
+    expect(
+      isHarnessSessionLog(
+        'Updated the config:\n\n```json\n{"name": "app", "version": "1.0.0", "private": true, "type": "module", "main": "index.js", "scripts": {"test": "vitest"}}\n```\n\nThe "name" field is unchanged.'
+      )
+    ).toBe(false)
   })
 })

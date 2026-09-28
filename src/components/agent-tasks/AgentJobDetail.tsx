@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Briefcase,
   Check,
+  ChevronDown,
   Clock,
   Coins,
   Compass,
@@ -16,7 +17,15 @@ import {
   StopCircle,
   Trash2,
 } from "lucide-solid"
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   type AgentJob,
@@ -32,6 +41,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
+import { createScrollTailFollow, scrollParent } from "@/lib/scrollTailFollow"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
@@ -127,9 +137,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and
-  // started producing events (its OpenHands event store exists). Before that,
+  // started producing events (its event store exists). Before that,
   // firstEventAt is null and a message would be lost — so gate the input on it.
-  const agentReady = () => isLive() && !isDocx() && !!props.job.firstEventAt
+  // The events are polled faster than the job, so a recorded work event counts
+  // too: the bar must not say "starting up" under the agent's first reply.
+  const agentReady = () =>
+    isLive() &&
+    !isDocx() &&
+    (!!props.job.firstEventAt ||
+      eventsQuery
+        .events()
+        .some((event) => event.eventType.startsWith("agent_")))
   const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
   // A run's files are uploaded when it ends (success, failure, or timeout-backup
@@ -221,6 +239,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             status === "cancelled")
         ) {
           queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+          // The task lists (the Code panel's row) poll slowly; this view saw
+          // the run end, so they should not keep saying Running.
+          queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
         }
       }
     )
@@ -266,8 +287,34 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   }
 
+  // A running task follows its newest output like the chat's live run: at
+  // the bottom it follows, scrolled up it stays, back at the bottom it
+  // follows again.
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let root: HTMLDivElement | undefined
+  const [scroller, setScroller] = createSignal<HTMLElement | null>(null)
+  onMount(() => setScroller(scrollParent(root ?? null)))
+  // The run's last events (its answer) can land just after the job reads as
+  // finished, so a following reader keeps following for a moment after.
+  const [settling, setSettling] = createSignal(false)
+  createEffect(
+    on(isRunning, (running, wasRunning) => {
+      if (running || !wasRunning) return
+      setSettling(true)
+      const timer = setTimeout(() => setSettling(false), 4_000)
+      onCleanup(() => clearTimeout(timer))
+    })
+  )
+  const followActive = createMemo(() => isRunning() || settling())
+  const follow = createScrollTailFollow({
+    container: scroller,
+    content: () => root,
+    active: followActive,
+    key: () => props.job.id,
+  })
+
   return (
-    <div class="flex flex-col gap-4 p-4">
+    <div ref={root} class="flex flex-col gap-4 p-4">
       {/* Header */}
       <div
         data-testid="task-detail-header"
@@ -372,6 +419,22 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
+      {/* The run as a conversation — the chat's own message components.
+          Until the agent's first work event, the startup stepper. */}
+      <JobTranscript
+        jobId={props.job.id}
+        prompt={props.job.prompt}
+        createdAt={props.job.createdAt}
+        output={props.job.output}
+        events={eventsQuery.events()}
+        isRunning={isRunning()}
+        cloudRunStatus={props.job.cloudRunStatus}
+        firstEventAt={props.job.firstEventAt}
+        executionKind={props.job.executionKind}
+      />
+
+      {/* The run's results come after it, so they appear at completion
+          without pushing the transcript down. */}
       {/* View in Files */}
       <Show when={props.job.status === "completed" && isDocx()}>
         <button
@@ -417,20 +480,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           enabled={isTerminal}
         />
       </Show>
-
-      {/* The run as a conversation — the chat's own message components.
-          Until the agent's first work event, the startup stepper. */}
-      <JobTranscript
-        jobId={props.job.id}
-        prompt={props.job.prompt}
-        createdAt={props.job.createdAt}
-        output={props.job.output}
-        events={eventsQuery.events()}
-        isRunning={isRunning()}
-        cloudRunStatus={props.job.cloudRunStatus}
-        firstEventAt={props.job.firstEventAt}
-        executionKind={props.job.executionKind}
-      />
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
@@ -489,6 +538,21 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             />
           </div>
         </CollapsibleSection>
+      </Show>
+
+      <Show when={follow.awayFromBottom()}>
+        <div class="pointer-events-none sticky bottom-24 z-20 -my-2 flex h-0 justify-center">
+          <button
+            type="button"
+            data-testid="job-jump-to-latest"
+            onClick={() => follow.jumpToLatest()}
+            aria-label={t(msg("Jump to latest"))}
+            title={t(msg("Jump to latest"))}
+            class="pointer-events-auto flex h-8 w-8 -translate-y-full items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md"
+          >
+            <ChevronDown class="h-4 w-4" />
+          </button>
+        </div>
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
