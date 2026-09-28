@@ -75,7 +75,12 @@ type FollowUpFrame = {
  *   (here the queue row's completion refetches at once and can hide a lost
  *   trace; the scroll-harness scenario router-stream-follows-tail-keeps-trace
  *   is the check that fails when it is lost);
- * - a reader at the bottom follows each run.
+ * - a reader at the bottom follows each run from the send on: no lifted
+ *   prompt while the follow-up waits for its run (a continuation job takes
+ *   seconds to reach its first model request — stretched here with
+ *   `__dittoSimRouterStartMs`), and no jump up when the run's turn takes over;
+ * - sending never swaps the message list for its Suspense skeleton (a row's
+ *   actions used to read the refetching graph-access query tracked).
  */
 async function checkRouterFollowUps(viewport: {
   width: number
@@ -104,11 +109,26 @@ async function checkRouterFollowUps(viewport: {
   const second = "Then add a docstring to greet"
   await page.evaluate(
     (prompts) => {
+      ;(
+        window as unknown as { __dittoSimRouterStartMs: number }
+      ).__dittoSimRouterStartMs = 3_000
       const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
       const frames: FollowUpFrame[] = []
       ;(
         window as unknown as { __followUpFrames: FollowUpFrame[] }
       ).__followUpFrames = frames
+      // The conversation's <Suspense> swaps `div.messages-list` for its
+      // skeleton and back within one task: count the list's detachments.
+      const listSwaps: string[] = []
+      ;(
+        window as unknown as { __followUpListSwaps: string[] }
+      ).__followUpListSwaps = listSwaps
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations)
+          for (const node of mutation.removedNodes)
+            if (node instanceof HTMLElement)
+              listSwaps.push(`removed ${node.className}`)
+      }).observe(view, { childList: true })
       const TOOL_ROWS =
         "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
       // Sample after the frame's paint (rAF, then a task), skipping a sample
@@ -178,12 +198,19 @@ async function checkRouterFollowUps(viewport: {
     { timeout: 60_000 }
   )
   await page.waitForTimeout(2_000)
-  const frames = await page.evaluate(
-    () =>
-      (window as unknown as { __followUpFrames: FollowUpFrame[] })
-        .__followUpFrames
-  )
+  const { frames, listSwaps } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __followUpFrames: FollowUpFrame[]
+      __followUpListSwaps: string[]
+    }
+    return { frames: w.__followUpFrames, listSwaps: w.__followUpListSwaps }
+  })
   const label = `${viewport.width}x${viewport.height}`
+  assert.deepEqual(
+    listSwaps,
+    [],
+    `[${label}] sending a follow-up swapped the message list for its Suspense skeleton`
+  )
   for (const prompt of [first, second]) {
     const repeated = frames.filter((frame) => frame.copies[prompt] > 1)
     assert.equal(
@@ -227,11 +254,21 @@ async function checkRouterFollowUps(viewport: {
     0,
     `[${label}] a finished run lost its trace or tool rows in ${dropped.length} painted frame(s)`
   )
-  // A reader who never scrolled follows each run.
-  const live = frames.filter((frame) =>
-    (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-router-stream")
+  // A reader who never scrolled follows each run from its send: the waiting
+  // follow-up (its placeholder row) and the run that takes it over.
+  const live = frames.filter((frame) => frame.streaming > 0)
+  assert.ok(
+    frames.some((frame) =>
+      (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-router-stream")
+    ),
+    `[${label}] no live Router turn was painted`
   )
-  assert.ok(live.length > 0, `[${label}] no live Router turn was painted`)
+  assert.ok(
+    frames.some((frame) =>
+      (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-msg")
+    ),
+    `[${label}] no waiting follow-up was painted`
+  )
   const maxDist = Math.max(...live.map((frame) => frame.dist))
   assert.ok(
     maxDist <= 40,
