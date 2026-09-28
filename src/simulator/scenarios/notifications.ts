@@ -187,6 +187,65 @@ export function notificationRoutes(): Route[] {
       }))
       return json({ ok: true })
     }),
+    // The drawer copy of an error toast (backend notifications_errors.go):
+    // one entry per ref, and a minted ref for an error raised in the app.
+    route.post("/api/v5/notifications/errors", async (ctx) => {
+      const report = await ctx.body<{
+        ref?: string
+        title?: string
+        message?: string
+        code?: string
+        action?: string
+        where?: string
+        status?: number
+        reportable?: boolean
+        retryable?: boolean
+      }>()
+      if (!report.title) {
+        return json(
+          { error: "That error report could not be read." },
+          { status: 400 }
+        )
+      }
+      const ref =
+        report.ref || `sim${Date.now().toString(36)}${list(ctx).length}`
+      const id = `sim-error-${ref}`
+      const existing = ctx.state.get<SimulatorNotification & { id: string }>(
+        COLLECTION,
+        id
+      )
+      if (existing) {
+        return json({ notification: existing, ref, recorded: false })
+      }
+      const metadata: Record<string, string> = {
+        kind: "error",
+        severity: report.reportable ? "critical" : "warning",
+        ref,
+        source: report.ref ? "server" : "client",
+        reportable: String(!!report.reportable),
+        retryable: String(!!report.retryable),
+      }
+      if (report.code) metadata.code = report.code
+      if (report.action) metadata.action = report.action
+      if (report.where) metadata.where = report.where
+      if (report.status) metadata.status = String(report.status)
+      const notification: SimulatorNotification = {
+        id,
+        type: "error",
+        title: report.title,
+        body: report.message ?? "",
+        resourceType: "error_ref",
+        resourceId: ref,
+        agentId: "",
+        kgId: "",
+        readAt: "",
+        createdAt: ctx.clock.iso(),
+        read: false,
+        metadata,
+      }
+      ctx.state.insert(COLLECTION, notification)
+      return json({ notification, ref, recorded: !report.ref })
+    }),
     route.post("/api/v5/notifications/read-all", (ctx) => {
       for (const item of list(ctx)) {
         if (!item.read)

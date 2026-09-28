@@ -34,10 +34,7 @@
             "outputKey": "step1",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories",
-              "save_artifact"
-            ],
+            "allowedTools": ["search_memories", "save_artifact"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -78,10 +75,7 @@
             "outputKey": "step1",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories",
-              "save_artifact"
-            ],
+            "allowedTools": ["search_memories", "save_artifact"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -128,9 +122,7 @@
               "save_artifact",
               "notify_me"
             ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -177,13 +169,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -202,9 +189,7 @@
             "outputKey": "lesson",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -224,10 +209,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "lesson": "lesson"
@@ -277,9 +259,7 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -299,9 +279,7 @@
             "outputKey": "open",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "notify_me"
-            ],
+            "allowedTools": ["notify_me"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -322,19 +300,14 @@
       "label": "Inbox triage with reply drafts",
       "category": "Everyday",
       "description": "Each weekday morning: sorts your unread mail and leaves reply drafts in Gmail, written with what Ditto knows about each sender. Nothing is sent.",
-      "apps": [
-        "Gmail"
-      ],
+      "apps": ["Gmail"],
       "schedule": {
         "cronExpr": "0 8 * * 1-5"
       },
       "requires": [
         {
           "app": "Gmail",
-          "tools": [
-            "gmail__fetch_emails",
-            "gmail__create_email_draft"
-          ],
+          "tools": ["gmail__fetch_emails", "gmail__create_email_draft"],
           "all": true,
           "connect": {
             "kind": "composio",
@@ -346,9 +319,7 @@
         {
           "app": "Slack",
           "why": "sends the triage to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -371,10 +342,7 @@
             "outputKey": "mail",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "gmail__fetch_emails",
-              "search_memories"
-            ],
+            "allowedTools": ["gmail__fetch_emails", "search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -394,12 +362,8 @@
             "outputKey": "triage",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "gmail__create_email_draft"
-            ],
-            "autoApproveTools": [
-              "gmail__create_email_draft"
-            ],
+            "allowedTools": ["gmail__create_email_draft"],
+            "autoApproveTools": ["gmail__create_email_draft"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -418,10 +382,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "slack_send_dm"
-            ],
+            "allowedTools": ["save_artifact", "slack_send_dm"],
             "autoApproveTools": null,
             "inputMapping": {
               "triage": "triage"
@@ -441,10 +402,7 @@
       "missing": [
         {
           "app": "Gmail",
-          "tools": [
-            "gmail__fetch_emails",
-            "gmail__create_email_draft"
-          ],
+          "tools": ["gmail__fetch_emails", "gmail__create_email_draft"],
           "all": true,
           "connect": {
             "kind": "composio",
@@ -456,9 +414,7 @@
         {
           "app": "Slack",
           "why": "sends the triage to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -471,19 +427,14 @@
       "label": "Meeting prep",
       "category": "Everyday",
       "description": "Each evening before a workday: who's coming to tomorrow's meetings, what you already know about them, and fresh news on the companies they're from.",
-      "apps": [
-        "Google Calendar"
-      ],
+      "apps": ["Google Calendar"],
       "schedule": {
         "cronExpr": "0 17 * * 0-4"
       },
       "requires": [
         {
           "app": "Google Calendar",
-          "tools": [
-            "calendar_list_events",
-            "googlecalendar__events_list"
-          ],
+          "tools": ["calendar_list_events", "googlecalendar__events_list"],
           "connect": {
             "kind": "google",
             "service": "calendar"
@@ -494,9 +445,7 @@
         {
           "app": "Slack",
           "why": "delivers the notes to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -543,9 +492,7 @@
             "outputKey": "notes",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -565,9 +512,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "notes": "notes"
@@ -588,9 +533,7 @@
         {
           "app": "Slack",
           "why": "delivers the notes to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -603,19 +546,14 @@
       "label": "Morning brief",
       "category": "Everyday",
       "description": "Each weekday at 7:30: your meetings with what you already know about each one, the email that needs you, and your Slack mentions — on one page, sent to your Slack DM when Slack is connected.",
-      "apps": [
-        "Google Calendar"
-      ],
+      "apps": ["Google Calendar"],
       "schedule": {
         "cronExpr": "30 7 * * 1-5"
       },
       "requires": [
         {
           "app": "Google Calendar",
-          "tools": [
-            "calendar_list_events",
-            "googlecalendar__events_list"
-          ],
+          "tools": ["calendar_list_events", "googlecalendar__events_list"],
           "connect": {
             "kind": "google",
             "service": "calendar"
@@ -626,9 +564,7 @@
         {
           "app": "Gmail",
           "why": "adds the email that needs you",
-          "tools": [
-            "gmail__fetch_emails"
-          ],
+          "tools": ["gmail__fetch_emails"],
           "connect": {
             "kind": "composio",
             "toolkit": "gmail"
@@ -637,10 +573,7 @@
         {
           "app": "Slack",
           "why": "adds your mentions and delivers the brief to your DM",
-          "tools": [
-            "slack_search_messages",
-            "slack_send_dm"
-          ],
+          "tools": ["slack_search_messages", "slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -663,10 +596,7 @@
             "outputKey": "day",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "calendar_list_events",
-              "search_memories"
-            ],
+            "allowedTools": ["calendar_list_events", "search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -686,9 +616,7 @@
             "outputKey": "brief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -708,9 +636,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "brief": "brief"
@@ -731,9 +657,7 @@
         {
           "app": "Gmail",
           "why": "adds the email that needs you",
-          "tools": [
-            "gmail__fetch_emails"
-          ],
+          "tools": ["gmail__fetch_emails"],
           "connect": {
             "kind": "composio",
             "toolkit": "gmail"
@@ -743,10 +667,7 @@
         {
           "app": "Slack",
           "why": "adds your mentions and delivers the brief to your DM",
-          "tools": [
-            "slack_search_messages",
-            "slack_send_dm"
-          ],
+          "tools": ["slack_search_messages", "slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -759,18 +680,14 @@
       "label": "Slack channel digest",
       "category": "Everyday",
       "description": "Each weekday: the decisions, questions for you, and action items from the channels you name — in one DM instead of a hundred messages.",
-      "apps": [
-        "Slack"
-      ],
+      "apps": ["Slack"],
       "schedule": {
         "cronExpr": "0 9 * * 1-5"
       },
       "requires": [
         {
           "app": "Slack",
-          "tools": [
-            "slack_read_channel"
-          ],
+          "tools": ["slack_read_channel"],
           "connect": {
             "kind": "slack"
           }
@@ -780,9 +697,7 @@
         {
           "app": "Slack DMs",
           "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -805,9 +720,7 @@
             "outputKey": "channels",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "slack_read_channel"
-            ],
+            "allowedTools": ["slack_read_channel"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -827,9 +740,7 @@
             "outputKey": "digest",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -849,10 +760,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "slack_send_dm"
-            ],
+            "allowedTools": ["save_artifact", "slack_send_dm"],
             "autoApproveTools": null,
             "inputMapping": {
               "digest": "digest"
@@ -879,9 +787,7 @@
       "missing": [
         {
           "app": "Slack",
-          "tools": [
-            "slack_read_channel"
-          ],
+          "tools": ["slack_read_channel"],
           "connect": {
             "kind": "slack"
           }
@@ -891,9 +797,7 @@
         {
           "app": "Slack DMs",
           "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -906,18 +810,14 @@
       "label": "Spreadsheet digest",
       "category": "Everyday",
       "description": "Reads a Google Sheet you keep (budget, pipeline, habit log…), computes totals and the latest changes in code, and writes a short commentary on what moved.",
-      "apps": [
-        "Google Sheets"
-      ],
+      "apps": ["Google Sheets"],
       "schedule": {
         "cronExpr": "0 9 * * 1"
       },
       "requires": [
         {
           "app": "Google Sheets",
-          "tools": [
-            "sheets_read"
-          ],
+          "tools": ["sheets_read"],
           "connect": {
             "kind": "google",
             "service": "sheets"
@@ -928,9 +828,7 @@
         {
           "app": "Slack",
           "why": "sends the digest to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -953,9 +851,7 @@
             "outputKey": "numbers",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "sheets_read"
-            ],
+            "allowedTools": ["sheets_read"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -975,9 +871,7 @@
             "outputKey": "digest",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -997,9 +891,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "digest": "digest"
@@ -1033,9 +925,7 @@
         {
           "app": "Slack",
           "why": "sends the digest to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -1068,9 +958,7 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1090,9 +978,7 @@
             "outputKey": "review",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1112,10 +998,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "review": "review"
@@ -1155,14 +1038,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1181,9 +1058,7 @@
             "outputKey": "brief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1203,10 +1078,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "brief": "brief"
@@ -1253,14 +1125,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1279,9 +1145,7 @@
             "outputKey": "ideas",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1301,10 +1165,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "ideas": "ideas"
@@ -1351,14 +1212,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1377,9 +1232,7 @@
             "outputKey": "briefing",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1399,10 +1252,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "briefing": "briefing"
@@ -1449,14 +1299,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1475,9 +1319,7 @@
             "outputKey": "draft",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1497,10 +1339,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "draft": "draft"
@@ -1547,13 +1386,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1572,9 +1406,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1628,14 +1460,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -1654,9 +1480,7 @@
             "outputKey": "brief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1676,10 +1500,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "brief": "brief"
@@ -1709,18 +1530,14 @@
       "label": "Feedback from a Slack channel",
       "category": "Product",
       "description": "Reads a week of your feedback channel, joins it with the feedback in your memory, and saves themes with quotes and priorities.",
-      "apps": [
-        "Slack"
-      ],
+      "apps": ["Slack"],
       "schedule": {
         "cronExpr": "0 9 * * 5"
       },
       "requires": [
         {
           "app": "Slack",
-          "tools": [
-            "slack_read_channel"
-          ],
+          "tools": ["slack_read_channel"],
           "connect": {
             "kind": "slack"
           }
@@ -1730,9 +1547,7 @@
         {
           "app": "Slack DMs",
           "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -1755,10 +1570,7 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "slack_read_channel",
-              "search_memories"
-            ],
+            "allowedTools": ["slack_read_channel", "search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1778,9 +1590,7 @@
             "outputKey": "themes",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1800,11 +1610,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory",
-              "slack_send_dm"
-            ],
+            "allowedTools": ["save_artifact", "save_memory", "slack_send_dm"],
             "autoApproveTools": null,
             "inputMapping": {
               "themes": "themes"
@@ -1831,9 +1637,7 @@
       "missing": [
         {
           "app": "Slack",
-          "tools": [
-            "slack_read_channel"
-          ],
+          "tools": ["slack_read_channel"],
           "connect": {
             "kind": "slack"
           }
@@ -1843,9 +1647,7 @@
         {
           "app": "Slack DMs",
           "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -1875,9 +1677,7 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1897,9 +1697,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1944,10 +1742,7 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories",
-              "search_subjects"
-            ],
+            "allowedTools": ["search_memories", "search_subjects"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1967,9 +1762,7 @@
             "outputKey": "themes",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -1989,10 +1782,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "themes": "themes"
@@ -2032,9 +1822,7 @@
             "outputKey": "tasks",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2054,9 +1842,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2097,9 +1883,7 @@
             "outputKey": "notes",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2119,9 +1903,7 @@
             "outputKey": "standup",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2141,9 +1923,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "standup": "standup"
@@ -2183,13 +1963,8 @@
             "outputKey": "releases",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -2208,9 +1983,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2244,19 +2017,14 @@
       "label": "Linear sprint digest",
       "category": "Engineering",
       "description": "Each weekday: your assigned Linear issues — what's in progress, what's blocked, and the three to pick up next.",
-      "apps": [
-        "Linear"
-      ],
+      "apps": ["Linear"],
       "schedule": {
         "cronExpr": "0 9 * * 1-5"
       },
       "requires": [
         {
           "app": "Linear",
-          "tools": [
-            "linear__list_linear_issues",
-            "linear__list_issues"
-          ],
+          "tools": ["linear__list_linear_issues", "linear__list_issues"],
           "connect": {
             "kind": "composio",
             "toolkit": "linear"
@@ -2267,9 +2035,7 @@
         {
           "app": "Slack",
           "why": "sends the digest to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           }
@@ -2315,10 +2081,7 @@
             "outputKey": "step2",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "slack_send_dm"
-            ],
+            "allowedTools": ["save_artifact", "slack_send_dm"],
             "autoApproveTools": null,
             "inputMapping": {
               "digest": "digest"
@@ -2338,10 +2101,7 @@
       "missing": [
         {
           "app": "Linear",
-          "tools": [
-            "linear__list_linear_issues",
-            "linear__list_issues"
-          ],
+          "tools": ["linear__list_linear_issues", "linear__list_issues"],
           "connect": {
             "kind": "composio",
             "toolkit": "linear"
@@ -2352,9 +2112,7 @@
         {
           "app": "Slack",
           "why": "sends the digest to your DM",
-          "tools": [
-            "slack_send_dm"
-          ],
+          "tools": ["slack_send_dm"],
           "connect": {
             "kind": "slack"
           },
@@ -2429,9 +2187,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "report": "report"
@@ -2490,9 +2246,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2540,14 +2294,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links",
-              "search_memories"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -2566,9 +2314,7 @@
             "outputKey": "report",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2588,10 +2334,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "report": "report"
@@ -2638,9 +2381,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2668,15 +2409,11 @@
       "label": "File an issue from my notes",
       "category": "GitHub",
       "description": "Picks the best actionable item from your memory and opens a GitHub issue (asks before it's filed).",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__create_issue"
-          ],
+          "tools": ["github__create_issue"],
           "connect": {
             "kind": "github"
           }
@@ -2699,9 +2436,7 @@
             "outputKey": "notes",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2721,9 +2456,7 @@
             "outputKey": "filed",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__create_issue"
-            ],
+            "allowedTools": ["github__create_issue"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2748,9 +2481,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__create_issue"
-          ],
+          "tools": ["github__create_issue"],
           "connect": {
             "kind": "github"
           }
@@ -2762,15 +2493,11 @@
       "label": "Issue → implementation PR",
       "category": "GitHub",
       "description": "Pulls a ready issue, scopes it, and has Ditto Code implement it and open a PR that references it (asks before it runs).",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_issues"
-          ],
+          "tools": ["github__search_issues"],
           "connect": {
             "kind": "github"
           }
@@ -2793,9 +2520,7 @@
             "outputKey": "issues",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__search_issues"
-            ],
+            "allowedTools": ["github__search_issues"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2815,9 +2540,7 @@
             "outputKey": "dispatched",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "execute_agent_job"
-            ],
+            "allowedTools": ["execute_agent_job"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2842,9 +2565,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_issues"
-          ],
+          "tools": ["github__search_issues"],
           "connect": {
             "kind": "github"
           }
@@ -2856,18 +2577,14 @@
       "label": "Merged-PR changelog draft",
       "category": "GitHub",
       "description": "Every Friday: turns the week's merged PRs into a friendly, user-facing changelog.",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "schedule": {
         "cronExpr": "0 15 * * 5"
       },
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -2890,9 +2607,7 @@
             "outputKey": "merged",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__search_pull_requests"
-            ],
+            "allowedTools": ["github__search_pull_requests"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2912,9 +2627,7 @@
             "outputKey": "changelog",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -2934,9 +2647,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "changelog": "changelog"
@@ -2963,9 +2674,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -2977,15 +2686,11 @@
       "label": "Notifications triage",
       "category": "GitHub",
       "description": "Sorts your GitHub notifications into what needs a reply, a review, or can wait.",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__list_notifications"
-          ],
+          "tools": ["github__list_notifications"],
           "connect": {
             "kind": "github"
           }
@@ -3008,9 +2713,7 @@
             "outputKey": "notifs",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__list_notifications"
-            ],
+            "allowedTools": ["github__list_notifications"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3030,9 +2733,7 @@
             "outputKey": "triage",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3052,9 +2753,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "triage": "triage"
@@ -3074,9 +2773,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__list_notifications"
-          ],
+          "tools": ["github__list_notifications"],
           "connect": {
             "kind": "github"
           }
@@ -3088,18 +2785,14 @@
       "label": "PR review queue digest",
       "category": "GitHub",
       "description": "Each weekday morning: the PRs awaiting your review, most urgent first.",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "schedule": {
         "cronExpr": "0 9 * * 1-5"
       },
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -3122,9 +2815,7 @@
             "outputKey": "prs",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__search_pull_requests"
-            ],
+            "allowedTools": ["github__search_pull_requests"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3144,9 +2835,7 @@
             "outputKey": "queue",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3166,9 +2855,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "queue": "queue"
@@ -3188,9 +2875,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -3202,18 +2887,14 @@
       "label": "Stale PR sweep (no AI)",
       "category": "GitHub",
       "description": "Flags open PRs untouched for over a week — computed, ranked, and saved entirely in code with zero model cost.",
-      "apps": [
-        "GitHub"
-      ],
+      "apps": ["GitHub"],
       "schedule": {
         "cronExpr": "0 9 * * 1"
       },
       "requires": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -3236,10 +2917,7 @@
             "outputKey": "step1",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "github__search_pull_requests",
-              "save_artifact"
-            ],
+            "allowedTools": ["github__search_pull_requests", "save_artifact"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3264,9 +2942,7 @@
       "missing": [
         {
           "app": "GitHub",
-          "tools": [
-            "github__search_pull_requests"
-          ],
+          "tools": ["github__search_pull_requests"],
           "connect": {
             "kind": "github"
           }
@@ -3315,13 +2991,8 @@
             "outputKey": "web",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": {
               "plan": "plan"
             },
@@ -3342,9 +3013,7 @@
             "outputKey": "mem",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": {
               "plan": "plan"
@@ -3366,9 +3035,7 @@
             "outputKey": "brief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3388,10 +3055,7 @@
             "outputKey": "step5",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact",
-              "save_memory"
-            ],
+            "allowedTools": ["save_artifact", "save_memory"],
             "autoApproveTools": null,
             "inputMapping": {
               "brief": "brief"
@@ -3479,13 +3143,8 @@
             "outputKey": "gathered",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_web",
-              "read_links"
-            ],
-            "autoApproveTools": [
-              "read_links"
-            ],
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
             "inputMapping": null,
             "outputSchema": null,
             "control": null,
@@ -3524,9 +3183,7 @@
             "outputKey": "deepBrief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3546,9 +3203,7 @@
             "outputKey": "quickBrief",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3568,9 +3223,7 @@
             "outputKey": "step5",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "deepBrief": "deepBrief",
@@ -3675,9 +3328,7 @@
             "outputKey": "draft",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3697,9 +3348,7 @@
             "outputKey": "feedback",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "search_memories"
-            ],
+            "allowedTools": ["search_memories"],
             "autoApproveTools": null,
             "inputMapping": null,
             "outputSchema": null,
@@ -3719,9 +3368,7 @@
             "outputKey": "step3",
             "onError": "stop",
             "condition": null,
-            "allowedTools": [
-              "save_artifact"
-            ],
+            "allowedTools": ["save_artifact"],
             "autoApproveTools": null,
             "inputMapping": {
               "draft": "draft"

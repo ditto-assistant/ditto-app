@@ -39,6 +39,9 @@ export type V2NotificationKind =
   // until they act — but it is answered IN the row rather than by navigating
   // somewhere, so the panel needs to tell the two apart.
   | "tool_approval"
+  // An error the app showed as a toast. The toast is gone in seconds; this is
+  // the copy the person can come back to and act on (see errorInbox.ts).
+  | "error"
   | "system"
 
 /**
@@ -72,6 +75,8 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
       return "memory"
     case "tool_approval_requested":
       return "tool_approval"
+    case "error":
+      return "error"
     default:
       return "system"
   }
@@ -133,6 +138,57 @@ export type V2Notification = {
   approvalId?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
+  /**
+   * Set on error entries: the client-safe facts behind the row's detail view
+   * and its buttons. Never raw error text — only what the toast could show.
+   */
+  error?: V2NotificationError
+}
+
+/**
+ * What an error entry keeps. Mirrors the server's error-entry metadata
+ * (backend pkg/services/notifications/error_inbox.go): the machine fields the
+ * app classified the error with, where it happened and the reference. The
+ * title and message live on the entry itself.
+ */
+export type V2NotificationError = {
+  /** The error reference; what the team looks up. */
+  ref?: string
+  code?: string
+  /** The go-kit errs action the entry's primary button performs. */
+  action?: string
+  /** The app surface it happened on ("Chats › rename"). */
+  where?: string
+  status?: number
+  /** Nothing the user can do fixes it: offer Send feedback. */
+  reportable: boolean
+  retryable: boolean
+}
+
+/**
+ * Read an error entry's facts from a notification's string metadata. Every
+ * field is optional on the wire; `fallbackRef` is the row's resource id, which
+ * carries the ref even for a producer that did not echo it in metadata.
+ */
+export function errorDetailFromMetadata(
+  metadata: Record<string, unknown> | undefined,
+  fallbackRef?: string
+): V2NotificationError {
+  const meta = metadata ?? {}
+  const str = (key: string): string | undefined => {
+    const value = meta[key]
+    return typeof value === "string" && value !== "" ? value : undefined
+  }
+  const status = Number(str("status"))
+  return {
+    ref: str("ref") ?? (fallbackRef || undefined),
+    code: str("code"),
+    action: str("action"),
+    where: str("where"),
+    status: Number.isFinite(status) && status > 0 ? status : undefined,
+    reportable: str("reportable") === "true",
+    retryable: str("retryable") === "true",
+  }
 }
 
 export function fileSuggestionTargetFromNotification(data: {
@@ -452,6 +508,7 @@ export function ingestV2SocketNotification(
       kgId?: string
       resourceType?: string
       resourceId?: string
+      metadata?: Record<string, unknown>
     }
     if (!data.title) return
     // The durable inbox always sends a notificationId; it is the id the
@@ -491,6 +548,13 @@ export function ingestV2SocketNotification(
       thread:
         serverKind === "turn_completed" && data.agentId
           ? { graphId, sessionId: data.agentId }
+          : undefined,
+      // An error filed from another device (or this one: the frame and the
+      // report's response land on the same `srv:` id) carries its facts in
+      // metadata, so the row opens the same detail everywhere.
+      error:
+        serverKind === "error"
+          ? errorDetailFromMetadata(data.metadata, data.resourceId)
           : undefined,
       timestamp: at,
     })

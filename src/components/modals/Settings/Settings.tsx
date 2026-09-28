@@ -22,7 +22,6 @@ import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import V2AgentsSurface from "@/components/v2/V2AgentsSurface"
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
-import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
@@ -269,8 +268,6 @@ function useSettingsContent(
         return <V2AgentsSurface />
       case "workflows":
         return <WorkflowsSurface />
-      case "code-mode":
-        return <CodeModeDocsSurface />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":
@@ -610,9 +607,6 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "workflows"}>
                       {content.tabContent("workflows")}
-                    </Match>
-                    <Match when={activeTab() === "code-mode"}>
-                      {content.tabContent("code-mode")}
                     </Match>
                     <Match when={activeTab() === "archived"}>
                       {content.tabContent("archived")}

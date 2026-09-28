@@ -3,6 +3,7 @@ import { msg, type TranslateFn } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { errorActionHandler } from "./errorActions"
 import { buildErrorFeedbackPrompt, requestErrorFeedback } from "./errorFeedback"
+import { fileErrorNotification } from "./errorInbox"
 import {
   formatErrorDetails,
   toUserFacingError,
@@ -48,8 +49,12 @@ export function errorActionLabel(
  * feedback", which asks the current agent to draft a report they approve.
  * "Copy details" is always there: the reference is what the team looks up.
  *
- * Raw error text never reaches the toast; it goes to the console for
- * developers.
+ * The toast is gone in seconds, so the same error is also filed into the
+ * notification drawer (errorInbox.ts), where it can be opened later on any of
+ * the person's devices with the same buttons.
+ *
+ * Raw error text never reaches the toast or the drawer; it goes to the
+ * console for developers.
  */
 export function notifyError(
   error: unknown,
@@ -67,7 +72,7 @@ export function notifyError(
   toast.error(ue.title, {
     id: options.id,
     description: `${description}${reference}`,
-    action: primaryAction(ue, t, options),
+    action: errorPrimaryAction(ue, t, options),
     cancel: {
       label: t(msg("Copy details")),
       onClick: () => {
@@ -79,13 +84,19 @@ export function notifyError(
       },
     },
   })
+  fileErrorNotification(ue, { where: options.where })
   return ue
 }
 
-function primaryAction(
+/**
+ * The one button an error offers: the fix when the person can make it,
+ * otherwise "Send feedback". Shared by the toast and the drawer entry, so the
+ * two never disagree about what can be done.
+ */
+export function errorPrimaryAction(
   ue: UserFacingError,
   t: TranslateFn,
-  options: NotifyErrorOptions
+  options: { where?: string; when?: Date; onRetry?: () => void } = {}
 ): { label: string; onClick: () => void } | undefined {
   if (ue.action === "retry" && options.onRetry) {
     return { label: t(msg("Try again")), onClick: options.onRetry }
@@ -98,24 +109,28 @@ function primaryAction(
   if (ue.reportable) {
     return {
       label: t(msg("Send feedback")),
-      onClick: () => sendErrorFeedback(ue, t, options.where),
+      onClick: () => sendErrorFeedback(ue, t, options.where, options.when),
     }
   }
   return undefined
 }
 
-/** Ask the current agent to draft a report for this error. */
+/**
+ * Ask the current agent to draft a report for this error. `when` is when it
+ * happened, for a report sent later from the drawer.
+ */
 export function sendErrorFeedback(
   ue: UserFacingError,
   t: TranslateFn,
-  where?: string
+  where?: string,
+  when?: Date
 ): void {
   void requestErrorFeedback({
-    prompt: buildErrorFeedbackPrompt(ue, where),
+    prompt: buildErrorFeedbackPrompt(ue, where, when),
   }).then((receipt) => {
     if (receipt.status === "unavailable" || receipt.status === "failed") {
       // No composer mounted (e.g. a full-screen error): fall back to copy.
-      void copyTextToClipboard(formatErrorDetails(ue, { where }))
+      void copyTextToClipboard(formatErrorDetails(ue, { where, when }))
       toast.info(t(msg("Open a chat and paste these details to report it.")), {
         description: t(msg("Error details copied")),
       })

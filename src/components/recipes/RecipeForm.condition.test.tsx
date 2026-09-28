@@ -146,3 +146,43 @@ describe("RecipeForm run-only-if conditions", () => {
     ).toBeTruthy()
   })
 })
+
+describe("RecipeForm output schema", () => {
+  beforeEach(() => {
+    mocks.createRecipe.mockReset()
+  })
+
+  it("keeps an AI step's declared output fields through an edit", async () => {
+    mocks.createRecipe.mockResolvedValue({ ok: { id: "d2", steps: [] } })
+    const schema = {
+      type: "object",
+      properties: { depth: { type: "string" } },
+      required: ["depth"],
+    }
+    render(
+      withQuery(() => (
+        <RecipeForm
+          onDone={() => {}}
+          initialSpec={{
+            name: "Route by depth",
+            steps: [
+              {
+                name: "Decide",
+                kind: "agentic",
+                goal: "Quick or deep?",
+                outputKey: "plan",
+                outputSchema: schema,
+              },
+            ],
+          }}
+        />
+      ))
+    )
+    fireEvent.input(screen.getByDisplayValue("Quick or deep?"), {
+      target: { value: "Decide whether this needs a quick or a deep answer" },
+    })
+    await sleep(1000)
+    const spec = mocks.createRecipe.mock.calls[0][1] as RecipeWriteSpec
+    expect(spec.steps[0].outputSchema).toEqual(schema)
+  })
+})
