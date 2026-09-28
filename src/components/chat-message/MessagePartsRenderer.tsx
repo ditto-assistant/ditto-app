@@ -264,6 +264,21 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing to run a workflow..."),
     doneLabel: msg("Workflow ready to run"),
   },
+  manage_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Preparing the change..."),
+    doneLabel: msg("Change ready to confirm"),
+  },
+  list_workflow_runs: {
+    icon: Waypoints,
+    activeLabel: msg("Checking recent runs..."),
+    doneLabel: msg("Checked recent runs"),
+  },
+  get_workflow_run: {
+    icon: Waypoints,
+    activeLabel: msg("Reading the run..."),
+    doneLabel: msg("Read the run"),
+  },
   list_schedules: {
     icon: Waypoints,
     activeLabel: msg("Checking workflow schedules..."),
@@ -591,6 +606,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "settings_proposal",
   "ui_action",
   "tool_approval_proposal",
+  "workflow_action_proposal",
   "workflow_approval_proposal",
   "workflow_template_list",
 ])
