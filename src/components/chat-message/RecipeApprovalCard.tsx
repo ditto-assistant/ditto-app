@@ -30,6 +30,10 @@ import {
 } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
+import {
+  stepDescription,
+  toolAction,
+} from "@/components/recipes/stepDescription"
 import { stepKindLabel } from "@/components/recipes/recipeLabels"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
@@ -791,7 +795,7 @@ export const RecipeApprovalCard: Component<{
                           {t(stepKindLabel(s.kind))}
                         </span>
                         <p class="line-clamp-2 text-xs text-muted-foreground">
-                          {nodeSummary(s)}
+                          {stepDescription(s, t) || nodeSummary(s)}
                         </p>
                       </div>
                     </li>
@@ -802,8 +806,8 @@ export const RecipeApprovalCard: Component<{
 
             {/* Informed consent, before anything is created. The tools are named
                 explicitly: "runs destructive actions automatically" tells a user
-                nothing actionable, while "read_links, execute_agent_job" lets
-                them judge it. */}
+                nothing actionable, while "reads web pages, starts a Ditto Code
+                task" lets them judge it (the raw ids are in the tooltip). */}
             <Show when={proposedAutoApprove().length > 0}>
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <label class="flex cursor-pointer items-start gap-2">
@@ -818,8 +822,13 @@ export const RecipeApprovalCard: Component<{
                     <span class="block text-sm font-medium text-amber-700 dark:text-amber-300">
                       <T>Let it run these without asking each time</T>
                     </span>
-                    <span class="mt-0.5 block font-mono text-xs text-amber-700/90 dark:text-amber-300/90">
-                      {proposedAutoApprove().join(", ")}
+                    <span
+                      class="mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/90"
+                      title={proposedAutoApprove().join(", ")}
+                    >
+                      {proposedAutoApprove()
+                        .map((n) => toolAction(n, t))
+                        .join(", ")}
                     </span>
                     <span class="mt-1 block text-xs text-muted-foreground">
                       <T>

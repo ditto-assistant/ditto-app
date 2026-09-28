@@ -364,8 +364,7 @@ describe("WorkflowsSurface query resets", () => {
     })
     row.focus()
     const originalRow = row
-    expect(screen.getByText("1 of 100 scheduled workflows used")).toBeVisible()
-    expect(screen.getByText("send_report")).toBeVisible()
+    expect(screen.getByText("Send report")).toBeVisible()
 
     const resets = [
       {
@@ -402,10 +401,7 @@ describe("WorkflowsSurface query resets", () => {
         originalRow
       )
       expect(document.activeElement).toBe(originalRow)
-      expect(screen.getByText("send_report")).toBeVisible()
-      expect(
-        screen.getByText("1 of 100 scheduled workflows used")
-      ).toBeVisible()
+      expect(screen.getByText("Send report")).toBeVisible()
 
       pending.resolve(reset.body)
       await waitForSuccess(client, reset.key)

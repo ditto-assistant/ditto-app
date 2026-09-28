@@ -1,3 +1,4 @@
+import { toolActionTitle } from "@/components/recipes/stepDescription"
 import {
   AlertTriangle,
   CalendarClock,
@@ -793,12 +794,16 @@ const WorkflowsSurface: Component = () => {
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
                               <T>
-                                Configure reusable work here. Run it when needed
-                                or set a schedule. Actions that need approval
-                                stay paused until you decide.
+                                Work Ditto does for you — run it anytime, or on
+                                a schedule.
                               </T>
                             </p>
-                            <Show when={cap() > 0 && activeAutomations() > 0}>
+                            {/* Only worth reading when the limit is close. */}
+                            <Show
+                              when={
+                                cap() > 0 && activeAutomations() >= cap() * 0.8
+                              }
+                            >
                               <p class="mt-1 text-xs text-muted-foreground">
                                 <T>
                                   <Var>{activeAutomations()}</Var> of{" "}
@@ -859,7 +864,8 @@ const WorkflowsSurface: Component = () => {
                                     <li>
                                       <button
                                         type="button"
-                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        title={a.toolName}
                                         disabled={!a.recipeId}
                                         onClick={() =>
                                           openRecipeRun(
@@ -868,7 +874,7 @@ const WorkflowsSurface: Component = () => {
                                           )
                                         }
                                       >
-                                        {a.toolName}
+                                        {toolActionTitle(a.toolName, t)}
                                       </button>
                                     </li>
                                   )}

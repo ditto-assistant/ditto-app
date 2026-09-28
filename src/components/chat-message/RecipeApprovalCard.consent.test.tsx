@@ -99,7 +99,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    expect(screen.getByText(/read_links/)).toBeInTheDocument()
+    expect(screen.getByText(/reads web pages/)).toBeInTheDocument()
     expect(
       screen.getByRole("checkbox", { name: /without asking/i })
     ).toBeChecked()
