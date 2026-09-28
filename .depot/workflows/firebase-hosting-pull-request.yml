@@ -63,6 +63,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
+      account_switcher: ${{ steps.changed.outputs.account_switcher }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -79,6 +80,14 @@ jobs:
           CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
+
+          # Account-switching surfaces get the two-account consent QA below.
+          account_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/OAuthConsent\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
+            echo "account_switcher=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "account_switcher=false" >> "$GITHUB_OUTPUT"
+          fi
 
           if [[ "$PR_ACTION" == "edited" ]]; then
             # Description edits (including review/status updates) do not
@@ -265,8 +274,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
 
+      # Also serves the account switcher QA further down.
       - name: Install browser for unified preview QA
-        if: steps.backend_alias.outputs.kind == 'branch'
+        if: steps.backend_alias.outputs.kind == 'branch' || (steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true')
         run: bunx playwright install --with-deps chromium
 
       - name: QA shared session across app and consoles
@@ -286,6 +296,27 @@ jobs:
         with:
           name: unified-preview-qa-${{ github.event.pull_request.number }}
           path: test-results/unified-preview
+          if-no-files-found: ignore
+
+      # Two preview accounts on one consent request: sign in, Add account,
+      # switch both ways, then Continue must authorize as the account shown.
+      - name: QA account switcher on the OAuth consent screen
+        if: steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
+          API_URL: ${{ steps.backend_alias.outputs.api_url }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
+        run: bun scripts/tests/account-switcher-preview-smoke.ts
+
+      - name: Upload account switcher QA evidence
+        if: always() && steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: account-switcher-qa-${{ github.event.pull_request.number }}
+          path: test-results/account-switcher-preview
           if-no-files-found: ignore
 
       - name: Link compatibility staging backend on prod-2
