@@ -41,12 +41,20 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+const copyTextToClipboardMock = vi.hoisted(() =>
+  vi.fn((_text: string) => Promise.resolve(true))
+)
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copyTextToClipboardMock,
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
 }))
 
 import MarkdownRenderer, {
+  copyButtonPayload,
   getAccessibleLinkText,
   renderLinkText,
   renderSafeStyledHtml,
@@ -243,8 +251,8 @@ describe("MarkdownRenderer link text formatting", () => {
       name: "Copy quote to clipboard",
     })
     expect(button).toHaveClass("quote-copy-button")
-    // data-code holds rendered plain text, not raw markdown
-    expect(button.dataset.code).toBe("Bold quote line\nsecond line")
+    // The payload is rendered plain text, not raw markdown
+    expect(copyButtonPayload(button)).toBe("Bold quote line\nsecond line")
     expect(
       document.querySelector(".blockquote-wrapper > blockquote")
     ).toBeInTheDocument()
@@ -315,7 +323,9 @@ describe("MarkdownRenderer link text formatting", () => {
     const button = screen.getByRole("button", {
       name: "Copy quote to clipboard",
     })
-    expect(button.dataset.code).toBe("First paragraph\n\nSecond paragraph")
+    expect(copyButtonPayload(button)).toBe(
+      "First paragraph\n\nSecond paragraph"
+    )
   })
 
   it("nests blockquote copy buttons per quote level", () => {
@@ -328,8 +338,9 @@ describe("MarkdownRenderer link text formatting", () => {
     })
     // Outer button copies the whole quote including the nested one; the
     // nested button exists in markup but is hidden by CSS.
-    expect(buttons[0].dataset.code).toContain("outer quote")
-    expect(buttons[0].dataset.code).toContain("inner quote")
+    expect(copyButtonPayload(buttons[0])).toContain("outer quote")
+    expect(copyButtonPayload(buttons[0])).toContain("inner quote")
+    expect(copyButtonPayload(buttons[1])).toBe("inner quote")
   })
 
   it("renders escaped safe styled HTML in markdown artifacts", () => {
@@ -743,5 +754,55 @@ describe("MarkdownRenderer attribute escaping", () => {
     })
 
     expect(parses).toEqual([])
+  })
+})
+
+// The final DOMPurify pass (SAFE_FOR_XML) drops any attribute whose value looks
+// like markup, so a copy payload carried in data-code vanished for ordinary
+// code and the button silently did nothing.
+describe("MarkdownRenderer copy buttons", () => {
+  beforeEach(() => copyTextToClipboardMock.mockClear())
+
+  const copied = async (button: Element) => {
+    fireEvent.click(button)
+    await waitFor(() => expect(copyTextToClipboardMock).toHaveBeenCalled())
+    return copyTextToClipboardMock.mock.calls[0][0]
+  }
+
+  it.each([
+    ["plain", "const x = 1"],
+    ["ts generic array", "const f = (): Promise<string[]> => load()"],
+    ["mermaid arrow", "graph TD\n  A --> B"],
+    ["html script", '<script src="a.js"></script>\n<style>p{}</style>'],
+    ["html comment", "<!-- note -->\n<p>\"quoted\" & 'single'</p>"],
+  ])("copies a %s code block verbatim", async (_case, code) => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"```ts\n" + code + "\n```"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".copy-button")!)).toBe(code)
+  })
+
+  it("copies inline code containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"Use `Array<number[]>` or `a --> b`"}
+      </MarkdownRenderer>
+    ))
+
+    const buttons = container.querySelectorAll(".inline-copy-button")
+    expect(await copied(buttons[0])).toBe("Array<number[]>")
+    copyTextToClipboardMock.mockClear()
+    expect(await copied(buttons[1])).toBe("a --> b")
+  })
+
+  it("copies a quote containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"> A --> B, then xs[]> 0"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".quote-copy-button")!)).toBe(
+      "A --> B, then xs[]> 0"
+    )
   })
 })

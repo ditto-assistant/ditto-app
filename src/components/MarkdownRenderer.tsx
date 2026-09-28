@@ -69,6 +69,24 @@ const extractQuotePlainText = (html: string) => {
   return text.replace(/\n{3,}/g, "\n\n").trim()
 }
 
+// Copy buttons read their payload from the rendered DOM at click time rather
+// than from a data- attribute: the final DOMPurify pass strips attributes whose
+// value looks like markup (`-->`, `]>`, `</script>`), which is ordinary code.
+export const copyButtonPayload = (button: HTMLElement): string | null => {
+  if (button.matches(".quote-copy-button")) {
+    const quote = button
+      .closest(".blockquote-wrapper")
+      ?.querySelector(":scope > blockquote")
+    return quote ? extractQuotePlainText(quote.innerHTML) : null
+  }
+  const code = button.matches(".inline-copy-button")
+    ? button.closest(".inline-code-container")?.querySelector(":scope > code")
+    : button
+        .closest(".code-block-wrapper")
+        ?.querySelector(":scope > .code-container code")
+  return code?.textContent ?? null
+}
+
 const escapedSafeHtmlTagPattern =
   /&lt;(\/?)(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b([^\n]*?)&gt;/gi
 
@@ -554,7 +572,7 @@ marked.use({
       return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
         ${languageLabel}
         <div class="copy-button-container">
-          <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
+          <button class="copy-button" title="Copy code" aria-label="Copy code to clipboard">
             <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
           </button>
         </div>
@@ -568,10 +586,8 @@ marked.use({
       // Agent replies often put copy-worthy prose in quotes, so quotes get a
       // copy button like code blocks. The rendered plain text (not the raw
       // markdown) is what lands on the clipboard.
-      const quoteText = extractQuotePlainText(body)
-      const escapedQuote = escapeHtml(quoteText).replace(/"/g, "&quot;")
       return `<div class="blockquote-wrapper">
-        <button class="quote-copy-button" data-code="${escapedQuote}" title="Copy quote" aria-label="Copy quote to clipboard">
+        <button class="quote-copy-button" title="Copy quote" aria-label="Copy quote to clipboard">
           <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
         </button>
         <blockquote>${body}</blockquote>
@@ -579,7 +595,7 @@ marked.use({
     },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
-      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
+      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
     html({ text }: { text: string }) {
       return renderSafeStyledHtml(text)
@@ -847,12 +863,10 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const button = codeBlockButton || inlineButton || quoteButton
     const isInline = !!inlineButton
 
-    if (button && button.dataset.code) {
+    const code = button ? copyButtonPayload(button) : null
+    if (button && code) {
       e.preventDefault()
       e.stopPropagation()
-
-      // Decode the HTML entities back to original code
-      const code = unescapeHtml(button.dataset.code)
 
       // Use appropriate icon size based on button type
       const iconSize = isInline ? "10" : quoteButton ? "14" : "16"
