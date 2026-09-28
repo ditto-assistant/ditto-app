@@ -22,6 +22,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/v2/oauth/deny",
+      "reason": "Deny on the OAuth consent screen (/oauth/consent); reached only via an external authorize redirect"
+    },
+    {
+      "method": "POST",
       "path": "/api/v2/prompt",
       "reason": "LLM.ts returns the scripted simulator stream before fetchEventSource when VITE_SIMULATOR is set"
     },
