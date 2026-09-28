@@ -4705,6 +4705,64 @@ button.v2-search-result {
   background: var(--v2-action);
 }
 
+/* An error entry opens in place: the toast's copy in full, when and where it
+   happened, the reference, and the toast's own button. It takes the same full
+   width second row as approval actions, indented to the title's column. */
+.v2-notification-error-detail {
+  grid-area: actions;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px 12px 58px;
+}
+
+.v2-notification-error-detail .v2-notification-actions {
+  flex-wrap: wrap;
+  padding: 0;
+}
+
+.v2-notification-error-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--v2-ink);
+  overflow-wrap: anywhere;
+}
+
+.v2-notification-error-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.v2-notification-error-facts > div {
+  display: contents;
+}
+
+.v2-notification-error-facts dt {
+  color: var(--v2-muted);
+}
+
+.v2-notification-error-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--v2-ink);
+  overflow-wrap: anywhere;
+}
+
+/* The reference is what gets pasted to the team: one tap selects all of it. */
+.v2-notification-error-facts code {
+  font:
+    11.5px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  user-select: all;
+}
+
 /* Unread rows carry a dot AND a brighter title. Read rows recede rather than
    the unread ones shouting: the list is mostly-read most of the time, so
    dimming the settled majority reads calmer than highlighting the few. */

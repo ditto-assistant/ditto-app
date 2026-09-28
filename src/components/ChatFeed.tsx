@@ -134,7 +134,10 @@ import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { presentForegroundNotification } from "@/lib/foregroundNotifications"
+import {
+  presentForegroundNotification,
+  socketNotificationPresentsInForeground,
+} from "@/lib/foregroundNotifications"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom, {
@@ -566,8 +569,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         )
         if (
           parsed.success &&
-          parsed.data.type !== "file_shared" &&
-          parsed.data.type !== "friend_request"
+          socketNotificationPresentsInForeground(parsed.data.type)
         ) {
           presentForegroundNotification({
             id: parsed.data.notificationId,

@@ -89,6 +89,10 @@ const notificationCopy = {
     label: msg("Agent transfers"),
     hint: msg("Someone offered you ownership of an agent."),
   },
+  error: {
+    label: msg("Errors"),
+    hint: msg("Problems Ditto ran into, kept so you can look at them later."),
+  },
 } as const
 
 function nativeDeviceName(t: ReturnType<typeof useT>): string {

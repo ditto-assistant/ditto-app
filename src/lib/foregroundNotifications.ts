@@ -26,6 +26,17 @@ export interface ForegroundNotificationPresentation {
   sessionId?: string
 }
 
+/**
+ * Whether a realtime `notification` frame should also pop up as a foreground
+ * alert. File shares and friend requests have their own presentation, and an
+ * `error` entry never pops up: the device where the error happened already
+ * showed its toast, and the person's other devices should gain a drawer entry,
+ * not an alert about something they were not doing.
+ */
+export function socketNotificationPresentsInForeground(type: string): boolean {
+  return type !== "file_shared" && type !== "friend_request" && type !== "error"
+}
+
 const presentedIDs = new Set<string>()
 const presentedOrder: string[] = []
 
