@@ -992,7 +992,7 @@ Work is prioritized in Jira (`https://omniaura-team.atlassian.net`, cloudId
 `jira` skill for details.
 
 - Every PR title ends with the Jira key it delivers: `feat(scope): outcome
-  [DITTO-123]`. If you don't have a key, find or create one with the `jira`
+[DITTO-123]`. If you don't have a key, find or create one with the `jira`
   skill before opening the PR. Never invent a key.
 - A Jira item is an outcome, not a PR: related backend + ditto-app PRs and whole
   stacks share one key.
