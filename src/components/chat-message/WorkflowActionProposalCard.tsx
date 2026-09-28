@@ -1,0 +1,168 @@
+import {
+  ArrowRight,
+  Check,
+  Loader2,
+  Workflow,
+  X,
+} from "@/components/v2/V2AppIcons"
+import { useQueryClient } from "@tanstack/solid-query"
+import { Component, createSignal, Match, Show, Switch } from "solid-js"
+import { z } from "zod"
+import { deleteAutomation } from "@/api/automations"
+import { Button } from "@/components/ui/button"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
+import { useAuth } from "@/hooks/useAuth"
+import { useSetAutomationEnabled } from "@/hooks/useAutomations"
+import { useDeleteRecipe } from "@/hooks/useRecipes"
+import { msg, T, useT } from "@/i18n"
+
+/**
+ * WorkflowActionProposalSchema mirrors the backend workflowActionProposal
+ * emitted by the in-chat manage_workflow tool
+ * (pkg/api/v2/chatv2-workflow-manage.go). The tool only PROPOSES; this card
+ * pauses, resumes or deletes the workflow when the user clicks its button.
+ */
+export const WorkflowActionProposalSchema = z.object({
+  kind: z.literal("workflow_action_proposal"),
+  status: z.string(),
+  action: z.enum(["pause", "resume", "delete"]),
+  recipeId: z.string(),
+  automationId: z.string().optional(),
+  name: z.string(),
+  schedule: z.string().optional(),
+  summary: z.string(),
+})
+
+export type WorkflowActionProposal = z.infer<
+  typeof WorkflowActionProposalSchema
+>
+
+const LABEL = {
+  pause: msg("Pause workflow"),
+  resume: msg("Resume workflow"),
+  delete: msg("Delete workflow"),
+} as const
+
+const DONE = {
+  pause: msg("Paused"),
+  resume: msg("Resumed"),
+  delete: msg("Deleted"),
+} as const
+
+export const WorkflowActionProposalCard: Component<{
+  proposal: WorkflowActionProposal
+}> = (props) => {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const setEnabled = useSetAutomationEnabled()
+  const delRecipe = useDeleteRecipe()
+  const [state, setState] = createSignal<
+    "pending" | "working" | "done" | "dismissed" | "error"
+  >(props.proposal.status === "applied" ? "done" : "pending")
+
+  const confirm = async () => {
+    const p = props.proposal
+    setState("working")
+    try {
+      if (p.action === "delete") {
+        // The schedule first, so a failure never leaves a schedule pointing
+        // at a deleted workflow. Quietly: the workflow toast says it all.
+        if (p.automationId) {
+          const r = await deleteAutomation(user()!.uid, p.automationId)
+          if (r.err) throw r.err
+          void queryClient.invalidateQueries({ queryKey: ["automations"] })
+        }
+        await delRecipe.mutateAsync(p.recipeId)
+      } else {
+        await setEnabled.mutateAsync({
+          id: p.automationId!,
+          enabled: p.action === "resume",
+        })
+      }
+      setState("done")
+    } catch {
+      // The hooks show the error with its reference; the card says it failed.
+      setState("error")
+    }
+  }
+
+  return (
+    <div class="my-2 rounded-lg border border-border bg-card p-4">
+      <div class="flex items-start gap-3">
+        <Workflow size={18} class="mt-0.5 text-muted-foreground" />
+        <div class="min-w-0 flex-1">
+          <p class="text-xs uppercase tracking-wide text-muted-foreground">
+            {t(LABEL[props.proposal.action])}
+          </p>
+          <h3 class="font-medium">{props.proposal.name}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            {props.proposal.summary}
+          </p>
+
+          <Show when={state() === "error"}>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              <T>That didn't go through. Nothing was changed.</T>
+            </p>
+          </Show>
+
+          <div
+            class="mt-3 flex flex-wrap items-center gap-2"
+            aria-live="polite"
+          >
+            <Switch>
+              <Match when={state() === "done"}>
+                <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                  <Check size={14} />
+                  {t(DONE[props.proposal.action])}
+                </span>
+                <Show when={props.proposal.action !== "delete"}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      openWorkflowTarget({ recipeId: props.proposal.recipeId })
+                    }
+                  >
+                    <T>Open workflow</T> <ArrowRight size={14} />
+                  </Button>
+                </Show>
+              </Match>
+              <Match when={state() === "dismissed"}>
+                <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                  <X size={14} />
+                  <T>Dismissed</T>
+                </span>
+              </Match>
+              <Match when={true}>
+                <Button
+                  size="sm"
+                  variant={
+                    props.proposal.action === "delete"
+                      ? "destructive"
+                      : "default"
+                  }
+                  disabled={state() === "working"}
+                  onClick={() => void confirm()}
+                >
+                  <Show when={state() === "working"}>
+                    <Loader2 size={14} class="animate-spin" />
+                  </Show>
+                  {t(LABEL[props.proposal.action])}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={state() === "working"}
+                  onClick={() => setState("dismissed")}
+                >
+                  <T>Dismiss</T>
+                </Button>
+              </Match>
+            </Switch>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
