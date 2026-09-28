@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -103,11 +104,46 @@ export async function getConsentProfile(
   return res.ok ?? null
 }
 
-/** Keep consent metadata, agent choices and authorization on the same backend. */
+/**
+ * Keep consent metadata, agent choices and authorization on the same backend.
+ * The override comes from the consent link, so only a Ditto-operated API host
+ * is honoured; anything else falls back to the app's own API.
+ */
 export function consentAPIURL(path: string, apiBaseOverride?: string): string {
-  return apiBaseOverride
-    ? `${apiBaseOverride.replace(/\/+$/, "")}${path}`
-    : path
+  const base = trustedLinkAPIBaseURL(apiBaseOverride)
+  return base ? `${base}${path}` : path
+}
+
+const BLOCKED_REDIRECT_SCHEMES = new Set([
+  "javascript:",
+  "data:",
+  "vbscript:",
+  "blob:",
+  "file:",
+  "about:",
+  "filesystem:",
+])
+
+/**
+ * Whether the consent page may navigate to a redirect the backend returned:
+ * https, loopback http, or a native-app scheme (cursor://). Never a scheme
+ * that runs or embeds content in this origin. The backend has already matched
+ * it to the client's registration; this is the last check before navigating.
+ */
+export function isNavigableOAuthRedirect(value: string): boolean {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+  if (url.protocol === "https:") return true
+  if (url.protocol === "http:")
+    return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  return (
+    !BLOCKED_REDIRECT_SCHEMES.has(url.protocol) &&
+    /^[a-z][a-z0-9+.-]*:$/.test(url.protocol)
+  )
 }
 
 export function updateOAuthGrant(
@@ -139,4 +175,26 @@ export function createOAuthAuthorize(
     method: "POST",
     body: req,
   })
+}
+
+type OAuthDenyRequest = {
+  client_id: string
+  redirect_uri: string
+  state: string
+}
+
+/**
+ * Declines a consent request. The backend returns the access_denied redirect
+ * only for a redirect_uri registered to the client; the page never builds it
+ * from its own query string.
+ */
+export function denyOAuthAuthorize(
+  req: OAuthDenyRequest,
+  apiBaseOverride?: string
+): Promise<Result<OAuthAuthorizeResponse>> {
+  return fetchDittoAPI(
+    consentAPIURL("/api/v2/oauth/deny", apiBaseOverride),
+    OAuthAuthorizeResponseSchema,
+    { method: "POST", body: req }
+  )
 }

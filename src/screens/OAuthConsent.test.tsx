@@ -25,6 +25,7 @@ const withQuery = (
 
 const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
+  deny: vi.fn(),
   profile: null as null | {
     appID: string
     name: string
@@ -64,6 +65,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
+  denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () => Promise.resolve(mocks.profile),
 }))
 
@@ -182,7 +184,9 @@ describe("OAuth multi-agent consent UI", () => {
     await screen.findByRole("checkbox", { name: "Research" })
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
-    expect(mocks.authorize.mock.calls[0][1]).toBe(mocks.params._api_base)
+    expect(mocks.authorize.mock.calls[0][1]).toBe(
+      "https://staging-api.heyditto.ai"
+    )
   })
 
   it("allows retry after loading fails and freezes selections during authorization", async () => {
@@ -282,5 +286,108 @@ describe("OAuth spending consent UI", () => {
       scope: "openid credits:spend",
       spend_limit_tokens: 5_000_000_000,
     })
+  })
+})
+
+describe("OAuth consent link hardening", () => {
+  const originalLocation = window.location
+  let assigned: string[]
+
+  beforeEach(() => {
+    assigned = []
+    mocks.authorize.mockReset()
+    mocks.deny.mockReset()
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params._api_base = ""
+    mocks.params.redirect_uri = "https://example.com/callback"
+    const fake = new URL(originalLocation.href)
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        search: fake.search,
+        get href() {
+          return fake.href
+        },
+        set href(value: string) {
+          assigned.push(value)
+        },
+      },
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    })
+    mocks.params._api_base = ""
+    mocks.params.redirect_uri = "https://example.com/callback"
+  })
+
+  it("never sends authenticated requests to a link-chosen API host", async () => {
+    mocks.params._api_base = "https://attacker.example"
+    mocks.authorize.mockResolvedValue({ err: new Error("stop") })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: "Research" })
+    for (const [url] of mocks.agentsFetch.mock.calls) {
+      expect(String(url)).not.toContain("attacker.example")
+    }
+    expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
+      "/api/v5/chat-agents?status=active"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    expect(mocks.authorize.mock.calls[0][1]).toBeUndefined()
+  })
+
+  it("Deny navigates only to the redirect the backend validated", async () => {
+    mocks.params.redirect_uri = "javascript:alert(document.domain)//"
+    mocks.deny.mockResolvedValue({
+      err: new Error("redirect_uri not allowed"),
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    await waitFor(() => expect(mocks.deny).toHaveBeenCalledOnce())
+    expect(mocks.deny.mock.calls[0][0]).toEqual({
+      client_id: "example-app",
+      redirect_uri: "javascript:alert(document.domain)//",
+      state: "state",
+    })
+    await screen.findByText(/couldn't send you back to this app/)
+    expect(assigned).toEqual([])
+  })
+
+  it("Deny refuses a non-navigable redirect even if one comes back", async () => {
+    mocks.deny.mockResolvedValue({
+      ok: { redirect_url: "javascript:alert(1)//?error=access_denied" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    await screen.findByText(/couldn't send you back to this app/)
+    expect(assigned).toEqual([])
+  })
+
+  it("Deny follows the backend's access_denied redirect", async () => {
+    const target =
+      "https://example.com/callback?error=access_denied&state=state"
+    mocks.deny.mockResolvedValue({ ok: { redirect_url: target } })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    await waitFor(() => expect(assigned).toEqual([target]))
+  })
+
+  it("Allow refuses a script redirect from the backend", async () => {
+    mocks.authorize.mockResolvedValue({
+      ok: { redirect_url: "javascript:alert(1)" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: "Research" })
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    await screen.findByText(/did not return a redirect/)
+    expect(assigned).toEqual([])
   })
 })
