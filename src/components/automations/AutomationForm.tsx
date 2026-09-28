@@ -593,9 +593,13 @@ export const AutomationForm: Component<{
     if (f.executionMode === "script" && !f.script.trim())
       return t(msg("A script is required for script automations."))
     if (f.executionMode === "recipe" && recipeUnavailable())
-      return t(msg("Recipes can only be scheduled from your Main workspace."))
+      return t(
+        msg(
+          "Multi-step workflows can only be scheduled from your Main workspace."
+        )
+      )
     if (f.executionMode === "recipe" && !f.recipeId)
-      return t(msg("Choose a recipe to schedule."))
+      return t(msg("Choose a workflow to schedule."))
     return null
   })
 
@@ -902,9 +906,9 @@ export const AutomationForm: Component<{
                 disabled={recipeUnavailable()}
               >
                 {recipeUnavailable() ? (
-                  <T>Recipe (Main workspace only)</T>
+                  <T>Multi-step workflow (Main workspace only)</T>
                 ) : (
-                  <T>Recipe (saved multi-step flow)</T>
+                  <T>Multi-step workflow</T>
                 )}
               </option>
             </select>
@@ -913,7 +917,10 @@ export const AutomationForm: Component<{
 
         <Show when={recipeUnavailable()}>
           <p class="text-xs text-muted-foreground">
-            <T>Saved recipes can only be scheduled from your Main workspace.</T>
+            <T>
+              Multi-step workflows can only be scheduled from your Main
+              workspace.
+            </T>
           </p>
         </Show>
 
@@ -932,11 +939,7 @@ export const AutomationForm: Component<{
             </T>
           </Show>
           <Show when={f.executionMode === "recipe"}>
-            <T>
-              Runs one of your saved recipes on this schedule as an ordered
-              multi-step flow. The automation is just the trigger; the recipe
-              owns the steps.
-            </T>
+            <T>Runs one of your saved workflows on this schedule.</T>
           </Show>
         </p>
 
@@ -970,7 +973,7 @@ export const AutomationForm: Component<{
                     }
                   >
                     <p class="text-sm text-muted-foreground">
-                      <T>Loading recipes…</T>
+                      <T>Loading workflows…</T>
                     </p>
                   </Show>
                 }
@@ -982,7 +985,7 @@ export const AutomationForm: Component<{
                   onChange={(e) => set("recipeId", e.currentTarget.value)}
                 >
                   <option class={optionClass} value="">
-                    <T>Choose a recipe…</T>
+                    <T>Choose a workflow…</T>
                   </option>
                   <For each={recipesList.data?.recipes ?? []}>
                     {(r) => (

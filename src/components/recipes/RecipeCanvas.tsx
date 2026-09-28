@@ -1427,8 +1427,8 @@ function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
       return s.control?.recipeId
-        ? t(msg("Calls recipe {{id}}"), { id: s.control.recipeId })
-        : t(msg("Calls another recipe"))
+        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
+        : t(msg("Runs another workflow"))
     default:
       return ""
   }
