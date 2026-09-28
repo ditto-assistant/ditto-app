@@ -150,8 +150,7 @@ export function isNavigableOAuthRedirect(
   )
     return false
   if (url.protocol === "https:") return true
-  if (url.protocol === "http:")
-    return LOOPBACK_HOSTNAMES.includes(url.hostname)
+  if (url.protocol === "http:") return LOOPBACK_HOSTNAMES.includes(url.hostname)
   return NATIVE_APP_REDIRECT_SCHEMES.has(url.protocol)
 }
 

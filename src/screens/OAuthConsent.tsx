@@ -508,9 +508,7 @@ export default function OAuthConsent() {
           </Show>
           <Show when={hasValidParams()}>
             <Show
-              when={
-                consentState() === "success" || consentState() === "denied"
-              }
+              when={consentState() === "success" || consentState() === "denied"}
               fallback={
                 <>
                   {/* Which Ditto account the app is connecting to. Agents are
