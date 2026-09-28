@@ -6,14 +6,25 @@ import {
   X,
 } from "@/components/v2/V2AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
-import { Component, createSignal, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
 import { deleteAutomation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useAuth } from "@/hooks/useAuth"
-import { useSetAutomationEnabled } from "@/hooks/useAutomations"
-import { useDeleteRecipe } from "@/hooks/useRecipes"
+import {
+  useAutomationsList,
+  useSetAutomationEnabled,
+} from "@/hooks/useAutomations"
+import { useDeleteRecipe, useRecipesList } from "@/hooks/useRecipes"
+import { notifyError } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -57,23 +68,59 @@ export const WorkflowActionProposalCard: Component<{
   const queryClient = useQueryClient()
   const setEnabled = useSetAutomationEnabled()
   const delRecipe = useDeleteRecipe()
-  const [state, setState] = createSignal<
-    "pending" | "working" | "done" | "dismissed" | "error"
+  const [local, setLocal] = createSignal<
+    "pending" | "working" | "done" | "dismissed" | "error" | "partial"
   >(props.proposal.status === "applied" ? "done" : "pending")
+  const automations = useAutomationsList()
+  const recipes = useRecipesList()
+
+  // A card outlives the click: after a reload, or on another device, the
+  // proposal still reads "pending". Read the outcome from the workflow itself
+  // so a done action never offers its button again. A schedule outside the
+  // active workspace is unknown here, so its card keeps the button.
+  const alreadyDone = createMemo(() => {
+    const p = props.proposal
+    if (p.action === "delete") {
+      const list = recipes.data?.recipes
+      return !!list && !list.some((r) => r.id === p.recipeId)
+    }
+    const auto = automations.data?.automations.find(
+      (a) => a.id === p.automationId
+    )
+    if (!auto) return false
+    return p.action === "pause" ? !auto.enabled : auto.enabled
+  })
+  const state = () =>
+    local() === "pending" && alreadyDone() ? "done" : local()
+  const setState = setLocal
 
   const confirm = async () => {
     const p = props.proposal
+    // A retry after a partial delete: the schedule is already gone.
+    const scheduleGone = local() === "partial"
     setState("working")
     try {
       if (p.action === "delete") {
         // The schedule first, so a failure never leaves a schedule pointing
         // at a deleted workflow. Quietly: the workflow toast says it all.
-        if (p.automationId) {
+        if (p.automationId && !scheduleGone) {
           const r = await deleteAutomation(user()!.uid, p.automationId)
-          if (r.err) throw r.err
+          if (r.err) {
+            notifyError(r.err, t, {
+              operation: t(msg("Couldn't delete the workflow")),
+              where: "Chat › workflow card",
+            })
+            throw r.err
+          }
           void queryClient.invalidateQueries({ queryKey: ["automations"] })
         }
-        await delRecipe.mutateAsync(p.recipeId)
+        try {
+          await delRecipe.mutateAsync(p.recipeId)
+        } catch {
+          // The schedule is already gone; say exactly what changed.
+          setState(p.automationId ? "partial" : "error")
+          return
+        }
       } else {
         await setEnabled.mutateAsync({
           id: p.automationId!,
@@ -103,6 +150,14 @@ export const WorkflowActionProposalCard: Component<{
           <Show when={state() === "error"}>
             <p class="mt-2 text-xs text-destructive" role="alert">
               <T>That didn't go through. Nothing was changed.</T>
+            </p>
+          </Show>
+          <Show when={state() === "partial"}>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              <T>
+                The schedule was removed, but the workflow wasn't deleted. Try
+                again.
+              </T>
             </p>
           </Show>
 

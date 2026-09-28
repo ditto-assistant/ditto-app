@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   setEnabled: vi.fn(),
   delRecipe: vi.fn(),
   deleteAutomation: vi.fn(),
+  automations: [] as Array<{ id: string; enabled: boolean }>,
+  recipes: [] as Array<{ id: string }>,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -14,10 +16,21 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useSetAutomationEnabled: () => ({ mutateAsync: mocks.setEnabled }),
+  useAutomationsList: () => ({
+    get data() {
+      return { automations: mocks.automations }
+    },
+  }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useDeleteRecipe: () => ({ mutateAsync: mocks.delRecipe }),
+  useRecipesList: () => ({
+    get data() {
+      return { recipes: mocks.recipes }
+    },
+  }),
 }))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/api/automations", () => ({
   deleteAutomation: (...a: unknown[]) => mocks.deleteAutomation(...a),
 }))
@@ -51,6 +64,8 @@ describe("WorkflowActionProposalCard", () => {
     mocks.setEnabled.mockReset().mockResolvedValue({})
     mocks.delRecipe.mockReset().mockResolvedValue({ deleted: true })
     mocks.deleteAutomation.mockReset().mockResolvedValue({ ok: {} })
+    mocks.automations = [{ id: "a1", enabled: true }]
+    mocks.recipes = [{ id: "r1" }]
   })
 
   it("pauses the schedule only when the user confirms", async () => {
@@ -69,7 +84,28 @@ describe("WorkflowActionProposalCard", () => {
     expect(mocks.delRecipe).toHaveBeenCalledWith("r1")
   })
 
+  it("shows a done action as done after a reload", () => {
+    mocks.automations = [{ id: "a1", enabled: false }]
+    renderCard({ action: "pause" })
+    expect(screen.getByText("Paused")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Pause workflow/ })).toBeNull()
+  })
+
+  it("says exactly what changed when only the schedule was removed", async () => {
+    mocks.delRecipe.mockRejectedValueOnce(new Error("boom"))
+    renderCard({ action: "delete" })
+    fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+    expect(
+      await screen.findByText(/schedule was removed, but the workflow/)
+    ).toBeTruthy()
+    // Retry deletes only the workflow; the schedule is already gone.
+    fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+    expect(await screen.findByText("Deleted")).toBeTruthy()
+    expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)
+  })
+
   it("changes nothing when dismissed", () => {
+    mocks.automations = [{ id: "a1", enabled: false }]
     renderCard({ action: "resume" })
     fireEvent.click(screen.getByRole("button", { name: /Dismiss/ }))
     expect(screen.getByText("Dismissed")).toBeTruthy()
