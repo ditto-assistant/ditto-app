@@ -76,14 +76,12 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { RECIPE_TIPS } from "./recipeTemplates"
 import {
-  buildGithubTemplates,
-  buildPlatformTemplates,
-  RECIPE_TEMPLATE_CATEGORIES,
-  RECIPE_TEMPLATES,
-  RECIPE_TIPS,
-  type RecipeTemplate,
-} from "./recipeTemplates"
+  type WorkflowTemplate,
+  workflowTemplateCategories,
+} from "@/components/workflows/workflowTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import {
   type CanvasContext,
   type CanvasEdgeVM,
@@ -192,6 +190,9 @@ interface StepForm {
   outputKey: string
   // control config for control nodes (fanout/subrecipe), preserved verbatim.
   control: NodeControl | null
+  // The fields an AI step promises in its answer (a JSON Schema the backend
+  // enforces), preserved verbatim: authored in chat or by synthesis, not here.
+  outputSchema: unknown
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -236,6 +237,7 @@ function blankStep(index: number): StepForm {
     autoApproveTools: "",
     inputMapping: "",
     outputKey: "",
+    outputSchema: null,
     control: null,
     condition: blankCondition(),
     onError: "stop",
@@ -269,6 +271,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       autoApproveTools: (s.autoApproveTools ?? []).join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -309,6 +312,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -359,6 +363,7 @@ function recipeToForm(r: Recipe): FormState {
       autoApproveTools: s.autoApproveTools.join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -446,6 +451,8 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     allowedTools: csv(s.allowedTools),
     autoApproveTools: csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
+    outputSchema:
+      s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
@@ -952,7 +959,7 @@ function validateGraphNode(
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
           nodeKey: id,
-          message: t(msg("{{name}}: a sub-recipe can't call its own recipe."), {
+          message: t(msg("{{name}}: a workflow can't run itself."), {
             name,
           }),
         }
@@ -1456,8 +1463,8 @@ export const RecipeForm: Component<{
     }
   }
 
-  const applyTemplate = (t: RecipeTemplate) => {
-    const form = specToForm(t.spec)
+  const applyTemplate = (t: WorkflowTemplate) => {
+    const form = specToForm(t.spec as RecipeWriteSpec)
     set("name", form.name)
     set("description", form.description)
     set("steps", form.steps)
@@ -1472,26 +1479,21 @@ export const RecipeForm: Component<{
 
   const [showTips, setShowTips] = createSignal(false)
   const [showTemplates, setShowTemplates] = createSignal(false)
-  // Static templates plus any GitHub-flavored ones the user's connected GitHub
-  // MCP actually supports (empty when GitHub isn't connected).
-  const allTemplates = createMemo<RecipeTemplate[]>(() => [
-    ...RECIPE_TEMPLATES,
-    ...buildPlatformTemplates(toolCatalog()),
-    ...buildGithubTemplates(toolCatalog()),
-  ])
-  // Categories present in the template set, in the preferred display order.
-  const categories = createMemo<string[]>(() => {
-    const present = new Set(allTemplates().map((t) => t.category))
-    const ordered = RECIPE_TEMPLATE_CATEGORIES.filter((c) => present.has(c))
-    const extra = [...present].filter(
-      (c) => !RECIPE_TEMPLATE_CATEGORIES.includes(c)
-    )
-    return [...ordered, ...extra]
-  })
-  const [activeCategory, setActiveCategory] = createSignal(
-    RECIPE_TEMPLATE_CATEGORIES[0]
+  // The backend template catalog (the same one the gallery and chat use),
+  // resolved against this person's connections.
+  const templatesQ = useWorkflowTemplates()
+  const allTemplates = createMemo<WorkflowTemplate[]>(() =>
+    templatesQ.isSuccess ? templatesQ.data.templates : []
   )
-  const categoryTemplates = createMemo<RecipeTemplate[]>(() =>
+  const categories = createMemo<string[]>(() =>
+    workflowTemplateCategories(
+      allTemplates(),
+      templatesQ.isSuccess ? templatesQ.data.categories : []
+    )
+  )
+  const [pickedCategory, setActiveCategory] = createSignal("")
+  const activeCategory = () => pickedCategory() || categories()[0] || ""
+  const categoryTemplates = createMemo<WorkflowTemplate[]>(() =>
     allTemplates().filter((t) => t.category === activeCategory())
   )
 
@@ -1987,6 +1989,12 @@ export const RecipeForm: Component<{
                       </span>
                       <span class="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
                         {t.spec.steps?.length ?? 0} steps
+                        <Show when={!t.ready}>
+                          {" · "}
+                          <span class="text-amber-700 dark:text-amber-300">
+                            {t.missing.map((m) => m.app).join(", ")}
+                          </span>
+                        </Show>
                       </span>
                     </button>
                   )}
@@ -2377,13 +2385,13 @@ export const RecipeForm: Component<{
         <div class="flex gap-2">
           <Button type="submit" disabled={pending() || !!validationError()}>
             {pending()
-              ? "Saving…"
+              ? t(msg("Saving…"))
               : isEdit()
-                ? "Save changes"
-                : "Create recipe"}
+                ? t(msg("Save changes"))
+                : t(msg("Create workflow"))}
           </Button>
           <Button type="button" variant="outline" onClick={props.onDone}>
-            Cancel
+            {t(msg("Cancel"))}
           </Button>
         </div>
       </Show>

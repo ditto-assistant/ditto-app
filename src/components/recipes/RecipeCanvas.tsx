@@ -1,3 +1,4 @@
+import { stepDescription } from "@/components/recipes/stepDescription"
 import {
   CheckCircle2,
   Circle,
@@ -121,7 +122,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
-  script: msg("Code"),
+  script: msg("Script"),
   router: msg("Route"),
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),
@@ -364,8 +365,9 @@ export const RecipeCanvas: Component<{
   // the (aria-hidden) SVG edge layer.
   const connectionsText = (key: string): string => {
     const nameOf = (k: string) => vmByKey().get(k)?.name || k
-    const outs = props.edges.filter((e) => e.from === key)
-    const ins = props.edges.filter((e) => e.to === key)
+    // The drawn edges, so a linear workflow's implicit spine counts too.
+    const outs = renderEdges().filter((e) => e.from === key)
+    const ins = renderEdges().filter((e) => e.to === key)
     const parts: string[] = []
     for (const e of outs) {
       const verbTemplate =
@@ -386,7 +388,9 @@ export const RecipeCanvas: Component<{
     }
     for (const e of ins)
       parts.push(t(msg("follows {{name}}"), { name: nameOf(e.from) }))
-    return parts.length ? parts.join("; ") : t(msg("not yet connected"))
+    if (parts.length) return parts.join("; ")
+    // A lone step has nothing to connect to; "not yet connected" read as a fault.
+    return props.nodes.length > 1 ? t(msg("not yet connected")) : ""
   }
 
   // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
@@ -1062,10 +1066,16 @@ export const RecipeCanvas: Component<{
                     >
                       {/* SR-only wiring description (aria-describedby target). */}
                       <span id={`rc-desc-${key}`} class="sr-only">
-                        {`${t(msg("{{kind}} step. {{connections}}."), {
-                          kind: t(KIND_LABEL[node().kind]),
-                          connections: connectionsText(key),
-                        })}${
+                        {`${
+                          connectionsText(key)
+                            ? t(msg("{{kind}} step. {{connections}}."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                                connections: connectionsText(key),
+                              })
+                            : t(msg("{{kind}} step."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                              })
+                        }${
                           st() !== "idle"
                             ? ` ${t(msg("Status: {{status}}."), {
                                 status: t(
@@ -1148,13 +1158,13 @@ export const RecipeCanvas: Component<{
                         <Show
                           when={
                             props.density !== "compact" &&
-                            (node().outputKey ||
+                            ((!props.readOnly && node().outputKey) ||
                               node().ifLabel ||
                               node().perItem)
                           }
                         >
                           <div class="mt-0.5 flex flex-wrap gap-1">
-                            <Show when={node().outputKey}>
+                            <Show when={!props.readOnly && node().outputKey}>
                               <span class="rounded bg-emerald-500/15 px-1.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                                 → {node().outputKey}
                               </span>
@@ -1409,17 +1419,16 @@ type TranslateFn = ReturnType<typeof useT>
 function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
   switch (s.kind) {
     case "agentic":
-      return s.goal
     case "script":
-      return s.script.split("\n").find((l) => l.trim()) ?? s.script
+      return stepDescription(s, t)
     case "router":
       return t(msg("Routes to the branches below"))
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
       return s.control?.recipeId
-        ? t(msg("Calls recipe {{id}}"), { id: s.control.recipeId })
-        : t(msg("Calls another recipe"))
+        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
+        : t(msg("Runs another workflow"))
     default:
       return ""
   }

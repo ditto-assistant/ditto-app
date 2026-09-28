@@ -1,0 +1,355 @@
+import type {
+  Recipe,
+  RecipeProposedAction,
+  RecipeRun,
+  RecipeRunEvent,
+  RecipeStepRun,
+} from "@/api/recipes"
+import { msg, type TranslateFn } from "@/i18n"
+
+/**
+ * Pure presentation helpers for the workflow run view. The run payload is an
+ * execution record (raw statuses, trigger words, tool wire names, JSON
+ * outputs); these turn it into what a person reads: how long it took, which
+ * step is running, what the result is, and which files it saved.
+ */
+
+/** A run that is still moving (or parked) and should keep a live clock. */
+export const ACTIVE_RUN_STATUSES = new Set<RecipeRun["status"]>([
+  "pending",
+  "running",
+  "awaiting_approval",
+  "awaiting_child",
+])
+
+/**
+ * Compact duration: "0s", "18s", "2m 05s", "1h 03m". Durations under a second
+ * read as "<1s" so a fast script step does not claim it took no time at all.
+ */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return ""
+  if (ms < 1000) return ms === 0 ? "0s" : "<1s"
+  const total = Math.floor(ms / 1000)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const pad = (n: number) => String(n).padStart(2, "0")
+  if (h > 0) return `${h}h ${pad(m)}m`
+  if (m > 0) return `${m}m ${pad(s)}s`
+  return `${s}s`
+}
+
+/**
+ * Milliseconds between two ISO timestamps. A missing end means "still going"
+ * and measures to `now`; a missing or unparseable start yields null.
+ */
+export function elapsedMs(
+  start: string | null | undefined,
+  end: string | null | undefined,
+  now: number = Date.now()
+): number | null {
+  if (!start) return null
+  const from = Date.parse(start)
+  if (Number.isNaN(from)) return null
+  const to = end ? Date.parse(end) : now
+  if (Number.isNaN(to)) return null
+  return Math.max(0, to - from)
+}
+
+// Trigger and step-kind names are shared with the workflow page and chat cards.
+export { stepKindLabel, triggerLabel } from "./recipeLabels"
+
+// The workflow tool vocabulary (automationexec's catalog) in plain words. Any
+// tool not listed — an MCP server's, or one added later — falls back to its
+// wire name humanized, which is readable even when it isn't pretty.
+const TOOL_LABELS: Record<string, string> = {
+  search_web: msg("Search the web"),
+  read_links: msg("Read web pages"),
+  read_link: msg("Read a web page"),
+  search_memories: msg("Search memories"),
+  search_subjects: msg("Search subjects"),
+  search_memories_in_subjects: msg("Search memories in subjects"),
+  fetch_memories: msg("Fetch memories"),
+  save_memory: msg("Save a memory"),
+  save_artifact: msg("Save a file"),
+  send_email: msg("Send an email"),
+  execute_agent_job: msg("Run a Ditto Code job"),
+  create_image: msg("Create an image"),
+  run_code: msg("Run code"),
+  search_tools: msg("Find tools"),
+  search_x: msg("Search X"),
+}
+
+/** "search_web" → "Search web"; "gmail__send_message" → "Gmail: Send message". */
+export function humanize(name: string): string {
+  const sentence = (s: string) => {
+    const words = s.replace(/[_-]+/g, " ").trim()
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : ""
+  }
+  const parts = name.split("__")
+  if (parts.length === 2 && parts[0] && parts[1])
+    return `${sentence(parts[0])}: ${sentence(parts[1]).toLowerCase()}`
+  return sentence(name)
+}
+
+export function toolLabel(name: string, t: TranslateFn): string {
+  const known = TOOL_LABELS[name]
+  return known ? t(known) : humanize(name)
+}
+
+// Keys a structured step output commonly carries its human-readable body in.
+const TEXT_KEYS = [
+  "markdown",
+  "summary",
+  "text",
+  "content",
+  "result",
+  "output",
+  "message",
+  "answer",
+  "report",
+] as const
+
+/**
+ * Renders a step output as markdown. A string is already prose; an object
+ * whose body sits in a well-known text field shows that field; anything else
+ * becomes a fenced JSON block so it still reads as data rather than a wall.
+ */
+export function outputToMarkdown(output: unknown): string {
+  if (output == null) return ""
+  if (typeof output === "string") return output.trim()
+  if (typeof output === "number" || typeof output === "boolean")
+    return String(output)
+  if (typeof output === "object" && !Array.isArray(output)) {
+    const rec = output as Record<string, unknown>
+    for (const k of TEXT_KEYS) {
+      const v = rec[k]
+      if (typeof v === "string" && v.trim()) return v.trim()
+    }
+  }
+  if (Array.isArray(output) && output.every((v) => typeof v === "string"))
+    return output.map((v) => `- ${v}`).join("\n")
+  return "```json\n" + JSON.stringify(output, null, 2) + "\n```"
+}
+
+const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""
+
+/**
+ * The result a person came for: the output of the last step that produced
+ * one. Routers and skipped steps are passed over — a router's "output" is its
+ * branch decision, not the workflow's answer.
+ */
+export function selectFinalOutput(
+  steps: RecipeStepRun[]
+): RecipeStepRun | null {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const sr = steps[i]
+    if (sr.status === "skipped" || sr.kind === "router") continue
+    if (hasOutput(sr)) return sr
+  }
+  return null
+}
+
+const isBrief = (md: string) => md.length < 200 && !md.includes("\n")
+
+/**
+ * The step whose output the result page leads with. Normally the final output;
+ * but a trailing step that only confirms a save ("saved", "Saved the digest to
+ * digests/w39.md", or save_artifact's own { id, path, status } record) is
+ * bookkeeping — the file card already says so — and the substance is the last
+ * AI step's output that went INTO the file. A short line from a trailing
+ * script step reads the same way even when no file card was found.
+ */
+export function selectResultStep(
+  steps: RecipeStepRun[],
+  savedFile: boolean
+): RecipeStepRun | null {
+  const final = selectFinalOutput(steps)
+  if (!final) return null
+  const confirmsSave =
+    isSavedRecord(final.output) ||
+    (isBrief(outputToMarkdown(final.output)) &&
+      (savedFile || final.kind === "script"))
+  if (!confirmsSave) return final
+  const earlier = steps
+    .slice(0, steps.indexOf(final))
+    .filter(
+      (s) => !isSavedRecord(s.output) && !isBrief(outputToMarkdown(s.output))
+    )
+  const substance =
+    selectFinalOutput(earlier.filter((s) => s.kind === "agentic")) ??
+    (savedFile ? selectFinalOutput(earlier) : null)
+  if (substance) return substance
+  // A bare save record says nothing the file card doesn't.
+  return isSavedRecord(final.output) ? null : final
+}
+
+export interface SavedFile {
+  id: string
+  path: string
+}
+
+const asRecord = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null
+
+const parseJSON = (v: unknown): unknown => {
+  if (typeof v !== "string") return v
+  try {
+    return JSON.parse(v)
+  } catch {
+    return undefined
+  }
+}
+
+// save_artifact's own answer, alone or as a list — nothing else in it.
+function isSavedRecord(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 0 && v.every(isSavedRecord)
+  const rec = asRecord(v)
+  return (
+    !!rec &&
+    typeof rec.id === "string" &&
+    typeof rec.path === "string" &&
+    rec.status === "saved"
+  )
+}
+
+// save_artifact answers { id, path, revision, status: "saved" }. Recognize that
+// shape wherever it surfaces, nested at most a few levels (a script step
+// commonly returns it inside its own result object).
+function collectSaved(v: unknown, out: SavedFile[], depth = 0) {
+  if (depth > 4 || v == null) return
+  if (Array.isArray(v)) {
+    for (const item of v) collectSaved(item, out, depth + 1)
+    return
+  }
+  const rec = asRecord(v)
+  if (!rec) return
+  if (
+    typeof rec.id === "string" &&
+    rec.id &&
+    typeof rec.path === "string" &&
+    rec.path &&
+    (rec.status === "saved" || "revision" in rec)
+  ) {
+    out.push({ id: rec.id, path: rec.path })
+    return
+  }
+  for (const val of Object.values(rec)) collectSaved(val, out, depth + 1)
+}
+
+/**
+ * Every file the run saved with save_artifact, from the places that result can
+ * land: the tool_result event the runner records after each save (script and
+ * AI steps alike), an applied parked action, an agentic step's tool results
+ * (recorded in the next model turn's input), and — for runs recorded before
+ * tool_result existed — a script step's returned output.
+ */
+export function findSavedFiles(
+  steps: RecipeStepRun[],
+  actions: RecipeProposedAction[],
+  events: RecipeRunEvent[]
+): SavedFile[] {
+  const found: SavedFile[] = []
+  for (const a of actions)
+    if (a.toolName === "save_artifact" && a.status === "applied")
+      collectSaved(parseJSON(a.result), found)
+  for (const e of events) {
+    if (e.type === "tool_result") {
+      const p = asRecord(e.payload)
+      if (p?.tool === "save_artifact") collectSaved(parseJSON(p.result), found)
+      continue
+    }
+    if (e.type !== "agent_turn") continue
+    const input = asRecord(e.payload)?.input
+    if (!Array.isArray(input)) continue
+    for (const m of input) {
+      const rec = asRecord(m)
+      if (rec?.role === "tool" && rec.name === "save_artifact")
+        collectSaved(parseJSON(rec.content), found)
+    }
+  }
+  for (const sr of steps) collectSaved(sr.output, found)
+  const seen = new Set<string>()
+  return found.filter((f) => !seen.has(f.id) && !!seen.add(f.id))
+}
+
+/** Distinct tools a step called, in first-use order, from its timeline. */
+export function stepToolNames(events: RecipeRunEvent[]): string[] {
+  const names: string[] = []
+  const add = (n: unknown) => {
+    if (typeof n === "string" && n && !names.includes(n)) names.push(n)
+  }
+  for (const e of events) {
+    const p = asRecord(e.payload)
+    if (
+      e.type === "tool_call" ||
+      e.type === "action_auto_applied" ||
+      e.type === "action_parked"
+    )
+      add(p?.tool)
+    else if (e.type === "agent_turn" && Array.isArray(p?.toolCalls))
+      for (const c of p.toolCalls) add(asRecord(c)?.name)
+  }
+  return names
+}
+
+/**
+ * True when the recipe's graph actually branches, loops or fans out — the
+ * only case where a drawn flow says more than the step list already does.
+ */
+export function hasBranching(recipe: Recipe | undefined): boolean {
+  if (!recipe) return false
+  if (recipe.steps.some((s) => s.kind !== "agentic" && s.kind !== "script"))
+    return true
+  return recipe.edges.some((e) => e.kind !== "seq")
+}
+
+export interface RunProgress {
+  /** The step executing now, when one is. */
+  current: RecipeStepRun | null
+  /** 1-based index of `current` (or of the next step) among the run's steps. */
+  index: number
+  /** Planned step count, or 0 when a branching graph makes it unknowable. */
+  total: number
+  completed: number
+}
+
+export function runProgress(
+  steps: RecipeStepRun[],
+  recipe: Recipe | undefined
+): RunProgress {
+  const done = steps.filter(
+    (s) => s.status === "completed" || s.status === "skipped"
+  ).length
+  const currentIdx = steps.findIndex(
+    (s) => s.status === "running" || s.status === "awaiting_approval"
+  )
+  const total =
+    recipe && !hasBranching(recipe)
+      ? Math.max(recipe.steps.length, steps.length)
+      : 0
+  return {
+    current: currentIdx >= 0 ? steps[currentIdx] : null,
+    index:
+      currentIdx >= 0 ? currentIdx + 1 : Math.min(done + 1, total || done + 1),
+    total,
+    completed: done,
+  }
+}
+
+/**
+ * Steps of a linear recipe that have not started yet, so a running run can
+ * show what is still ahead instead of only what already happened.
+ */
+export function upcomingSteps(
+  steps: RecipeStepRun[],
+  recipe: Recipe | undefined
+): Recipe["steps"] {
+  if (!recipe || hasBranching(recipe)) return []
+  const started = new Set(steps.map((s) => s.stepId))
+  return [...recipe.steps]
+    .sort((a, b) => a.position - b.position)
+    .filter((s) => !started.has(s.id))
+}

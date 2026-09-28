@@ -1,0 +1,3427 @@
+{
+  "categories": [
+    "Quick jobs",
+    "Everyday",
+    "Research \u0026 writing",
+    "Product",
+    "Engineering",
+    "GitHub",
+    "Flow patterns"
+  ],
+  "templates": [
+    {
+      "id": "daily-memory-digest",
+      "label": "Daily memory digest",
+      "category": "Quick jobs",
+      "description": "Summarize yesterday's memories every morning",
+      "schedule": {
+        "cronExpr": "0 8 * * *"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Daily memory digest",
+        "description": "Summarize yesterday's memories every morning",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Daily memory digest",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Call search_memories with broad queries — for example [\"work\", \"plans\", \"people\", \"ideas\", \"decisions\"] — and since: \"yesterday\", which covers all of yesterday plus this morning so far. Put the time window only in since, never in the queries. Always pass queries; never call it with only a time window. Write a concise digest of the key themes and takeaways (if nothing turned up, say so in one line), then save it with save_artifact under digests/ named with today's date.",
+            "script": "",
+            "model": "",
+            "outputKey": "step1",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories", "save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "memory-activity-report",
+      "label": "Memory activity report",
+      "category": "Quick jobs",
+      "description": "A weekly scoreboard of what your memory is filling up with",
+      "schedule": {
+        "cronExpr": "0 8 * * 1"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Memory activity report",
+        "description": "A weekly scoreboard of what your memory is filling up with",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Memory activity report",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "// Count matches per area and render a scoreboard — all in code.\n// Runs Monday morning, so it reports last week: since and until both\n// \"last week\" is exactly last Monday through Sunday. The window lives in\n// since/until, not the query text — words like \"this week\" only steer\n// relevance, they never bound the search.\nconst WINDOW = { since: \"last week\", until: \"last week\" }\nconst areas = {\n  work: [\"work notes\", \"meetings\"],\n  ideas: [\"ideas I noted\"],\n  personal: [\"personal notes\"],\n}\nconst counts = {}\nlet total = 0\nfor (const name of Object.keys(areas)) {\n  // search_memories returns { memories: [...] }, not a bare array.\n  const found = tools.search_memories({ queries: areas[name], since: WINDOW.since, until: WINDOW.until, limit: 50 })\n  counts[name] = found \u0026\u0026 Array.isArray(found.memories) ? found.memories.length : 0\n  total += counts[name]\n}\nif (total === 0) return \"No memory activity last week.\"\n\nconst ranked = Object.keys(counts).sort((a, b) =\u003e counts[b] - counts[a])\nlet body = \"# Memory activity last week (\" + total + \" matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n\"\nfor (const name of ranked) body += \"| \" + name + \" | \" + counts[name] + \" |\\n\"\nbody += \"\\nBusiest area: **\" + ranked[0] + \"**\\n\"\ntools.save_artifact({\n  path: \"reports/memory-activity-\" + new Date().toISOString().slice(0, 10) + \".md\",\n  content: body,\n})\nreturn \"Busiest area: \" + ranked[0] + \" (\" + counts[ranked[0]] + \" of \" + total + \")\"",
+            "model": "",
+            "outputKey": "step1",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories", "save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "topic-watch",
+      "label": "Topic watch",
+      "category": "Quick jobs",
+      "description": "Alerts you with a saved briefing only when enough fresh coverage appears",
+      "schedule": {
+        "cronExpr": "0 9 * * *"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Topic watch",
+        "description": "Alerts you with a saved briefing only when enough fresh coverage appears",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Topic watch",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const TOPIC = context.inputs.topic\n// Search, dedupe in code, and only save when coverage clears a threshold.\n// search_web returns { queries: [{ query, results: [{ url, title, … }] }] }.\nconst found = tools.search_web({ queries: [TOPIC + \" news today\"] })\nconst seen = {}\nconst fresh = []\nfor (const q of (found \u0026\u0026 found.queries) || [])\n  for (const r of q.results || [])\n    if (r \u0026\u0026 r.url \u0026\u0026 !seen[r.url]) fresh.push((seen[r.url] = r))\nif (fresh.length \u003c 3) return \"Only \" + fresh.length + \" items — below threshold, nothing saved.\"\n\n// read_links returns { results: [{ url, content }] }.\nconst read = tools.read_links({ urls: fresh.slice(0, 5).map((r) =\u003e r.url) })\nlet body = \"# Topic watch: \" + TOPIC + \" (\" + fresh.length + \" items)\\n\"\nfor (const p of (read \u0026\u0026 read.results) || []) {\n  const title = (seen[p.url] \u0026\u0026 seen[p.url].title) || p.url\n  body += \"\\n## [\" + title + \"](\" + p.url + \")\\n\\n\" + String(p.content || \"\").slice(0, 600) + \"\\n\"\n}\ntools.save_artifact({\n  path: \"watch/topic-\" + new Date().toISOString().slice(0, 10) + \".md\",\n  content: body,\n})\n// Only a run that cleared the bar interrupts you.\ntools.notify_me({ title: \"Topic watch: \" + TOPIC, body: fresh.length + \" new items — the briefing is saved in your files.\", severity: \"info\" })\nreturn \"Saved \" + fresh.length + \" items\"",
+            "model": "",
+            "outputKey": "step1",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": [
+              "search_web",
+              "read_links",
+              "save_artifact",
+              "notify_me"
+            ],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What to watch",
+            "default": "AI agents"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "daily-learning-digest",
+      "label": "Daily learning digest",
+      "category": "Everyday",
+      "description": "Each morning: reads the best explainers on a topic in full and saves 3 lessons to memory and a doc.",
+      "schedule": {
+        "cronExpr": "0 7 * * *"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Daily learning digest",
+        "description": "Read deeply on a topic; save 3 lessons",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Search \u0026 read the best explainers",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"best recent explainers and ideas about \" + context.inputs.topic] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 4) }) || {}).results || [] : []\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Distill the lesson",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From these full sources (gathered.pages), teach me the 3 most useful things about the topic (inputs.topic), concisely, each with a concrete example and a source link.",
+            "script": "",
+            "model": "",
+            "outputKey": "lesson",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save to memory \u0026 keep a copy",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"personal/learning-digest-\" + stamp + \".md\", title: \"Learning digest (\" + stamp.slice(0, 10) + \")\", content: context.lesson })\ntools.save_memory({ content: context.lesson, source_context: \"recipe: learning digest\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "lesson": "lesson"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What you're learning",
+            "default": "systems design"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "follow-up-tracker",
+      "label": "Follow-up tracker",
+      "category": "Everyday",
+      "description": "Finds promises you made in the last two weeks that you haven't closed, and alerts you only when some are still open.",
+      "schedule": {
+        "cronExpr": "0 16 * * 1-5"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Follow-up tracker",
+        "description": "Catch commitments you haven't followed up on",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall commitments \u0026 what happened since",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.promised = tools.search_memories({ queries: [\"I promised to\", \"I will send\", \"I need to follow up with\", \"I owe someone a reply\"], since: \"14d\" })\nout.done = tools.search_memories({ queries: [\"I sent\", \"I followed up\", \"done\", \"I replied to\"], since: \"14d\" })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Find open follow-ups \u0026 alert me",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From the commitments I made (gathered.promised), leave out any that later notes (gathered.done) show I completed. If any remain open, call notify_me once: title \"Open follow-ups\", body a short list — who, what, and since when — most overdue first. If none remain, call no tool. Either way, reply with the list (or \"Nothing open\").",
+            "script": "",
+            "model": "",
+            "outputKey": "open",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["notify_me"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "inbox-triage-with-reply-drafts",
+      "label": "Inbox triage with reply drafts",
+      "category": "Everyday",
+      "description": "Each weekday morning: sorts your unread mail and leaves reply drafts in Gmail, written with what Ditto knows about each sender. Nothing is sent.",
+      "apps": ["Gmail"],
+      "schedule": {
+        "cronExpr": "0 8 * * 1-5"
+      },
+      "requires": [
+        {
+          "app": "Gmail",
+          "tools": ["gmail__fetch_emails", "gmail__create_email_draft"],
+          "all": true,
+          "connect": {
+            "kind": "composio",
+            "toolkit": "gmail"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack",
+          "why": "sends the triage to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Inbox triage with reply drafts",
+        "description": "Sort unread mail and draft replies",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Fetch unread mail \u0026 recall senders",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const unwrap = (r, key) =\u003e Array.isArray(r) ? r : !r ? [] : Array.isArray(r[key]) ? r[key] : r.data \u0026\u0026 Array.isArray(r.data[key]) ? r.data[key] : Array.isArray(r.data) ? r.data : []\nconst out = {}\nout.inbox = unwrap(tools.call(\"gmail__fetch_emails\", { query: \"is:unread newer_than:1d -category:promotions -category:social\", max_results: 20 }), \"messages\").map((m) =\u003e ({ threadId: m.threadId || \"\", from: m.sender || m.from || \"\", subject: m.subject || \"\", snippet: String(m.messageText || m.snippet || \"\").slice(0, 800) }))\n// What you already know about each sender: one search, planned in code.\nconst senders = []\nfor (const m of out.inbox) { const n = String(m.from).replace(/\u003c.*\u003e/, \"\").replace(/\"/g, \"\").trim(); if (n \u0026\u0026 senders.indexOf(n) === -1) senders.push(n) }\nout.aboutSenders = senders.length ? tools.search_memories({ queries: senders.slice(0, 10) }) : { memories: [] }\nreturn out",
+            "model": "",
+            "outputKey": "mail",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["gmail__fetch_emails", "search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Triage \u0026 draft replies",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Sort these unread emails (mail.inbox) into Needs a reply, FYI, and Can archive. For each one that needs a reply, call gmail__create_email_draft with recipient_email set to the sender's address, thread_id set to its threadId, a \"Re: \" subject, and a short reply in my voice that uses what I know about the sender (mail.aboutSenders). Never promise anything I haven't already committed to; where you'd need a fact you don't have, leave a [bracketed] gap for me. Then reply with the three lists — one line each. If the inbox is empty, say so in one line and call no tool.",
+            "script": "",
+            "model": "",
+            "outputKey": "triage",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["gmail__create_email_draft"],
+            "autoApproveTools": ["gmail__create_email_draft"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"daily/inbox-triage-\" + stamp + \".md\", title: \"Inbox triage (\" + stamp.slice(0, 10) + \")\", content: context.triage })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Inbox triage* — drafts are waiting in Gmail\\n\\n\" + String(context.triage || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "slack_send_dm"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "triage": "triage"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "Gmail",
+          "tools": ["gmail__fetch_emails", "gmail__create_email_draft"],
+          "all": true,
+          "connect": {
+            "kind": "composio",
+            "toolkit": "gmail"
+          }
+        }
+      ],
+      "enhancements": [
+        {
+          "app": "Slack",
+          "why": "sends the triage to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "meeting-prep",
+      "label": "Meeting prep",
+      "category": "Everyday",
+      "description": "Each evening before a workday: who's coming to tomorrow's meetings, what you already know about them, and fresh news on the companies they're from.",
+      "apps": ["Google Calendar"],
+      "schedule": {
+        "cronExpr": "0 17 * * 0-4"
+      },
+      "requires": [
+        {
+          "app": "Google Calendar",
+          "tools": ["calendar_list_events", "googlecalendar__events_list"],
+          "connect": {
+            "kind": "google",
+            "service": "calendar"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack",
+          "why": "delivers the notes to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Meeting prep",
+        "description": "Prep notes for the next day's meetings",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Gather meetings, people \u0026 company news",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const has = (n) =\u003e { const i = n.indexOf(\"__\"); const f = i \u003c 0 ? tools[n] : (tools[n.slice(0, i)] || {})[n.slice(i + 2)]; return typeof f === \"function\" }\nconst unwrap = (r, key) =\u003e Array.isArray(r) ? r : !r ? [] : Array.isArray(r[key]) ? r[key] : r.data \u0026\u0026 Array.isArray(r.data[key]) ? r.data[key] : Array.isArray(r.data) ? r.data : []\nconst out = {}\n\nconst now = new Date(), end = new Date(now.getTime() + 30 * 3600 * 1000)\nconst CAL = has(\"calendar_list_events\") ? \"calendar_list_events\" : \"googlecalendar__events_list\"\nconst calArgs = CAL === \"calendar_list_events\"\n  ? { time_min: now.toISOString(), time_max: end.toISOString(), max_results: 25 }\n  : { calendarId: \"primary\", timeMin: now.toISOString(), timeMax: end.toISOString(), singleEvents: true, orderBy: \"startTime\", maxResults: 25 }\nout.events = unwrap(tools.call(CAL, calArgs), \"items\").map((e) =\u003e ({ title: e.summary || \"\", start: (e.start \u0026\u0026 (e.start.dateTime || e.start.date)) || \"\", description: String(e.description || \"\").slice(0, 500), attendees: (e.attendees || []).map((a) =\u003e a.email || a.displayName).filter(Boolean) }))\n\n// Memories about the meetings and people, and news about the external\n// companies (from attendee email domains) — both planned from the\n// calendar result in code, with no model call.\nconst who = [], domains = []\nconst personal = [\"gmail.com\", \"googlemail.com\", \"outlook.com\", \"hotmail.com\", \"icloud.com\", \"yahoo.com\", \"me.com\"]\nfor (const e of out.events) {\n  if (e.title) who.push(e.title)\n  for (const a of e.attendees) {\n    const [name, domain] = String(a).split(\"@\")\n    const n = name.replace(/[._]/g, \" \")\n    if (who.indexOf(n) === -1) who.push(n)\n    if (domain \u0026\u0026 personal.indexOf(domain) === -1 \u0026\u0026 domains.indexOf(domain) === -1) domains.push(domain)\n  }\n}\nout.aboutThem = who.length ? tools.search_memories({ queries: who.slice(0, 10) }) : { memories: [] }\nout.companies = domains.length ? tools.search_web({ queries: domains.slice(0, 5).map((d) =\u003e d.split(\".\")[0] + \" company news\") }) : { queries: [] }\nreturn out",
+            "model": "",
+            "outputKey": "prep",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": [
+              "calendar_list_events",
+              "search_memories",
+              "search_web"
+            ],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the prep notes",
+            "kind": "agentic",
+            "key": "",
+            "goal": "For each meeting in prep.events, write prep notes: the goal of the meeting as best you can tell, who's attending, what I already know about the people and topic (prep.aboutThem), relevant recent news about their companies (prep.companies), and 2-3 questions or points I should raise. Skip meetings with no other attendees. If there are no meetings, say so in one line.",
+            "script": "",
+            "model": "",
+            "outputKey": "notes",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"daily/meeting-prep-\" + stamp + \".md\", title: \"Meeting prep (\" + stamp.slice(0, 10) + \")\", content: context.notes })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Meeting prep*\\n\\n\" + String(context.notes || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "notes": "notes"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true,
+      "enhancements": [
+        {
+          "app": "Slack",
+          "why": "delivers the notes to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "morning-brief",
+      "label": "Morning brief",
+      "category": "Everyday",
+      "description": "Each weekday at 7:30: your meetings with what you already know about each one, the email that needs you, and your Slack mentions — on one page, sent to your Slack DM when Slack is connected.",
+      "apps": ["Google Calendar"],
+      "schedule": {
+        "cronExpr": "30 7 * * 1-5"
+      },
+      "requires": [
+        {
+          "app": "Google Calendar",
+          "tools": ["calendar_list_events", "googlecalendar__events_list"],
+          "connect": {
+            "kind": "google",
+            "service": "calendar"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Gmail",
+          "why": "adds the email that needs you",
+          "tools": ["gmail__fetch_emails"],
+          "connect": {
+            "kind": "composio",
+            "toolkit": "gmail"
+          }
+        },
+        {
+          "app": "Slack",
+          "why": "adds your mentions and delivers the brief to your DM",
+          "tools": ["slack_search_messages", "slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Morning brief",
+        "description": "Your day ahead on one page",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Gather today's meetings, mail \u0026 mentions",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "// Uses whichever connections you have: native or Composio Calendar,\n// plus Gmail and Slack when they're connected.\nconst has = (n) =\u003e { const i = n.indexOf(\"__\"); const f = i \u003c 0 ? tools[n] : (tools[n.slice(0, i)] || {})[n.slice(i + 2)]; return typeof f === \"function\" }\nconst unwrap = (r, key) =\u003e Array.isArray(r) ? r : !r ? [] : Array.isArray(r[key]) ? r[key] : r.data \u0026\u0026 Array.isArray(r.data[key]) ? r.data[key] : Array.isArray(r.data) ? r.data : []\nconst out = {}\n\nconst now = new Date(), end = new Date(now.getTime() + 16 * 3600 * 1000)\nconst CAL = has(\"calendar_list_events\") ? \"calendar_list_events\" : \"googlecalendar__events_list\"\nconst calArgs = CAL === \"calendar_list_events\"\n  ? { time_min: now.toISOString(), time_max: end.toISOString(), max_results: 25 }\n  : { calendarId: \"primary\", timeMin: now.toISOString(), timeMax: end.toISOString(), singleEvents: true, orderBy: \"startTime\", maxResults: 25 }\nout.events = unwrap(tools.call(CAL, calArgs), \"items\").map((e) =\u003e ({ title: e.summary || \"\", start: (e.start \u0026\u0026 (e.start.dateTime || e.start.date)) || \"\", location: e.location || \"\", attendees: (e.attendees || []).map((a) =\u003e a.displayName || a.email).filter(Boolean) }))\n\n// What you already know about each meeting and the people in it: one\n// search, planned from the calendar result in code.\nconst who = []\nfor (const e of out.events) { if (e.title) who.push(e.title); for (const a of e.attendees) { const n = String(a).split(\"@\")[0].replace(/[._]/g, \" \"); if (who.indexOf(n) === -1) who.push(n) } }\nout.aboutThem = who.length ? tools.search_memories({ queries: who.slice(0, 10) }) : { memories: [] }\n\nif (has(\"gmail__fetch_emails\"))\n  out.inbox = unwrap(tools.call(\"gmail__fetch_emails\", { query: \"is:unread newer_than:1d -category:promotions -category:social\", max_results: 15 }), \"messages\").map((m) =\u003e ({ from: m.sender || m.from || \"\", subject: m.subject || \"\", snippet: String(m.messageText || m.snippet || \"\").slice(0, 600) }))\nif (has(\"slack_search_messages\"))\n  out.slack = tools.call(\"slack_search_messages\", { query: \"@me\", since_hours: 24, limit: 30 })\nreturn out",
+            "model": "",
+            "outputKey": "day",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["calendar_list_events", "search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the brief",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Write my morning brief. Meetings: today's meetings (day.events) in time order — for each, one line of prep from what I already know about the topic or people (day.aboutThem); skip that line when there's nothing useful. Email (only if day.inbox is present): the messages that ask me something or need a decision, each with sender, one-line gist, and the action. Slack (only if day.slack is present): mentions that need a reply, same format. End with the single most important thing to get done today. Skimmable; no filler.",
+            "script": "",
+            "model": "",
+            "outputKey": "brief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"daily/morning-brief-\" + stamp + \".md\", title: \"Morning brief (\" + stamp.slice(0, 10) + \")\", content: context.brief })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Morning brief*\\n\\n\" + String(context.brief || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "brief": "brief"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true,
+      "enhancements": [
+        {
+          "app": "Gmail",
+          "why": "adds the email that needs you",
+          "tools": ["gmail__fetch_emails"],
+          "connect": {
+            "kind": "composio",
+            "toolkit": "gmail"
+          },
+          "connected": false
+        },
+        {
+          "app": "Slack",
+          "why": "adds your mentions and delivers the brief to your DM",
+          "tools": ["slack_search_messages", "slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "slack-channel-digest",
+      "label": "Slack channel digest",
+      "category": "Everyday",
+      "description": "Each weekday: the decisions, questions for you, and action items from the channels you name — in one DM instead of a hundred messages.",
+      "apps": ["Slack"],
+      "schedule": {
+        "cronExpr": "0 9 * * 1-5"
+      },
+      "requires": [
+        {
+          "app": "Slack",
+          "tools": ["slack_read_channel"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack DMs",
+          "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Slack channel digest",
+        "description": "Decisions, asks, and action items from busy channels",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read the channels",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const chans = Array.isArray(context.inputs.channels) ? context.inputs.channels : []\n// A channel the Ditto app isn't in yet is reported, not fatal.\nreturn chans.slice(0, 8).map((c) =\u003e {\n  try { return tools.slack_read_channel({ channel: String(c).replace(/^#/, \"\"), since_hours: 24, limit: 150 }) }\n  catch (e) { return { channel: c, error: String(e \u0026\u0026 e.message || e) } }\n})",
+            "model": "",
+            "outputKey": "channels",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["slack_read_channel"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the digest",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From the last day of these Slack channels (channels), write a digest with a section per channel: decisions made, open questions — especially any directed at me — and action items with their owners. Skip chatter. If a channel was quiet, say so in one line; if it returned an error, pass the error on in one line.",
+            "script": "",
+            "model": "",
+            "outputKey": "digest",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"slack/channel-digest-\" + stamp + \".md\", title: \"Slack digest (\" + stamp.slice(0, 10) + \")\", content: context.digest })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Slack digest*\\n\\n\" + String(context.digest || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "slack_send_dm"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "digest": "digest"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "channels",
+            "type": "array",
+            "description": "Public channels to digest, e.g. [\"general\",\"product\"]",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "Slack",
+          "tools": ["slack_read_channel"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "enhancements": [
+        {
+          "app": "Slack DMs",
+          "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "spreadsheet-digest",
+      "label": "Spreadsheet digest",
+      "category": "Everyday",
+      "description": "Reads a Google Sheet you keep (budget, pipeline, habit log…), computes totals and the latest changes in code, and writes a short commentary on what moved.",
+      "apps": ["Google Sheets"],
+      "schedule": {
+        "cronExpr": "0 9 * * 1"
+      },
+      "requires": [
+        {
+          "app": "Google Sheets",
+          "tools": ["sheets_read"],
+          "connect": {
+            "kind": "google",
+            "service": "sheets"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack",
+          "why": "sends the digest to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Spreadsheet digest",
+        "description": "Totals, changes, and what they mean",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read the sheet \u0026 compute the numbers",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const r = tools.sheets_read({ spreadsheet_id: context.inputs.spreadsheet_id, range: context.inputs.range })\nconst rows = (r \u0026\u0026 r.values) || []\nif (rows.length \u003c 2) return { note: \"The range has no data rows.\" }\nconst header = rows[0].map(String)\nconst data = rows.slice(1)\nconst num = (v) =\u003e { const n = Number(String(v).replace(/[$,%\\s]/g, \"\")); return String(v).trim() !== \"\" \u0026\u0026 Number.isFinite(n) ? n : null }\n// Every mostly-numeric column: totals, range, and the latest change.\nconst columns = []\nfor (let c = 0; c \u003c header.length; c++) {\n  const vals = data.map((row) =\u003e num(row[c])).filter((n) =\u003e n !== null)\n  if (vals.length \u003c Math.max(2, data.length / 2)) continue\n  const sum = vals.reduce((a, b) =\u003e a + b, 0)\n  const last = vals[vals.length - 1], prev = vals[vals.length - 2]\n  columns.push({ column: header[c], total: sum, average: sum / vals.length, min: Math.min(...vals), max: Math.max(...vals), latest: last, change: last - prev, changePct: prev ? ((last - prev) / Math.abs(prev)) * 100 : null })\n}\nreturn { rows: data.length, header: header, columns: columns, latestRow: data[data.length - 1] }",
+            "model": "",
+            "outputKey": "numbers",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["sheets_read"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Explain what moved",
+            "kind": "agentic",
+            "key": "",
+            "goal": "These numbers were computed from my spreadsheet (numbers). Write a short digest: the headline change, the 3 most notable movements (use the computed values — don't recompute), anything unusual, and one suggestion. If numbers.note is set, just report it.",
+            "script": "",
+            "model": "",
+            "outputKey": "digest",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"sheets/digest-\" + stamp + \".md\", title: \"Spreadsheet digest (\" + stamp.slice(0, 10) + \")\", content: context.digest })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Spreadsheet digest*\\n\\n\" + String(context.digest || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "digest": "digest"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "spreadsheet_id",
+            "type": "string",
+            "description": "The ID from the sheet's URL (between /d/ and /edit)",
+            "required": true
+          },
+          {
+            "name": "range",
+            "type": "string",
+            "description": "The range to read, in A1 notation",
+            "default": "Sheet1!A1:Z500"
+          }
+        ]
+      },
+      "ready": true,
+      "enhancements": [
+        {
+          "app": "Slack",
+          "why": "sends the digest to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "weekly-review",
+      "label": "Weekly review",
+      "category": "Everyday",
+      "description": "Every Monday: compares your week with last week's goals and sets 1–3 new ones. Saved to memory and as a document.",
+      "schedule": {
+        "cronExpr": "0 9 * * 1"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Weekly review",
+        "description": "A reflective weekly review vs. last week's goals",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall this week \u0026 last week's goals",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.week = tools.search_memories({ queries: [\"what I worked on\", \"wins and challenges\", \"open threads\"], since: \"7d\" })\nout.lastWeek = tools.search_memories({ queries: [\"weekly review\", \"goals I set for the coming week\"], since: \"14d\" })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the review",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Write a reflective weekly review that compares the past 7 days (gathered.week) to the goals from the most recent previous weekly review (gathered.lastWeek): wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
+            "script": "",
+            "model": "",
+            "outputKey": "review",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save to memory \u0026 keep a copy",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"personal/weekly-review-\" + stamp + \".md\", title: \"Weekly review (\" + stamp.slice(0, 10) + \")\", content: context.review })\ntools.save_memory({ content: context.review, source_context: \"recipe: weekly review\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "review": "review"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "company-or-market-brief",
+      "label": "Company or market brief",
+      "category": "Research \u0026 writing",
+      "description": "An evidence-based one-pager on a company or market: recent moves, position, strengths, risks, and what to watch.",
+      "spec": {
+        "enabled": null,
+        "name": "Company or market brief",
+        "description": "One-page brief on a company or market",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Search \u0026 read the coverage",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [context.inputs.company + \" latest news, funding, and product moves\", context.inputs.company + \" market position, pricing, and main competitors\", context.inputs.company + \" customer reviews and sentiment\"] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 6) }) || {}).results || [] : []\nout.mine = tools.search_memories({ queries: [context.inputs.company] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the brief",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From these full sources (gathered.pages) and anything I already know (gathered.mine), write a one-page brief on the company or market (inputs.company): a short overview, notable recent signals, strengths and risks, and what to watch next. Neutral and evidence-based, citing sources.",
+            "script": "",
+            "model": "",
+            "outputKey": "brief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the brief",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"research/company-brief-\" + stamp + \".md\", title: \"Company brief (\" + stamp.slice(0, 10) + \")\", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: \"recipe: company brief\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "brief": "brief"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "company",
+            "type": "string",
+            "description": "The company or market to brief on",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "content-idea-pipeline",
+      "label": "Content idea pipeline",
+      "category": "Research \u0026 writing",
+      "description": "Pulls this week's trends, checks them against what you've already published, and saves 5 fresh, non-repeating ideas.",
+      "spec": {
+        "enabled": null,
+        "name": "Content idea pipeline",
+        "description": "Fresh, non-repeating content ideas from current trends",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read trends \u0026 recall what I've covered",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"trending topics and discussions in \" + context.inputs.niche] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 5) }) || {}).results || [] : []\nout.covered = tools.search_memories({ queries: [\"content I have already published\", \"post ideas I have used\"] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Generate ideas",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Propose 5 content ideas from these trends (gathered.pages) that do NOT repeat what I've already covered (gathered.covered). For each: a working title, the angle, a one-line hook, and the target audience.",
+            "script": "",
+            "model": "",
+            "outputKey": "ideas",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the ideas",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"content/ideas-\" + stamp + \".md\", title: \"Content ideas (\" + stamp.slice(0, 10) + \")\", content: context.ideas })\ntools.save_memory({ content: context.ideas, source_context: \"recipe: content ideas\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "ideas": "ideas"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "niche",
+            "type": "string",
+            "description": "The niche or audience you write for",
+            "default": "AI and software"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "deep-research-briefing",
+      "label": "Deep research briefing",
+      "category": "Research \u0026 writing",
+      "description": "Searches, reads the top sources in full, weaves in your past notes, and writes one briefing — saved and remembered.",
+      "spec": {
+        "enabled": null,
+        "name": "Deep research briefing",
+        "description": "Search, read sources, blend prior notes, synthesize once, save + remember",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Search, read sources \u0026 recall notes",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"latest developments in \" + context.inputs.topic, \"expert analysis and primary sources on \" + context.inputs.topic] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 6) }) || {}).results || [] : []\nout.priorNotes = tools.search_memories({ queries: [context.inputs.topic, \"my prior notes on \" + context.inputs.topic] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Synthesize the briefing",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Using the full source texts (gathered.pages) and my prior notes (gathered.priorNotes), write a briefing on the topic (inputs.topic): a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), where there is consensus vs. active debate, how this updates or contradicts my prior notes, and 2 open questions.",
+            "script": "",
+            "model": "",
+            "outputKey": "briefing",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the briefing",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"research/briefing-\" + stamp + \".md\", title: \"Research briefing (\" + stamp.slice(0, 10) + \")\", content: context.briefing })\ntools.save_memory({ content: context.briefing, source_context: \"recipe: deep research briefing\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "briefing": "briefing"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What to research",
+            "default": "AI agents"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "newsletter-draft",
+      "label": "Newsletter draft",
+      "category": "Research \u0026 writing",
+      "description": "Blends your notes from the past week with this week's news and drafts a skimmable newsletter.",
+      "spec": {
+        "enabled": null,
+        "name": "Newsletter draft",
+        "description": "Draft a newsletter from your notes + read sources",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall notes \u0026 read the news",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"notable news in \" + context.inputs.niche] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 4) }) || {}).results || [] : []\nout.notes = tools.search_memories({ queries: [\"things worth sharing\", \"learnings and insights\"], since: \"7d\" })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Draft the issue",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Draft a short newsletter from my notes from the past week (gathered.notes) and the read sources (gathered.pages): a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
+            "script": "",
+            "model": "",
+            "outputKey": "draft",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the draft",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"content/newsletter-\" + stamp + \".md\", title: \"Newsletter draft (\" + stamp.slice(0, 10) + \")\", content: context.draft })\ntools.save_memory({ content: context.draft, source_context: \"recipe: newsletter\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "draft": "draft"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "niche",
+            "type": "string",
+            "description": "The niche or audience you write for",
+            "default": "AI and software"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "publish-a-post-to-your-blog-repo",
+      "label": "Publish a post to your blog repo",
+      "category": "Research \u0026 writing",
+      "description": "Drafts a post from current trends and has Ditto Code add it to your blog repo as a pull request (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Publish a post to your blog repo",
+        "description": "Trends → draft → blog PR",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read this week's trends",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"notable news and trends in \" + context.inputs.niche] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 4) }) || {}).results || [] : []\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Draft the post \u0026 open the PR",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Draft a publish-ready blog post from these trends (gathered.pages): a strong title, a short intro, 3 sections, and a takeaway, in Markdown and a clear, friendly voice. The spec for the coding agent is: add this post as a new markdown file under the posts/ (or content/blog/) directory with appropriate front-matter and a slug, then open a pull request — followed by the full post. Then dispatch it: call execute_agent_job exactly once, with prompt set to the complete spec you wrote. Set repo_url to inputs.repo_url. Do not do the work yourself and call no other tool. Reply with the spec and the job id.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "niche",
+            "type": "string",
+            "description": "The niche or audience you write for",
+            "default": "AI and software"
+          },
+          {
+            "name": "repo_url",
+            "type": "string",
+            "description": "Repository to work in, e.g. https://github.com/owner/repo",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "competitor-watch",
+      "label": "Competitor watch",
+      "category": "Product",
+      "description": "Every Monday: reads what your named competitors shipped, weighs it against your roadmap notes, and saves the implications.",
+      "schedule": {
+        "cronExpr": "0 9 * * 1"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Competitor watch",
+        "description": "What competitors shipped and what it means for us",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read coverage \u0026 recall our roadmap",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [context.inputs.competitors + \" product launches and announcements\", context.inputs.competitors + \" pricing and positioning changes\"] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 6) }) || {}).results || [] : []\nout.roadmap = tools.search_memories({ queries: [\"our roadmap and priorities\", \"our product positioning\"] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Extract implications",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From the full coverage (gathered.pages) of the competitors (inputs.competitors) and our roadmap notes (gathered.roadmap), summarize what changed for them recently and the implications for us — 3 to 5 bullets, each ending with the 'so what' and whether it should change a priority. Ignore coverage older than a few weeks.",
+            "script": "",
+            "model": "",
+            "outputKey": "brief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the brief",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"product/competitor-watch-\" + stamp + \".md\", title: \"Competitor watch (\" + stamp.slice(0, 10) + \")\", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: \"recipe: competitor watch\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "brief": "brief"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "competitors",
+            "type": "string",
+            "description": "Who to watch, e.g. \"Notion, Coda, and Airtable\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "feedback-from-a-slack-channel",
+      "label": "Feedback from a Slack channel",
+      "category": "Product",
+      "description": "Reads a week of your feedback channel, joins it with the feedback in your memory, and saves themes with quotes and priorities.",
+      "apps": ["Slack"],
+      "schedule": {
+        "cronExpr": "0 9 * * 5"
+      },
+      "requires": [
+        {
+          "app": "Slack",
+          "tools": ["slack_read_channel"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack DMs",
+          "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Feedback from a Slack channel",
+        "description": "Weekly feedback themes from Slack + memory",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read the channel \u0026 recall feedback",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.slack = tools.slack_read_channel({ channel: String(context.inputs.channel).replace(/^#/, \"\"), since_hours: 168, limit: 300 })\nout.feedback = tools.search_memories({ queries: [\"user feedback\", \"feature requests\", \"complaints\"], since: \"7d\" })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["slack_read_channel", "search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Cluster into themes",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Cluster this week's feedback from Slack (gathered.slack) and my notes (gathered.feedback) into themes. For each: a title, roughly how often it came up, 1-2 verbatim quotes, and the outcome people actually want. End with the top 3 priorities and a next step for each.",
+            "script": "",
+            "model": "",
+            "outputKey": "themes",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save, remember \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"product/slack-feedback-\" + stamp + \".md\", title: \"Feedback themes (\" + stamp.slice(0, 10) + \")\", content: context.themes })\ntools.save_memory({ content: context.themes, source_context: \"recipe: slack feedback\" })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Feedback themes*\\n\\n\" + String(context.themes || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory", "slack_send_dm"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "themes": "themes"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "channel",
+            "type": "string",
+            "description": "The public feedback channel, e.g. \"customer-feedback\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "Slack",
+          "tools": ["slack_read_channel"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "enhancements": [
+        {
+          "app": "Slack DMs",
+          "why": "sends the result to your DM (needs Ditto reinstalled in Slack if it was added before DMs)",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "prototype-a-feature-idea",
+      "label": "Prototype a feature idea",
+      "category": "Product",
+      "description": "Turns an idea (yours, or the best one in your notes) into a spec and a runnable prototype built by Ditto Code (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Prototype a feature idea",
+        "description": "Idea → build spec → working prototype",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall ideas \u0026 context",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.ideas = tools.search_memories({ queries: [\"product ideas I want to prototype\", \"feature requests worth exploring\"] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the spec \u0026 build it",
+            "kind": "agentic",
+            "key": "",
+            "goal": "If an idea was given (inputs.idea), use it; otherwise pick the most promising one from my notes (gathered.ideas). Write a tight build spec for a clickable prototype: the core user flow, the screens, the key interactions, and a simple modern stack — scoped to something buildable in one pass, runnable with a README. If a git repo is connected, the agent opens a pull request; otherwise it returns the code and how to run it. Then dispatch it: call execute_agent_job exactly once, with prompt set to the complete spec you wrote. Do not do the work yourself and call no other tool. Reply with the spec and the job id.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "idea",
+            "type": "string",
+            "description": "The idea to build — leave empty to pick from your notes",
+            "default": ""
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "user-feedback-synthesis",
+      "label": "User feedback synthesis",
+      "category": "Product",
+      "description": "Pulls feedback from your memories and subject clusters, groups it into themes with quotes, and saves the top priorities.",
+      "spec": {
+        "enabled": null,
+        "name": "User feedback synthesis",
+        "description": "Turn scattered feedback into themes and priorities",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Pull feedback \u0026 graph themes",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.feedback = tools.search_memories({ queries: [\"user feedback\", \"feature requests\", \"user pain points and complaints\"] })\nout.themes = tools.search_subjects({ queries: [\"user feedback\", \"feature requests\", \"complaints\"] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories", "search_subjects"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Cluster into themes",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Using both the raw feedback (gathered.feedback) and the discovered subjects (gathered.themes), cluster the feedback into themes. For each theme: a title, roughly how often it appears, 1-2 representative quotes, and the underlying requested outcome. End with the top 3 priorities and a recommended next step for each.",
+            "script": "",
+            "model": "",
+            "outputKey": "themes",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the themes",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"product/feedback-themes-\" + stamp + \".md\", title: \"Feedback themes (\" + stamp.slice(0, 10) + \")\", content: context.themes })\ntools.save_memory({ content: context.themes, source_context: \"recipe: feedback synthesis\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "themes": "themes"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "auto-ship-a-small-safe-task",
+      "label": "Auto-ship a small safe task",
+      "category": "Engineering",
+      "description": "Picks one small, low-risk task from your notes and has a coding agent implement it (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Auto-ship a small task",
+        "description": "Find a safe, well-scoped task and run a coding agent on it",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall noted tasks",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.todos = tools.search_memories({ queries: [\"engineering tasks or TODOs I noted\", \"small cleanups I want done\"] })\nreturn out",
+            "model": "",
+            "outputKey": "tasks",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Scope one task \u0026 dispatch it",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Pick ONE small, well-scoped, low-risk task from these notes (tasks.todos) and write a precise implementation spec for a coding agent: exactly what to change, the repository (as a GitHub URL, if the notes name one), acceptance criteria, and constraints. Then dispatch it: call execute_agent_job exactly once, with prompt set to the complete spec you wrote. Do not do the work yourself and call no other tool. If nothing qualifies, call no tool and reply only with the word SKIP. Reply with the spec and the job id.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "daily-standup-prep",
+      "label": "Daily standup prep",
+      "category": "Engineering",
+      "description": "Each weekday morning: turns your recent work notes into a clean Yesterday / Today / Blockers standup.",
+      "schedule": {
+        "cronExpr": "30 8 * * 1-5"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Standup prep",
+        "description": "Draft a daily standup from your recent work notes",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall recent work, plans \u0026 blockers",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.done = tools.search_memories({ queries: [\"what I worked on\", \"tasks I finished\"], since: \"4d\" })\nout.plan = tools.search_memories({ queries: [\"my plan and next steps\", \"what I intend to do next\"], since: \"yesterday\" })\nout.blockers = tools.search_memories({ queries: [\"blockers\", \"what I am stuck on\"], since: \"14d\" })\nreturn out",
+            "model": "",
+            "outputKey": "notes",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Draft the standup",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Draft a crisp daily standup with three sections as short bullets — Yesterday: what I did on my most recent working day (notes.done covers the last 4 days, so on a Monday that is Friday); Today: from notes.plan (planned since yesterday); Blockers: from notes.blockers (the last two weeks), leaving out any that later notes show were resolved. Omit anything unclear rather than guessing.",
+            "script": "",
+            "model": "",
+            "outputKey": "standup",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the standup",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"engineering/standup-\" + stamp + \".md\", title: \"Daily standup (\" + stamp.slice(0, 10) + \")\", content: context.standup })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "standup": "standup"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": true
+    },
+    {
+      "id": "dependency-upgrade-pr",
+      "label": "Dependency upgrade PR",
+      "category": "Engineering",
+      "description": "Reads the release notes and migration guides for your stack, plans a safe upgrade, and has Ditto Code open a tested PR (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Dependency upgrade PR",
+        "description": "Plan a dependency bump and open a tested PR",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read releases \u0026 migration guides",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"latest stable versions and breaking changes for \" + context.inputs.stack, \"migration guides for recent major releases of \" + context.inputs.stack] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 4) }) || {}).results || [] : []\nreturn out",
+            "model": "",
+            "outputKey": "releases",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Plan the upgrade \u0026 open the PR",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From these release notes and guides (releases.pages), write a safe, ordered dependency-upgrade plan: which packages to bump, in what order, the known breaking changes to handle, and how to verify. The spec for the coding agent is: work on a new branch, apply this plan, run the full test suite, fix what breaks, and open a pull request summarizing the changes and remaining risks — followed by the plan. Then dispatch it: call execute_agent_job exactly once, with prompt set to the complete spec you wrote. Set repo_url to inputs.repo_url. Do not do the work yourself and call no other tool. Reply with the spec and the job id.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "stack",
+            "type": "string",
+            "description": "Your main languages, frameworks, and databases",
+            "default": "Node.js, React, and PostgreSQL"
+          },
+          {
+            "name": "repo_url",
+            "type": "string",
+            "description": "Repository to work in, e.g. https://github.com/owner/repo",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "linear-sprint-digest",
+      "label": "Linear sprint digest",
+      "category": "Engineering",
+      "description": "Each weekday: your assigned Linear issues — what's in progress, what's blocked, and the three to pick up next.",
+      "apps": ["Linear"],
+      "schedule": {
+        "cronExpr": "0 9 * * 1-5"
+      },
+      "requires": [
+        {
+          "app": "Linear",
+          "tools": ["linear__list_linear_issues", "linear__list_issues"],
+          "connect": {
+            "kind": "composio",
+            "toolkit": "linear"
+          }
+        }
+      ],
+      "enhancedBy": [
+        {
+          "app": "Slack",
+          "why": "sends the digest to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Linear sprint digest",
+        "description": "Your Linear issues, prioritized",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Read my issues \u0026 write the digest",
+            "kind": "agentic",
+            "key": "",
+            "goal": "List the open Linear issues assigned to me (call the Linear list tool once). Then write a digest: In progress, Blocked (and on what), and the 3 issues to pick up next with a one-line reason each. Keep it short.",
+            "script": "",
+            "model": "",
+            "outputKey": "digest",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": [
+              "linear__list_linear_issues",
+              "linear__list_issues"
+            ],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 deliver",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"engineering/linear-digest-\" + stamp + \".md\", title: \"Linear digest (\" + stamp.slice(0, 10) + \")\", content: context.digest })\nif (typeof tools.slack_send_dm === \"function\") tools.slack_send_dm({ text: \"*Linear digest*\\n\\n\" + String(context.digest || \"\") })\nreturn file",
+            "model": "",
+            "outputKey": "step2",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "slack_send_dm"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "digest": "digest"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "Linear",
+          "tools": ["linear__list_linear_issues", "linear__list_issues"],
+          "connect": {
+            "kind": "composio",
+            "toolkit": "linear"
+          }
+        }
+      ],
+      "enhancements": [
+        {
+          "app": "Slack",
+          "why": "sends the digest to your DM",
+          "tools": ["slack_send_dm"],
+          "connect": {
+            "kind": "slack"
+          },
+          "connected": false
+        }
+      ]
+    },
+    {
+      "id": "parallel-agents-on-one-goal",
+      "label": "Parallel agents on one goal",
+      "category": "Engineering",
+      "description": "Splits a goal across several Ditto Code agents running at once, then merges their results. For a multi-angle audit, or building separate parts at the same time.",
+      "spec": {
+        "enabled": null,
+        "name": "Parallel agents on one goal",
+        "description": "Fan a goal out to several Ditto Code agents, then merge",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Build one assignment per agent",
+            "kind": "script",
+            "key": "plan",
+            "goal": "",
+            "script": "const inputs = context.inputs || {}\nconst angles = Array.isArray(inputs.angles) ? inputs.angles : []\nconst repo = inputs.repo_url ? \"\\n\\nRepository: \" + inputs.repo_url : \"\"\nreturn angles.map((angle) =\u003e \"Overall goal: \" + (inputs.goal || \"\") + repo + \"\\n\\nYour assignment: \" + angle + \"\\n\\nWork only on your assignment. Report your findings and any changes you made.\")",
+            "model": "",
+            "outputKey": "assignments",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": null,
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Run an agent per assignment",
+            "kind": "fanout",
+            "key": "agents",
+            "goal": "",
+            "script": "",
+            "model": "",
+            "outputKey": "report",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": null,
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": {
+              "concurrency": 4,
+              "maxItems": 8,
+              "sourceKey": "assignments",
+              "subGoal": "Carry out this assignment exactly as written and report what you found and changed. Then combine all the reports into one: a short overall summary, a section per assignment, and any contradictions between them called out explicitly."
+            },
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the report",
+            "kind": "script",
+            "key": "save",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nreturn tools.save_artifact({ path: \"reports/parallel-agents-\" + stamp + \".md\", title: \"Parallel agent report\", content: typeof context.report === \"string\" ? context.report : JSON.stringify(context.report, null, 2) })",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "report": "report"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "goal",
+            "type": "string",
+            "description": "What the agents should accomplish together",
+            "required": true
+          },
+          {
+            "name": "repo_url",
+            "type": "string",
+            "description": "Optional repo to clone, e.g. https://github.com/owner/repo",
+            "default": ""
+          },
+          {
+            "name": "angles",
+            "type": "array",
+            "description": "One self-contained assignment per agent, e.g. [\"security review\",\"performance review\",\"test coverage\"]",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "repo-maintenance-sweep",
+      "label": "Repo maintenance sweep",
+      "category": "Engineering",
+      "description": "Has Ditto Code update lockfiles, lint, format, and test your repo, and open a chore PR if anything changed (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Repo maintenance sweep",
+        "description": "Automated housekeeping PR",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Run the maintenance sweep",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Dispatch one Ditto Code job: call execute_agent_job exactly once, with prompt set to the instruction below. Set repo_url to inputs.repo_url. Do not do the work yourself and do not call any other tool. Reply with the job id.\n\nInstruction: Update lockfiles to the latest compatible versions, run the linter with --fix, format the code, and run the test suite. If anything changed and the tests pass, open a chore pull request; otherwise report that the repo is already clean. Finish with a short summary of what you changed, whether the tests passed, and anything that needs a human.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo_url",
+            "type": "string",
+            "description": "Repository to work in, e.g. https://github.com/owner/repo",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "security-dependency-watch",
+      "label": "Security \u0026 dependency watch",
+      "category": "Engineering",
+      "description": "Every Monday: reads new advisories for your stack, cross-references your notes, and saves a triaged action list.",
+      "schedule": {
+        "cronExpr": "0 9 * * 1"
+      },
+      "spec": {
+        "enabled": null,
+        "name": "Security \u0026 dependency watch",
+        "description": "Weekly CVE / advisory scan cross-referenced to your stack",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Search advisories \u0026 recall our stack",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nconst results = tools.search_web({ queries: [\"new CVE vulnerabilities and security advisories for \" + context.inputs.stack, \"critical security patches released for \" + context.inputs.stack] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nout.pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 6) }) || {}).results || [] : []\nout.stack = tools.search_memories({ queries: [\"my stack and dependencies\", \"past security notes and known risks\"] })\nreturn out",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links", "search_memories"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Triage against our stack",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From the fetched advisories (gathered.pages), my stack (inputs.stack), and my stack notes (gathered.stack), list only the recent vulnerabilities likely to affect what I actually run. For each: severity, the affected component, and the exact remediation step. If nothing is relevant, say so plainly.",
+            "script": "",
+            "model": "",
+            "outputKey": "report",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember the report",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"engineering/security-watch-\" + stamp + \".md\", title: \"Security watch (\" + stamp.slice(0, 10) + \")\", content: context.report })\ntools.save_memory({ content: context.report, source_context: \"recipe: security watch\" })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "report": "report"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "stack",
+            "type": "string",
+            "description": "Your main languages, frameworks, and databases",
+            "default": "Node.js, React, and PostgreSQL"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "test-coverage-booster",
+      "label": "Test coverage booster",
+      "category": "Engineering",
+      "description": "Has Ditto Code add tests to your least-covered modules and open a PR (asks before it runs).",
+      "spec": {
+        "enabled": null,
+        "name": "Test coverage booster",
+        "description": "Add tests to weak spots and open a PR",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Add missing tests",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Dispatch one Ditto Code job: call execute_agent_job exactly once, with prompt set to the instruction below. Set repo_url to inputs.repo_url. Do not do the work yourself and do not call any other tool. Reply with the job id.\n\nInstruction: Find the most important untested or under-tested modules, add focused unit tests for them, make sure the whole suite passes, and open a pull request. Do not change production behavior. In the summary, list which modules got tests and the likely coverage impact. Finish with a short summary of what you changed, whether the tests passed, and anything that needs a human.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo_url",
+            "type": "string",
+            "description": "Repository to work in, e.g. https://github.com/owner/repo",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "file-an-issue-from-my-notes",
+      "label": "File an issue from my notes",
+      "category": "GitHub",
+      "description": "Picks the best actionable item from your memory and opens a GitHub issue (asks before it's filed).",
+      "apps": ["GitHub"],
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__create_issue"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "File an issue from my notes",
+        "description": "Draft and open a GitHub issue from your notes",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Recall noted tasks \u0026 bugs",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const out = {}\nout.todos = tools.search_memories({ queries: [\"engineering tasks or TODOs I noted\", \"bugs I want to file\"] })\nreturn out",
+            "model": "",
+            "outputKey": "notes",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Draft and open the issue",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From these notes (notes.todos), pick the single best actionable item and open a GitHub issue in the repository inputs.repo (owner/repo) using the github__create_issue tool — a clear title and a body with context and acceptance criteria. If nothing is worth an issue, do nothing and say so.",
+            "script": "",
+            "model": "",
+            "outputKey": "filed",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__create_issue"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo",
+            "type": "string",
+            "description": "GitHub repository as \"owner/repo\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__create_issue"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "issue-implementation-pr",
+      "label": "Issue → implementation PR",
+      "category": "GitHub",
+      "description": "Pulls a ready issue, scopes it, and has Ditto Code implement it and open a PR that references it (asks before it runs).",
+      "apps": ["GitHub"],
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_issues"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Issue to implementation PR",
+        "description": "Turn a ready GitHub issue into an implementation PR",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Find ready issues",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const res = tools.call(\"github__search_issues\", { query: \"is:open is:issue label:ready repo:\" + context.inputs.repo })\nconst list = Array.isArray(res) ? res : res \u0026\u0026 Array.isArray(res.items) ? res.items : []\nreturn list.map((i) =\u003e ({ number: i.number, title: i.title || \"\", body: String(i.body || \"\").slice(0, 1500), url: i.html_url || \"\" }))",
+            "model": "",
+            "outputKey": "issues",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__search_issues"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Scope the best issue \u0026 dispatch it",
+            "kind": "agentic",
+            "key": "",
+            "goal": "From these issues (issues), pick the single best-scoped, lowest-risk one to implement now. Write a precise implementation spec: the change, the files likely involved, acceptance criteria, and the tests to add; it must reference the issue number, and the agent must open a pull request that references it and make sure the suite passes. Then dispatch it: call execute_agent_job exactly once, with prompt set to the complete spec you wrote. Set repo_url to \"https://github.com/\" followed by inputs.repo. Do not do the work yourself and call no other tool. If nothing qualifies, call no tool and reply only with the word SKIP. Reply with the spec and the job id.",
+            "script": "",
+            "model": "",
+            "outputKey": "dispatched",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["execute_agent_job"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo",
+            "type": "string",
+            "description": "GitHub repository as \"owner/repo\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_issues"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "merged-pr-changelog-draft",
+      "label": "Merged-PR changelog draft",
+      "category": "GitHub",
+      "description": "Every Friday: turns the week's merged PRs into a friendly, user-facing changelog.",
+      "apps": ["GitHub"],
+      "schedule": {
+        "cronExpr": "0 15 * * 5"
+      },
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Merged-PR changelog draft",
+        "description": "Draft a changelog from recently merged PRs",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Find recently merged PRs",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)\nconst res = tools.call(\"github__search_pull_requests\", { query: \"is:pr is:merged repo:\" + context.inputs.repo + \" merged:\u003e=\" + since })\nconst list = Array.isArray(res) ? res : res \u0026\u0026 Array.isArray(res.items) ? res.items : []\nreturn list.map((pr) =\u003e ({ title: pr.title || \"\", body: String(pr.body || \"\").slice(0, 400), labels: (pr.labels || []).map((l) =\u003e l.name || l) }))",
+            "model": "",
+            "outputKey": "merged",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__search_pull_requests"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Write the changelog",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Turn these merged pull requests (merged) into a user-facing changelog grouped into New, Improved, and Fixed. Friendly and concise, no internal jargon or PR numbers. Leave out purely internal changes (CI, refactors, tests).",
+            "script": "",
+            "model": "",
+            "outputKey": "changelog",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the changelog",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"github/changelog-\" + stamp + \".md\", title: \"Changelog (\" + stamp.slice(0, 10) + \")\", content: context.changelog })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "changelog": "changelog"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo",
+            "type": "string",
+            "description": "GitHub repository as \"owner/repo\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "notifications-triage",
+      "label": "Notifications triage",
+      "category": "GitHub",
+      "description": "Sorts your GitHub notifications into what needs a reply, a review, or can wait.",
+      "apps": ["GitHub"],
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__list_notifications"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "GitHub notifications triage",
+        "description": "Sort your GitHub notifications by what needs action",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Fetch notifications",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const res = tools.call(\"github__list_notifications\", {})\nconst list = Array.isArray(res) ? res : res \u0026\u0026 Array.isArray(res.items) ? res.items : []\nreturn list.map((n) =\u003e ({ reason: n.reason || \"\", title: (n.subject \u0026\u0026 n.subject.title) || \"\", type: (n.subject \u0026\u0026 n.subject.type) || \"\", repo: (n.repository \u0026\u0026 n.repository.full_name) || \"\", updated: n.updated_at || \"\" }))",
+            "model": "",
+            "outputKey": "notifs",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__list_notifications"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Sort by action needed",
+            "kind": "agentic",
+            "key": "",
+            "goal": "Sort these GitHub notifications (notifs) into three buckets — Needs a reply, Needs a review, and Can wait — with a one-line note on each item. Put the most time-sensitive first.",
+            "script": "",
+            "model": "",
+            "outputKey": "triage",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the triage",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"github/notifications-\" + stamp + \".md\", title: \"Notification triage (\" + stamp.slice(0, 10) + \")\", content: context.triage })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "triage": "triage"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__list_notifications"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr-review-queue-digest",
+      "label": "PR review queue digest",
+      "category": "GitHub",
+      "description": "Each weekday morning: the PRs awaiting your review, most urgent first.",
+      "apps": ["GitHub"],
+      "schedule": {
+        "cronExpr": "0 9 * * 1-5"
+      },
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "PR review queue digest",
+        "description": "Prioritized digest of PRs awaiting your review",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Find PRs and compute wait times",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const res = tools.call(\"github__search_pull_requests\", { query: \"is:open is:pr review-requested:@me\" })\nconst list = Array.isArray(res) ? res : res \u0026\u0026 Array.isArray(res.items) ? res.items : []\nif (list.length === 0) return { prs: [], note: \"review queue is empty\" }\nconst dayMs = 24 * 60 * 60 * 1000\nconst prs = list.map((pr) =\u003e ({\n  title: pr.title || \"\",\n  url: pr.html_url || pr.url || \"\",\n  waitDays: pr.updated_at ? Math.floor((Date.now() - new Date(pr.updated_at).getTime()) / dayMs) : null,\n}))\nprs.sort((a, b) =\u003e (b.waitDays || 0) - (a.waitDays || 0))\nreturn { prs: prs, oldestDays: prs[0].waitDays }",
+            "model": "",
+            "outputKey": "prs",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__search_pull_requests"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Prioritize the queue",
+            "kind": "agentic",
+            "key": "",
+            "goal": "These pull requests await my review, already sorted by wait time (prs.prs, each with waitDays). List them most-urgent first with a one-line reason each (size, wait time, whether it blocks a release). Keep it short. If prs.note is set, just report it.",
+            "script": "",
+            "model": "",
+            "outputKey": "queue",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the digest",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"github/review-queue-\" + stamp + \".md\", title: \"PR review queue (\" + stamp.slice(0, 10) + \")\", content: context.queue })\nreturn file",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "queue": "queue"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": null
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-pr-sweep-no-ai",
+      "label": "Stale PR sweep (no AI)",
+      "category": "GitHub",
+      "description": "Flags open PRs untouched for over a week — computed, ranked, and saved entirely in code with zero model cost.",
+      "apps": ["GitHub"],
+      "schedule": {
+        "cronExpr": "0 9 * * 1"
+      },
+      "requires": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ],
+      "spec": {
+        "enabled": null,
+        "name": "Stale PR sweep",
+        "description": "A free, computed report of PRs going stale",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Compute \u0026 save the stale list",
+            "kind": "script",
+            "key": "",
+            "goal": "",
+            "script": "const res = tools.call(\"github__search_pull_requests\", { query: \"is:open is:pr repo:\" + context.inputs.repo })\nconst list = Array.isArray(res) ? res : res \u0026\u0026 Array.isArray(res.items) ? res.items : []\nconst dayMs = 24 * 60 * 60 * 1000\nconst stale = list\n  .map((pr) =\u003e ({\n    title: pr.title || \"\",\n    url: pr.html_url || pr.url || \"\",\n    days: pr.updated_at ? Math.floor((Date.now() - new Date(pr.updated_at).getTime()) / dayMs) : 0,\n  }))\n  .filter((pr) =\u003e pr.days \u003e= 7)\n  .sort((a, b) =\u003e b.days - a.days)\nif (stale.length === 0) return \"No stale PRs — the queue is clean.\"\n\nlet body = \"# Stale PRs (\" + stale.length + \")\\n\\n| Days idle | PR |\\n| --- | --- |\\n\"\nfor (const pr of stale) body += \"| \" + pr.days + \" | [\" + pr.title + \"](\" + pr.url + \") |\\n\"\nconst stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\ntools.save_artifact({ path: \"github/stale-prs-\" + stamp + \".md\", content: body })\nreturn stale.length + \" stale PRs, oldest idle \" + stale[0].days + \" days\"",
+            "model": "",
+            "outputKey": "step1",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["github__search_pull_requests", "save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": null,
+        "inputSchema": [
+          {
+            "name": "repo",
+            "type": "string",
+            "description": "GitHub repository as \"owner/repo\"",
+            "required": true
+          }
+        ]
+      },
+      "ready": false,
+      "missing": [
+        {
+          "app": "GitHub",
+          "tools": ["github__search_pull_requests"],
+          "connect": {
+            "kind": "github"
+          }
+        }
+      ]
+    },
+    {
+      "id": "parallel-two-source-brief",
+      "label": "Parallel two-source brief",
+      "category": "Flow patterns",
+      "description": "Searches the web and your memories at the same time, then merges both into one brief. Shows parallel branches that fork and rejoin.",
+      "spec": {
+        "enabled": null,
+        "name": "Parallel two-source brief",
+        "description": "Gather web + memory in parallel, then synthesize",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Plan the searches",
+            "kind": "script",
+            "key": "plan",
+            "goal": "",
+            "script": "const t = String((context.inputs \u0026\u0026 context.inputs.topic) || \"\").trim()\nreturn { web: [t, t + \" latest\"], notes: [t, t + \" notes\"] }",
+            "model": "",
+            "outputKey": "plan",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": null,
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Search the web",
+            "kind": "script",
+            "key": "web",
+            "goal": "",
+            "script": "const results = tools.search_web({ queries: context.plan.web })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nreturn urls.length ? (tools.read_links({ urls: urls.slice(0, 6) }) || {}).results || [] : []",
+            "model": "",
+            "outputKey": "web",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": {
+              "plan": "plan"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Recall memories",
+            "kind": "script",
+            "key": "mem",
+            "goal": "",
+            "script": "return tools.search_memories({ queries: context.plan.notes })",
+            "model": "",
+            "outputKey": "mem",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "plan": "plan"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Synthesize the brief",
+            "kind": "agentic",
+            "key": "brief",
+            "goal": "Write a concise brief on the topic (inputs.topic), combining fresh web sources (web) with my own notes (mem). Call out where they agree or conflict, and keep links.",
+            "script": "",
+            "model": "",
+            "outputKey": "brief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save \u0026 remember",
+            "kind": "script",
+            "key": "save",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst file = tools.save_artifact({ path: \"briefs/brief-\" + stamp + \".md\", title: \"Brief (\" + stamp.slice(0, 10) + \")\", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: \"parallel brief\" })\nreturn file",
+            "model": "",
+            "outputKey": "step5",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact", "save_memory"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "brief": "brief"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": [
+          {
+            "guard": null,
+            "from": "plan",
+            "to": "web",
+            "kind": "parallel",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "plan",
+            "to": "mem",
+            "kind": "parallel",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "web",
+            "to": "brief",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "mem",
+            "to": "brief",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "brief",
+            "to": "save",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          }
+        ],
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What to brief on",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "research-with-depth-routing",
+      "label": "Research with depth routing",
+      "category": "Flow patterns",
+      "description": "Give it a topic and a depth — a router branches to a quick summary or a deep dive, then both rejoin to save. Shows typed inputs + a branching router.",
+      "spec": {
+        "enabled": null,
+        "name": "Research with depth routing",
+        "description": "Branch on depth: a quick summary vs a deep dive",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Gather \u0026 read sources",
+            "kind": "script",
+            "key": "gather",
+            "goal": "",
+            "script": "const q = context.inputs.topic\nconst results = tools.search_web({ queries: [q, q + \" overview\", q + \" latest\"] })\nconst urls = []\nfor (const q of (results \u0026\u0026 results.queries) || []) for (const r of q.results || []) if (r \u0026\u0026 r.url \u0026\u0026 urls.indexOf(r.url) === -1) urls.push(r.url)\nconst pages = urls.length ? (tools.read_links({ urls: urls.slice(0, 8) }) || {}).results || [] : []\nreturn { pages: pages, count: urls.length }",
+            "model": "",
+            "outputKey": "gathered",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_web", "read_links"],
+            "autoApproveTools": ["read_links"],
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "How deep?",
+            "kind": "router",
+            "key": "route",
+            "goal": "",
+            "script": "",
+            "model": "",
+            "outputKey": "",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": null,
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Deep dive",
+            "kind": "agentic",
+            "key": "deep",
+            "goal": "Write a thorough, well-structured deep dive on the requested topic (inputs.topic) from the fetched sources (gathered.pages): background, current state, key players, trade-offs, and what to watch next. Cite links.",
+            "script": "",
+            "model": "",
+            "outputKey": "deepBrief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Quick summary",
+            "kind": "agentic",
+            "key": "quick",
+            "goal": "Write a tight 5-bullet summary of the requested topic (inputs.topic) from the fetched sources (gathered.pages), most important first, each with a link.",
+            "script": "",
+            "model": "",
+            "outputKey": "quickBrief",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Save the brief",
+            "kind": "script",
+            "key": "save",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nconst brief = context.deepBrief || context.quickBrief\nreturn tools.save_artifact({ path: \"research/\" + stamp + \".md\", title: \"Research brief\", content: brief })",
+            "model": "",
+            "outputKey": "step5",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "deepBrief": "deepBrief",
+              "quickBrief": "quickBrief"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": [
+          {
+            "guard": null,
+            "from": "gather",
+            "to": "route",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": {
+              "key": "inputs.depth",
+              "op": "equals",
+              "value": "deep",
+              "otherwise": "skip"
+            },
+            "from": "route",
+            "to": "deep",
+            "kind": "branch",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": {
+              "key": "inputs.depth",
+              "op": "not_equals",
+              "value": "deep",
+              "otherwise": "skip"
+            },
+            "from": "route",
+            "to": "quick",
+            "kind": "branch",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "deep",
+            "to": "save",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": null,
+            "from": "quick",
+            "to": "save",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          }
+        ],
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What to research",
+            "required": true
+          },
+          {
+            "name": "depth",
+            "type": "string",
+            "description": "\"quick\" or \"deep\"",
+            "default": "quick"
+          }
+        ]
+      },
+      "ready": true
+    },
+    {
+      "id": "write-critique-refine-bounded-loop",
+      "label": "Write, critique \u0026 refine (bounded loop)",
+      "category": "Flow patterns",
+      "description": "Drafts on your topic, critiques itself, and loops back to revise until it passes — capped at 3 passes so it can't run away. Shows a bounded loop.",
+      "spec": {
+        "enabled": null,
+        "name": "Write, critique \u0026 refine",
+        "description": "A self-revising draft with a bounded loop",
+        "status": "",
+        "idempotencyKey": "",
+        "steps": [
+          {
+            "name": "Draft",
+            "kind": "agentic",
+            "key": "draft",
+            "goal": "Write a clear, engaging ~250-word piece on the requested topic (inputs.topic). If prior feedback exists (context.feedback), revise the piece to address every point.",
+            "script": "",
+            "model": "",
+            "outputKey": "draft",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Critique",
+            "kind": "agentic",
+            "key": "review",
+            "goal": "Critique the draft (context.draft) for clarity, accuracy, and engagement. If it is genuinely strong, reply with exactly the word APPROVED. Otherwise list 2–3 concrete, specific fixes.",
+            "script": "",
+            "model": "",
+            "outputKey": "feedback",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["search_memories"],
+            "autoApproveTools": null,
+            "inputMapping": null,
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          },
+          {
+            "name": "Publish",
+            "kind": "script",
+            "key": "publish",
+            "goal": "",
+            "script": "const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, \"-\")\nreturn tools.save_artifact({ path: \"writing/\" + stamp + \".md\", title: \"Draft\", content: context.draft })",
+            "model": "",
+            "outputKey": "step3",
+            "onError": "stop",
+            "condition": null,
+            "allowedTools": ["save_artifact"],
+            "autoApproveTools": null,
+            "inputMapping": {
+              "draft": "draft"
+            },
+            "outputSchema": null,
+            "control": null,
+            "budgetMillicents": 0,
+            "timeoutSeconds": 180,
+            "maxToolCalls": 64,
+            "maxTurns": 8
+          }
+        ],
+        "edges": [
+          {
+            "guard": null,
+            "from": "draft",
+            "to": "review",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          },
+          {
+            "guard": {
+              "key": "feedback",
+              "op": "not_contains",
+              "value": "APPROVED",
+              "otherwise": "skip"
+            },
+            "from": "review",
+            "to": "draft",
+            "kind": "loop_back",
+            "ordinal": 0,
+            "maxIterations": 3
+          },
+          {
+            "guard": null,
+            "from": "review",
+            "to": "publish",
+            "kind": "seq",
+            "ordinal": 0,
+            "maxIterations": 0
+          }
+        ],
+        "inputSchema": [
+          {
+            "name": "topic",
+            "type": "string",
+            "description": "What to write about",
+            "required": true
+          }
+        ]
+      },
+      "ready": true
+    }
+  ]
+}

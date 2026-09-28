@@ -358,6 +358,16 @@ describe("automation routes", () => {
 })
 
 describe("recipe routes", () => {
+  // Simulated steps take wall-clock time so a run is watchable running →
+  // completed; the tests move the clock instead of waiting.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const later = () => vi.setSystemTime(Date.now() + 60_000)
+
   it("runs a workflow, parks its email step and pre-authorizes it", async () => {
     const recipe = (
       await createRecipe(uid, {
@@ -373,7 +383,11 @@ describe("recipe routes", () => {
         ],
       })
     ).ok!
-    const run = (await runRecipeNow(uid, recipe.id, "")).ok!
+    const started = (await runRecipeNow(uid, recipe.id, "")).ok!
+    expect(started.status).toBe("running")
+    expect(started.stepRuns.map((step) => step.status)).toEqual(["running"])
+    later()
+    const run = (await getRecipeRun(uid, started.id)).ok!
     expect(run.status).toBe("awaiting_approval")
     expect(run.stepRuns.map((step) => step.status)).toEqual([
       "completed",
@@ -392,7 +406,8 @@ describe("recipe routes", () => {
     expect((await rejectRecipeAction(uid, parked.id)).err).toBeTruthy()
 
     const second = (await runRecipeNow(uid, recipe.id, "")).ok!
-    expect(second.status).toBe("completed")
+    later()
+    expect((await getRecipeRun(uid, second.id)).ok?.status).toBe("completed")
     const runs = (await listRecipeRuns(uid, recipe.id)).ok!.runs
     expect(runs.map((row) => row.id)).toEqual([second.id, run.id])
 
@@ -402,6 +417,52 @@ describe("recipe routes", () => {
       ])
     ).ok!
     expect(preauthorized.steps[0].autoApproveTools).toEqual(["save_memory"])
+  })
+
+  it("records a saved file and fails on a throwing script", async () => {
+    const saving = (
+      await createRecipe(uid, {
+        name: "Weekly digest",
+        steps: [
+          { name: "Write", kind: "agentic", goal: "Write the digest" },
+          {
+            name: "Save",
+            kind: "agentic",
+            goal: "Save it",
+            allowedTools: ["save_artifact"],
+          },
+        ],
+      })
+    ).ok!
+    const run = (await runRecipeNow(uid, saving.id, "")).ok!
+    later()
+    const done = (await getRecipeRun(uid, run.id)).ok!
+    expect(done.status).toBe("completed")
+    const turnInputs = done.events
+      .filter((e) => e.type === "agent_turn")
+      .flatMap(
+        (e) => (e.payload as { input?: { name?: string }[] }).input ?? []
+      )
+    expect(turnInputs.some((m) => m.name === "save_artifact")).toBe(true)
+
+    const failing = (
+      await createRecipe(uid, {
+        name: "Sync",
+        steps: [
+          {
+            name: "Clean up",
+            kind: "script",
+            script: "throw new Error('rate limited')",
+          },
+        ],
+      })
+    ).ok!
+    const bad = (await runRecipeNow(uid, failing.id, "")).ok!
+    later()
+    const failed = (await getRecipeRun(uid, bad.id)).ok!
+    expect(failed.status).toBe("failed")
+    expect(failed.stepRuns[0].status).toBe("failed")
+    expect(failed.errorMessage).toContain("rate limited")
   })
 
   it("drafts a workflow and records a chat card decision", async () => {

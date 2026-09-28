@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { EdgeKind } from "@/api/recipes"
-import { RECIPE_TEMPLATES } from "./recipeTemplates"
+import catalog from "@/simulator/fixtures/workflowTemplates.json"
 import {
   canReach,
   type CanvasEdge,
@@ -124,8 +124,11 @@ describe("canReach", () => {
   })
 })
 
+// The backend catalog, as exported into the simulator fixture.
 describe("workflow templates", () => {
-  const workflows = RECIPE_TEMPLATES.filter((t) => t.category === "Workflows")
+  const workflows = catalog.templates.filter(
+    (t) => t.category === "Flow patterns"
+  )
 
   it("exist and each declares graph edges", () => {
     expect(workflows.length).toBeGreaterThan(0)
@@ -136,8 +139,11 @@ describe("workflow templates", () => {
 
   it("every edge references a real step key", () => {
     for (const t of workflows) {
-      const keys = new Set((t.spec.steps ?? []).map((s) => s.key))
-      for (const e of t.spec.edges ?? []) {
+      const keys = new Set(
+        (t.spec.steps ?? []).map((s) => (s as { key?: string }).key)
+      )
+      for (const e of (t.spec as { edges?: { from: string; to: string }[] })
+        .edges ?? []) {
         expect(keys.has(e.from), `${t.label}: edge from ${e.from}`).toBe(true)
         expect(keys.has(e.to), `${t.label}: edge to ${e.to}`).toBe(true)
       }
