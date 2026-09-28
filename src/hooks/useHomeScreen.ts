@@ -319,7 +319,6 @@ export type SettingsSurfaceTab =
   | "apps"
   | "agents"
   | "workflows"
-  | "code-mode"
   | "archived"
   | "ditto-code"
   | "models"
@@ -353,7 +352,6 @@ export const normalizeSettingsSurfaceTab = (
     case "apps":
     case "agents":
     case "workflows":
-    case "code-mode":
     case "archived":
     case "ditto-code":
     case "models":
@@ -393,10 +391,12 @@ export const normalizeSettingsSurfaceTab = (
     case "dittos":
     case "graphs":
       return "groups"
-    // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
-    // lingering deep-link/stored value to the new Settings tab.
+    // The Code Mode tab (and its older standalone "code-mode-docs" surface)
+    // was removed; Code Mode is about connected tools, so send lingering deep
+    // links and stored tab values to Apps.
+    case "code-mode":
     case "code-mode-docs":
-      return "code-mode"
+      return "apps"
     case "account":
       return "general"
     // Personality moved out of Settings into the Memories → Insights tab, and the

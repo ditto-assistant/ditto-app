@@ -16,7 +16,6 @@ export const NAVIGATION_SPACE_TABS = {
     "import",
     "passport",
     "danger",
-    "code-mode",
     "developer",
     "dev",
     "feedback",

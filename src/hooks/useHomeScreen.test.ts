@@ -115,8 +115,11 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("automations")).toBe("workflows")
     expect(normalizeSettingsSurfaceTab("recipes")).toBe("workflows")
     expect(normalizeSettingsSurfaceTab("workflows")).toBe("workflows")
-    // Code Mode stays its own tab.
-    expect(normalizeSettingsSurfaceTab("code-mode")).toBe("code-mode")
+  })
+
+  it("redirects the removed Code Mode tab to Apps", () => {
+    expect(normalizeSettingsSurfaceTab("code-mode")).toBe("apps")
+    expect(normalizeSettingsSurfaceTab("code-mode-docs")).toBe("apps")
   })
 
   it("resolves the developer tab", () => {
