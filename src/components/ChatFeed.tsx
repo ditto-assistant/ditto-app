@@ -1040,7 +1040,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // must keep the viewport steady while the user is typing here:
           // yanking the feed under an unrelated stream fights the reader
           // and the textarea's own keyboard visibility adjustment.
-          if (!isRemote || !isComposerFocused()) {
+          // A Ditto Code task's thread follows its runs from the send on
+          // (MessagesList followStreamTail): nothing is lifted there.
+          if (!activeCodeTask() && (!isRemote || !isComposerFocused())) {
             scrollPendingMessageIntoView(
               pendingId,
               isRemote ? "auto" : undefined,
@@ -1383,7 +1385,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (_id, prevId) => {
         if (_id !== prevId) {
           const pendingId = streamingAssistant()?.pendingMessageId
-          if (pendingId && !preserveNewChatSendPosition()) {
+          if (
+            pendingId &&
+            !preserveNewChatSendPosition() &&
+            !activeCodeTask()
+          ) {
             scrollPendingMessageIntoView(pendingId)
           }
         }
@@ -1809,6 +1815,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           followStreamTail={
+                            !!activeCodeTask() ||
                             !!parseInferenceContext(
                               streamingAssistant()?.sourceContext
                             )
@@ -2000,10 +2007,11 @@ interface MessagesListProps {
   genUIEnabled: boolean
   isStreaming: boolean
   /**
-   * The live turn is a recorded agent run streamed from Ditto Router (a Ditto
-   * Code task's harness): its activity grows at the bottom for minutes, so a
-   * reader at the bottom follows it like a log instead of the prompt being
-   * lifted to the top of the feed.
+   * The live turn is a recorded agent run streamed from Ditto Router, or any
+   * turn in a Ditto Code task's thread (a follow-up included, from its send
+   * until the run's turn takes over): its activity grows at the bottom for
+   * minutes, so a reader at the bottom follows it like a log instead of the
+   * prompt being lifted to the top of the feed.
    */
   followStreamTail?: boolean
   isSummarizing: boolean
@@ -2235,6 +2243,12 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         if (!containerRef) return
 
         if (isStreaming) {
+          // A followed run that takes over a live slot (a follow-up's Router
+          // turn replacing its send's placeholder) is the same run: keep the
+          // reader as classified at its start. Re-classifying here read a
+          // reader parked under the placeholder as one reading history and
+          // restored them upward, away from the run.
+          if (wasStreaming && props.followStreamTail) return
           clearStreamGuardResetTimer()
           clearCollapseTimer()
           runCollapseCleanup()

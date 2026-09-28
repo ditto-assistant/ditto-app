@@ -387,8 +387,9 @@ function agentChatStreams(timing: Timing) {
                 prompt: String(payload.content ?? ""),
                 queueMessageID: messageID,
                 // A continuation job takes a while to reach its first model
-                // request (tens of seconds on a real VM).
-                startMs: Math.max(timing.startMs, 1500),
+                // request (tens of seconds on a real VM);
+                // `window.__dittoSimRouterStartMs` stretches it.
+                startMs: Math.max(timing.startMs, routerFollowUpStartMs()),
                 chunkMs: timing.chunkMs,
               })
               return
@@ -678,6 +679,15 @@ function isRouterCodeThread(threadID: string): boolean {
   )?.metadata
   const inference = metadata?.inference as Record<string, unknown> | undefined
   return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+function routerFollowUpStartMs(): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : (window as { __dittoSimRouterStartMs?: unknown })
+          .__dittoSimRouterStartMs
+  return typeof configured === "number" && configured > 0 ? configured : 1500
 }
 
 /** Router runs going (or waiting) per code task thread, oldest first. */
