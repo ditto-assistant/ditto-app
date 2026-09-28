@@ -179,6 +179,34 @@ describe("selectResultStep", () => {
     expect(selectResultStep(steps, false)?.id).toBe("save")
   })
 
+  it("leads with the AI step over a trailing script's confirmation", () => {
+    const run = [
+      step({ id: "gather", kind: "script", output: { memories: [] } }),
+      step({ id: "write", output: digest }),
+      step({ id: "save", kind: "script", output: "saved" }),
+    ]
+    expect(selectResultStep(run, false)?.id).toBe("write")
+  })
+
+  it("treats a returned save record as a confirmation", () => {
+    const record = { id: "a", path: "p.md", revision: 1, status: "saved" }
+    const run = [
+      step({ id: "write", output: digest }),
+      step({ id: "save", kind: "script", output: record }),
+    ]
+    expect(selectResultStep(run, true)?.id).toBe("write")
+    expect(
+      selectResultStep([step({ kind: "script", output: record })], true)
+    ).toBeNull()
+  })
+
+  it("keeps a lone script step's own short answer", () => {
+    const only = [
+      step({ id: "count", kind: "script", output: "Busiest: work" }),
+    ]
+    expect(selectResultStep(only, false)?.id).toBe("count")
+  })
+
   it("keeps a substantial final output even when a file was saved", () => {
     const long = [...steps, step({ id: "report", output: digest })]
     expect(selectResultStep(long, true)?.id).toBe("report")
@@ -209,6 +237,17 @@ describe("findSavedFiles", () => {
           },
         ],
       }),
+    ]
+    expect(findSavedFiles([], [], events)).toEqual([
+      { id: "art-1", path: "digests/w39.md" },
+    ])
+  })
+
+  it("reads the tool_result event a save records", () => {
+    const events = [
+      event("tool_result", { tool: "save_artifact", result: saved }),
+      event("tool_result", { tool: "search_web", result: saved }),
+      event("tool_result", { tool: "save_artifact", result: saved }),
     ]
     expect(findSavedFiles([], [], events)).toEqual([
       { id: "art-1", path: "digests/w39.md" },

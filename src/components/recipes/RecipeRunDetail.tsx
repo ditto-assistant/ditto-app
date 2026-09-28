@@ -429,24 +429,26 @@ export const RecipeRunDetail: Component<{
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>
-                <div class="rounded-2xl border border-border bg-card p-4 sm:p-5">
-                  <Show
-                    when={finalStep()}
-                    fallback={
-                      <p class="text-sm text-muted-foreground">
-                        <T>This run finished without producing any output.</T>
-                      </p>
-                    }
-                  >
-                    {(fs) => (
-                      <div class="text-[15px] leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
-                        <MarkdownRenderer>
-                          {outputToMarkdown(fs().output)}
-                        </MarkdownRenderer>
-                      </div>
-                    )}
-                  </Show>
-                </div>
+                <Show when={finalStep() || savedFiles().length === 0}>
+                  <div class="rounded-2xl border border-border bg-card p-4 sm:p-5">
+                    <Show
+                      when={finalStep()}
+                      fallback={
+                        <p class="text-sm text-muted-foreground">
+                          <T>This run finished without producing any output.</T>
+                        </p>
+                      }
+                    >
+                      {(fs) => (
+                        <div class="text-[15px] leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
+                          <MarkdownRenderer>
+                            {outputToMarkdown(fs().output)}
+                          </MarkdownRenderer>
+                        </div>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
               </section>
             </Show>
 

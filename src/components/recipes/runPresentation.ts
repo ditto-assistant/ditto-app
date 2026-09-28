@@ -181,22 +181,34 @@ const isBrief = (md: string) => md.length < 200 && !md.includes("\n")
 
 /**
  * The step whose output the result page leads with. Normally the final output;
- * but when the run saved a file and its last step only confirms that ("Saved
- * the digest to digests/w39.md"), the file card already says so, and the
- * substance is the output that went INTO the file — the last longer one.
+ * but a trailing step that only confirms a save ("saved", "Saved the digest to
+ * digests/w39.md", or save_artifact's own { id, path, status } record) is
+ * bookkeeping — the file card already says so — and the substance is the last
+ * AI step's output that went INTO the file. A short line from a trailing
+ * script step reads the same way even when no file card was found.
  */
 export function selectResultStep(
   steps: RecipeStepRun[],
   savedFile: boolean
 ): RecipeStepRun | null {
   const final = selectFinalOutput(steps)
-  if (!final || !savedFile || !isBrief(outputToMarkdown(final.output)))
-    return final
-  const idx = steps.indexOf(final)
-  const earlier = selectFinalOutput(
-    steps.slice(0, idx).filter((s) => !isBrief(outputToMarkdown(s.output)))
-  )
-  return earlier ?? final
+  if (!final) return null
+  const confirmsSave =
+    isSavedRecord(final.output) ||
+    (isBrief(outputToMarkdown(final.output)) &&
+      (savedFile || final.kind === "script"))
+  if (!confirmsSave) return final
+  const earlier = steps
+    .slice(0, steps.indexOf(final))
+    .filter(
+      (s) => !isSavedRecord(s.output) && !isBrief(outputToMarkdown(s.output))
+    )
+  const substance =
+    selectFinalOutput(earlier.filter((s) => s.kind === "agentic")) ??
+    (savedFile ? selectFinalOutput(earlier) : null)
+  if (substance) return substance
+  // A bare save record says nothing the file card doesn't.
+  return isSavedRecord(final.output) ? null : final
 }
 
 export interface SavedFile {
@@ -216,6 +228,18 @@ const parseJSON = (v: unknown): unknown => {
   } catch {
     return undefined
   }
+}
+
+// save_artifact's own answer, alone or as a list — nothing else in it.
+function isSavedRecord(v: unknown): boolean {
+  if (Array.isArray(v)) return v.length > 0 && v.every(isSavedRecord)
+  const rec = asRecord(v)
+  return (
+    !!rec &&
+    typeof rec.id === "string" &&
+    typeof rec.path === "string" &&
+    rec.status === "saved"
+  )
 }
 
 // save_artifact answers { id, path, revision, status: "saved" }. Recognize that
@@ -244,8 +268,10 @@ function collectSaved(v: unknown, out: SavedFile[], depth = 0) {
 
 /**
  * Every file the run saved with save_artifact, from the places that result can
- * land: an applied parked action, an agentic step's tool results (recorded in
- * the next model turn's input), and a script step's returned output.
+ * land: the tool_result event the runner records after each save (script and
+ * AI steps alike), an applied parked action, an agentic step's tool results
+ * (recorded in the next model turn's input), and — for runs recorded before
+ * tool_result existed — a script step's returned output.
  */
 export function findSavedFiles(
   steps: RecipeStepRun[],
@@ -257,6 +283,11 @@ export function findSavedFiles(
     if (a.toolName === "save_artifact" && a.status === "applied")
       collectSaved(parseJSON(a.result), found)
   for (const e of events) {
+    if (e.type === "tool_result") {
+      const p = asRecord(e.payload)
+      if (p?.tool === "save_artifact") collectSaved(parseJSON(p.result), found)
+      continue
+    }
     if (e.type !== "agent_turn") continue
     const input = asRecord(e.payload)?.input
     if (!Array.isArray(input)) continue
