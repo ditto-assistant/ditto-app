@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { RecipeWriteSpec } from "@/api/recipes"
 import { WORKFLOW_TEMPLATES } from "@/components/workflows/workflowTemplates"
-import { buildGithubTemplates, buildPlatformTemplates } from "./recipeTemplates"
+import {
+  buildGithubTemplates,
+  buildPlatformTemplates,
+  UNATTENDED_GOAL,
+} from "./recipeTemplates"
 
 // These mirror the backend's save-time rules (pkg/tooltier + the recipe script
 // lint), so a template that the server would refuse, or that would stall on an
@@ -59,6 +63,24 @@ function scriptToolCalls(script: string): string[] {
   for (const m of script.matchAll(/\btools\.(\w+)\s*\(/g))
     if (m[1] !== "call") names.add(m[1])
   return [...names]
+}
+
+// Built-ins whose result is an envelope object ({ memories }, { queries },
+// { results }), never a bare array — see the backend's automationexec tools.go.
+const ENVELOPE_TOOLS =
+  /\b(?:const|let)\s+(\w+)\s*=\s*tools\.(?:search_memories|fetch_memories|search_subjects|search_web|read_links)\(/g
+
+/** Variables holding an envelope result that the script treats as an array. */
+function envelopeAsArray(script: string): string[] {
+  const bad: string[] = []
+  for (const m of script.matchAll(ENVELOPE_TOOLS)) {
+    const v = m[1]
+    const asArray = new RegExp(
+      `Array\\.isArray\\(${v}\\)|\\b${v}\\.(?:length|map|filter|forEach|slice)\\b|\\bof\\s+${v}\\b`
+    )
+    if (asArray.test(script)) bad.push(v)
+  }
+  return bad
 }
 
 const PLACEHOLDER =
@@ -154,6 +176,20 @@ describe("workflow template invariants", () => {
           if ((st.allowedTools ?? []).length === 0) continue
           for (const name of st.autoApproveTools ?? [])
             expect(st.allowedTools, `${st.name}: ${name}`).toContain(name)
+        }
+      })
+
+      it("reads built-in tool results by their envelope shape", () => {
+        for (const st of steps)
+          expect(envelopeAsArray(st.script ?? ""), st.name).toEqual([])
+      })
+
+      it("tells every AI step it runs unattended", () => {
+        for (const st of steps) {
+          if (st.kind === "agentic")
+            expect(st.goal ?? "", st.name).toContain(UNATTENDED_GOAL)
+          const sub = (st.control as { subGoal?: string } | null)?.subGoal
+          if (sub) expect(sub, st.name).toContain(UNATTENDED_GOAL)
         }
       })
 
