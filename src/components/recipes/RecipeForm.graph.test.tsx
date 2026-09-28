@@ -52,7 +52,8 @@ import {
   restitchEdgesAfterRemoval,
   validateRecipeGraph,
 } from "./RecipeForm"
-import { RECIPE_TEMPLATES } from "./recipeTemplates"
+import catalog from "@/simulator/fixtures/workflowTemplates.json"
+import { WorkflowTemplatesResponseSchema } from "@/api/workflowTemplates"
 import type { RecipeWriteSpec } from "@/api/recipes"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -218,10 +219,16 @@ describe("validateRecipeGraph (finding #5)", () => {
   })
 })
 
-describe("RECIPE_TEMPLATES pass client graph validation (finding #10)", () => {
-  for (const t of RECIPE_TEMPLATES) {
+// The backend template catalog (exported into the simulator fixture) must pass
+// the client's graph validation too, or a template opens in an editor that
+// refuses to save it.
+describe("catalog templates pass client graph validation (finding #10)", () => {
+  for (const t of WorkflowTemplatesResponseSchema.parse(catalog).templates) {
     it(`"${t.label}" is a valid graph`, () => {
-      const err = validateRecipeGraph(t.spec.steps, t.spec.edges)
+      const err = validateRecipeGraph(
+        t.spec.steps as RecipeWriteSpec["steps"],
+        t.spec.edges as RecipeWriteSpec["edges"]
+      )
       expect(err, err?.message).toBeNull()
     })
   }

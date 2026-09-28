@@ -3,6 +3,7 @@ import { toast } from "sonner-solid"
 import {
   applyAutomationAction,
   type Automation,
+  type AutomationRun,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
   AutomationToolsResponseSchema,
@@ -18,6 +19,7 @@ import {
   runAutomationNow,
   updateAutomation,
 } from "@/api/automations"
+import { formatCron } from "@/components/automations/cronFormat"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -167,10 +169,25 @@ export function useCreateAutomation() {
         )
       }
       track("automations", { action: "create", context: a.id })
-      toast.success(t(msg("Workflow scheduled")))
+      // Say WHICH schedule: a template can carry one ("every Monday") the
+      // person never set themselves.
+      const when =
+        a.triggerType === "once"
+          ? a.runAt
+            ? t(msg("Runs once at {{time}}"), {
+                time: new Date(a.runAt).toLocaleString(),
+              })
+            : ""
+          : formatCron(a.cronExpr, a.timezone)
+      toast.success(t(msg("Workflow scheduled")), {
+        description: when || undefined,
+      })
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to schedule workflow"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't schedule the workflow")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -192,7 +209,10 @@ export function useUpdateAutomation() {
       toast.success(t(msg("Schedule updated")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to update schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -209,7 +229,10 @@ export function useDeleteAutomation() {
       toast.success(t(msg("Schedule removed")))
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to remove schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't remove the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
@@ -250,15 +273,19 @@ export function useSetAutomationEnabled() {
       )
     },
     onError: (e) =>
-      toast.error(e.message || t(msg("Failed to update schedule"))),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
   }))
 }
 
+/** Start a workflow now. Resolves to the new run so callers can open it. */
 export function useRunAutomationNow() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
-  return useMutation<unknown, Error, string>(() => ({
+  return useMutation<AutomationRun, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await runAutomationNow(user()!.uid, id)),
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
@@ -267,7 +294,11 @@ export function useRunAutomationNow() {
       track("automations", { action: "run_now", context: id })
       toast.success(t(msg("Run started")))
     },
-    onError: (e) => toast.error(e.message || t(msg("Failed to start run"))),
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't start the run")),
+        where: "Workflows › run now",
+      }),
   }))
 }
 

@@ -592,6 +592,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "ui_action",
   "tool_approval_proposal",
   "workflow_approval_proposal",
+  "workflow_template_list",
 ])
 
 const getInteractiveToolResultRecord = (

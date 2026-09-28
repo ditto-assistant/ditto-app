@@ -4,7 +4,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  runNow: vi.fn(),
+  openWorkflowTarget: vi.fn(),
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -12,8 +16,25 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => vi.fn(),
+  useRecipeRunDetail: () => ({
+    isSuccess: true,
+    data: {
+      status: "completed",
+      errorMessage: "",
+      stepRuns: [
+        {
+          id: "sr1",
+          name: "Write the brief",
+          kind: "agentic",
+          status: "completed",
+          output: "Your brief is ready.",
+        },
+      ],
+    },
+  }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
@@ -22,6 +43,12 @@ vi.mock("@/hooks/useAutomations", () => ({
   useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (p: { children: string }) => <div>{p.children}</div>,
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.openWorkflowTarget,
+}))
 
 import {
   __resetSupersededProposals,
@@ -91,7 +118,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    expect(screen.getByText(/read_links/)).toBeInTheDocument()
+    expect(screen.getByText(/reads web pages/)).toBeInTheDocument()
     expect(
       screen.getByRole("checkbox", { name: /without asking/i })
     ).toBeChecked()
@@ -260,5 +287,54 @@ describe("RecipeApprovalCard consent for script steps", () => {
       ).toBe(false)
     )
     expect(screen.queryByRole("status")).toBeNull()
+  })
+})
+
+describe("RecipeApprovalCard after Apply", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    mocks.runNow.mockReset()
+    mocks.openWorkflowTarget.mockReset()
+    __resetSupersededProposals()
+  })
+
+  // "Workflow created" used to be a dead end: the next thing anyone wants is
+  // to see it run — right here in the chat, with the run page one click away.
+  it("offers Run now, which runs it in place, and Open", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
+    mocks.runNow.mockImplementation(
+      (_vars: unknown, opts: { onSuccess: (run: { id: string }) => void }) =>
+        opts.onSuccess({ id: "run-9" })
+    )
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={gatedProposal()}
+          idempotencyKey="tc-next"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Create workflow/ }))
+    await screen.findByText("Workflow created")
+
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    expect(mocks.runNow).toHaveBeenCalledWith(
+      { id: "recipe-new", kgId: "" },
+      expect.anything()
+    )
+    // No navigation: the result shows on the card.
+    expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+    await screen.findByText("Your brief is ready.")
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "run-9",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      automationId: undefined,
+    })
   })
 })

@@ -1,3 +1,4 @@
+import { stepDescription } from "@/components/recipes/stepDescription"
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
@@ -20,6 +21,7 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
 import { RecipeIssues } from "./RecipeIssues"
 import {
@@ -92,6 +94,18 @@ export const RecipeDetail: Component<{
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  // The flow diagram earns its space only when the workflow branches, loops
+  // or runs steps side by side; a straight line is fully told by the list.
+  const branches = createMemo(() => {
+    const seen = new Set<string>()
+    for (const e of canvasEdges()) {
+      if ((e.kind ?? "seq") !== "seq") return true
+      if (seen.has("o" + e.from) || seen.has("i" + e.to)) return true
+      seen.add("o" + e.from)
+      seen.add("i" + e.to)
+    }
+    return false
+  })
 
   const startEdit = () => {
     // Only reachable when detail.isSuccess (the button is disabled otherwise),
@@ -105,11 +119,15 @@ export const RecipeDetail: Component<{
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
-    runNow.mutate({
-      id: props.recipe.id,
-      kgId: PERSONAL_MAIN_RECIPE_KG_ID,
-      inputs,
-    })
+    runNow.mutate(
+      {
+        id: props.recipe.id,
+        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        inputs,
+      },
+      // Land on the live run: watching it work is why Run now was pressed.
+      { onSuccess: (run) => props.onSelectRun(run.id) }
+    )
     setShowInputs(false)
   }
 
@@ -126,7 +144,7 @@ export const RecipeDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> <T>All workflows</T>
+          <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
         <div class="flex items-start justify-between gap-3">
@@ -148,7 +166,6 @@ export const RecipeDetail: Component<{
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              title={t(msg("Run in Personal Main"))}
               onClick={() =>
                 inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
               }
@@ -186,12 +203,6 @@ export const RecipeDetail: Component<{
             </Button>
           </div>
         </div>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Scheduled and Settings runs execute in Personal Main. To run this
-            recipe in a company workspace, ask Ditto from that workspace.
-          </T>
-        </p>
 
         {/* What is certain to fail, and the one click that fixes it. */}
         <RecipeIssues
@@ -217,13 +228,20 @@ export const RecipeDetail: Component<{
         </Show>
 
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
-            simple vertical spine). */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Flow</T>
-          </h4>
-          <RecipeCanvas nodes={canvasNodes()} edges={canvasEdges()} readOnly />
-        </section>
+            simple vertical spine). One step has no flow to draw; the Steps list
+            below already shows it. */}
+        <Show when={branches()}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">
+              <T>Flow</T>
+            </h4>
+            <RecipeCanvas
+              nodes={canvasNodes()}
+              edges={canvasEdges()}
+              readOnly
+            />
+          </section>
+        </Show>
 
         {/* Steps overview */}
         <section>
@@ -240,24 +258,19 @@ export const RecipeDetail: Component<{
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                       <span class="truncate text-sm font-medium">{s.name}</span>
-                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
-                        {s.kind}
+                      <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                        {t(stepKindLabel(s.kind))}
                       </span>
-                      <Show when={s.outputKey}>
-                        <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          → {s.outputKey}
-                        </span>
-                      </Show>
                     </div>
                     <Show when={s.condition}>
                       {(c) => (
-                        <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                        <p class="mt-0.5 text-xs text-amber-600 dark:text-amber-400">
                           {conditionSummary(c(), t)}
                         </p>
                       )}
                     </Show>
                     <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                      {s.kind === "agentic" ? s.goal : s.script}
+                      {stepDescription(s, t)}
                     </p>
                   </div>
                 </div>
@@ -286,7 +299,7 @@ export const RecipeDetail: Component<{
                       <p class="text-xs text-muted-foreground">
                         <T>
                           No runs yet. Click “Run now”, or ask Ditto in chat to
-                          run this recipe.
+                          run this workflow.
                         </T>
                       </p>
                     }
@@ -315,7 +328,7 @@ export const RecipeDetail: Component<{
                       <div class="flex items-center gap-2">
                         <StatusBadge status={r.status} />
                         <span class="truncate text-xs text-muted-foreground">
-                          {r.trigger} ·{" "}
+                          {t(triggerLabel(r.trigger))} ·{" "}
                           {fmtDateTime(r.startedAt || r.createdAt)}
                         </span>
                       </div>

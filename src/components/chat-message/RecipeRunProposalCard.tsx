@@ -1,8 +1,17 @@
-import { Check, Loader2, Play, Workflow, X } from "@/components/v2/V2AppIcons"
+import {
+  ArrowRight,
+  Check,
+  Loader2,
+  Play,
+  Workflow,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
+import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -47,13 +56,24 @@ export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
 }> = (props) => {
   const t = useT()
-  const runNow = useRunRecipeNow()
+  // Quiet: this card confirms the start itself, with a link to the run. The
+  // hook's own toast would say "Run started" a second time.
+  const runNow = useRunRecipeNow({ quiet: true })
   const [state, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
   >(
     STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
   )
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The run this card started, so "Open run" can land on its live view. A card
+  // restored from history started a run in an earlier session and has no id;
+  // it opens the workflow's page, where that run is listed.
+  const [runId, setRunId] = createSignal("")
+  const openRun = () =>
+    openWorkflowTarget({
+      recipeId: props.proposal.recipeId,
+      runId: runId() || undefined,
+    })
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
   const onRun = async () => {
@@ -64,17 +84,18 @@ export const RecipeRunProposalCard: Component<{
     }
     setState("running")
     try {
-      await runNow.mutateAsync({
+      const run = await runNow.mutateAsync({
         id: props.proposal.recipeId,
         kgId: props.proposal.kgId,
         inputs: props.proposal.context,
       })
+      setRunId(run.id)
       setState("started")
-    } catch (e) {
+    } catch {
+      // The hook already showed the error (with its reference and fix) through
+      // notifyError; the card only needs to say it did not start.
       setState("error")
-      setErrorMsg(
-        e instanceof Error ? e.message : t(msg("Failed to start run"))
-      )
+      setErrorMsg(t(msg("The run didn't start.")))
     }
   }
 
@@ -84,7 +105,7 @@ export const RecipeRunProposalCard: Component<{
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wide text-muted-foreground">
-            <T>Run recipe</T>
+            <T>Run workflow</T>
           </p>
           <h3 class="font-medium">{props.proposal.recipeName}</h3>
 
@@ -92,7 +113,9 @@ export const RecipeRunProposalCard: Component<{
             <ol class="mt-2 flex flex-col gap-0.5">
               <For each={summary()}>
                 {(line) => (
-                  <li class="text-sm text-muted-foreground">{line}</li>
+                  <li class="text-sm text-muted-foreground">
+                    {humanizeStepSummary(line, t)}
+                  </li>
                 )}
               </For>
             </ol>
@@ -108,14 +131,30 @@ export const RecipeRunProposalCard: Component<{
             <Show
               when={state() !== "started" && state() !== "cancelled"}
               fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  {state() === "started" ? (
-                    <T>Run started — see it in Settings → Workflows</T>
-                  ) : (
-                    <T>Dismissed</T>
-                  )}
-                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "started" ? (
+                      <T>Run started</T>
+                    ) : (
+                      <T>Dismissed</T>
+                    )}
+                  </span>
+                  <Show when={state() === "started"}>
+                    <Button size="sm" variant="outline" onClick={openRun}>
+                      <Show
+                        when={runId()}
+                        fallback={
+                          <>
+                            <T>Open workflow</T> <ArrowRight size={14} />
+                          </>
+                        }
+                      >
+                        <T>Open run</T> <ArrowRight size={14} />
+                      </Show>
+                    </Button>
+                  </Show>
+                </div>
               }
             >
               <Button

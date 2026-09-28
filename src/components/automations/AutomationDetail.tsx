@@ -20,6 +20,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
@@ -79,7 +80,6 @@ export const AutomationDetail: Component<{
     const x = a()
     const out: Array<[string, string | undefined]> = [
       [t(msg("Schedule")), schedule()],
-      [t(msg("Mode")), x.executionMode],
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
@@ -190,21 +190,26 @@ export const AutomationDetail: Component<{
             <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
+                title={t(msg("Run now"))}
+                disabled={runNow.isPending}
+                onClick={() =>
+                  runNow.mutate(a().id, {
+                    // Land on the live run; its view follows a multi-step
+                    // workflow's dispatch to the run doing the work.
+                    onSuccess: (run) => props.onSelectRun(run.id),
+                  })
+                }
+              >
+                <Run size={15} /> <T>Run now</T>
+              </Button>
+              <Button
+                size="sm"
                 variant="ghost"
                 title={t(msg("Edit"))}
                 aria-label={t(msg("Edit workflow"))}
                 onClick={() => setEditing(true)}
               >
                 <Pencil size={15} />
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                title={t(msg("Run now"))}
-                aria-label={t(msg("Run now"))}
-                onClick={() => runNow.mutate(a().id)}
-              >
-                <Run size={15} />
               </Button>
               <Show when={!isOnce()}>
                 <Button
@@ -267,13 +272,11 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Full configuration */}
+        {/* Schedule, model and last/next run up front; limits and budgets are
+            for the few who tune them. */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Configuration</T>
-          </h4>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows()}>
+            <For each={rows().slice(0, 4)}>
               {([k, v]) => (
                 <>
                   <dt class="text-muted-foreground">{k}</dt>
@@ -282,6 +285,21 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer text-muted-foreground">
+              <T>More settings</T>
+            </summary>
+            <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+              <For each={rows().slice(4)}>
+                {([k, v]) => (
+                  <>
+                    <dt class="text-muted-foreground">{k}</dt>
+                    <dd class="min-w-0 break-words">{v}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </details>
         </section>
 
         {/* Run history */}
@@ -329,7 +347,8 @@ export const AutomationDetail: Component<{
                     <div class="flex min-w-0 items-center gap-2">
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
-                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        {t(triggerLabel(r.trigger))} ·{" "}
+                        {fmtDateTime(r.createdAt)}
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">

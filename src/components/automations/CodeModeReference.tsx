@@ -511,16 +511,15 @@ tools.call("github__create_issue", {}) // any tool by raw name`
 
 const EXAMPLE_SCRIPT = `// A script is a real program: gather once, then let JavaScript
 // filter, branch, group, and format — logic is free, tool calls are not.
-const found = tools.search_memories({ queries: ["this week"] })
-const items = (Array.isArray(found) ? found : []).filter(
-  (m) => m && (m.content || m.text)
-)
+// search_memories returns { memories: [{ id, preview, timestamp, … }] }.
+const found = tools.search_memories({ queries: ["this week"], since: "7d" })
+const items = ((found && found.memories) || []).filter((m) => m && m.preview)
 if (items.length === 0) return "Nothing new this week — skipped the digest."
 
 // Group into themes with plain code (regex rules, object maps, loops).
 const themes = { work: [], ideas: [], other: [] }
 for (const m of items) {
-  const text = m.content || m.text
+  const text = m.preview
   if (/meeting|standup|review/i.test(text)) themes.work.push(text)
   else if (/idea|maybe|what if/i.test(text)) themes.ideas.push(text)
   else themes.other.push(text)
