@@ -14,7 +14,11 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import MessageActions, { renderedMarkdownToPlainText } from "./MessageActions"
+import MessageActions, {
+  markdownSourceToPlainText,
+  renderedMarkdownToPlainText,
+} from "./MessageActions"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 const {
   copyTextToClipboardMock,
@@ -798,4 +802,16 @@ describe("compact prompt actions", () => {
       within(menu).getByText(/Model: moonshotai\/kimi-k2\.6/)
     ).toBeInTheDocument()
   })
+})
+
+it("extracts copy text without parsing handlers into the live document", () => {
+  let text = ""
+  const parses = liveDocumentHandlerParses(() => {
+    text = markdownSourceToPlainText(
+      `Hi <img src=x alt="there" onerror="window.__xss=1">`
+    )
+  })
+
+  expect(parses).toEqual([])
+  expect(text).toBe("Hi there")
 })

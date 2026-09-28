@@ -128,7 +128,11 @@ export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
 }
 
 export const markdownSourceToPlainText = (source: string): string => {
-  const root = document.createElement("div")
+  // Parse in an inert document: this markup is never sanitized for display,
+  // and a live-document element would load its images and run their handlers.
+  const root = document.implementation
+    .createHTMLDocument("")
+    .createElement("div")
   root.innerHTML = marked.parse(source, { async: false }) as string
   return renderedMarkdownToPlainText(root)
 }
