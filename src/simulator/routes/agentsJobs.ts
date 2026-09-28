@@ -28,6 +28,7 @@ import {
   updateSimulatorAgentWorkflow,
 } from "../simulatorAgentData"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
+import { cancelSimulatorRouterRun } from "../scenarios/agentChat"
 import {
   createSimulatorCodeTaskThread,
   simulatorCodeRouterEnabled,
@@ -262,6 +263,9 @@ export const agentJobRoutes: SimulatorRoute[] = [
 
   route("POST", `${USER}/agent/jobs/:jobId/cancel`, ({ params }) => {
     const job = cancelSimulatorAgentJob(params.jobId)
+    // ?simCodeRouter=1: the task's run streams on its thread from Ditto
+    // Router; stopping the job ends that run (and its follow-up's queue row).
+    if (job?.threadId) cancelSimulatorRouterRun(job.threadId)
     return job
       ? { status: job.status }
       : failure(404, "This task no longer exists.")

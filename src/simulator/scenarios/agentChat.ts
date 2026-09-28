@@ -690,8 +690,26 @@ function routerFollowUpStartMs(): number {
   return typeof configured === "number" && configured > 0 ? configured : 1500
 }
 
+interface RouterRun {
+  start: () => void
+  /** Stopping the task's job: the live turn errors, its queue row cancels. */
+  cancel: () => void
+}
+
 /** Router runs going (or waiting) per code task thread, oldest first. */
-const routerRunsByThread = new Map<string, Array<() => void>>()
+const routerRunsByThread = new Map<string, RouterRun[]>()
+
+/**
+ * Stop the running Router turn on a code task's thread, as cancelling its job
+ * does on the backend (`closeCodeTaskRun` errors the live turn; the dispatcher
+ * settles the follow-up's queue row as canceled). Returns whether one ran.
+ */
+export function cancelSimulatorRouterRun(threadID: string): boolean {
+  const current = routerRunsByThread.get(threadID)?.[0]
+  if (!current) return false
+  current.cancel()
+  return true
+}
 
 interface RouterTurnOptions {
   threadID: string
@@ -710,8 +728,10 @@ interface RouterTurnOptions {
  * stream whose streamID is also its turn and message id, no graph (Personal
  * Main), the harness prompt as the turn's text, the recording's provenance in
  * `data.sourceContext`, the harness's tool calls, and `stream.done` naming the
- * recorded pair. The recorded pair lands in the thread before `stream.done`,
- * as the gateway persists it first. A follow-up's queue row completes after.
+ * recorded pair. The gateway records the turn's pair per request, so a partial
+ * pair is in the thread from the first tool round on (a refetch mid-run loads
+ * it) and grows to the whole turn before `stream.done`. A follow-up's queue
+ * row completes after.
  */
 function routerTurn(
   ctx: {
@@ -734,7 +754,7 @@ function routerTurn(
   const finishRun = () => {
     runs.shift()
     if (runs.length === 0) routerRunsByThread.delete(threadID)
-    else runs[0]()
+    else runs[0].start()
   }
   const chunkMs = options.chunkMs ?? 40
   const tools = Math.max(0, options.tools ?? 12)
@@ -752,8 +772,10 @@ function routerTurn(
     sessionId: String(inference?.session ?? ""),
   })
   const harnessPrompt = `You are working in the task's repository.\n\nTASK\n${options.prompt}\n\nWhen you are done, say what you changed.`
-  const frame = (type: string, seq: number, extra: Record<string, unknown>) =>
-    ctx.streams.publish(topic, {
+  let emittedSeq = 0
+  const frame = (type: string, seq: number, extra: Record<string, unknown>) => {
+    emittedSeq = seq
+    return ctx.streams.publish(topic, {
       type,
       streamID,
       turnID: streamID,
@@ -764,6 +786,7 @@ function routerTurn(
       seq,
       ...extra,
     })
+  }
   const output: ContentV2[] = []
   const steps: Array<() => void> = []
   let seq = 1
@@ -822,7 +845,29 @@ function routerTurn(
     authorUID: SIMULATOR_USER_ID,
     createdAt: ctx.clock.iso(),
   })
-  const run = () => {
+  let streamStarted = false
+  let ended = false
+  let recorded: { output?: ContentV2[] } | null = null
+  // The pair as recorded after the request that ran step `index` (the first
+  // tool round ends with its result, four steps in).
+  const record = (upTo: number) => {
+    const partial = output.slice(0, upTo)
+    if (recorded) {
+      recorded.output = partial
+      return
+    }
+    const memory = addSimulatorPartsConversation(
+      threadID,
+      [{ type: "text", content: harnessPrompt }],
+      partial,
+      pairID
+    )
+    memory.sourceContext = sourceContext
+    recorded = memory
+  }
+  const firstRoundSteps = tools > 0 ? 4 : steps.length
+  const firstRoundParts = tools > 0 ? 3 : output.length
+  const start = () => {
     // The queue row runs once its job starts; the job's first model request,
     // and so the stream, comes later.
     if (options.queueMessageID)
@@ -830,6 +875,8 @@ function routerTurn(
     ctx.clock.after(
       options.startMs ?? 120,
       () => {
+        if (ended) return
+        streamStarted = true
         frame("stream.start", 1, {
           content: harnessPrompt,
           data: {
@@ -841,20 +888,20 @@ function routerTurn(
         steps.forEach((step, index) =>
           ctx.clock.after(
             chunkMs * (index + 1),
-            step,
+            () => {
+              if (ended) return
+              step()
+              if (index + 1 === firstRoundSteps) record(firstRoundParts)
+            },
             `router step ${index + 1}`
           )
         )
         ctx.clock.after(
           chunkMs * (steps.length + 1),
           () => {
-            const memory = addSimulatorPartsConversation(
-              threadID,
-              [{ type: "text", content: harnessPrompt }],
-              output,
-              pairID
-            )
-            memory.sourceContext = sourceContext
+            if (ended) return
+            ended = true
+            record(output.length)
             frame("stream.done", ++seq, { data: { pairID } })
             if (options.queueMessageID)
               ctx.streams.publish(topic, queueMessage("completed"))
@@ -866,8 +913,18 @@ function routerTurn(
       "router stream.start"
     )
   }
-  runs.push(run)
-  if (runs.length === 1) run()
+  const cancel = () => {
+    if (ended) return
+    ended = true
+    // The next frame after the last one sent: steps not yet sent never go.
+    if (streamStarted)
+      frame("stream.error", emittedSeq + 1, { error: "the task was stopped" })
+    if (options.queueMessageID)
+      ctx.streams.publish(topic, queueMessage("canceled"))
+    finishRun()
+  }
+  runs.push({ start, cancel })
+  if (runs.length === 1) start()
   return { streamID, pairID }
 }
 

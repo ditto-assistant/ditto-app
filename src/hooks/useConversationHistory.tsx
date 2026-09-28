@@ -94,6 +94,39 @@ const pendingCommandScopeKey = (
   sessionID: string
 ): string => `${uid}\x00${graphID}\x00${sessionID}`
 
+const promptText = (input: readonly { type: string; content: string }[] = []) =>
+  input
+    .filter((part) => part.type === "text")
+    .map((part) => part.content)
+    .join("\n")
+    .trim()
+
+/**
+ * The recorded pair of the Router turn a live slot is streaming, when the
+ * feed already holds it: the newest recorded pair, newer than the one that
+ * was newest when the stream opened, recorded through an inference endpoint
+ * as a chat turn, with the turn's own prompt. The conversation items do not
+ * carry the turn key the stream names (the pair's vendor id), so the prompt
+ * and recency identify it. null when there is none (or the slot is not a
+ * Router turn).
+ */
+export function liveRouterTurnRecordedPairID(
+  slot: {
+    sourceContext?: string
+    pendingInput: readonly { type: string; content: string }[]
+    precedingItemID?: string
+  },
+  newestFirstItems: readonly Memory[]
+): string | null {
+  if (!parseInferenceContext(slot.sourceContext)) return null
+  const newest = newestFirstItems.find((item) => !item.id.startsWith("remote-"))
+  if (!newest || newest.id === slot.precedingItemID) return null
+  const context = parseInferenceContext(newest.sourceContext, newest.input)
+  if (!context || !["chat", "tool_round"].includes(context.kind)) return null
+  const prompt = promptText(slot.pendingInput)
+  return prompt && promptText(newest.input) === prompt ? newest.id : null
+}
+
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
 // inaccessible aliases from ever borrowing Personal Main cache entries.
@@ -167,6 +200,10 @@ interface SessionStreamState {
   // message streams under its own ids; this is the queue row's turn id, so the
   // row's durable completion still finds the slot.
   queueTurnID?: string
+  // The newest recorded pair in the feed when a Router turn's stream opened:
+  // anything newer that carries the turn's prompt is that turn's own pair,
+  // which the gateway records (partially) per request.
+  precedingItemID?: string
   finalizedPairID?: string
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
@@ -457,6 +494,15 @@ interface ConversationContextType {
     sessionId: string,
     graphID?: string,
     identity?: RemoteStreamIdentity
+  ) => void
+  /**
+   * Settle the send's placeholder when its queue row ended (canceled or
+   * failed) before any stream started for it.
+   */
+  settleUnstartedRemoteStream: (
+    sessionId: string,
+    graphID?: string,
+    turnID?: string
   ) => void
   /** Drop a matching session stream without finalizing (stop/resume miss). */
   clearRemoteStream: (
@@ -1331,7 +1377,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const pendingId = slot?.pendingMessageId
     if (!pendingId) return visibleItems
 
-    if (visibleItems.some((item) => item.id === pendingId)) return visibleItems
+    // A refetch while a Router turn runs (a socket reconnect, a focus) loads
+    // the pair the gateway has recorded for it so far; the live row already
+    // shows that turn, so the partial pair must not render beside it.
+    const ownPairID =
+      slot.finalizedPairID || liveRouterTurnRecordedPairID(slot, items)
+    const shownItems = ownPairID
+      ? visibleItems.filter((item) => item.id !== ownPairID)
+      : visibleItems
+
+    if (shownItems.some((item) => item.id === pendingId)) return shownItems
 
     return [
       {
@@ -1344,7 +1399,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         vector_distance: 0,
         depth: 0,
       },
-      ...visibleItems,
+      ...shownItems,
     ]
   })
 
@@ -2619,6 +2674,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return waiting.length === 1 ? waiting[0].id.slice("remote-".length) : ""
   }
 
+  const newestRecordedItemID = (sessionId: string, graphID: string) =>
+    queryClient
+      .getQueryData<InfiniteData<ConversationResponse>>(
+        conversationKeys.list(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.pages[0]?.items.find((item) => !item.id.startsWith("remote-"))?.id ?? ""
+
   // Begin (or preserve) a remote streaming slot for a session.
   const startRemoteStream = (
     sessionId: string,
@@ -2683,6 +2749,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       remoteTurnID:
         identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
       queueTurnID: answeredQueueTurnID || undefined,
+      precedingItemID: existingRemote
+        ? existing.precedingItemID
+        : newestRecordedItemID(sessionId, graphID),
       finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
       output: existingRemote ? existing.output : [],
       pendingModerationText: existingRemote
@@ -3449,6 +3518,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })()
   }
 
+  // A queue row that ended without its turn ever streaming (a Ditto Code
+  // follow-up stopped or failed while its continuation job was starting)
+  // gets no stream terminal, so the placeholder the send opened for it would
+  // stay live. Settle it like a stopped stream; a started stream ends on its
+  // own terminal frame instead.
+  const settleUnstartedRemoteStream = (
+    sessionId: string,
+    graphID = activeConversationGraphID(),
+    turnID?: string
+  ) => {
+    if (!turnID) return
+    const slot =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    if (
+      !slot?.pendingMessageId?.startsWith("remote-") ||
+      slot.remoteStreamID ||
+      slot.remoteTurnID !== turnID
+    ) {
+      return
+    }
+    clearRemoteStream(sessionId, graphID, { turnID })
+  }
+
   // Drop a matching session stream without finalizing (explicit stop or a
   // resume miss). Identity is optional for deliberate user-driven cleanup.
   const clearRemoteStream = (
@@ -3546,6 +3638,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     discardCommandMessage,
     finishRemoteStream,
     confirmRemoteStreamCompletion,
+    settleUnstartedRemoteStream,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

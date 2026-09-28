@@ -1518,6 +1518,95 @@ describe("Ditto Router turns", () => {
     )
   })
 
+  it("does not render a live Router turn's partial recorded pair beside it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const key = ["conversations", "user-1", "", "main"]
+    const pair = (id: string, prompt: string) => ({
+      id,
+      sourceContext: routerSourceContext,
+      input: [{ type: "text" as const, content: harnessPrompt(prompt) }],
+      output: [{ type: "text" as const, content: `${id} output` }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    // An earlier turn with the very same prompt stays: it predates the stream.
+    queryClient.setQueryData(key, {
+      pages: [
+        { items: [pair("router-pair-earlier", "Run it")], nextCursor: "" },
+      ],
+      pageParams: [""],
+    })
+    const identity = routerIdentity("router-stream-live")
+    get().startRemoteStream("main", harnessPrompt("Run it"), "", identity)
+
+    // A refetch mid-run (a socket reconnect) loads the partial recorded pair.
+    queryClient.setQueryData(key, {
+      pages: [
+        {
+          items: [
+            pair("router-pair-live", "Run it"),
+            pair("router-pair-earlier", "Run it"),
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["remote-router-stream-live", "router-pair-earlier"])
+    )
+
+    get().finishRemoteStream("main", "router-pair-live", "", identity)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["router-pair-live", "router-pair-earlier"])
+    )
+  })
+
+  it("settles a follow-up's placeholder when its row ends before streaming", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-stopped"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-stopped",
+    })
+    expect(get().isSessionStreaming("main")).toBe(true)
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-stopped")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("leaves a started stream to its own terminal frame", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Started", "", {
+      streamID: "stream-started",
+      turnID: "queue-turn-started",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-started")
+
+    expect(get().isSessionStreaming("main")).toBe(true)
+    get().clearRemoteStream("main")
+  })
+
   it("keeps a plain send's bubble when another chat turn takes the thread", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
