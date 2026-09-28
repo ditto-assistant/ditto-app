@@ -84,14 +84,17 @@ const ti = (key: string, params?: Record<string, string | number>) =>
     : key
 
 // The errs body the secrets routes send for a lockout.
-const locked = (retryAfterMs?: number) =>
-  new DittoBackendError({
+const locked = (retryAfterMs?: number) => {
+  // action and retryAfterMs ride on the errs body beyond BackendErrorPayload.
+  const body = {
     status: 429,
     message: "too many wrong passphrases; wait before trying again",
     code: "vault_locked",
     action: "wait",
     retryAfterMs,
-  })
+  }
+  return new DittoBackendError(body)
+}
 
 describe("vault_locked", () => {
   it("says how long to wait and that the recovery kit is the way round it", () => {

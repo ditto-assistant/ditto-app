@@ -75,14 +75,17 @@ describe("useRecoverPassphrase", () => {
   })
 })
 
-const lockedErr = () =>
-  new DittoBackendError({
+const lockedErr = () => {
+  // action and retryAfterMs ride on the errs body beyond BackendErrorPayload.
+  const body = {
     status: 429,
     message: "too many wrong passphrases; wait before trying again",
     code: "vault_locked",
     action: "wait",
     retryAfterMs: 4 * 60_000,
-  })
+  }
+  return new DittoBackendError(body)
+}
 
 describe("useReissueRecoveryKit", () => {
   it("hands back the new code and shows no success toast over it", async () => {
