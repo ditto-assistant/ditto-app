@@ -79,6 +79,7 @@ import {
   createQueryInvalidationQueue,
   finalizedEventScope,
   isPairFinalizedEvent,
+  isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -572,6 +573,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamID: event.streamID || undefined,
             turnID: event.turnID || event.messageID || undefined,
           })
+        }
+      } else if (isTerminalQueueMessage(event)) {
+        // Canceled or failed before its turn streamed: no stream terminal
+        // will come for the placeholder its send opened.
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.settleUnstartedRemoteStream(
+            sessionID,
+            event.graphID,
+            event.turnID || event.messageID || undefined
+          )
         }
       }
 

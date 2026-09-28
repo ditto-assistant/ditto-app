@@ -185,6 +185,19 @@ async function checkRouterFollowUps(viewport: {
   await feed
     .locator('[data-message-id^="remote-router-stream"]')
     .waitFor({ timeout: 30_000 })
+  // Mid-run the feed refetches (a chat socket reconnect did it live), which
+  // loads the pair the gateway has recorded for the running turn so far: it
+  // must not show as a second copy of the turn beside the live row.
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '[data-message-id^="remote-router-stream"] [data-testid=trace-activity-row], [data-message-id^="remote-router-stream"] .rounded-md.border > [aria-expanded]'
+      ).length >= 2,
+    null,
+    { timeout: 30_000 }
+  )
+  await page.waitForTimeout(100)
+  await page.evaluate(() => window.__dittoSimulator!.refetchConversations())
   await composer.fill(second)
   await composer.press("Enter")
   await page.waitForFunction(
@@ -276,6 +289,64 @@ async function checkRouterFollowUps(viewport: {
   )
   console.log(
     `PASS code mode (Router) ${label}: follow-ups replace their bubbles, finished runs keep their trace, the run is followed (frames=${frames.length}, live=${live.length}, maxDist=${Math.round(maxDist)})`
+  )
+
+  // The composer settles once the run is over — a finished follow-up, one
+  // stopped from the composer mid-run, and one stopped before its run
+  // streamed — the way the task bar's Stop does (it used to stay on "Ditto is
+  // typing…" and Stop: no prompt.status ever ends a continuation job).
+  const submit = page.locator(".v2-composer-submit-button")
+  const composerSettled = async (what: string) => {
+    try {
+      await page.waitForFunction(
+        () => {
+          const button = document.querySelector(".v2-composer-submit-button")
+          const field = document.querySelector<HTMLTextAreaElement>(
+            '[data-testid="chat-composer-textarea"]'
+          )
+          return (
+            !!button &&
+            button.getAttribute("aria-label") !== "Stop generation" &&
+            !(field?.placeholder ?? "").includes("typing")
+          )
+        },
+        null,
+        { timeout: 6_000 }
+      )
+    } catch {
+      assert.fail(
+        `[${label}] the composer stayed busy after ${what}: button=${await submit.getAttribute("aria-label")} placeholder=${await composer.getAttribute("placeholder")}`
+      )
+    }
+  }
+  await composerSettled("its follow-ups finished")
+  const stopMidRun = async () => {
+    await composer.fill("Stop this one while it runs")
+    await composer.press("Enter")
+    await feed
+      .locator('[data-message-id^="remote-router-stream"]')
+      .waitFor({ timeout: 30_000 })
+    await page.waitForTimeout(300)
+    await page.getByRole("button", { name: "Stop generation" }).first().click()
+    await composerSettled("a follow-up was stopped mid-run")
+  }
+  await stopMidRun()
+  await page.evaluate(() => {
+    ;(
+      window as unknown as { __dittoSimRouterStartMs: number }
+    ).__dittoSimRouterStartMs = 20_000
+  })
+  await composer.fill("Stop this one before it runs")
+  await composer.press("Enter")
+  await page
+    .getByRole("button", { name: "Stop generation" })
+    .first()
+    .waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(500)
+  await page.getByRole("button", { name: "Stop generation" }).first().click()
+  await composerSettled("a follow-up was stopped before its run streamed")
+  console.log(
+    `PASS code mode (Router) ${label}: the composer settles after a finished follow-up and after Stop mid-run and before the run streams`
   )
   await context.close()
 }

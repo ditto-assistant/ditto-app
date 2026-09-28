@@ -181,6 +181,7 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
+  isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   promptStatusComposerIntent,
@@ -3197,6 +3198,30 @@ export default function SendMessage(props: SendMessageProps) {
         if (eventTurnID === activeCommandTurnID()) {
           setActiveCommandTurnID("")
         }
+      }
+
+      // A Ditto Code task's follow-up runs as a continuation job, not a
+      // PromptV2 stream, so no prompt.status frame ever unlocks the waiting
+      // state its send set: the composer stayed on "Ditto is typing…" and Stop
+      // after the run finished or was stopped. The turn is over once its
+      // queue row is terminal and nothing of this thread streams, whichever of
+      // the two frames (the row's, the stream's terminal) arrives last.
+      const rowEnded = isTerminalQueueMessage(event)
+      const streamEnded =
+        event.type === "stream.done" || event.type === "stream.error"
+      if (
+        codeThreadComposerActive() &&
+        (rowEnded || streamEnded) &&
+        eventSessionID === activeAgentId() &&
+        !isSessionStreaming(activeAgentId()) &&
+        !isLocalStreamActive() &&
+        (rowEnded || activeRunningMessages().length === 0)
+      ) {
+        setThreadWaiting(activeAgentId(), false)
+        if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
+        if (isWaitingForResponse())
+          setIsWaitingForResponse(isAnyThreadWaiting())
+        return
       }
 
       const intent = promptStatusComposerIntent(event, {
