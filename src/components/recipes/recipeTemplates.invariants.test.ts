@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 import type { RecipeWriteSpec } from "@/api/recipes"
 import { WORKFLOW_TEMPLATES } from "@/components/workflows/workflowTemplates"
 import {
+  buildConnectedTemplates,
   buildGithubTemplates,
   buildPlatformTemplates,
+  RECIPE_TEMPLATE_CATEGORIES,
   UNATTENDED_GOAL,
 } from "./recipeTemplates"
 
@@ -31,6 +33,13 @@ const UNGATED_BUILTINS = new Set([
   "save_artifact",
   "notify_me",
   "get_openrouter_credits",
+  // Native Google reads (tooltier isReadBuiltin) and the Slack DM that can
+  // only message its owner.
+  "calendar_list_events",
+  "sheets_read",
+  "slack_read_channel",
+  "slack_search_messages",
+  "slack_send_dm",
 ])
 const READ_VERBS = new Set([
   "list",
@@ -120,10 +129,30 @@ const GITHUB_CATALOG = [
   "list_notifications",
   "create_issue",
 ].map((name) => ({ name: `github__${name}`, group: "mcp" }))
+// Every connection at once: native Calendar + Sheets, Composio Gmail and
+// Linear, and the Slack install tools.
+const CONNECTED_CATALOG = [
+  "calendar_list_events",
+  "sheets_read",
+  "gmail__fetch_emails",
+  "gmail__create_email_draft",
+  "linear__list_linear_issues",
+  "slack_read_channel",
+  "slack_search_messages",
+  "slack_send_dm",
+].map((name) => ({ name, group: "connected" }))
+// Composio Calendar instead of native, with no Slack or Gmail.
+const COMPOSIO_CAL_CATALOG = [
+  { name: "googlecalendar__events_list", group: "composio" },
+]
 const ADMIN_CATALOG = [
   { name: "get_openrouter_credits", group: "built-in" },
   { name: "notify_me", group: "built-in" },
 ]
+
+// Linear templates allowed a second AI step, with the reason it earns its
+// place (different work, a different model, a boundary) — not a count.
+const JUSTIFIED_SECOND_AI: Record<string, string> = {}
 
 type AnyStep = {
   name?: string
@@ -159,6 +188,11 @@ const specs: {
         }
   ),
   ...[
+    ...buildConnectedTemplates(CONNECTED_CATALOG),
+    ...buildConnectedTemplates(COMPOSIO_CAL_CATALOG).map((t) => ({
+      ...t,
+      label: `${t.label} (Composio Calendar)`,
+    })),
     ...buildGithubTemplates(GITHUB_CATALOG),
     ...buildPlatformTemplates(ADMIN_CATALOG),
   ].map((t) => ({
@@ -175,12 +209,77 @@ describe("workflow template invariants", () => {
   })
 
   it("gives every template a unique label", () => {
-    const labels = WORKFLOW_TEMPLATES.map((t) => t.label)
+    const labels = [
+      ...WORKFLOW_TEMPLATES,
+      ...buildConnectedTemplates(CONNECTED_CATALOG),
+      ...buildGithubTemplates(GITHUB_CATALOG),
+    ].map((t) => t.label)
     expect(new Set(labels).size).toBe(labels.length)
+  })
+
+  it("offers connected templates only for the apps that are present", () => {
+    expect(buildConnectedTemplates([])).toEqual([])
+    const connected = buildConnectedTemplates(CONNECTED_CATALOG)
+    for (const t of connected) expect(t.apps?.length, t.label).toBeTruthy()
+    // Composio Calendar alone still gets the calendar templates, with no
+    // Gmail or Slack section and no Slack delivery.
+    const cal = buildConnectedTemplates(COMPOSIO_CAL_CATALOG)
+    expect(cal.map((t) => t.label)).toEqual(["Morning brief", "Meeting prep"])
+    for (const t of cal)
+      expect(JSON.stringify(t.spec), t.label).not.toMatch(/gmail__|slack_/)
+  })
+
+  it("files every template under a known category", () => {
+    for (const t of [
+      ...WORKFLOW_TEMPLATES,
+      ...buildConnectedTemplates(CONNECTED_CATALOG),
+      ...buildGithubTemplates(GITHUB_CATALOG),
+      ...buildPlatformTemplates(ADMIN_CATALOG),
+    ])
+      expect(RECIPE_TEMPLATE_CATEGORIES, t.label).toContain(t.category)
   })
 
   for (const { label, spec, steps } of specs) {
     describe(label, () => {
+      // The ReWOO shape: all collection in one script, so two scripts in a
+      // row are one script split for no reason. (Graph templates fork and
+      // rejoin script branches on purpose, so only linear ones are checked.)
+      it("never runs two script steps in a row", () => {
+        if (spec?.edges?.length) return
+        for (let i = 1; i < steps.length; i++)
+          expect(
+            steps[i - 1].kind === "script" && steps[i].kind === "script",
+            `${steps[i - 1].name} → ${steps[i].name}`
+          ).toBe(false)
+      })
+
+      // A second AI step must earn its place: graph templates justify theirs
+      // by shape (a critique loop, a router's branches); a linear template
+      // needs a stated reason in JUSTIFIED_SECOND_AI.
+      it("has one AI step when linear, unless justified", () => {
+        if (spec?.edges?.length || JUSTIFIED_SECOND_AI[label]) return
+        const ai = steps.filter((s) => s.kind === "agentic")
+        expect(ai.length, ai.map((s) => s.name).join(", ")).toBeLessThan(2)
+      })
+
+      // An approved dispatch doesn't wait for the job, so anything after it
+      // would only ever see a job id.
+      it("runs nothing after a Ditto Code dispatch", () => {
+        const i = steps.findIndex((s) =>
+          (s.allowedTools ?? []).includes("execute_agent_job")
+        )
+        if (i >= 0) expect(steps.length - 1, steps[i].name).toBe(i)
+      })
+
+      // A script can't redeclare a helper; each gather script must parse.
+      it("compiles every script", () => {
+        for (const st of steps.filter((s) => s.kind === "script"))
+          expect(
+            () => new Function("tools", "context", st.script ?? ""),
+            st.name
+          ).not.toThrow()
+      })
+
       it("names a minimal tool list on every agentic step", () => {
         for (const st of steps.filter((s) => s.kind === "agentic"))
           expect(st.allowedTools ?? [], st.name).not.toHaveLength(0)

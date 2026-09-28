@@ -596,6 +596,10 @@ const WorkflowsSurface: Component = () => {
         setEditorSeed({
           name: t.spec.name,
           advancedSpec: t.spec,
+          // "Weekly review" should be weekly once created, not manual.
+          schedule: t.schedule
+            ? { runMode: "cron", cronExpr: t.schedule.cronExpr }
+            : undefined,
           n: ++seedNonce,
         })
         setCreatingNew(true)
@@ -1079,7 +1083,10 @@ const WorkflowsSurface: Component = () => {
               {/* Single-page workflow editor. The template gallery seeds it;
                   graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
-                <WorkflowTemplateGallery onPick={pickTemplate} />
+                <WorkflowTemplateGallery
+                  onPick={pickTemplate}
+                  catalog={toolsData()?.tools ?? []}
+                />
                 <div ref={setEditorAnchor} class="scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>

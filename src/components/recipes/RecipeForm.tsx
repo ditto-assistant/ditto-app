@@ -77,8 +77,7 @@ import {
   formatCostPerPrompt,
 } from "@/lib/model-families"
 import {
-  buildGithubTemplates,
-  buildPlatformTemplates,
+  buildCatalogTemplates,
   RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
   RECIPE_TIPS,
@@ -1472,12 +1471,11 @@ export const RecipeForm: Component<{
 
   const [showTips, setShowTips] = createSignal(false)
   const [showTemplates, setShowTemplates] = createSignal(false)
-  // Static templates plus any GitHub-flavored ones the user's connected GitHub
-  // MCP actually supports (empty when GitHub isn't connected).
+  // Static templates plus the ones the user's connected apps (Google, Gmail,
+  // Slack, Linear, GitHub) and admin tools make possible.
   const allTemplates = createMemo<RecipeTemplate[]>(() => [
     ...RECIPE_TEMPLATES,
-    ...buildPlatformTemplates(toolCatalog()),
-    ...buildGithubTemplates(toolCatalog()),
+    ...buildCatalogTemplates(toolCatalog()),
   ])
   // Categories present in the template set, in the preferred display order.
   const categories = createMemo<string[]>(() => {

@@ -125,7 +125,9 @@ describe("canReach", () => {
 })
 
 describe("workflow templates", () => {
-  const workflows = RECIPE_TEMPLATES.filter((t) => t.category === "Workflows")
+  const workflows = RECIPE_TEMPLATES.filter(
+    (t) => t.category === "Flow patterns"
+  )
 
   it("exist and each declares graph edges", () => {
     expect(workflows.length).toBeGreaterThan(0)

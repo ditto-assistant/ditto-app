@@ -1,11 +1,12 @@
 import { ChevronRight, Sparkles } from "lucide-solid"
-import { Component, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
+import type { CatalogTool } from "@/components/recipes/recipeTemplates"
 import { Plural, T } from "@/i18n"
 import {
-  WORKFLOW_TEMPLATE_CATEGORIES,
-  WORKFLOW_TEMPLATES,
   type WorkflowTemplate,
+  workflowTemplateCategories,
+  workflowTemplatesFor,
 } from "./workflowTemplates"
 
 /**
@@ -13,20 +14,23 @@ import {
  * place, condensed. The whole gallery is collapsed by default (a new workflow
  * opens straight into the editor); once opened, each category is its own
  * collapsible section showing a count, so the list never floods the page.
+ * Templates that use a connected app (Gmail, Slack, …) appear once that app's
+ * tools are in the person's catalog, marked with the apps they use.
  */
 export const WorkflowTemplateGallery: Component<{
   onPick: (t: WorkflowTemplate) => void
+  // The person's workflow tool catalog; connected-app templates come from it.
+  catalog?: CatalogTool[]
   defaultOpen?: boolean
 }> = (props) => {
   const [open, setOpen] = createSignal(props.defaultOpen ?? false)
-  const cats = WORKFLOW_TEMPLATE_CATEGORIES()
+  const templates = createMemo(() => workflowTemplatesFor(props.catalog ?? []))
+  const cats = createMemo(() => workflowTemplateCategories(templates()))
   // Each category collapsed by default so the gallery stays condensed; the first
   // one opens so there's always something to see on expand.
-  const [expanded, setExpanded] = createStore<Record<string, boolean>>(
-    Object.fromEntries(cats.map((c, i) => [c, i === 0]))
-  )
-  const inCat = (c: string) =>
-    WORKFLOW_TEMPLATES.filter((t) => t.category === c)
+  const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
+  const isExpanded = (c: string) => expanded[c] ?? c === cats()[0]
+  const inCat = (c: string) => templates().filter((t) => t.category === c)
 
   return (
     <div class="rounded-lg border border-border bg-muted/20">
@@ -49,19 +53,19 @@ export const WorkflowTemplateGallery: Component<{
 
       <Show when={open()}>
         <div class="border-t border-border p-1.5">
-          <For each={cats}>
+          <For each={cats()}>
             {(cat) => (
               <div>
                 <button
                   type="button"
-                  onClick={() => setExpanded(cat, (v) => !v)}
-                  aria-expanded={expanded[cat]}
+                  onClick={() => setExpanded(cat, !isExpanded(cat))}
+                  aria-expanded={isExpanded(cat)}
                   class="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-muted/50"
                 >
                   <ChevronRight
                     size={13}
                     class="text-muted-foreground transition-transform"
-                    classList={{ "rotate-90": expanded[cat] }}
+                    classList={{ "rotate-90": isExpanded(cat) }}
                   />
                   <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     {cat}
@@ -70,7 +74,7 @@ export const WorkflowTemplateGallery: Component<{
                     {inCat(cat).length}
                   </span>
                 </button>
-                <Show when={expanded[cat]}>
+                <Show when={isExpanded(cat)}>
                   <div class="flex flex-col gap-0.5 pb-1 pl-4">
                     <For each={inCat(cat)}>
                       {(t) => (
@@ -96,6 +100,13 @@ export const WorkflowTemplateGallery: Component<{
                                   other="{n} steps"
                                 />
                               </span>
+                              <For each={t.apps}>
+                                {(app) => (
+                                  <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                    {app}
+                                  </span>
+                                )}
+                              </For>
                             </div>
                             <Show when={t.description}>
                               <p class="truncate text-xs text-muted-foreground">

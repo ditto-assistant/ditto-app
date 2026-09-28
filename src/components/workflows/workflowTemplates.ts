@@ -1,7 +1,11 @@
 import type { AutomationWriteSpec } from "@/api/automations"
 import type { RecipeWriteSpec } from "@/api/recipes"
 import {
+  buildCatalogTemplates,
+  type CatalogTool,
+  RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
+  type RecipeTemplate,
   UNATTENDED_GOAL,
 } from "@/components/recipes/recipeTemplates"
 
@@ -37,27 +41,16 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
     },
   },
   {
-    // Not "Weekly review": the Personal multi-step template already has that
-    // name, and two identical labels in one gallery read as a duplicate.
-    label: "Weekly recap",
-    apply: {
-      name: "Weekly recap",
-      description: "A summary of the past week every Monday",
-      cronExpr: "0 9 * * 1",
-      goal: `Call search_memories with broad queries — for example ["work", "projects", "people", "open threads", "decisions"] — with since: "last week" and until: "last week", which is exactly last Monday through Sunday. Put the time window only in since/until, never in the queries. Always pass queries. Produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it with save_memory.${UNATTENDED_GOAL}`,
-      allowedTools: ["search_memories", "save_memory"],
-    },
-  },
-  {
     // Script showcase: threshold + early return — the run is free and only
     // produces output when the data clears the bar the code defines.
     label: "Topic watch",
     apply: {
       name: "Topic watch",
-      description: "Save a briefing only when enough fresh coverage appears",
+      description:
+        "Alerts you with a saved briefing only when enough fresh coverage appears",
       cronExpr: "0 9 * * *",
       executionMode: "script",
-      allowedTools: ["search_web", "read_links", "save_artifact"],
+      allowedTools: ["search_web", "read_links", "save_artifact", "notify_me"],
       autoApproveTools: ["read_links"],
       script: `// Change TOPIC to what you want to watch.
 const TOPIC = "AI agents"
@@ -82,6 +75,8 @@ tools.save_artifact({
   path: "watch/topic-" + new Date().toISOString().slice(0, 10) + ".md",
   content: body,
 })
+// Only a run that cleared the bar interrupts you.
+tools.notify_me({ title: "Topic watch: " + TOPIC, body: fresh.length + " new items — the briefing is saved in your files.", severity: "info" })
 return "Saved " + fresh.length + " items"`,
     },
   },
@@ -141,9 +136,16 @@ export type WorkflowTemplate = {
   description: string
   category: string
   steps: number
+  // Connected apps the template uses ("Gmail", "Slack"), shown on its card.
+  apps: string[]
 } & (
   | { kind: "simple"; spec: AutomationWriteSpec }
-  | { kind: "graph"; spec: RecipeWriteSpec }
+  | {
+      kind: "graph"
+      spec: RecipeWriteSpec
+      // The cadence the template's name promises, applied when it's created.
+      schedule?: { cronExpr: string }
+    }
 )
 
 // A one-step template's fields → a minimal automation write spec the form seeds
@@ -164,6 +166,19 @@ function simpleSpec(
   }
 }
 
+const graphTemplate = (t: RecipeTemplate): WorkflowTemplate => ({
+  id: `graph-${t.label}`,
+  label: t.label,
+  description: t.description,
+  category: t.category,
+  steps: t.spec.steps.length,
+  apps: t.apps ?? [],
+  kind: "graph",
+  spec: t.spec,
+  schedule: t.schedule,
+})
+
+// The templates every account gets: built-in tools only.
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   ...SIMPLE_WORKFLOW_TEMPLATES.map(
     (t): WorkflowTemplate => ({
@@ -172,32 +187,38 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       description: t.apply.description ?? "",
       category: "Quick jobs",
       steps: 1,
+      apps: [],
       kind: "simple",
       spec: simpleSpec(t.apply),
     })
   ),
-  ...RECIPE_TEMPLATES.map(
-    (t): WorkflowTemplate => ({
-      id: `graph-${t.label}`,
-      label: t.label,
-      description: t.description,
-      category: t.category,
-      steps: t.spec.steps.length,
-      kind: "graph",
-      spec: t.spec,
-    })
-  ),
+  ...RECIPE_TEMPLATES.map(graphTemplate),
 ]
 
-// Categories in display order: quick jobs first (the simple default), then the
-// richer multi-step sets.
-export const WORKFLOW_TEMPLATE_CATEGORIES = (): string[] => {
-  const seen = new Set<string>()
-  const order: string[] = []
-  for (const t of WORKFLOW_TEMPLATES)
-    if (!seen.has(t.category)) {
-      seen.add(t.category)
-      order.push(t.category)
-    }
-  return order
+/**
+ * Every template this person can run: the built-in set plus the ones their
+ * connected apps (Google, Gmail, Slack, Linear, GitHub) make possible, in the
+ * gallery's category order.
+ */
+export function workflowTemplatesFor(
+  catalog: CatalogTool[]
+): WorkflowTemplate[] {
+  const all = [
+    ...WORKFLOW_TEMPLATES,
+    ...buildCatalogTemplates(catalog).map(graphTemplate),
+  ]
+  const rank = (c: string) => {
+    const i = RECIPE_TEMPLATE_CATEGORIES.indexOf(c)
+    return i === -1 ? RECIPE_TEMPLATE_CATEGORIES.length : i
+  }
+  // Stable: within a category, connected templates follow the built-in ones.
+  return all
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t.category) - rank(b.t.category) || a.i - b.i)
+    .map(({ t }) => t)
 }
+
+// Categories in display order for a template list.
+export const workflowTemplateCategories = (
+  templates: WorkflowTemplate[]
+): string[] => [...new Set(templates.map((t) => t.category))]
