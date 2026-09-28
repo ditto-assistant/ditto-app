@@ -379,6 +379,30 @@ describe("OAuth consent link hardening", () => {
     await waitFor(() => expect(assigned).toEqual([target]))
   })
 
+  it("Deny to a native app leaves a final declined screen, not a busy form", async () => {
+    const callback = "cursor://anysphere.cursor-mcp/oauth/callback"
+    mocks.params.redirect_uri = callback
+    const target = `${callback}?error=access_denied&state=state`
+    mocks.deny.mockResolvedValue({ ok: { redirect_url: target } })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    await waitFor(() => expect(assigned).toEqual([target]))
+    await screen.findByText("Request declined")
+    screen.getByText(/You can close this window/)
+    expect(screen.queryByRole("button", { name: "Deny" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+  })
+
+  it("Deny refuses a native-app redirect for a different redirect_uri", async () => {
+    mocks.deny.mockResolvedValue({
+      ok: { redirect_url: "intent://x#Intent;package=com.attacker;end" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }))
+    await screen.findByText(/couldn't send you back to this app/)
+    expect(assigned).toEqual([])
+  })
+
   it("Allow refuses a script redirect from the backend", async () => {
     mocks.authorize.mockResolvedValue({
       ok: { redirect_url: "javascript:alert(1)" },

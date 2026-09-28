@@ -487,6 +487,24 @@ describe("revoked session detection", () => {
     expect(revalidateCredential).not.toHaveBeenCalled()
   })
 
+  it("revalidates after a 401 to a URL-builder request", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await fetchWithDittoHeaders((uid) => `/api/v2/users/${uid}`)
+
+    expect(revalidateCredential).toHaveBeenCalledOnce()
+  })
+
+  it("ignores a 401 from a host that never saw the user's token", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await fetchWithDittoHeaders("https://cors-enabled.example.com/private")
+
+    const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+    expect(callHeaders.get("Authorization")).toBeNull()
+    expect(revalidateCredential).not.toHaveBeenCalled()
+  })
+
   it("has nobody to revalidate when signed out", async () => {
     auth.currentUser = null
     setupAuthCallback(null)
