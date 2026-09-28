@@ -2,6 +2,7 @@
 import { createSignal } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -638,4 +639,109 @@ it("updates old path mentions after a rename without replacing the inline button
     ).toBeInTheDocument()
   )
   fileMetadata.title = () => "photo.png"
+})
+
+// ditto-app#3082: marked hands titles, alt text and angle-bracket hrefs to the
+// renderers with their quotes intact, so every attribute value needs the
+// attribute escaper or the value closes the attribute and adds a handler.
+describe("MarkdownRenderer attribute escaping", () => {
+  const handlerAttributes = (root: ParentNode) =>
+    Array.from(root.querySelectorAll("*")).flatMap((element) =>
+      element
+        .getAttributeNames()
+        .filter((name) => name.toLowerCase().startsWith("on"))
+        .map((name) => `${element.tagName.toLowerCase()}[${name}]`)
+    )
+
+  it.each([
+    [
+      "image alt",
+      `![a" onerror="window.__xss=1](https://invalid.invalid/x)`,
+      "img",
+      "alt",
+      `a" onerror="window.__xss=1`,
+    ],
+    [
+      "image title",
+      `![pic](https://invalid.invalid/x 't" onerror="window.__xss=1')`,
+      "img",
+      "title",
+      `t" onerror="window.__xss=1`,
+    ],
+    [
+      "link title in single quotes",
+      `[hover](https://example.com 'z" onmouseover="window.__xss=1')`,
+      "a",
+      "title",
+      `z" onmouseover="window.__xss=1`,
+    ],
+    [
+      "link title in double quotes",
+      `[hover](https://example.com "z' onmouseover='window.__xss=1")`,
+      "a",
+      "title",
+      `z' onmouseover='window.__xss=1`,
+    ],
+    [
+      "angle-bracket link href",
+      `[hover](<https://example.com/" onmouseover="window.__xss=1>)`,
+      "a",
+      "href",
+      `https://example.com/" onmouseover="window.__xss=1`,
+    ],
+  ])(
+    "keeps a quote in the %s inside its attribute",
+    (_case, source, selector, attribute, expected) => {
+      const { container } = render(() => (
+        <MarkdownRenderer>{source}</MarkdownRenderer>
+      ))
+
+      expect(handlerAttributes(container)).toEqual([])
+      expect(container.querySelector(selector)?.getAttribute(attribute)).toBe(
+        expected
+      )
+    }
+  )
+
+  it("keeps a quote in a GitHub repo mention inside its attributes", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {`[repo](ditto-context://github_repo/a"onmouseover="window.__xss=1)`}
+      </MarkdownRenderer>
+    ))
+
+    expect(handlerAttributes(container)).toEqual([])
+    const mention = container.querySelector("a.repo-mention")
+    expect(mention?.getAttribute("href")).toBe(
+      `https://github.com/a"onmouseover="window.__xss=1`
+    )
+    expect(mention?.getAttribute("aria-label")).toContain(
+      `a"onmouseover="window.__xss=1`
+    )
+  })
+
+  it("marks images loaded without an inline handler", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"![ok](https://cdn.heyditto.ai/pic.png)"}
+      </MarkdownRenderer>
+    ))
+
+    const img = container.querySelector("img.markdown-image")!
+    expect(img.hasAttribute("onload")).toBe(false)
+    img.dispatchEvent(new Event("load"))
+    expect(img).toHaveClass("loaded")
+  })
+
+  it("never parses an injected handler into a live-document element", () => {
+    const parses = liveDocumentHandlerParses(() => {
+      render(() => (
+        <MarkdownRenderer>
+          {`> ![a" onerror="window.__xss=1](https://invalid.invalid/x)\n\n<span style="color: red">x</span> ![b" onerror="window.__xss=1](https://invalid.invalid/y)`}
+        </MarkdownRenderer>
+      ))
+    })
+
+    expect(parses).toEqual([])
+  })
 })
