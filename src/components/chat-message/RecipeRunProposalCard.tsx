@@ -11,6 +11,7 @@ import { z } from "zod"
 import { Button } from "@/components/ui/button"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
+import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { msg, T, useT } from "@/i18n"
 
@@ -140,18 +141,12 @@ export const RecipeRunProposalCard: Component<{
                       <T>Dismissed</T>
                     )}
                   </span>
-                  <Show when={state() === "started"}>
+                  {/* A card restored from history has no run id: it opens
+                      the workflow, where that run is listed. A live one
+                      follows its run inline below. */}
+                  <Show when={state() === "started" && !runId()}>
                     <Button size="sm" variant="outline" onClick={openRun}>
-                      <Show
-                        when={runId()}
-                        fallback={
-                          <>
-                            <T>Open workflow</T> <ArrowRight size={14} />
-                          </>
-                        }
-                      >
-                        <T>Open run</T> <ArrowRight size={14} />
-                      </Show>
+                      <T>Open workflow</T> <ArrowRight size={14} />
                     </Button>
                   </Show>
                 </div>
@@ -183,6 +178,15 @@ export const RecipeRunProposalCard: Component<{
               </Button>
             </Show>
           </div>
+
+          <Show when={runId()}>
+            {(id) => (
+              <InlineRunStatus
+                recipeId={props.proposal.recipeId}
+                runId={id()}
+              />
+            )}
+          </Show>
         </div>
       </div>
     </div>

@@ -7,6 +7,7 @@ import type {
 } from "@/api/recipes"
 import {
   elapsedMs,
+  findNextSteps,
   findSavedFiles,
   formatDuration,
   hasBranching,
@@ -318,5 +319,36 @@ describe("progress", () => {
   it("treats a straight chain of steps as linear", () => {
     expect(hasBranching(recipe(["agentic", "script"], ["seq"]))).toBe(false)
     expect(hasBranching(undefined)).toBe(false)
+  })
+})
+
+describe("findNextSteps", () => {
+  const step = (output: unknown) =>
+    ({ output, status: "completed", kind: "agentic" }) as never
+  it("reads the latest step's suggestions and drops incomplete ones", () => {
+    const got = findNextSteps([
+      step({
+        summary: "One open promise.",
+        suggestions: [
+          {
+            title: "Email Sam",
+            reason: "Promised on the 18th.",
+            prompt: "Draft an email to Sam",
+          },
+          { title: "", reason: "x", prompt: "y" },
+        ],
+      }),
+      step("saved"),
+    ])
+    expect(got).toEqual([
+      {
+        title: "Email Sam",
+        reason: "Promised on the 18th.",
+        prompt: "Draft an email to Sam",
+      },
+    ])
+  })
+  it("is empty for a run without suggestions", () => {
+    expect(findNextSteps([step("plain text")])).toEqual([])
   })
 })
