@@ -794,9 +794,13 @@ export const RecipeApprovalCard: Component<{
                         <span class="text-xs text-primary">
                           {t(stepKindLabel(s.kind))}
                         </span>
-                        <p class="line-clamp-2 text-xs text-muted-foreground">
-                          {stepDescription(s, t) || nodeSummary(s)}
-                        </p>
+                        {/* An AI step's goal is written for the model; its
+                            name says what it does, and Edit shows the rest. */}
+                        <Show when={s.kind !== "agentic"}>
+                          <p class="line-clamp-2 text-xs text-muted-foreground">
+                            {stepDescription(s, t) || nodeSummary(s)}
+                          </p>
+                        </Show>
                       </div>
                     </li>
                   )}
