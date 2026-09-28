@@ -31,6 +31,8 @@ Jira is where Ditto work is prioritized. GitHub holds the code and technical dis
 | Verify | Merged. `main` deploys on merge, so this means "confirm it works in prod". |
 | Done | Confirmed working in production. |
 
+**GTM workflow** is different: `Ideas → Planned → In Progress → Review → Published`. Use Planned for actionable to-dos and Published for finished work. There is no Triage, Verify or Done in GTM.
+
 **DITTO components**: Inference/Router · Chat & Agents · Workflows & Automations · Memory & Retrieval · MCP & Integrations · Ditto Code · Orgs/Billing/Onboarding · Platform (CI/Preview/Deploy) · Clients (desktop/mobile/CLI) · Backroom/Console · Security.
 **SN components**: backroom, bench, dashboard, infra, platform, screener, treasury, validator.
 **Source field** (DITTO): `customfield_10077`, one of `feedback-report`, `customer`, `internal`, `incident`, `board`. Set it as `{"customfield_10077":{"value":"internal"}}`.

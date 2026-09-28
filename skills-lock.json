@@ -203,7 +203,7 @@
       "source": "ditto-assistant/ditto-internal-skills",
       "sourceType": "github",
       "skillPath": "skills/jira/SKILL.md",
-      "computedHash": "3c58833e97109b3d35f75d62b25e7ab7fc96e40e80f3379ba0b642f2f32d48ec"
+      "computedHash": "50c50b628f196fffc3474dae1cbae2e37ee9ad64302675bfc49d9c7a0baf1a7f"
     },
     "skill-creator": {
       "source": "capawesome-team/skills",
