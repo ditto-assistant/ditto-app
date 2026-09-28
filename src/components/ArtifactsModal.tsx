@@ -95,6 +95,7 @@ import {
   redeployAgentApp,
 } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
+import { fetchMemoryBySourcePairID } from "@/api/getSingleMemory"
 import {
   type ArtifactPresentedEventData,
   prompt,
@@ -974,6 +975,7 @@ const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "assistantMessage") ||
       metadataString(artifact, "userMessage") ||
+      artifact.title ||
       artifact.path,
     180
   )
@@ -11129,13 +11131,61 @@ const SavedItemListItem: Component<{
   )
 }
 
+const bookmarkPairText = (parts: ContentV2[] | undefined) =>
+  parts
+    ?.filter((part) => part.type === "text")
+    .map((part) => part.content ?? "")
+    .join("")
+    .trim() || undefined
+
 const BookmarkArtifactBody: Component<{
   artifact: AgentArtifact
   class?: string
 }> = (props) => {
-  const userMessage = () => metadataString(props.artifact, "userMessage")
-  const assistantMessage = () =>
+  const storedUserMessage = () => metadataString(props.artifact, "userMessage")
+  const storedAssistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
+  // A bookmark in an encrypted graph keeps no copy of the exchange: its
+  // metadata is not sealed, so the server stores only the pair's id. Read the
+  // text from the memory pair itself, which the server opens for the viewer.
+  const [pairText, setPairText] = createSignal<{
+    user?: string
+    assistant?: string
+  }>()
+  const [pairLoading, setPairLoading] = createSignal(false)
+  createEffect(
+    on(
+      () =>
+        storedUserMessage() || storedAssistantMessage()
+          ? ""
+          : props.artifact.sourcePairID,
+      (sourcePairID) => {
+        setPairText(undefined)
+        setPairLoading(false)
+        if (!sourcePairID) return
+        let live = true
+        onCleanup(() => {
+          live = false
+        })
+        setPairLoading(true)
+        fetchMemoryBySourcePairID(sourcePairID)
+          .then((memory) => {
+            if (!live) return
+            setPairText({
+              user: bookmarkPairText(memory.input),
+              assistant: bookmarkPairText(memory.output),
+            })
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (live) setPairLoading(false)
+          })
+      }
+    )
+  )
+  const userMessage = () => storedUserMessage() || pairText()?.user
+  const assistantMessage = () =>
+    storedAssistantMessage() || pairText()?.assistant
 
   return (
     <div
@@ -11166,7 +11216,13 @@ const BookmarkArtifactBody: Component<{
           </section>
         </Show>
 
-        <Show when={!userMessage() && !assistantMessage()}>
+        <Show when={pairLoading()}>
+          <div class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8">
+            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        </Show>
+
+        <Show when={!pairLoading() && !userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
             <p class="text-sm font-medium">
