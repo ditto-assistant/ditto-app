@@ -155,7 +155,7 @@ describe("persistOptions", () => {
   it("never persists a paused mutation's variables", async () => {
     const { persistOptions } = await freshImport()
     const { QueryClient, dehydrate, onlineManager } =
-      await import("@tanstack/query-core")
+      await import("@tanstack/solid-query")
     const client = new QueryClient()
     onlineManager.setOnline(false)
     try {
