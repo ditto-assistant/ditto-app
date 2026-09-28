@@ -644,6 +644,8 @@ export const RecipeStepDraftSchema = z.object({
   onError: z.enum(["stop", "continue"]).default("stop"),
   inputMapping: z.record(z.string(), z.string()).nullable().optional(),
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),
+  // The fields an AI step promises in its answer; carried to save unchanged.
+  outputSchema: z.unknown().optional(),
 })
 export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
 

@@ -192,6 +192,9 @@ interface StepForm {
   outputKey: string
   // control config for control nodes (fanout/subrecipe), preserved verbatim.
   control: NodeControl | null
+  // The fields an AI step promises in its answer (a JSON Schema the backend
+  // enforces), preserved verbatim: authored in chat or by synthesis, not here.
+  outputSchema: unknown
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -236,6 +239,7 @@ function blankStep(index: number): StepForm {
     autoApproveTools: "",
     inputMapping: "",
     outputKey: "",
+    outputSchema: null,
     control: null,
     condition: blankCondition(),
     onError: "stop",
@@ -269,6 +273,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       autoApproveTools: (s.autoApproveTools ?? []).join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -309,6 +314,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -359,6 +365,7 @@ function recipeToForm(r: Recipe): FormState {
       autoApproveTools: s.autoApproveTools.join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -446,6 +453,8 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     allowedTools: csv(s.allowedTools),
     autoApproveTools: csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
+    outputSchema:
+      s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
