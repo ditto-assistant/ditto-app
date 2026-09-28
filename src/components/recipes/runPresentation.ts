@@ -353,3 +353,33 @@ export function upcomingSteps(
     .sort((a, b) => a.position - b.position)
     .filter((s) => !started.has(s.id))
 }
+
+/** A suggested next action from a run: what, why, and the request to send. */
+export interface NextStep {
+  title: string
+  reason: string
+  prompt: string
+}
+
+/**
+ * The run's suggested next steps: the latest step that offered any (a
+ * suggestNextSteps AI step answers {summary, suggestions}). Incomplete
+ * entries are dropped.
+ */
+export function findNextSteps(steps: RecipeStepRun[]): NextStep[] {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const rec = asRecord(parseJSON(steps[i].output))
+    const list = rec?.suggestions
+    if (!Array.isArray(list)) continue
+    const out: NextStep[] = []
+    for (const item of list) {
+      const r = asRecord(item)
+      const title = typeof r?.title === "string" ? r.title.trim() : ""
+      const prompt = typeof r?.prompt === "string" ? r.prompt.trim() : ""
+      const reason = typeof r?.reason === "string" ? r.reason.trim() : ""
+      if (title && prompt) out.push({ title, reason, prompt })
+    }
+    if (out.length) return out.slice(0, 3)
+  }
+  return []
+}
