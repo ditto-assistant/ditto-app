@@ -199,6 +199,12 @@
       "skillPath": "skills/ionic-vue/SKILL.md",
       "computedHash": "99e57e6a2662e229681808b50975b39beceb561d4a5758e0d8cb46db503550a6"
     },
+    "jira": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/jira/SKILL.md",
+      "computedHash": "50c50b628f196fffc3474dae1cbae2e37ee9ad64302675bfc49d9c7a0baf1a7f"
+    },
     "skill-creator": {
       "source": "capawesome-team/skills",
       "sourceType": "github",
