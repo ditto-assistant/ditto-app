@@ -33,3 +33,13 @@ return await tools.save_artifact({ path: "a.md", content: "x" })`
     ).toBe("Write the review.")
   })
 })
+
+describe("goalDescription with next steps", () => {
+  it("hides the answer-format instruction meant for the model", () => {
+    expect(
+      goalDescription(
+        'List my open promises. Finish with your answer as JSON: {"summary": …}'
+      )
+    ).toBe("List my open promises.")
+  })
+})
