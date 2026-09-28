@@ -481,7 +481,6 @@ describe("consent API base from the link", () => {
   it.each([
     "https://attacker.example",
     "https://api.heyditto.ai.attacker.example",
-    "https://user:pass@staging-api.heyditto.ai",
     "https://pr-1-api.heyditto.ai:8443",
     "http://pr-1-api.heyditto.ai",
     "javascript:alert(1)",
@@ -497,6 +496,11 @@ describe("consent API base from the link", () => {
     ["https://staging-api.heyditto.ai/", "https://staging-api.heyditto.ai"],
     ["https://be-12-api.heyditto.ai", "https://be-12-api.heyditto.ai"],
     ["https://pr-7-api.heyditto.ai", "https://pr-7-api.heyditto.ai"],
+    // Userinfo never survives: only the bare origin is used.
+    [
+      "https://user:pass@staging-api.heyditto.ai",
+      "https://staging-api.heyditto.ai",
+    ],
   ])("honours Ditto API host %s", (base, origin) => {
     expect(consentAPIURL("/x", base)).toBe(`${origin}/x`)
   })
