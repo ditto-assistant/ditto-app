@@ -985,6 +985,23 @@ and one toast, `notifyError(error, t, { operation, where, onRetry })`, both in
   - Follow the pattern in components like ChatMessage.tsx and SendMessage.tsx for proper shadcn integration
   - For complex components, use existing custom components (e.g., Modal.tsx) rather than shadcn primitives
 
+## Jira
+
+Work is prioritized in Jira (`https://omniaura-team.atlassian.net`, cloudId
+`492f4031-0349-4bcf-a05b-d0913759db8e`). This repo's project is `DITTO`. Use the
+`jira` skill for details.
+
+- Every PR title ends with the Jira key it delivers: `feat(scope): outcome
+  [DITTO-123]`. If you don't have a key, find or create one with the `jira`
+  skill before opening the PR. Never invent a key.
+- A Jira item is an outcome, not a PR: related backend + ditto-app PRs and whole
+  stacks share one key.
+- Keep status honest: In Progress when you start, In Review when the PR opens,
+  Verify after merge, Done only with prod evidence.
+- Use the Atlassian MCP server (`.mcp.json`,
+  `https://mcp.atlassian.com/v2/mcp`); pass the cloudId above directly and make
+  calls one at a time.
+
 ## Agent Rules
 
 - Do not change how native mobile billing works: Capacitor builds must keep the external browser handoff for subscription management and must not surface in-app Stripe checkout or portal UI.
