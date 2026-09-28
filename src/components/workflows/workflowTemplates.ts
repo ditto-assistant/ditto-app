@@ -51,7 +51,7 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
   {
     // Script showcase: threshold + early return — the run is free and only
     // produces output when the data clears the bar the code defines.
-    label: "Topic watch (script)",
+    label: "Topic watch",
     apply: {
       name: "Topic watch",
       description: "Save a briefing only when enough fresh coverage appears",
@@ -88,7 +88,7 @@ return "Saved " + fresh.length + " items"`,
   {
     // Script showcase: pure computation — counts per query bucket, a markdown
     // table built in a loop, zero model cost.
-    label: "Memory activity report (script)",
+    label: "Memory activity report",
     apply: {
       name: "Memory activity report",
       description: "A weekly scoreboard of what your memory is filling up with",

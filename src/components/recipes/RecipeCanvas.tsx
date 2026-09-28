@@ -364,8 +364,9 @@ export const RecipeCanvas: Component<{
   // the (aria-hidden) SVG edge layer.
   const connectionsText = (key: string): string => {
     const nameOf = (k: string) => vmByKey().get(k)?.name || k
-    const outs = props.edges.filter((e) => e.from === key)
-    const ins = props.edges.filter((e) => e.to === key)
+    // The drawn edges, so a linear workflow's implicit spine counts too.
+    const outs = renderEdges().filter((e) => e.from === key)
+    const ins = renderEdges().filter((e) => e.to === key)
     const parts: string[] = []
     for (const e of outs) {
       const verbTemplate =

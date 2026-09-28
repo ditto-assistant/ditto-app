@@ -233,11 +233,11 @@ export const AutomationRunDetail: Component<{
           </section>
         </Show>
 
-        {/* Event timeline */}
-        <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Timeline</T>
-          </h4>
+        {/* Event timeline: raw events are for debugging, so collapsed. */}
+        <details>
+          <summary class="mb-1 cursor-pointer text-sm font-medium">
+            <T>Activity</T>
+          </summary>
           <Show
             when={events().length > 0}
             fallback={
@@ -274,7 +274,7 @@ export const AutomationRunDetail: Component<{
               </For>
             </ul>
           </Show>
-        </section>
+        </details>
       </Show>
     </div>
   )
