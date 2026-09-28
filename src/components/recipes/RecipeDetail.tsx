@@ -1,3 +1,4 @@
+import { stepDescription } from "@/components/recipes/stepDescription"
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
@@ -93,6 +94,18 @@ export const RecipeDetail: Component<{
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  // The flow diagram earns its space only when the workflow branches, loops
+  // or runs steps side by side; a straight line is fully told by the list.
+  const branches = createMemo(() => {
+    const seen = new Set<string>()
+    for (const e of canvasEdges()) {
+      if ((e.kind ?? "seq") !== "seq") return true
+      if (seen.has("o" + e.from) || seen.has("i" + e.to)) return true
+      seen.add("o" + e.from)
+      seen.add("i" + e.to)
+    }
+    return false
+  })
 
   const startEdit = () => {
     // Only reachable when detail.isSuccess (the button is disabled otherwise),
@@ -217,7 +230,7 @@ export const RecipeDetail: Component<{
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
             simple vertical spine). One step has no flow to draw; the Steps list
             below already shows it. */}
-        <Show when={(recipe().steps ?? []).length > 1}>
+        <Show when={branches()}>
           <section>
             <h4 class="mb-1 text-sm font-medium">
               <T>Flow</T>
@@ -248,21 +261,16 @@ export const RecipeDetail: Component<{
                       <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                         {t(stepKindLabel(s.kind))}
                       </span>
-                      <Show when={s.outputKey}>
-                        <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          → {s.outputKey}
-                        </span>
-                      </Show>
                     </div>
                     <Show when={s.condition}>
                       {(c) => (
-                        <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                        <p class="mt-0.5 text-xs text-amber-600 dark:text-amber-400">
                           {conditionSummary(c(), t)}
                         </p>
                       )}
                     </Show>
                     <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                      {s.kind === "agentic" ? s.goal : s.script}
+                      {stepDescription(s, t)}
                     </p>
                   </div>
                 </div>

@@ -134,11 +134,30 @@ const fetchWeb = (queries: string[], outputKey: string) => ({
   script: `const results = tools.search_web({ queries: ${jsQueries(queries)} })\nreturn results`,
   outputKey,
 })
-const fetchMemories = (queries: string[], outputKey: string) => ({
+// A memory search's time window, passed straight through as search_memories'
+// since/until (same grammar: "yesterday", "last week", "7d", "2026-03").
+// Workflow runs get no query rewriting, so "this week" left in a query is only
+// embedded as words — it never bounds the search. A template that means a
+// period says so here, and keeps its queries about the topic.
+type MemoryWindow = { since?: string; until?: string }
+type MemoryBucket = string[] | ({ queries: string[] } & MemoryWindow)
+
+const memorySearchArgs = (queries: string[], w: MemoryWindow = {}): string =>
+  [
+    `queries: ${jsQueries(queries)}`,
+    ...(w.since ? [`since: ${JSON.stringify(w.since)}`] : []),
+    ...(w.until ? [`until: ${JSON.stringify(w.until)}`] : []),
+  ].join(", ")
+
+const fetchMemories = (
+  queries: string[],
+  outputKey: string,
+  window?: MemoryWindow
+) => ({
   name: "Fetch relevant memories",
   kind: "script" as const,
   allowedTools: ["search_memories"],
-  script: `const found = tools.search_memories({ queries: ${jsQueries(queries)} })\nreturn found`,
+  script: `const found = tools.search_memories({ ${memorySearchArgs(queries, window)} })\nreturn found`,
   outputKey,
 })
 const saveArtifact = (
@@ -230,7 +249,7 @@ const gatherStep = (g: {
   name?: string
   web?: string[]
   readLimit?: number
-  memory?: Record<string, string[]>
+  memory?: Record<string, MemoryBucket>
   subjects?: Record<string, string[]>
 }) => {
   const lines: string[] = ["const out = {}"]
@@ -245,10 +264,13 @@ const gatherStep = (g: {
       `out.pages = ${readPages(g.readLimit ?? 6)}`
     )
   }
-  for (const [k, q] of Object.entries(g.memory ?? {})) {
+  for (const [k, b] of Object.entries(g.memory ?? {})) {
     if (!allowedTools.includes("search_memories"))
       allowedTools.push("search_memories")
-    lines.push(`out.${k} = tools.search_memories({ queries: ${jsQueries(q)} })`)
+    const args = Array.isArray(b)
+      ? memorySearchArgs(b)
+      : memorySearchArgs(b.queries, b)
+    lines.push(`out.${k} = tools.search_memories({ ${args} })`)
   }
   for (const [k, q] of Object.entries(g.subjects ?? {})) {
     if (!allowedTools.includes("search_subjects"))
@@ -753,15 +775,30 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = withUnattended([
       name: "Standup prep",
       description: "Draft a daily standup from your recent work notes",
       steps: [
-        fetchMemories(
-          ["what I worked on yesterday", "current blockers", "today's plan"],
-          "notes"
-        ),
+        gatherStep({
+          name: "Recall recent work, plans & blockers",
+          outputKey: "notes",
+          memory: {
+            // 4 days, not "yesterday": a Monday standup reports all of Friday.
+            done: {
+              queries: ["what I worked on", "tasks I finished"],
+              since: "4d",
+            },
+            plan: {
+              queries: ["my plan and next steps", "what I intend to do next"],
+              since: "yesterday",
+            },
+            blockers: {
+              queries: ["blockers", "what I am stuck on"],
+              since: "14d",
+            },
+          },
+        }),
         {
           name: "Draft the standup",
           kind: "agentic",
           allowedTools: [...REASON_ONLY],
-          goal: "Draft a crisp daily standup from these notes with three sections — Yesterday, Today, Blockers — as short bullets. Omit anything unclear rather than guessing.",
+          goal: "Draft a crisp daily standup with three sections as short bullets — Yesterday: what I did on my most recent working day (notes.done covers the last 4 days, so on a Monday that is Friday); Today: from notes.plan (planned since yesterday); Blockers: from notes.blockers (the last two weeks), leaving out any that later notes show were resolved. Omit anything unclear rather than guessing.",
           outputKey: "standup",
         },
         saveArtifact(
@@ -1008,7 +1045,11 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = withUnattended([
           name: "Recall what shipped & our voice",
           outputKey: "gathered",
           memory: {
-            shipped: ["shipped this week", "features merged and released"],
+            shipped: {
+              queries: ["features shipped", "changes merged and released"],
+              since: "7d",
+            },
+            // Unbounded on purpose: the voice lives in every past note.
             style: ["previous release notes", "our product tone and voice"],
           },
         }),
@@ -1016,7 +1057,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = withUnattended([
           name: "Write the notes",
           kind: "agentic",
           allowedTools: [...REASON_ONLY],
-          goal: "Write user-facing release notes from the shipped items (gathered.shipped), matching the tone of our previous notes (gathered.style). Group into New, Improved, and Fixed. Friendly and concise, no internal jargon or ticket numbers.",
+          goal: "Write user-facing release notes from the items shipped in the last 7 days (gathered.shipped), matching the tone of our previous notes (gathered.style). Group into New, Improved, and Fixed. Friendly and concise, no internal jargon or ticket numbers.",
           outputKey: "notes",
         },
         saveAndRemember({
@@ -1425,14 +1466,17 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
           web: ["notable news in {niche} this week"],
           readLimit: 4,
           memory: {
-            notes: ["things worth sharing", "recent learnings"],
+            notes: {
+              queries: ["things worth sharing", "learnings and insights"],
+              since: "7d",
+            },
           },
         }),
         {
           name: "Draft the issue",
           kind: "agentic",
           allowedTools: [...REASON_ONLY],
-          goal: "Draft a short newsletter from my notes (gathered.notes) and the read sources (gathered.pages): a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
+          goal: "Draft a short newsletter from my notes from the past week (gathered.notes) and the read sources (gathered.pages): a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
           outputKey: "draft",
         },
         saveAndRemember({
@@ -1487,19 +1531,28 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
           name: "Recall this week & last week's goals",
           outputKey: "gathered",
           memory: {
-            week: [
-              "what I worked on this week",
-              "wins and challenges this week",
-              "open threads",
-            ],
-            lastWeek: ["last weekly review", "goals I set for this week"],
+            // Rolling, not calendar: run on a Monday, "this week" is empty.
+            week: {
+              queries: [
+                "what I worked on",
+                "wins and challenges",
+                "open threads",
+              ],
+              since: "7d",
+            },
+            // 14 days reaches the previous review even when this run is a day
+            // late; this run's own review has not been saved yet.
+            lastWeek: {
+              queries: ["weekly review", "goals I set for the coming week"],
+              since: "14d",
+            },
           },
         }),
         {
           name: "Write the review",
           kind: "agentic",
           allowedTools: [...REASON_ONLY],
-          goal: "Write a reflective weekly review that compares this week (gathered.week) to the goals from last week's review (gathered.lastWeek): wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
+          goal: "Write a reflective weekly review that compares the past 7 days (gathered.week) to the goals from the most recent previous weekly review (gathered.lastWeek): wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
           outputKey: "review",
         },
         saveAndRemember({

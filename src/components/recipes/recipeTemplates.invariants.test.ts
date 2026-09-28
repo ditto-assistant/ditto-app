@@ -83,6 +83,34 @@ function envelopeAsArray(script: string): string[] {
   return bad
 }
 
+// Workflow runs get no temporal query rewriting (only chat does), so a time
+// phrase inside a search_memories query is embedded as words and never bounds
+// the search. The window belongs in since/until.
+const TIME_PHRASE =
+  /\b(today|tonight|yesterday|tomorrow|(this|last|past|previous|next) (week|month|quarter|year|day)|recent(ly)?)\b|today's|yesterday's/i
+
+/** The string literals inside each search_memories({ queries: [...] }). */
+function memoryQueryLiterals(script: string): string[] {
+  const out: string[] = []
+  for (const m of script.matchAll(
+    /tools\.search_memories\(\{\s*queries:\s*\[([^\]]*)\]/g
+  ))
+    for (const s of m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)) out.push(s[1])
+  return out
+}
+
+// The shapes the backend's memtime resolver accepts (pkg/services/retrieval/
+// memtime): named periods, rolling durations, and ISO dates.
+const MEMTIME =
+  /^(today|yesterday|(this|last|past|previous) (week|month|quarter|year|day)|\d+ ?(d|w|h|mo|y|days?|weeks?|hours?|months?|years?)( ago)?|\d{4}(-\d{2}(-\d{2})?)?)$/
+
+/** Every literal since/until value a script passes. */
+function windowLiterals(script: string): string[] {
+  return [...script.matchAll(/\b(?:since|until):\s*"([^"]*)"/g)].map(
+    (m) => m[1]
+  )
+}
+
 const PLACEHOLDER =
   /<(your|owner|repo|competitor|feature|company|market|key |a topic|keyword|another|start-date)|&lt;/i
 
@@ -182,6 +210,16 @@ describe("workflow template invariants", () => {
       it("reads built-in tool results by their envelope shape", () => {
         for (const st of steps)
           expect(envelopeAsArray(st.script ?? ""), st.name).toEqual([])
+      })
+
+      it("bounds memory searches with since/until, not query words", () => {
+        for (const st of steps) {
+          const script = st.script ?? ""
+          for (const q of memoryQueryLiterals(script))
+            expect(q, st.name).not.toMatch(TIME_PHRASE)
+          for (const w of windowLiterals(script))
+            expect(w, st.name).toMatch(MEMTIME)
+        }
       })
 
       it("tells every AI step it runs unattended", () => {

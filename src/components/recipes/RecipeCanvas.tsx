@@ -1,3 +1,4 @@
+import { stepDescription } from "@/components/recipes/stepDescription"
 import {
   CheckCircle2,
   Circle,
@@ -1157,13 +1158,13 @@ export const RecipeCanvas: Component<{
                         <Show
                           when={
                             props.density !== "compact" &&
-                            (node().outputKey ||
+                            ((!props.readOnly && node().outputKey) ||
                               node().ifLabel ||
                               node().perItem)
                           }
                         >
                           <div class="mt-0.5 flex flex-wrap gap-1">
-                            <Show when={node().outputKey}>
+                            <Show when={!props.readOnly && node().outputKey}>
                               <span class="rounded bg-emerald-500/15 px-1.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                                 → {node().outputKey}
                               </span>
@@ -1418,17 +1419,16 @@ type TranslateFn = ReturnType<typeof useT>
 function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
   switch (s.kind) {
     case "agentic":
-      return s.goal
     case "script":
-      return s.script.split("\n").find((l) => l.trim()) ?? s.script
+      return stepDescription(s, t)
     case "router":
       return t(msg("Routes to the branches below"))
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
       return s.control?.recipeId
-        ? t(msg("Calls recipe {{id}}"), { id: s.control.recipeId })
-        : t(msg("Calls another recipe"))
+        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
+        : t(msg("Runs another workflow"))
     default:
       return ""
   }

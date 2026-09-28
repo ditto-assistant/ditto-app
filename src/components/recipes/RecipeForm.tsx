@@ -952,7 +952,7 @@ function validateGraphNode(
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
           nodeKey: id,
-          message: t(msg("{{name}}: a sub-recipe can't call its own recipe."), {
+          message: t(msg("{{name}}: a workflow can't run itself."), {
             name,
           }),
         }
@@ -2377,13 +2377,13 @@ export const RecipeForm: Component<{
         <div class="flex gap-2">
           <Button type="submit" disabled={pending() || !!validationError()}>
             {pending()
-              ? "Saving…"
+              ? t(msg("Saving…"))
               : isEdit()
-                ? "Save changes"
-                : "Create recipe"}
+                ? t(msg("Save changes"))
+                : t(msg("Create workflow"))}
           </Button>
           <Button type="button" variant="outline" onClick={props.onDone}>
-            Cancel
+            {t(msg("Cancel"))}
           </Button>
         </div>
       </Show>

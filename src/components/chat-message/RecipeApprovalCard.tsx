@@ -31,9 +31,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
 import {
-  humanizeStepSummary,
-  stepKindLabel,
-} from "@/components/recipes/recipeLabels"
+  stepDescription,
+  toolAction,
+} from "@/components/recipes/stepDescription"
+import { stepKindLabel } from "@/components/recipes/recipeLabels"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import {
   isGraphSpec,
@@ -442,7 +443,6 @@ export const RecipeApprovalCard: Component<{
 
   const spec = () => props.proposal.spec
   const steps = createMemo(() => spec().steps ?? [])
-  const summary = createMemo(() => props.proposal.stepSummary ?? [])
   const implications = createMemo(() => props.proposal.implications ?? [])
   const inputs = createMemo(() => spec().inputSchema ?? [])
   // A branchy/parallel/looping proposal is shown as a read-only canvas — the
@@ -777,52 +777,37 @@ export const RecipeApprovalCard: Component<{
                   readOnly
                 />
               </div>
-              <p class="mt-1.5 text-xs text-muted-foreground">
-                <T>Click Edit to open this flow in the editor.</T>
-              </p>
             </Show>
 
-            {/* Ordered step outline. Prefer the backend's summary lines; fall
-                back to the spec steps if absent. For a graph the summary lines
-                describe each step's routes, so they complement the canvas. */}
-            <ol class="mt-2 flex flex-col gap-1.5">
-              <Show
-                when={summary().length > 0}
-                fallback={
-                  <For each={steps()}>
-                    {(s, i) => (
-                      <li class="flex items-start gap-2 text-sm">
-                        <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
-                          {i() + 1}
+            {/* A straight line reads best as a numbered list; a branching flow
+                is already fully drawn above, so it gets no second outline. */}
+            <Show when={!isGraph()}>
+              <ol class="mt-2 flex flex-col gap-1.5">
+                <For each={steps()}>
+                  {(s, i) => (
+                    <li class="flex items-start gap-2 text-sm">
+                      <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+                        {i() + 1}
+                      </span>
+                      <div class="min-w-0">
+                        <span class="font-medium">{s.name}</span>{" "}
+                        <span class="text-xs text-primary">
+                          {t(stepKindLabel(s.kind))}
                         </span>
-                        <div class="min-w-0">
-                          <span class="font-medium">{s.name}</span>{" "}
-                          <span class="text-xs text-primary">
-                            {t(stepKindLabel(s.kind))}
-                          </span>
-                          <p class="line-clamp-2 text-xs text-muted-foreground">
-                            {nodeSummary(s)}
-                          </p>
-                        </div>
-                      </li>
-                    )}
-                  </For>
-                }
-              >
-                <For each={summary()}>
-                  {(line) => (
-                    <li class="text-sm text-muted-foreground">
-                      {humanizeStepSummary(line, t)}
+                        <p class="line-clamp-2 text-xs text-muted-foreground">
+                          {stepDescription(s, t) || nodeSummary(s)}
+                        </p>
+                      </div>
                     </li>
                   )}
                 </For>
-              </Show>
-            </ol>
+              </ol>
+            </Show>
 
             {/* Informed consent, before anything is created. The tools are named
                 explicitly: "runs destructive actions automatically" tells a user
-                nothing actionable, while "read_links, execute_agent_job" lets
-                them judge it. */}
+                nothing actionable, while "reads web pages, starts a Ditto Code
+                task" lets them judge it (the raw ids are in the tooltip). */}
             <Show when={proposedAutoApprove().length > 0}>
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <label class="flex cursor-pointer items-start gap-2">
@@ -837,8 +822,13 @@ export const RecipeApprovalCard: Component<{
                     <span class="block text-sm font-medium text-amber-700 dark:text-amber-300">
                       <T>Let it run these without asking each time</T>
                     </span>
-                    <span class="mt-0.5 block font-mono text-xs text-amber-700/90 dark:text-amber-300/90">
-                      {proposedAutoApprove().join(", ")}
+                    <span
+                      class="mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/90"
+                      title={proposedAutoApprove().join(", ")}
+                    >
+                      {proposedAutoApprove()
+                        .map((n) => toolAction(n, t))
+                        .join(", ")}
                     </span>
                     <span class="mt-1 block text-xs text-muted-foreground">
                       <T>

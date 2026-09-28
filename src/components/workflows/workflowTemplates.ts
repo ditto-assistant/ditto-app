@@ -32,7 +32,7 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       name: "Daily memory digest",
       description: "Summarize yesterday's memories every morning",
       cronExpr: "0 8 * * *",
-      goal: `Call search_memories with broad queries — for example ["today", "work", "plans", "people", "ideas"] — and since: "1d" to cover the past day. Always pass queries; never call it with only a time window. Write a concise digest of the key themes and takeaways (if nothing turned up, say so in one line), then save it with save_artifact under digests/ named with today's date.${UNATTENDED_GOAL}`,
+      goal: `Call search_memories with broad queries — for example ["work", "plans", "people", "ideas", "decisions"] — and since: "yesterday", which covers all of yesterday plus this morning so far. Put the time window only in since, never in the queries. Always pass queries; never call it with only a time window. Write a concise digest of the key themes and takeaways (if nothing turned up, say so in one line), then save it with save_artifact under digests/ named with today's date.${UNATTENDED_GOAL}`,
       allowedTools: ["search_memories", "save_artifact"],
     },
   },
@@ -44,7 +44,7 @@ export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
       name: "Weekly recap",
       description: "A summary of the past week every Monday",
       cronExpr: "0 9 * * 1",
-      goal: `Call search_memories with broad queries — for example ["this week", "work", "projects", "people", "open threads"] — and since: "7d". Always pass queries. Produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it with save_memory.${UNATTENDED_GOAL}`,
+      goal: `Call search_memories with broad queries — for example ["work", "projects", "people", "open threads", "decisions"] — with since: "last week" and until: "last week", which is exactly last Monday through Sunday. Put the time window only in since/until, never in the queries. Always pass queries. Produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it with save_memory.${UNATTENDED_GOAL}`,
       allowedTools: ["search_memories", "save_memory"],
     },
   },
@@ -96,23 +96,28 @@ return "Saved " + fresh.length + " items"`,
       executionMode: "script",
       allowedTools: ["search_memories", "save_artifact"],
       script: `// Count matches per area and render a scoreboard — all in code.
+// Runs Monday morning, so it reports last week: since and until both
+// "last week" is exactly last Monday through Sunday. The window lives in
+// since/until, not the query text — words like "this week" only steer
+// relevance, they never bound the search.
+const WINDOW = { since: "last week", until: "last week" }
 const areas = {
-  work: ["work notes this week", "meetings this week"],
-  ideas: ["ideas I noted this week"],
-  personal: ["personal notes this week"],
+  work: ["work notes", "meetings"],
+  ideas: ["ideas I noted"],
+  personal: ["personal notes"],
 }
 const counts = {}
 let total = 0
 for (const name of Object.keys(areas)) {
   // search_memories returns { memories: [...] }, not a bare array.
-  const found = tools.search_memories({ queries: areas[name], since: "7d", limit: 50 })
+  const found = tools.search_memories({ queries: areas[name], since: WINDOW.since, until: WINDOW.until, limit: 50 })
   counts[name] = found && Array.isArray(found.memories) ? found.memories.length : 0
   total += counts[name]
 }
-if (total === 0) return "No memory activity this week."
+if (total === 0) return "No memory activity last week."
 
 const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a])
-let body = "# Memory activity (" + total + " matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n"
+let body = "# Memory activity last week (" + total + " matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n"
 for (const name of ranked) body += "| " + name + " | " + counts[name] + " |\\n"
 body += "\\nBusiest area: **" + ranked[0] + "**\\n"
 tools.save_artifact({
