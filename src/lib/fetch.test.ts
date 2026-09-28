@@ -140,28 +140,28 @@ describe("fetchWithDittoHeaders", () => {
 
   describe("standard headers", () => {
     it("should always include X-Device-ID header", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/endpoint")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/endpoint")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-Device-ID")).toBe("test-device-id-12345")
     })
 
     it("should always include X-App-Version header", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/endpoint")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/endpoint")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-App-Version")).toBe("1.0.0-test")
     })
 
     it("should always include X-Platform header", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/endpoint")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/endpoint")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-Platform")).toBe("web")
     })
 
     it("should include all three standard headers in every request", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/endpoint")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/endpoint")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-Device-ID")).toBeTruthy()
@@ -182,7 +182,7 @@ describe("fetchWithDittoHeaders", () => {
         getIdToken: vi.fn().mockResolvedValue("token-abc"),
       }
 
-      await fetchWithDittoHeaders("https://api.test.com/data")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBe("Bearer token-abc")
@@ -192,7 +192,7 @@ describe("fetchWithDittoHeaders", () => {
     it("should not include auth headers when user is not logged in", async () => {
       auth.currentUser = null
 
-      await fetchWithDittoHeaders("https://api.test.com/public")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/public")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("Authorization")).toBeNull()
@@ -206,17 +206,53 @@ describe("fetchWithDittoHeaders", () => {
         getIdToken: vi.fn().mockResolvedValue("token-xyz"),
       }
 
-      await fetchWithDittoHeaders("https://api.test.com/data")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-Email")).toBe("")
     })
 
+    it.each([
+      "https://attacker.example/api/v5/consent-profile/x",
+      "https://api.heyditto.ai.attacker.example/data",
+      "https://storage.googleapis.com/bucket/object?X-Goog-Signature=1",
+    ])("does not send credentials to %s", async (url) => {
+      auth.currentUser = {
+        uid: "user-123",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+
+      await fetchWithDittoHeaders(url)
+
+      expect(mockFetch).toHaveBeenCalledWith(url, expect.any(Object))
+      const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+      expect(callHeaders.get("Authorization")).toBeNull()
+      expect(callHeaders.get("X-Email")).toBeNull()
+      expect(auth.currentUser.getIdToken).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      "https://staging-api.heyditto.ai/data",
+      "https://be-42-api.heyditto.ai/data",
+    ])("sends credentials to Ditto API host %s", async (url) => {
+      auth.currentUser = {
+        uid: "user-123",
+        email: "auth@test.com",
+        getIdToken: vi.fn().mockResolvedValue("token-abc"),
+      }
+
+      await fetchWithDittoHeaders(url)
+
+      const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+      expect(callHeaders.get("Authorization")).toBe("Bearer token-abc")
+    })
+
     it("should pass the string URL directly to fetch", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/specific-path")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/specific-path")
 
       expect(mockFetch).toHaveBeenCalledWith(
-        "https://api.test.com/specific-path",
+        "https://api.heyditto.ai/specific-path",
         expect.any(Object)
       )
     })
@@ -294,7 +330,7 @@ describe("fetchWithDittoHeaders", () => {
 
   describe("request options forwarding", () => {
     it("should forward method option to fetch", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/data", {
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data", {
         method: "POST",
       })
 
@@ -306,7 +342,7 @@ describe("fetchWithDittoHeaders", () => {
 
     it("should forward body option to fetch", async () => {
       const body = JSON.stringify({ key: "value" })
-      await fetchWithDittoHeaders("https://api.test.com/data", {
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data", {
         method: "POST",
         body,
       })
@@ -318,7 +354,7 @@ describe("fetchWithDittoHeaders", () => {
     })
 
     it("should merge provided headers with standard headers", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/data", {
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data", {
         headers: { "Content-Type": "application/json", "X-Custom": "value" },
       })
 
@@ -331,7 +367,7 @@ describe("fetchWithDittoHeaders", () => {
 
     it("should forward signal option for request cancellation", async () => {
       const controller = new AbortController()
-      await fetchWithDittoHeaders("https://api.test.com/data", {
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data", {
         signal: controller.signal,
       })
 
@@ -342,10 +378,10 @@ describe("fetchWithDittoHeaders", () => {
     })
 
     it("should use default empty options when none provided", async () => {
-      await fetchWithDittoHeaders("https://api.test.com/data")
+      await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
       expect(mockFetch).toHaveBeenCalledWith(
-        "https://api.test.com/data",
+        "https://api.heyditto.ai/data",
         expect.objectContaining({ headers: expect.any(Headers) })
       )
     })
@@ -366,7 +402,7 @@ describe("fetchWithDittoHeaders", () => {
       }
 
       await expect(
-        fetchWithDittoHeaders("https://api.test.com/data")
+        fetchWithDittoHeaders("https://api.heyditto.ai/data")
       ).rejects.toThrow("Token refresh failed")
     })
 
@@ -423,7 +459,7 @@ describe("revoked session detection", () => {
   it("asks Firebase whether the session survived when the API answers 401", async () => {
     mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
 
-    await fetchWithDittoHeaders("https://api.test.com/data")
+    await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
     expect(revalidateCredential).toHaveBeenCalledOnce()
     expect(revalidateCredential.mock.calls[0][0]).toBe(auth.currentUser)
@@ -432,9 +468,12 @@ describe("revoked session detection", () => {
   it("never replays the request, so a 401 cannot run a mutation twice", async () => {
     mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
 
-    const response = await fetchWithDittoHeaders("https://api.test.com/data", {
-      method: "POST",
-    })
+    const response = await fetchWithDittoHeaders(
+      "https://api.heyditto.ai/data",
+      {
+        method: "POST",
+      }
+    )
 
     expect(mockFetch).toHaveBeenCalledOnce()
     expect(response.status).toBe(401)
@@ -443,7 +482,7 @@ describe("revoked session detection", () => {
   it("leaves a successful request alone", async () => {
     mockFetch.mockResolvedValue(new Response("{}", { status: 200 }))
 
-    await fetchWithDittoHeaders("https://api.test.com/data")
+    await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
     expect(revalidateCredential).not.toHaveBeenCalled()
   })
@@ -453,7 +492,7 @@ describe("revoked session detection", () => {
     setupAuthCallback(null)
     mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
 
-    await fetchWithDittoHeaders("https://api.test.com/data")
+    await fetchWithDittoHeaders("https://api.heyditto.ai/data")
 
     expect(revalidateCredential).not.toHaveBeenCalled()
   })

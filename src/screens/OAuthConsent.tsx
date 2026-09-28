@@ -10,7 +10,9 @@ import {
 import {
   consentAPIURL,
   createOAuthAuthorize,
+  denyOAuthAuthorize,
   getConsentProfile,
+  isNavigableOAuthRedirect,
   type OAuthAuthorizeRequest,
 } from "@/api/oauth"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
@@ -28,6 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
+import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
@@ -38,7 +41,7 @@ import {
 } from "@/lib/oauthSpendingConsent"
 import { getErrorMessage } from "@/types/errors"
 
-type ConsentState = "idle" | "authorizing" | "success" | "error"
+type ConsentState = "idle" | "authorizing" | "denying" | "success" | "error"
 
 /** The backend caps an authorization at 30 days, so `never` is not offered. */
 export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
@@ -216,7 +219,10 @@ export default function OAuthConsent() {
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const clientId = () => searchParams.client_id ?? ""
-  const apiBase = () => searchParams._api_base
+  // The link names the backend for staging and preview lanes; anything but a
+  // Ditto-operated API host is ignored so the user's token never leaves Ditto.
+  const apiBase = () =>
+    trustedLinkAPIBaseURL(searchParams._api_base) ?? undefined
   // Branding for registered apps (name, icon, per-scope rationale). A client
   // that is not a registered app (a client-metadata URL, DCR) simply has none.
   const profileQuery = useQuery(() => ({
@@ -347,26 +353,26 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const busy = () =>
+    consentState() === "authorizing" || consentState() === "denying"
+
   const handleAllow = async () => {
     const body = request()
-    if (
-      !hasValidParams() ||
-      !body ||
-      !selectionReady() ||
-      consentState() === "authorizing"
-    )
-      return
+    if (!hasValidParams() || !body || !selectionReady() || busy()) return
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize(body, searchParams._api_base)
+    const result = await createOAuthAuthorize(body, apiBase())
 
     if (result.err) {
       setConsentState("error")
       setErrorMessage(getErrorMessage(result.err))
       return
     }
-    if (result.ok?.redirect_url) {
+    if (
+      result.ok?.redirect_url &&
+      isNavigableOAuthRedirect(result.ok.redirect_url)
+    ) {
       // Trigger the redirect, then show success. For native-app schemes
       // (cursor://, vscode://) the browser hands off to the app but leaves this
       // tab on the consent page, so the success screen tells the user they can
@@ -383,11 +389,30 @@ export default function OAuthConsent() {
     )
   }
 
-  const handleDeny = () => {
-    if (!redirectUri()) return
-    const sep = redirectUri().includes("?") ? "&" : "?"
-    const errorRedirect = `${redirectUri()}${sep}error=access_denied&state=${encodeURIComponent(state())}`
-    window.location.href = errorRedirect
+  // Decline through the backend: it returns the access_denied redirect only for
+  // a redirect_uri registered to this client, so a crafted link cannot turn
+  // Deny into an open redirect or a javascript: navigation.
+  const handleDeny = async () => {
+    if (!hasValidParams() || busy()) return
+    setConsentState("denying")
+    setErrorMessage("")
+    const result = await denyOAuthAuthorize(
+      { client_id: clientId(), redirect_uri: redirectUri(), state: state() },
+      apiBase()
+    )
+    const target = result.ok?.redirect_url
+    if (target && isNavigableOAuthRedirect(target)) {
+      window.location.href = target
+      return
+    }
+    setConsentState("error")
+    setErrorMessage(
+      t(
+        msg(
+          "We couldn't send you back to this app. Close this window and return to the app you came from."
+        )
+      )
+    )
   }
 
   return (
@@ -523,7 +548,7 @@ export default function OAuthConsent() {
                   <Show when={profile() !== null && requestsSpending(scope())}>
                     <fieldset
                       class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                     >
                       <label
                         class="flex min-h-11 cursor-pointer items-start gap-3"
@@ -591,7 +616,7 @@ export default function OAuthConsent() {
                   <Show when={usesAgentConnection(scope())}>
                     <fieldset
                       class="space-y-3 rounded-lg border border-border p-3"
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                       aria-describedby="oauth-agent-description"
                     >
                       <legend class="px-1 text-sm font-medium">
@@ -618,7 +643,7 @@ export default function OAuthConsent() {
                           id="oauth-agent-mode"
                           class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
                           value={creatingAgent() ? "new" : "existing"}
-                          disabled={consentState() === "authorizing"}
+                          disabled={busy()}
                           onChange={(event) =>
                             setConnection((current) => ({
                               ...current,
@@ -683,7 +708,7 @@ export default function OAuthConsent() {
                                         agent.id
                                       )}
                                       disabled={
-                                        consentState() === "authorizing" ||
+                                        busy() ||
                                         (!selectedAgentIds().includes(
                                           agent.id
                                         ) &&
@@ -812,7 +837,7 @@ export default function OAuthConsent() {
                       </Show>
                     </fieldset>
                   </Show>
-                  <fieldset disabled={consentState() === "authorizing"}>
+                  <fieldset disabled={busy()}>
                     <AgentConnectionForm
                       idPrefix="oauth-consent"
                       value={connection()}
@@ -822,7 +847,7 @@ export default function OAuthConsent() {
                       showCooldown={usesAgentConnection(scope())}
                       durations={CONSENT_DURATIONS}
                       namePlaceholder={appName()}
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                       class="[&_button]:min-h-11 [&_input]:min-h-11"
                     />
                   </fieldset>
@@ -847,11 +872,7 @@ export default function OAuthConsent() {
                     <Button
                       class="flex-1 min-h-11"
                       onClick={handleAllow}
-                      disabled={
-                        consentState() === "authorizing" ||
-                        !request() ||
-                        !selectionReady()
-                      }
+                      disabled={busy() || !request() || !selectionReady()}
                     >
                       {consentState() === "authorizing" ? (
                         <T>Authorizing...</T>
@@ -863,7 +884,7 @@ export default function OAuthConsent() {
                       variant="outline"
                       class="flex-1 min-h-11"
                       onClick={handleDeny}
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                     >
                       <T>Deny</T>
                     </Button>

@@ -1,5 +1,6 @@
 import { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { mayCarryDittoCredentials } from "@/lib/apiBase"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
@@ -94,7 +95,9 @@ export async function fetchWithDittoHeadersForUser(
     url = `${getAPIBaseURL()}${urlOrBuilder(user.uid)}`
   } else {
     url = urlOrBuilder
-    if (user) {
+    // An absolute URL can come from data or a link; only Ditto's own hosts
+    // ever see the user's token.
+    if (user && mayCarryDittoCredentials(url)) {
       const token = await user.getIdToken()
       headers.set("Authorization", `Bearer ${token}`)
       headers.set("X-Email", user.email ?? "")
