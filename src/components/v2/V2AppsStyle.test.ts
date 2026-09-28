@@ -44,10 +44,6 @@ const switchControl = readFileSync(
   resolve("src/components/ui/switch.tsx"),
   "utf8"
 )
-const codeModeSurface = readFileSync(
-  resolve("src/components/automations/CodeModeDocsSurface.tsx"),
-  "utf8"
-)
 
 describe("Settings → Apps rows", () => {
   it("makes the whole row open the app while an inline action stays its own target", () => {
@@ -190,12 +186,6 @@ describe("Apps tab consolidation", () => {
     // swirl instead of the Octocat.
     expect(connectorLogo).toContain("github: githubSvg")
     expect(appsTab).toContain('logoKey="github" provider="github"')
-  })
-
-  it("keeps Code Mode on the Code Mode tab, not stapled to Apps", () => {
-    expect(appsTab).not.toContain("CodeModeSection")
-    expect(codeModeSurface).toContain("CodeModeToggle")
-    expect(codeModeSurface).toContain("useCodeModePreference")
   })
 
   it("keeps Google accounts and services as two sections of one app", () => {

@@ -218,7 +218,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
       "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
       "Chat apps sync on demand, so press Sync on the row to pull new messages",
-      "Use Code Mode to let Ditto discover and combine tools from a large app catalog efficiently",
+      "With a large app catalog, Ditto switches to Code Mode automatically to discover and combine tools efficiently",
       "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'",
     ],
     keywords: [
@@ -304,24 +304,6 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
       "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
       "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page",
-    ],
-  },
-  {
-    tab: "code-mode",
-    category: "code",
-    summary:
-      "Turn Code Mode on or off for the chat agent, plus the Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
-    exampleQueries: [
-      "turn on code mode",
-      "what tools can my scripts call",
-      "code mode documentation",
-      "how do I write a workflow script",
-    ],
-    howTo: [
-      "Open Settings → Code Mode",
-      "Use the Code Mode for tools switch at the top to turn it on or off; left off, Ditto enables it automatically once you pass 40 connected tools",
-      "Below it, each tool shows its exact call path, typed inputs, and returns",
-      "The same reference is available beside the script editors in Workflows",
     ],
   },
   {
@@ -777,15 +759,14 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in workflows.",
     category: "about",
     kind: "concept",
-    deepLink: "/settings/code-mode",
     exampleQueries: [
       "what is code mode",
       "how does ditto handle lots of tools",
       "why is ditto writing javascript",
     ],
     howTo: [
-      "Turn it on for chat under Connections → Apps & services → 'Use Code Mode for tools' (Ditto also switches automatically for large connected catalogs)",
-      "Browse the full tool reference at Settings → Code Mode",
+      "Ditto switches to Code Mode automatically once you connect a large tool catalog",
+      "Browse the tool reference beside the script editors in Workflows",
       "Workflow script steps always run in the same sandbox — deterministic and free per run",
     ],
     keywords: ["code mode", "sandbox", "scripts", "tools", "scaling", "mcp"],
