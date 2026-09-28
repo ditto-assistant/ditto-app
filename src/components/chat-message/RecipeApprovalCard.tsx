@@ -19,15 +19,16 @@ import {
   Show,
 } from "solid-js"
 import { z } from "zod"
+import { PERSONAL_MAIN_RECIPE_KG_ID, type RecipeWriteSpec } from "@/api/recipes"
+import { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 import {
-  EDGE_KINDS,
-  InputParamSchema,
-  NODE_KINDS,
-  NodeControlSchema,
-  PERSONAL_MAIN_RECIPE_KG_ID,
-  type RecipeWriteSpec,
-  StepConditionSchema,
-} from "@/api/recipes"
+  TemplateEnhancementSchema,
+  TemplateRequirementSchema,
+} from "@/api/workflowTemplates"
+import type { InputParam } from "@/api/recipes"
+import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
+import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
 import {
@@ -62,78 +63,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { msg, Plural, T, useT } from "@/i18n"
 
-/**
- * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
- * in-chat create_recipe tool (pkg/api/v2/chatv2-recipe-tool.go). The tool only
- * PROPOSES; this card creates the recipe when the user clicks Apply
- * (POST .../recipes).
- */
-const RecipeStepSpecSchema = z.object({
-  name: z.string(),
-  // Every node kind the graph engine executes, not just the two linear ones —
-  // a proposal may be a graph with router/fanout/subrecipe control nodes.
-  kind: z.enum(NODE_KINDS),
-  // key correlates edges to steps before persisted ids exist.
-  key: z.string().optional(),
-  goal: z.string().optional(),
-  script: z.string().optional(),
-  model: z.string().optional(),
-  allowedTools: z
-    .array(z.string())
-    .nullable()
-    .optional()
-    .transform((v) => v ?? []),
-  autoApproveTools: z
-    .array(z.string())
-    .nullable()
-    .optional()
-    .transform((v) => v ?? []),
-  inputMapping: z.unknown().optional(),
-  outputKey: z.string().optional(),
-  outputSchema: z.unknown().optional(),
-  // control is kind-specific config for control nodes (fanout/subrecipe).
-  control: NodeControlSchema.nullish().transform((v) => v ?? null),
-  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
-  onError: z.enum(["stop", "continue"]).optional(),
-})
-
-// One typed control-flow edge. from/to reference step keys.
-const RecipeEdgeSpecSchema = z.object({
-  from: z.string(),
-  to: z.string(),
-  kind: z.enum(EDGE_KINDS).default("seq"),
-  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
-  ordinal: z
-    .number()
-    .nullish()
-    .transform((v) => v ?? 0),
-  maxIterations: z
-    .number()
-    .nullish()
-    .transform((v) => v ?? 0),
-})
-
-export const RecipeWriteSpecSchema = z.object({
-  name: z.string(),
-  description: z.string().optional(),
-  enabled: z.boolean().nullable().optional(),
-  steps: z
-    .array(RecipeStepSpecSchema)
-    .nullable()
-    .optional()
-    .transform((v) => v ?? []),
-  // Edges make the proposal graph-shaped; absent/empty = a linear chain. These
-  // MUST survive parsing — dropping them would silently flatten a branchy
-  // workflow into a straight line on Apply.
-  edges: z
-    .array(RecipeEdgeSpecSchema)
-    .nullish()
-    .transform((v) => v ?? []),
-  inputSchema: z
-    .array(InputParamSchema)
-    .nullish()
-    .transform((v) => v ?? []),
-})
+export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 
 /**
  * A workflow runs manually or on a schedule, and the model proposes both halves
@@ -178,6 +108,14 @@ export const RecipeApprovalProposalSchema = z.object({
   // assistant) know which workflow and schedule it created.
   appliedRecipeId: z.string().nullable().optional(),
   appliedAutomationId: z.string().nullable().optional(),
+  // Set when the card came from a template (use_workflow_template): the card
+  // re-resolves it once the person connects an app it needs.
+  templateId: z.string().nullable().optional(),
+  // Connections the template needs that the person lacks; Create waits for
+  // them, and each has a Connect button right on the card.
+  missing: z.array(TemplateRequirementSchema).nullish(),
+  // Optional connections the template uses when present (Slack delivery…).
+  enhancements: z.array(TemplateEnhancementSchema).nullish(),
 })
 
 export type RecipeApprovalProposal = z.infer<
@@ -276,6 +214,10 @@ export const RecipeApprovalCard: Component<{
   // Stable tool-call id; stamped on Apply so a repeat create is a server-side
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
+  // False when the card is not itself a chat tool result (a template opened
+  // from the template picker card): there is no chat card row to record the
+  // decision on. The idempotency key still makes Apply safe to repeat.
+  recordToChat?: boolean
 }> = (props) => {
   const t = useT()
   const { user } = useAuth()
@@ -309,7 +251,11 @@ export const RecipeApprovalCard: Component<{
   const seededDismissed = () => props.proposal.status === "dismissed"
   const sessionDecision = () =>
     progressKey() ? cardDecisions().get(progressKey()!) : undefined
-  const recordDecision = useRecordChatCardDecision()
+  const recordChatDecision = useRecordChatCardDecision()
+  const recordDecision: typeof recordChatDecision = (...args) =>
+    props.recordToChat === false
+      ? Promise.resolve(undefined as never)
+      : recordChatDecision(...args)
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
@@ -418,33 +364,96 @@ export const RecipeApprovalCard: Component<{
       }
     return null
   }
-  // Quiet: opening the live run is the confirmation.
+  // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
+  const [startedRunId, setStartedRunId] = createSignal("")
   const openSaved = () => {
     const saved = savedWorkflow()
     if (saved) openWorkflowTarget(saved)
   }
-  const runSaved = () => {
-    const saved = savedWorkflow()
-    if (!saved) return
-    // A workflow with declared inputs asks for them on its own page first.
-    if (inputs().length > 0) {
-      openWorkflowTarget({ recipeId: saved.recipeId })
-      return
-    }
+  // Runs where the person already is: progress and the result show on this
+  // card, with the full run page one click away. Inputs come from the fields
+  // above, so there is nothing to fill in elsewhere first.
+  const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
+    if (!recipeId) return
     runNow.mutate(
-      { id: saved.recipeId, kgId: PERSONAL_MAIN_RECIPE_KG_ID },
       {
-        onSuccess: (run) =>
-          openWorkflowTarget({ recipeId: saved.recipeId, runId: run.id }),
-      }
+        id: recipeId,
+        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
+      },
+      { onSuccess: (run) => setStartedRunId(run.id) }
     )
   }
 
-  const spec = () => props.proposal.spec
+  // A template card re-resolves its template once the person connects what
+  // it needs: the fresh spec is pruned to the tools they now have.
+  const templateId = () => props.proposal.templateId?.trim() || ""
+  // Only a template card asks for the catalog; a card the model wrote from
+  // scratch has nothing to re-resolve. (A component body runs once, so this is
+  // a fixed choice per card, not a conditional hook.)
+  const templatesQ = props.proposal.templateId ? useWorkflowTemplates() : null
+  const liveOffer = () =>
+    templateId() && templatesQ?.isSuccess
+      ? templatesQ.data.templates.find((o) => o.id === templateId())
+      : undefined
+  const missing = () => liveOffer()?.missing ?? props.proposal.missing ?? []
+  const enhancements = () =>
+    (liveOffer()?.enhancements ?? props.proposal.enhancements ?? []).filter(
+      (e) => !e.connected && e.connect
+    )
+  const baseSpec = createMemo(() => {
+    const live = liveOffer()
+    if (!live?.ready) return props.proposal.spec
+    // Keep the input values the proposal already carries.
+    const given = new Map(
+      (props.proposal.spec.inputSchema ?? []).map((p) => [p.name, p.default])
+    )
+    return {
+      ...live.spec,
+      inputSchema: (live.spec.inputSchema ?? []).map((p) =>
+        given.get(p.name) !== undefined
+          ? { ...p, default: given.get(p.name) }
+          : p
+      ),
+    }
+  })
+
+  // Input fields: prefilled from each input's default, edited on the card.
+  const [inputText, setInputText] = createSignal<Record<string, string>>({})
+  const textFor = (p: InputParam) =>
+    inputText()[p.name] ?? inputToText(p.default)
+  const inputValues = createMemo<Record<string, unknown>>(() => {
+    const out: Record<string, unknown> = {}
+    for (const p of baseSpec().inputSchema ?? []) {
+      const v = parseInput(p, textFor(p))
+      if (v !== undefined) out[p.name] = v
+    }
+    return out
+  })
+  const missingInputs = () =>
+    (baseSpec().inputSchema ?? []).filter(
+      (p) => p.required && inputValues()[p.name] === undefined
+    )
+  const blocked = () => missing().length > 0 || missingInputs().length > 0
+
+  const spec = () => {
+    const base = baseSpec()
+    const values = inputValues()
+    if ((base.inputSchema ?? []).length === 0) return base
+    // The values become the saved defaults, so scheduled runs use them too.
+    return {
+      ...base,
+      inputSchema: (base.inputSchema ?? []).map((p) =>
+        values[p.name] !== undefined ? { ...p, default: values[p.name] } : p
+      ),
+    }
+  }
   const steps = createMemo(() => spec().steps ?? [])
   const implications = createMemo(() => props.proposal.implications ?? [])
-  const inputs = createMemo(() => spec().inputSchema ?? [])
+  // The fields iterate the base spec, which only changes when the template
+  // does — not on every keystroke, which would re-create (and blur) them.
+  const inputs = createMemo(() => baseSpec().inputSchema ?? [])
   // A branchy/parallel/looping proposal is shown as a read-only canvas — the
   // shape IS the information, and a numbered list cannot express it. A linear
   // proposal stays a numbered list, which reads better and costs less.
@@ -593,6 +602,10 @@ export const RecipeApprovalCard: Component<{
     }
   }
 
+  const createAndRun = async () => {
+    if (await onApply()) runSaved(savedWorkflow()?.recipeId)
+  }
+
   const onDismiss = () => {
     if (state() === "applying" || state() === "applied") return
     setState("cancelled")
@@ -723,31 +736,79 @@ export const RecipeApprovalCard: Component<{
               <span>{scheduleLine()}</span>
             </p>
 
-            {/* Declared inputs are the workflow's callable signature — show them
-                so it's clear what the user will be asked for on each run. */}
+            {/* What the template still needs, connected right here — no trip
+                to Settings. Create waits until it's in. */}
+            <Show when={missing().length > 0 && state() === "pending"}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
+                  <T>Connect to use this workflow</T>
+                </p>
+                <div class="mt-2 flex flex-wrap gap-2">
+                  <For each={missing()}>
+                    {(req) => <ConnectAppButton requirement={req} size="sm" />}
+                  </For>
+                </div>
+              </div>
+            </Show>
+            <Show when={enhancements().length > 0 && state() === "pending"}>
+              <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+                <For each={enhancements()}>
+                  {(e) => (
+                    <span class="flex items-center gap-1.5">
+                      <span>
+                        {t(msg("Optional: {{app}} {{why}}"), {
+                          app: e.app,
+                          why: e.why ?? "",
+                        })}
+                      </span>
+                      <ConnectAppButton requirement={e} size="xs" />
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Declared inputs are the workflow's callable signature: filled in
+                right here, saved as its defaults, and used by Run now. */}
             <Show when={inputs().length > 0}>
-              <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                <span class="text-xs text-muted-foreground">
-                  <T>Inputs:</T>
-                </span>
+              <div class="mt-3 grid gap-2 sm:grid-cols-2">
                 <For each={inputs()}>
                   {(p) => (
-                    <span
-                      class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                      title={p.description || undefined}
-                    >
-                      {p.name}
-                      <span class="opacity-60"> {p.type}</span>
-                      <Show when={p.required}>
-                        <span
-                          class="text-destructive"
-                          aria-label={t(msg("required"))}
-                        >
-                          {" "}
-                          *
+                    <label class="flex flex-col gap-1 text-xs">
+                      <span class="font-medium text-foreground">
+                        {humanizeInput(p.name)}
+                        <Show when={p.required}>
+                          <span
+                            class="text-destructive"
+                            aria-label={t(msg("required"))}
+                          >
+                            {" "}
+                            *
+                          </span>
+                        </Show>
+                      </span>
+                      <input
+                        class="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                        value={textFor(p)}
+                        placeholder={p.description || undefined}
+                        disabled={state() === "applying"}
+                        onInput={(e) =>
+                          setInputText((prev) => ({
+                            ...prev,
+                            [p.name]: e.currentTarget.value,
+                          }))
+                        }
+                      />
+                      <Show when={p.description}>
+                        <span class="text-muted-foreground">
+                          {p.description}
+                          <Show when={p.type === "array"}>
+                            {" "}
+                            <T>(separate with commas)</T>
+                          </Show>
                         </span>
                       </Show>
-                    </span>
+                    </label>
                   )}
                 </For>
               </div>
@@ -927,8 +988,10 @@ export const RecipeApprovalCard: Component<{
                     <Show when={state() === "applied" && savedWorkflow()}>
                       <Button
                         size="sm"
-                        onClick={runSaved}
-                        disabled={runNow.isPending}
+                        onClick={() => runSaved()}
+                        disabled={
+                          runNow.isPending || missingInputs().length > 0
+                        }
                       >
                         <Show
                           when={runNow.isPending}
@@ -952,7 +1015,7 @@ export const RecipeApprovalCard: Component<{
                 <Button
                   size="sm"
                   onClick={() => void onApply()}
-                  disabled={state() === "applying"}
+                  disabled={state() === "applying" || blocked()}
                 >
                   <Show
                     when={state() === "applying"}
@@ -974,6 +1037,18 @@ export const RecipeApprovalCard: Component<{
                     {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
                 </Button>
+                {/* Create it and see it work in one click, without leaving
+                    the chat. */}
+                <Show when={!isUpdate()}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void createAndRun()}
+                    disabled={state() === "applying" || blocked()}
+                  >
+                    <Play size={14} /> <T>Create & run now</T>
+                  </Button>
+                </Show>
                 <Button
                   size="sm"
                   variant="outline"
@@ -992,9 +1067,62 @@ export const RecipeApprovalCard: Component<{
                 </Button>
               </Show>
             </div>
+            <Show when={startedRunId() && savedWorkflow()}>
+              <InlineRunStatus
+                recipeId={savedWorkflow()!.recipeId}
+                runId={startedRunId()}
+              />
+            </Show>
           </div>
         </div>
       </div>
     </Show>
   )
+}
+
+/** "spreadsheet_id" → "Spreadsheet id". */
+function humanizeInput(name: string): string {
+  const words = name.replace(/[_-]+/g, " ").trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
+}
+
+function inputToText(v: unknown): string {
+  if (v === undefined || v === null) return ""
+  if (Array.isArray(v)) return v.map(String).join(", ")
+  if (typeof v === "object") return JSON.stringify(v)
+  return String(v)
+}
+
+/** A field's text as the input's type; undefined when empty or unreadable. */
+export function parseInput(p: InputParam, text: string): unknown {
+  const s = text.trim()
+  if (!s) return undefined
+  switch (p.type) {
+    case "number": {
+      const n = Number(s)
+      return Number.isFinite(n) ? n : undefined
+    }
+    case "boolean":
+      return /^(true|yes|1|on)$/i.test(s)
+    case "array":
+      if (s.startsWith("["))
+        try {
+          const v: unknown = JSON.parse(s)
+          return Array.isArray(v) ? v : undefined
+        } catch {
+          return undefined
+        }
+      return s
+        .split(",")
+        .map((x) => x.trim().replace(/^#/, ""))
+        .filter(Boolean)
+    case "object":
+      try {
+        return JSON.parse(s) as unknown
+      } catch {
+        return undefined
+      }
+    default:
+      return s
+  }
 }

@@ -19,6 +19,22 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => vi.fn(),
+  useRecipeRunDetail: () => ({
+    isSuccess: true,
+    data: {
+      status: "completed",
+      errorMessage: "",
+      stepRuns: [
+        {
+          id: "sr1",
+          name: "Write the brief",
+          kind: "agentic",
+          status: "completed",
+          output: "Your brief is ready.",
+        },
+      ],
+    },
+  }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
@@ -27,6 +43,9 @@ vi.mock("@/hooks/useAutomations", () => ({
   useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (p: { children: string }) => <div>{p.children}</div>,
+}))
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: mocks.openWorkflowTarget,
 }))
@@ -280,8 +299,8 @@ describe("RecipeApprovalCard after Apply", () => {
   })
 
   // "Workflow created" used to be a dead end: the next thing anyone wants is
-  // to see it run.
-  it("offers Run now, which opens the live run, and Open", async () => {
+  // to see it run — right here in the chat, with the run page one click away.
+  it("offers Run now, which runs it in place, and Open", async () => {
     mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
     mocks.runNow.mockImplementation(
       (_vars: unknown, opts: { onSuccess: (run: { id: string }) => void }) =>
@@ -303,12 +322,16 @@ describe("RecipeApprovalCard after Apply", () => {
       { id: "recipe-new", kgId: "" },
       expect.anything()
     )
-    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+    // No navigation: the result shows on the card.
+    expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+    await screen.findByText("Your brief is ready.")
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
       runId: "run-9",
     })
 
-    fireEvent.click(screen.getByRole("button", { name: /Open/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
       automationId: undefined,

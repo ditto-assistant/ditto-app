@@ -83,6 +83,7 @@ import {
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
+import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -3266,6 +3267,16 @@ const handleSimulatorRequest = (
       status: 200,
       body: { automations: simulatorAutomationList() },
     }
+  }
+  // The starter-workflow catalog, exported from the backend
+  // (go run ./cmd/export-workflow-templates in the backend repo) for an
+  // account with native Calendar + Sheets connected, so the gallery shows
+  // both ready templates and ones that need an app.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/workflow-templates(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: simulatorWorkflowTemplates }
   }
   if (
     method === "GET" &&

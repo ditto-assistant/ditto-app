@@ -1,12 +1,12 @@
 import { ChevronRight, Sparkles } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { CatalogTool } from "@/components/recipes/recipeTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Plural, T } from "@/i18n"
+import { ConnectAppButton } from "./ConnectAppButton"
 import {
   type WorkflowTemplate,
   workflowTemplateCategories,
-  workflowTemplatesFor,
 } from "./workflowTemplates"
 
 /**
@@ -14,18 +14,26 @@ import {
  * place, condensed. The whole gallery is collapsed by default (a new workflow
  * opens straight into the editor); once opened, each category is its own
  * collapsible section showing a count, so the list never floods the page.
- * Templates that use a connected app (Gmail, Slack, …) appear once that app's
- * tools are in the person's catalog, marked with the apps they use.
+ *
+ * Templates come from the backend catalog, resolved against this person's
+ * connections. One that needs an app (Gmail, Calendar, Slack…) says so and
+ * offers Connect right on its row; it can still be opened to look at.
  */
 export const WorkflowTemplateGallery: Component<{
   onPick: (t: WorkflowTemplate) => void
-  // The person's workflow tool catalog; connected-app templates come from it.
-  catalog?: CatalogTool[]
   defaultOpen?: boolean
 }> = (props) => {
   const [open, setOpen] = createSignal(props.defaultOpen ?? false)
-  const templates = createMemo(() => workflowTemplatesFor(props.catalog ?? []))
-  const cats = createMemo(() => workflowTemplateCategories(templates()))
+  const query = useWorkflowTemplates()
+  const templates = createMemo(() =>
+    query.isSuccess ? query.data.templates : []
+  )
+  const cats = createMemo(() =>
+    workflowTemplateCategories(
+      templates(),
+      query.isSuccess ? query.data.categories : []
+    )
+  )
   // Each category collapsed by default so the gallery stays condensed; the first
   // one opens so there's always something to see on expand.
   const [expanded, setExpanded] = createStore<Record<string, boolean>>({})
@@ -53,6 +61,11 @@ export const WorkflowTemplateGallery: Component<{
 
       <Show when={open()}>
         <div class="border-t border-border p-1.5">
+          <Show when={query.isError && templates().length === 0}>
+            <p class="px-2 py-1.5 text-xs text-muted-foreground">
+              <T>Templates couldn't load. Try again in a moment.</T>
+            </p>
+          </Show>
           <For each={cats()}>
             {(cat) => (
               <div>
@@ -78,53 +91,82 @@ export const WorkflowTemplateGallery: Component<{
                   <div class="flex flex-col gap-0.5 pb-1 pl-4">
                     <For each={inCat(cat)}>
                       {(t) => (
-                        <button
-                          type="button"
-                          onClick={() => {
+                        <TemplateRow
+                          template={t}
+                          onPick={() => {
                             // Fold the gallery away so the seeded editor below
                             // is what the person sees next.
                             setOpen(false)
                             props.onPick(t)
                           }}
-                          class="group flex items-start gap-3 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
-                        >
-                          <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-2">
-                              <span class="truncate text-sm font-medium">
-                                {t.label}
-                              </span>
-                              <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                <Plural
-                                  n={t.steps}
-                                  one="{n} step"
-                                  other="{n} steps"
-                                />
-                              </span>
-                              <For each={t.apps}>
-                                {(app) => (
-                                  <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                                    {app}
-                                  </span>
-                                )}
-                              </For>
-                            </div>
-                            <Show when={t.description}>
-                              <p class="truncate text-xs text-muted-foreground">
-                                {t.description}
-                              </p>
-                            </Show>
-                          </div>
-                          <ChevronRight
-                            size={14}
-                            class="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                          />
-                        </button>
+                        />
                       )}
                     </For>
                   </div>
                 </Show>
               </div>
             )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+const TemplateRow: Component<{
+  template: WorkflowTemplate
+  onPick: () => void
+}> = (props) => {
+  const t = () => props.template
+  return (
+    <div class="group flex items-start gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-muted/60">
+      <button
+        type="button"
+        onClick={props.onPick}
+        class="min-w-0 flex-1 text-left"
+      >
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span class="truncate text-sm font-medium">{t().label}</span>
+          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <Plural
+              n={(t().spec.steps ?? []).length}
+              one="{n} step"
+              other="{n} steps"
+            />
+          </span>
+          <For each={t().apps}>
+            {(app) => (
+              <span
+                class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                classList={{
+                  "bg-primary/10 text-primary": t().ready,
+                  "bg-amber-500/10 text-amber-700 dark:text-amber-300":
+                    !t().ready,
+                }}
+              >
+                {app}
+              </span>
+            )}
+          </For>
+        </div>
+        <Show when={t().description}>
+          <p class="line-clamp-2 text-xs text-muted-foreground">
+            {t().description}
+          </p>
+        </Show>
+      </button>
+      <Show
+        when={t().missing.length > 0}
+        fallback={
+          <ChevronRight
+            size={14}
+            class="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+          />
+        }
+      >
+        <div class="flex shrink-0 flex-col items-end gap-1">
+          <For each={t().missing}>
+            {(req) => <ConnectAppButton requirement={req} size="xs" />}
           </For>
         </div>
       </Show>

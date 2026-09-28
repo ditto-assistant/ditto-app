@@ -69,7 +69,7 @@ import {
   type WorkflowRow,
 } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
-import type { WorkflowTemplate } from "./workflowTemplates"
+import { isSimpleTemplate, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
 import {
   consumeWorkflowTarget,
@@ -592,44 +592,40 @@ const WorkflowsSurface: Component = () => {
   const pickTemplate = (t: WorkflowTemplate) =>
     runAfterSurfaceLeave(() => {
       setEditLoad(null)
-      if (t.kind === "graph") {
+      // The template promises "every morning" / "every Monday"; keep it.
+      const schedule = t.schedule
+        ? { runMode: "cron" as const, cronExpr: t.schedule.cronExpr }
+        : undefined
+      const spec = t.spec as RecipeWriteSpec
+      if (isSimpleTemplate(t)) {
+        const step = spec.steps[0]
         setEditorSeed({
-          name: t.spec.name,
-          advancedSpec: t.spec,
-          // "Weekly review" should be weekly once created, not manual.
-          schedule: t.schedule
-            ? { runMode: "cron", cronExpr: t.schedule.cronExpr }
-            : undefined,
-          n: ++seedNonce,
-        })
-        setCreatingNew(true)
-      } else {
-        setEditorSeed({
-          name: t.spec.name,
+          name: spec.name,
           steps: [
             {
-              type: t.spec.executionMode === "script" ? "script" : "agentic",
-              goal: t.spec.goal,
-              script: t.spec.script,
+              type: step.kind === "script" ? "script" : "agentic",
+              goal: step.goal ?? "",
+              script: step.script ?? "",
               // A template's tool list keeps an agentic step fast (it is sent
               // only these schemas) and lets a script call what it pre-approved.
-              allowedTools: t.spec.allowedTools,
-              autoApproveTools: t.spec.autoApproveTools,
+              allowedTools: step.allowedTools ?? [],
+              autoApproveTools: step.autoApproveTools ?? [],
             },
           ],
-          // The template promises "every morning" / "every Monday"; keep it.
-          schedule:
-            t.spec.triggerType === "cron" && t.spec.cronExpr
-              ? {
-                  runMode: "cron",
-                  cronExpr: t.spec.cronExpr,
-                  timezone: t.spec.timezone || undefined,
-                }
-              : undefined,
+          schedule,
           n: ++seedNonce,
         })
-        setCreatingNew(true)
+      } else {
+        // Several steps, a graph, or declared inputs: open the full editor with
+        // the spec exactly as the catalog has it.
+        setEditorSeed({
+          name: spec.name,
+          advancedSpec: spec,
+          schedule,
+          n: ++seedNonce,
+        })
       }
+      setCreatingNew(true)
       revealEditor()
     })
 
@@ -1083,10 +1079,7 @@ const WorkflowsSurface: Component = () => {
               {/* Single-page workflow editor. The template gallery seeds it;
                   graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
-                <WorkflowTemplateGallery
-                  onPick={pickTemplate}
-                  catalog={toolsData()?.tools ?? []}
-                />
+                <WorkflowTemplateGallery onPick={pickTemplate} />
                 <div ref={setEditorAnchor} class="scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>

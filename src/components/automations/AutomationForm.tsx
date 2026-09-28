@@ -47,7 +47,11 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import { useModelsSync } from "@/hooks/useModelsSync"
-import { SIMPLE_WORKFLOW_TEMPLATES } from "@/components/workflows/workflowTemplates"
+import {
+  isSimpleTemplate,
+  type WorkflowTemplate,
+} from "@/components/workflows/workflowTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { msg, Plural, T, useT } from "@/i18n"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
@@ -201,22 +205,35 @@ function initialState(a?: Automation): FormState {
   }
 }
 
-// Quick-start templates shown in create mode: the same one-step templates the
-// workflow gallery offers, so their tool-result shapes are maintained in one place.
+// Quick-start templates shown in create mode: the one-step templates from the
+// backend catalog (the same ones the workflow gallery offers), so every
+// template's tool-result shapes are maintained in one place.
 interface Template {
   label: string
   apply: Partial<FormState>
 }
-const TEMPLATES: Template[] = SIMPLE_WORKFLOW_TEMPLATES.map(
-  ({ label, apply }) => ({
-    label,
-    apply: {
-      ...apply,
-      allowedTools: apply.allowedTools.join(", "),
-      autoApproveTools: (apply.autoApproveTools ?? []).join(", "),
-    },
-  })
-)
+function quickStartTemplates(offers: WorkflowTemplate[]): Template[] {
+  return offers
+    .filter((o) => o.ready && isSimpleTemplate(o))
+    .map((o) => {
+      const step = o.spec.steps[0]
+      return {
+        label: o.label,
+        apply: {
+          name: o.spec.name,
+          description: o.spec.description ?? "",
+          ...(o.schedule
+            ? { triggerType: "cron" as const, cronExpr: o.schedule.cronExpr }
+            : {}),
+          executionMode: step.kind === "script" ? "script" : "agentic",
+          goal: step.goal ?? "",
+          script: step.script ?? "",
+          allowedTools: (step.allowedTools ?? []).join(", "),
+          autoApproveTools: (step.autoApproveTools ?? []).join(", "),
+        },
+      }
+    })
+}
 
 function toSpec(f: FormState): AutomationWriteSpec {
   return {
@@ -603,6 +620,10 @@ export const AutomationForm: Component<{
     return null
   })
 
+  const templatesQ = useWorkflowTemplates()
+  const templates = createMemo(() =>
+    quickStartTemplates(templatesQ.isSuccess ? templatesQ.data.templates : [])
+  )
   const applyTemplate = (t: Template) => {
     for (const [k, v] of Object.entries(t.apply)) {
       set(k as keyof FormState, v as never)
@@ -760,12 +781,12 @@ export const AutomationForm: Component<{
         </div>
       </Show>
 
-      <Show when={!isEdit() && !props.initialSpec}>
+      <Show when={!isEdit() && !props.initialSpec && templates().length > 0}>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">
             <T>Start from a template:</T>
           </span>
-          <For each={TEMPLATES}>
+          <For each={templates()}>
             {(tpl) => (
               <Button
                 type="button"
