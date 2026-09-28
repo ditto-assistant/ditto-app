@@ -119,52 +119,38 @@ const TemplateRow: Component<{
 }> = (props) => {
   const t = () => props.template
   return (
-    <div class="group flex items-start gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-muted/60">
-      <button
-        type="button"
-        onClick={props.onPick}
-        class="min-w-0 flex-1 text-left"
-      >
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span class="truncate text-sm font-medium">{t().label}</span>
-          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            <Plural
-              n={(t().spec.steps ?? []).length}
-              one="{n} step"
-              other="{n} steps"
-            />
-          </span>
-          <For each={t().apps}>
-            {(app) => (
-              <span
-                class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
-                classList={{
-                  "bg-primary/10 text-primary": t().ready,
-                  "bg-amber-500/10 text-amber-700 dark:text-amber-300":
-                    !t().ready,
-                }}
-              >
-                {app}
-              </span>
-            )}
-          </For>
-        </div>
-        <Show when={t().description}>
-          <p class="line-clamp-2 text-xs text-muted-foreground">
-            {t().description}
-          </p>
-        </Show>
-      </button>
-      <Show
-        when={t().missing.length > 0}
-        fallback={
-          <ChevronRight
-            size={14}
-            class="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-          />
-        }
-      >
-        <div class="flex shrink-0 flex-col items-end gap-1">
+    <div class="rounded-md transition-colors hover:bg-muted/60">
+      <div class="group flex items-start gap-3 px-2 py-1.5">
+        <button
+          type="button"
+          onClick={props.onPick}
+          class="min-w-0 flex-1 text-left"
+        >
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="truncate text-sm font-medium">{t().label}</span>
+            <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <Plural
+                n={(t().spec.steps ?? []).length}
+                one="{n} step"
+                other="{n} steps"
+              />
+            </span>
+            <TemplateAppChips template={t()} />
+          </div>
+          <Show when={t().description}>
+            <p class="line-clamp-2 text-xs text-muted-foreground">
+              {t().description}
+            </p>
+          </Show>
+        </button>
+        <ChevronRight
+          size={14}
+          class="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+        />
+      </div>
+      {/* Below the text, so a narrow screen never squeezes the title. */}
+      <Show when={t().missing.length > 0}>
+        <div class="flex flex-wrap gap-1.5 px-2 pb-1.5">
           <For each={t().missing}>
             {(req) => <ConnectAppButton requirement={req} size="xs" />}
           </For>
@@ -173,3 +159,43 @@ const TemplateRow: Component<{
     </div>
   )
 }
+
+/**
+ * The apps a template uses: required ones (amber until connected), and the
+ * optional ones it adds when present ("+ Slack"), so a Morning brief reads as
+ * more than a calendar summary.
+ */
+export const TemplateAppChips: Component<{ template: WorkflowTemplate }> = (
+  props
+) => (
+  <>
+    <For each={props.template.apps}>
+      {(app) => (
+        <span
+          class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+          classList={{
+            "bg-primary/10 text-primary": props.template.ready,
+            "bg-amber-500/10 text-amber-700 dark:text-amber-300":
+              !props.template.ready,
+          }}
+        >
+          {app}
+        </span>
+      )}
+    </For>
+    <For
+      each={props.template.enhancements.filter(
+        (e) => !props.template.apps.includes(e.app)
+      )}
+    >
+      {(e) => (
+        <span
+          class="shrink-0 rounded border border-dashed border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+          title={e.why || undefined}
+        >
+          + {e.app}
+        </span>
+      )}
+    </For>
+  </>
+)

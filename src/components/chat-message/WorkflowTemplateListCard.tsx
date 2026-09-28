@@ -132,15 +132,17 @@ export const WorkflowTemplateListCard: Component<{
                       <Plural n={item.steps} one="1 step" other="{n} steps" />
                       <Show when={item.schedule}>{(s) => <> · {s()}</>}</Show>
                     </p>
+                    <Show when={!ready()}>
+                      <div class="mt-1.5 flex flex-wrap gap-1.5">
+                        <For each={missing()}>
+                          {(req) => (
+                            <ConnectAppButton requirement={req} size="xs" />
+                          )}
+                        </For>
+                      </div>
+                    </Show>
                   </div>
                   <div class="flex shrink-0 flex-col items-end gap-1.5">
-                    <Show when={!ready()}>
-                      <For each={missing()}>
-                        {(req) => (
-                          <ConnectAppButton requirement={req} size="xs" />
-                        )}
-                      </For>
-                    </Show>
                     <Button
                       size="sm"
                       variant={isOpen() ? "outline" : "default"}

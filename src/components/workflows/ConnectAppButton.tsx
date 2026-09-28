@@ -3,7 +3,7 @@ import { toast } from "sonner-solid"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
 import { Button } from "@/components/ui/button"
-import { ExternalLink, Loader2, Plug } from "@/components/v2/V2AppIcons"
+import { Loader2, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
@@ -184,23 +184,32 @@ export const ConnectAppButton: Component<{
     slack.isConnecting() ||
     github.isConnecting()
 
+  const turnOn = () =>
+    props.requirement.connect?.kind === "google" && googleConnected()
+
   return (
     <Button
-      size={props.size === "xs" ? "sm" : props.size}
+      size="sm"
       variant="outline"
-      class={props.size === "xs" ? "h-6 px-2 text-xs" : undefined}
+      class={
+        props.size === "xs"
+          ? "h-6 gap-1 rounded-full px-2 text-[11px] font-medium"
+          : undefined
+      }
       disabled={!props.requirement.connect || working()}
-      onClick={() => void onClick()}
+      onClick={(e: MouseEvent) => {
+        // Rows it sits in are clickable themselves.
+        e.stopPropagation()
+        void onClick()
+      }}
       title={props.requirement.why || undefined}
     >
       {working() ? (
         <Loader2 size={12} class="animate-spin" />
-      ) : props.requirement.connect?.kind === "google" && googleConnected() ? (
-        <Plug size={12} />
       ) : (
-        <ExternalLink size={12} />
+        <Plug size={12} />
       )}
-      {props.requirement.connect?.kind === "google" && googleConnected()
+      {turnOn()
         ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
         : t(msg("Connect {{app}}"), { app: props.requirement.app })}
     </Button>
