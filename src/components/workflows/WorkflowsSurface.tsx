@@ -1,3 +1,4 @@
+import { toolActionTitle } from "@/components/recipes/stepDescription"
 import {
   AlertTriangle,
   CalendarClock,
@@ -5,6 +6,7 @@ import {
   Pause,
   Play,
   Plus,
+  Settings2,
   Trash2,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
@@ -15,9 +17,14 @@ import {
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
 } from "solid-js"
-import type { Automation, AutomationWriteSpec } from "@/api/automations"
+import type {
+  Automation,
+  AutomationRun,
+  AutomationWriteSpec,
+} from "@/api/automations"
 import {
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
@@ -62,8 +69,12 @@ import {
   type WorkflowRow,
 } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
-import type { WorkflowTemplate } from "./workflowTemplates"
+import { isSimpleTemplate, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
+import {
+  consumeWorkflowTarget,
+  pendingWorkflowTarget,
+} from "./workflowNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -252,6 +263,17 @@ const WorkflowsSurface: Component = () => {
       { r: id ?? undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  // Moving between the list, a workflow's page and a run is a page change:
+  // start each at the top. Otherwise opening a run from a long page, or the new
+  // workflow after scrolling the editor, lands mid-page with its header hidden.
+  const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
+  createEffect(
+    on(
+      () => [selectedAutomationId(), selectedRecipeId(), selectedRunId()],
+      () => scrollRoot()?.scrollTo?.({ top: 0 }),
+      { defer: true }
+    )
+  )
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
   // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
@@ -259,6 +281,45 @@ const WorkflowsSurface: Component = () => {
   // so the recipe id is what makes an inbox row addressable at all.
   const openRecipeRun = (recipeId: string, runId: string) =>
     setParams({ r: recipeId, a: undefined, run: runId }, { replace: true })
+  // A scheduled workflow's run. AutomationRunDetail follows a multi-step
+  // workflow's dispatch through to the run that does the work.
+  const openAutomationRun = (automationId: string, runId: string) =>
+    setParams({ a: automationId, r: undefined, run: runId }, { replace: true })
+
+  // Run now lands on the live run rather than leaving the person on the list
+  // with only a toast: watching it work is the point of pressing it.
+  const startRecipeRun = (id: string) =>
+    runRecipe.mutate(
+      { id, kgId: PERSONAL_MAIN_RECIPE_KG_ID },
+      { onSuccess: (run) => openRecipeRun(id, run.id) }
+    )
+  const startAutomationRun = (a: Automation) =>
+    runAutomation.mutate(a.id, {
+      onSuccess: (run: AutomationRun) => {
+        // A multi-step workflow's trigger may already name the run it started;
+        // open that directly. Otherwise the trigger's run view follows it.
+        if (run.recipeRunId && a.recipeId)
+          openRecipeRun(a.recipeId, run.recipeRunId)
+        else openAutomationRun(a.id, run.id)
+      },
+    })
+
+  // A surface outside this page (an in-chat workflow card) asked to open a
+  // workflow or one of its runs.
+  createEffect(() => {
+    const target = pendingWorkflowTarget()
+    if (!target) return
+    consumeWorkflowTarget()
+    closeEditor()
+    setParams(
+      {
+        a: target.automationId || undefined,
+        r: target.automationId ? undefined : target.recipeId || undefined,
+        run: target.runId || undefined,
+      },
+      { replace: true }
+    )
+  })
 
   // Creation AND editing both happen on one page: the WorkflowEditor (name +
   // inline steps + optional schedule + an in-place graph editor for branches).
@@ -520,31 +581,78 @@ const WorkflowsSurface: Component = () => {
   // A one-step ("simple") template seeds the editor's step list. A multi-step
   // ("graph") template is inherently a graph (branches/loops), so it opens the
   // editor straight into its inline graph editor, pre-built.
+  const [editorAnchor, setEditorAnchor] = createSignal<HTMLDivElement>()
+  // Picking a template swaps the editor below the gallery. Bring it into view so
+  // the pick visibly did something, instead of leaving the person looking at
+  // the (now collapsed) gallery.
+  const revealEditor = () =>
+    requestAnimationFrame(() =>
+      editorAnchor()?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
   const pickTemplate = (t: WorkflowTemplate) =>
     runAfterSurfaceLeave(() => {
       setEditLoad(null)
-      if (t.kind === "graph") {
+      // The template promises "every morning" / "every Monday"; keep it.
+      const schedule = t.schedule
+        ? { runMode: "cron" as const, cronExpr: t.schedule.cronExpr }
+        : undefined
+      const spec = t.spec as RecipeWriteSpec
+      if (isSimpleTemplate(t)) {
+        const step = spec.steps[0]
         setEditorSeed({
-          name: t.spec.name,
-          advancedSpec: t.spec,
-          n: ++seedNonce,
-        })
-        setCreatingNew(true)
-      } else {
-        setEditorSeed({
-          name: t.spec.name,
+          name: spec.name,
           steps: [
             {
-              type: t.spec.executionMode === "script" ? "script" : "agentic",
-              goal: t.spec.goal,
-              script: t.spec.script,
+              type: step.kind === "script" ? "script" : "agentic",
+              goal: step.goal ?? "",
+              script: step.script ?? "",
+              // A template's tool list keeps an agentic step fast (it is sent
+              // only these schemas) and lets a script call what it pre-approved.
+              allowedTools: step.allowedTools ?? [],
+              autoApproveTools: step.autoApproveTools ?? [],
             },
           ],
+          schedule,
           n: ++seedNonce,
         })
-        setCreatingNew(true)
+      } else {
+        // Several steps, a graph, or declared inputs: open the full editor with
+        // the spec exactly as the catalog has it.
+        setEditorSeed({
+          name: spec.name,
+          advancedSpec: spec,
+          schedule,
+          n: ++seedNonce,
+        })
       }
+      setCreatingNew(true)
+      revealEditor()
     })
+
+  // After Create, open the new workflow's page (its runs and Run now) rather
+  // than dropping the person back on the list to hunt for it. The list refetch
+  // races the navigation, so hold a short "Opening…" state until it lands.
+  const [openingCreated, setOpeningCreated] = createSignal(false)
+  const afterSave = (saved: { recipeId: string; automationId?: string }) => {
+    const created = !editorSeed()?.existing
+    const refetched = Promise.allSettled([
+      automationsQ.refetch(),
+      recipesQ.refetch(),
+    ])
+    if (!created) return
+    setOpeningCreated(true)
+    if (saved.automationId) openAutomation(saved.automationId)
+    else openRecipe(saved.recipeId)
+    void refetched.then(() => {
+      setOpeningCreated(false)
+      // The selection effect resets scroll when ?r=/?a= changes, but the page
+      // itself only renders once the list lands, after the router's transition
+      // — by then the editor's scroll offset had come back. Start the new page
+      // at its title once it has actually painted.
+      requestAnimationFrame(() => scrollRoot()?.scrollTo?.({ top: 0 }))
+    })
+  }
+  onCleanup(() => setOpeningCreated(false))
 
   // Selection derives from the retained, UID-scoped projections. They already
   // bridge same-user resets and clear immediately across account boundaries.
@@ -589,7 +697,8 @@ const WorkflowsSurface: Component = () => {
           max: a.maxRuns,
         })
       )
-    else if (a.runCount > 0)
+    else if (a.runCount === 1) parts.push(t(msg("1 run")))
+    else if (a.runCount > 1)
       parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
     if (a.expiresAt)
       parts.push(
@@ -607,7 +716,10 @@ const WorkflowsSurface: Component = () => {
       data-main-surface="workflows"
     >
       <div class="main-surface-body">
-        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div
+          ref={setScrollRoot}
+          class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6"
+        >
           <div class="mx-auto max-w-4xl">
             {/* Single-page creation takes precedence over everything. */}
             <Show
@@ -635,26 +747,45 @@ const WorkflowsSurface: Component = () => {
                     }
                   >
                     <Show
-                      when={!selectedAutomation() && !selectedRecipe()}
+                      when={
+                        !selectedAutomation() &&
+                        !selectedRecipe() &&
+                        !(
+                          openingCreated() &&
+                          (selectedAutomationId() || selectedRecipeId())
+                        )
+                      }
                       fallback={
                         <Show
-                          when={selectedRecipe()}
+                          when={selectedAutomation() || selectedRecipe()}
                           fallback={
-                            <AutomationDetail
-                              automation={selectedAutomation() as Automation}
-                              onBack={() => openAutomation(null)}
-                              onSelectRun={openRun}
-                              onDeleted={() => openAutomation(null)}
-                              writable={isWritable()}
-                            />
+                            <p
+                              role="status"
+                              class="text-sm text-muted-foreground"
+                            >
+                              <T>Opening workflow…</T>
+                            </p>
                           }
                         >
-                          <RecipeDetail
-                            recipe={selectedRecipe() as Recipe}
-                            onBack={() => openRecipe(null)}
-                            onSelectRun={openRun}
-                            onDeleted={() => openRecipe(null)}
-                          />
+                          <Show
+                            when={selectedRecipe()}
+                            fallback={
+                              <AutomationDetail
+                                automation={selectedAutomation() as Automation}
+                                onBack={() => openAutomation(null)}
+                                onSelectRun={openRun}
+                                onDeleted={() => openAutomation(null)}
+                                writable={isWritable()}
+                              />
+                            }
+                          >
+                            <RecipeDetail
+                              recipe={selectedRecipe() as Recipe}
+                              onBack={() => openRecipe(null)}
+                              onSelectRun={openRun}
+                              onDeleted={() => openRecipe(null)}
+                            />
+                          </Show>
                         </Show>
                       }
                     >
@@ -663,12 +794,16 @@ const WorkflowsSurface: Component = () => {
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
                               <T>
-                                Configure reusable work here. Run it when needed
-                                or set a schedule. Actions that need approval
-                                stay paused until you decide.
+                                Work Ditto does for you — run it anytime, or on
+                                a schedule.
                               </T>
                             </p>
-                            <Show when={cap() > 0 && activeAutomations() > 0}>
+                            {/* Only worth reading when the limit is close. */}
+                            <Show
+                              when={
+                                cap() > 0 && activeAutomations() >= cap() * 0.8
+                              }
+                            >
                               <p class="mt-1 text-xs text-muted-foreground">
                                 <T>
                                   <Var>{activeAutomations()}</Var> of{" "}
@@ -729,7 +864,8 @@ const WorkflowsSurface: Component = () => {
                                     <li>
                                       <button
                                         type="button"
-                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 font-mono text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        title={a.toolName}
                                         disabled={!a.recipeId}
                                         onClick={() =>
                                           openRecipeRun(
@@ -738,7 +874,7 @@ const WorkflowsSurface: Component = () => {
                                           )
                                         }
                                       >
-                                        {a.toolName}
+                                        {toolActionTitle(a.toolName, t)}
                                       </button>
                                     </li>
                                   )}
@@ -829,14 +965,17 @@ const WorkflowsSurface: Component = () => {
                                             recipe={
                                               (row as { recipe: Recipe }).recipe
                                             }
-                                            onOpen={() => editWorkflow(row)}
-                                            onCollectInputs={openRecipe}
-                                            onRun={(id) =>
-                                              runRecipe.mutate({
-                                                id,
-                                                kgId: PERSONAL_MAIN_RECIPE_KG_ID,
-                                              })
+                                            onOpen={() =>
+                                              openRecipe(
+                                                (row as { recipe: Recipe })
+                                                  .recipe.id
+                                              )
                                             }
+                                            onConfigure={() =>
+                                              editWorkflow(row)
+                                            }
+                                            onCollectInputs={openRecipe}
+                                            onRun={startRecipeRun}
                                             onDelete={(id) =>
                                               delRecipe.mutate(id)
                                             }
@@ -853,9 +992,24 @@ const WorkflowsSurface: Component = () => {
                                           }
                                           scheduleLabel={scheduleLabel}
                                           usage={automationUsage}
-                                          onOpen={() => editWorkflow(row)}
-                                          onRun={(id) =>
-                                            runAutomation.mutate(id)
+                                          onOpen={() =>
+                                            openAutomation(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation.id
+                                            )
+                                          }
+                                          onConfigure={() => editWorkflow(row)}
+                                          onRun={() =>
+                                            startAutomationRun(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation
+                                            )
                                           }
                                           onToggle={(id, enabled) =>
                                             setEnabled.mutate({ id, enabled })
@@ -926,6 +1080,7 @@ const WorkflowsSurface: Component = () => {
                   graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
                 <WorkflowTemplateGallery onPick={pickTemplate} />
+                <div ref={setEditorAnchor} class="scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
                   <WorkflowEditor
@@ -936,10 +1091,7 @@ const WorkflowsSurface: Component = () => {
                     existing={editorSeed()?.existing}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
-                    onSaved={() => {
-                      automationsQ.refetch()
-                      recipesQ.refetch()
-                    }}
+                    onSaved={afterSave}
                   />
                 </Show>
               </div>
@@ -953,11 +1105,35 @@ const WorkflowsSurface: Component = () => {
 
 // --- row components (kept local; each mirrors its source surface's row) ---
 
-const StructureChip: Component<{ label: string }> = (props) => (
-  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-    {props.label}
-  </span>
+// How much the workflow does, in steps. The list omits a scheduled workflow's
+// steps until its recipe loads, so an unknown count shows nothing rather than a
+// guess ("multi-step" on a one-step workflow was exactly such a guess).
+const StructureChip: Component<{ steps?: number }> = (props) => (
+  <Show when={props.steps}>
+    {(n) => (
+      <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <Plural n={n()} one="{n} step" other="{n} steps" />
+      </span>
+    )}
+  </Show>
 )
+
+// Editing is its own action: opening a row shows the workflow's page (its runs
+// and Run now), which is what a person looking for their workflow wants.
+const ConfigureButton: Component<{ onClick: () => void }> = (props) => {
+  const t = useT()
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      title={t(msg("Configure workflow"))}
+      aria-label={t(msg("Configure workflow"))}
+      onClick={() => props.onClick()}
+    >
+      <Settings2 size={15} /> <T>Configure</T>
+    </Button>
+  )
+}
 
 const DraftChip: Component = () => (
   <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
@@ -992,6 +1168,7 @@ const AutomationRow: Component<{
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
+  onConfigure: () => void
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
   onDelete: (id: string) => void
@@ -1006,7 +1183,10 @@ const AutomationRow: Component<{
       <button
         type="button"
         class="workflow-directory-open min-w-0 flex-1 text-left"
-        onClick={props.onOpen}
+        // A draft has no page yet: opening it means continuing to edit it.
+        onClick={() =>
+          a().status === "draft" ? props.onConfigure() : props.onOpen()
+        }
       >
         <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
@@ -1017,10 +1197,11 @@ const AutomationRow: Component<{
             <DraftChip />
           </Show>
           <StructureChip
-            label={
+            steps={
               a().executionMode === "recipe"
-                ? t(msg("multi-step"))
-                : t(msg("simple"))
+                ? props.recipe?.steps.length
+                : // A goal or a script on its own is one step.
+                  1
             }
           />
           <Show when={needsApproval(runState())}>
@@ -1084,10 +1265,6 @@ const AutomationRow: Component<{
             <T>Continue editing</T>
           </p>
         </Show>
-        <span class="workflow-directory-configure">
-          <T>Configure</T>
-          <ChevronRight size={14} />
-        </span>
       </button>
       <div class="workflow-directory-actions flex shrink-0 gap-1">
         <Show when={a().status !== "draft"}>
@@ -1105,7 +1282,11 @@ const AutomationRow: Component<{
             <Button
               size="sm"
               variant="ghost"
-              title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
+              title={
+                a().enabled
+                  ? t(msg("Pause workflow"))
+                  : t(msg("Resume workflow"))
+              }
               aria-label={
                 a().enabled
                   ? t(msg("Pause workflow"))
@@ -1119,6 +1300,7 @@ const AutomationRow: Component<{
             </Button>
           </Show>
         </Show>
+        <ConfigureButton onClick={props.onConfigure} />
         <Button
           size="sm"
           variant="ghost"
@@ -1150,6 +1332,7 @@ const AutomationRow: Component<{
 const RecipeRow: Component<{
   recipe: Recipe
   onOpen: () => void
+  onConfigure: () => void
   onCollectInputs: (id: string) => void
   onRun: (id: string) => void
   onDelete: (id: string) => void
@@ -1164,7 +1347,10 @@ const RecipeRow: Component<{
       <button
         type="button"
         class="workflow-directory-open min-w-0 flex-1 text-left"
-        onClick={props.onOpen}
+        // A draft has no page yet: opening it means continuing to edit it.
+        onClick={() =>
+          r().status === "draft" ? props.onConfigure() : props.onOpen()
+        }
       >
         <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
@@ -1174,7 +1360,7 @@ const RecipeRow: Component<{
           <Show when={r().status === "draft"}>
             <DraftChip />
           </Show>
-          <StructureChip label={t(msg("multi-step"))} />
+          <StructureChip steps={r().steps.length} />
           <Show when={needsApproval(recipeRunState())}>
             <NeedsApprovalChip count={recipeRunState().pendingActions} />
           </Show>
@@ -1190,8 +1376,7 @@ const RecipeRow: Component<{
             <T>Continue editing</T>
           ) : (
             <>
-              <T>Run on demand ·</T>{" "}
-              <Plural n={r().steps.length} one="{n} step" other="{n} steps" />
+              <T>Runs when you start it</T>
             </>
           )}
         </p>
@@ -1208,10 +1393,6 @@ const RecipeRow: Component<{
             </Show>
           </div>
         </Show>
-        <span class="workflow-directory-configure">
-          <T>Configure</T>
-          <ChevronRight size={14} />
-        </span>
       </button>
       <div class="workflow-directory-actions flex shrink-0 gap-1">
         <Show when={r().status !== "draft"}>
@@ -1230,6 +1411,7 @@ const RecipeRow: Component<{
             <Play size={15} /> <T>Run now</T>
           </Button>
         </Show>
+        <ConfigureButton onClick={props.onConfigure} />
         <Button
           size="sm"
           variant="ghost"

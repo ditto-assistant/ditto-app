@@ -133,7 +133,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "files":
       return msg("Files, folders, and tasks")
     case "ai":
-      return msg("Agents, models, apps, and tools")
+      return msg("Agents, workflows, models, apps, and tools")
     case "connections":
       return msg("Connected services and tools")
     case "temporary":

@@ -1,177 +1,36 @@
-import type { AutomationWriteSpec } from "@/api/automations"
-import type { RecipeWriteSpec } from "@/api/recipes"
-import { RECIPE_TEMPLATES } from "@/components/recipes/recipeTemplates"
-
-// One-step ("simple") workflow templates. These live here, next to their only
-// consumer, rather than in AutomationForm: they are gallery content, not form
-// internals. `apply` is a portable subset of the automation form state — its
-// keys are all FormState keys, applied verbatim.
-export interface SimpleWorkflowTemplate {
-  label: string
-  apply: {
-    name: string
-    description?: string
-    cronExpr?: string
-    executionMode?: "agentic" | "script"
-    goal?: string
-    script?: string
-  }
-}
-export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
-  {
-    label: "Daily memory digest",
-    apply: {
-      name: "Daily memory digest",
-      description: "Summarize yesterday's memories every morning",
-      cronExpr: "0 8 * * *",
-      goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
-    },
-  },
-  {
-    label: "Weekly review",
-    apply: {
-      name: "Weekly review",
-      description: "A summary of the past week every Monday",
-      cronExpr: "0 9 * * 1",
-      goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
-    },
-  },
-  {
-    // Script showcase: threshold + early return — the run is free and only
-    // produces output when the data clears the bar the code defines.
-    label: "Topic watch (script)",
-    apply: {
-      name: "Topic watch",
-      description: "Save a briefing only when enough fresh coverage appears",
-      cronExpr: "0 9 * * *",
-      executionMode: "script",
-      script: `// Search, dedupe in code, and only save when coverage clears a threshold.
-const results = tools.search_web({ queries: ["<your topic> news today"] })
-const flat = []
-for (const r of (Array.isArray(results) ? results : [])) {
-  if (Array.isArray(r)) flat.push(...r)
-  else if (r) flat.push(r)
-}
-const seen = {}
-const fresh = flat.filter((r) => r && r.url && !seen[r.url] && (seen[r.url] = true))
-if (fresh.length < 3) return "Only " + fresh.length + " items — below threshold, nothing saved."
-
-const pages = tools.read_links({ urls: fresh.slice(0, 5).map((r) => r.url) })
-let body = "# Topic watch (" + fresh.length + " items)\\n"
-for (const p of (Array.isArray(pages) ? pages : [])) {
-  body += "\\n- " + (p.title || p.url || "untitled")
-}
-tools.save_artifact({
-  path: "watch/topic-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Saved " + fresh.length + " items"`,
-    },
-  },
-  {
-    // Script showcase: pure computation — counts per query bucket, a markdown
-    // table built in a loop, zero model cost.
-    label: "Memory activity report (script)",
-    apply: {
-      name: "Memory activity report",
-      description: "A weekly scoreboard of what your memory is filling up with",
-      cronExpr: "0 8 * * 1",
-      executionMode: "script",
-      script: `// Count matches per area and render a scoreboard — all in code.
-const areas = {
-  work: ["work notes this week", "meetings this week"],
-  ideas: ["ideas I noted this week"],
-  personal: ["personal notes this week"],
-}
-const counts = {}
-let total = 0
-for (const name of Object.keys(areas)) {
-  const found = tools.search_memories({ queries: areas[name] })
-  counts[name] = Array.isArray(found) ? found.length : 0
-  total += counts[name]
-}
-if (total === 0) return "No memory activity this week."
-
-const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a])
-let body = "# Memory activity (" + total + " matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n"
-for (const name of ranked) body += "| " + name + " | " + counts[name] + " |\\n"
-body += "\\nBusiest area: **" + ranked[0] + "**\\n"
-tools.save_artifact({
-  path: "reports/memory-activity-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Busiest area: " + ranked[0] + " (" + counts[ranked[0]] + " of " + total + ")"`,
-    },
-  },
-]
+import type { WorkflowTemplateOffer } from "@/api/workflowTemplates"
 
 /**
- * The single home for every workflow starter template — one-step "quick jobs"
- * (a goal or a Code Mode script on a schedule) and multi-step graph workflows —
- * so the create flow presents them all in one gallery. A `simple` template seeds
- * the one-step editor; a `graph` template opens the step canvas pre-built.
+ * A starter workflow, as served by the backend catalog
+ * (GET /workflow-templates, pkg/services/workflowtemplates) and resolved
+ * against this person's connections: `ready`, the apps it still needs
+ * (`missing`), and optional apps that would add to it (`enhancements`).
  */
-export type WorkflowTemplate = {
-  id: string
-  label: string
-  description: string
-  category: string
-  steps: number
-} & (
-  | { kind: "simple"; spec: AutomationWriteSpec }
-  | { kind: "graph"; spec: RecipeWriteSpec }
-)
+export type WorkflowTemplate = WorkflowTemplateOffer
 
-// A one-step template's fields → a minimal automation write spec the form seeds
-// from (schedule defaults to a cron when the template carries one).
-function simpleSpec(
-  apply: (typeof SIMPLE_WORKFLOW_TEMPLATES)[number]["apply"]
-): AutomationWriteSpec {
-  return {
-    name: apply.name,
-    description: apply.description ?? "",
-    triggerType: apply.cronExpr ? "cron" : "once",
-    cronExpr: apply.cronExpr ?? "",
-    executionMode: apply.executionMode ?? "agentic",
-    goal: apply.goal ?? "",
-    script: apply.script ?? "",
-  }
+/**
+ * A one-step template with no inputs seeds the simple step editor; anything
+ * else (several steps, a graph, declared inputs) opens the full editor with
+ * the spec as-is, so nothing about it is lost.
+ */
+export function isSimpleTemplate(t: WorkflowTemplate): boolean {
+  const steps = t.spec.steps ?? []
+  return (
+    steps.length === 1 &&
+    (t.spec.edges ?? []).length === 0 &&
+    (t.spec.inputSchema ?? []).length === 0 &&
+    (steps[0].kind === "agentic" || steps[0].kind === "script")
+  )
 }
 
-export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
-  ...SIMPLE_WORKFLOW_TEMPLATES.map(
-    (t): WorkflowTemplate => ({
-      id: `simple-${t.label}`,
-      label: t.label,
-      description: t.apply.description ?? "",
-      category: "Quick jobs",
-      steps: 1,
-      kind: "simple",
-      spec: simpleSpec(t.apply),
-    })
-  ),
-  ...RECIPE_TEMPLATES.map(
-    (t): WorkflowTemplate => ({
-      id: `graph-${t.label}`,
-      label: t.label,
-      description: t.description,
-      category: t.category,
-      steps: t.spec.steps.length,
-      kind: "graph",
-      spec: t.spec,
-    })
-  ),
-]
-
-// Categories in display order: quick jobs first (the simple default), then the
-// richer multi-step sets.
-export const WORKFLOW_TEMPLATE_CATEGORIES = (): string[] => {
-  const seen = new Set<string>()
-  const order: string[] = []
-  for (const t of WORKFLOW_TEMPLATES)
-    if (!seen.has(t.category)) {
-      seen.add(t.category)
-      order.push(t.category)
-    }
-  return order
+/** Categories present in a template list, in the catalog's display order. */
+export function workflowTemplateCategories(
+  templates: WorkflowTemplate[],
+  order: string[] = []
+): string[] {
+  const present = new Set(templates.map((t) => t.category))
+  return [
+    ...order.filter((c) => present.has(c)),
+    ...[...present].filter((c) => !order.includes(c)),
+  ]
 }

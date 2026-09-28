@@ -47,6 +47,11 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import {
+  isSimpleTemplate,
+  type WorkflowTemplate,
+} from "@/components/workflows/workflowTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { msg, Plural, T, useT } from "@/i18n"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
@@ -200,98 +205,35 @@ function initialState(a?: Automation): FormState {
   }
 }
 
-// Quick-start templates shown in create mode.
+// Quick-start templates shown in create mode: the one-step templates from the
+// backend catalog (the same ones the workflow gallery offers), so every
+// template's tool-result shapes are maintained in one place.
 interface Template {
   label: string
   apply: Partial<FormState>
 }
-const TEMPLATES: Template[] = [
-  {
-    label: msg("Daily memory digest"),
-    apply: {
-      name: "Daily memory digest",
-      description: "Summarize yesterday's memories every morning",
-      cronExpr: "0 8 * * *",
-      goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
-    },
-  },
-  {
-    label: msg("Weekly review"),
-    apply: {
-      name: "Weekly review",
-      description: "A summary of the past week every Monday",
-      cronExpr: "0 9 * * 1",
-      goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
-    },
-  },
-  {
-    // Script showcase: threshold + early return — the run is free and only
-    // produces output when the data clears the bar the code defines.
-    label: msg("Topic watch (script)"),
-    apply: {
-      name: "Topic watch",
-      description: "Save a briefing only when enough fresh coverage appears",
-      cronExpr: "0 9 * * *",
-      executionMode: "script",
-      script: `// Search, dedupe in code, and only save when coverage clears a threshold.
-const results = tools.search_web({ queries: ["<your topic> news today"] })
-const flat = []
-for (const r of (Array.isArray(results) ? results : [])) {
-  if (Array.isArray(r)) flat.push(...r)
-  else if (r) flat.push(r)
+function quickStartTemplates(offers: WorkflowTemplate[]): Template[] {
+  return offers
+    .filter((o) => o.ready && isSimpleTemplate(o))
+    .map((o) => {
+      const step = o.spec.steps[0]
+      return {
+        label: o.label,
+        apply: {
+          name: o.spec.name,
+          description: o.spec.description ?? "",
+          ...(o.schedule
+            ? { triggerType: "cron" as const, cronExpr: o.schedule.cronExpr }
+            : {}),
+          executionMode: step.kind === "script" ? "script" : "agentic",
+          goal: step.goal ?? "",
+          script: step.script ?? "",
+          allowedTools: (step.allowedTools ?? []).join(", "),
+          autoApproveTools: (step.autoApproveTools ?? []).join(", "),
+        },
+      }
+    })
 }
-const seen = {}
-const fresh = flat.filter((r) => r && r.url && !seen[r.url] && (seen[r.url] = true))
-if (fresh.length < 3) return "Only " + fresh.length + " items — below threshold, nothing saved."
-
-const pages = tools.read_links({ urls: fresh.slice(0, 5).map((r) => r.url) })
-let body = "# Topic watch (" + fresh.length + " items)\\n"
-for (const p of (Array.isArray(pages) ? pages : [])) {
-  body += "\\n- " + (p.title || p.url || "untitled")
-}
-tools.save_artifact({
-  path: "watch/topic-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Saved " + fresh.length + " items"`,
-    },
-  },
-  {
-    // Script showcase: pure computation — counts per query bucket, a markdown
-    // table built in a loop, zero model cost.
-    label: msg("Memory activity report (script)"),
-    apply: {
-      name: "Memory activity report",
-      description: "A weekly scoreboard of what your memory is filling up with",
-      cronExpr: "0 8 * * 1",
-      executionMode: "script",
-      script: `// Count matches per area and render a scoreboard — all in code.
-const areas = {
-  work: ["work notes this week", "meetings this week"],
-  ideas: ["ideas I noted this week"],
-  personal: ["personal notes this week"],
-}
-const counts = {}
-let total = 0
-for (const name of Object.keys(areas)) {
-  const found = tools.search_memories({ queries: areas[name] })
-  counts[name] = Array.isArray(found) ? found.length : 0
-  total += counts[name]
-}
-if (total === 0) return "No memory activity this week."
-
-const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a])
-let body = "# Memory activity (" + total + " matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n"
-for (const name of ranked) body += "| " + name + " | " + counts[name] + " |\\n"
-body += "\\nBusiest area: **" + ranked[0] + "**\\n"
-tools.save_artifact({
-  path: "reports/memory-activity-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Busiest area: " + ranked[0] + " (" + counts[ranked[0]] + " of " + total + ")"`,
-    },
-  },
-]
 
 function toSpec(f: FormState): AutomationWriteSpec {
   return {
@@ -668,12 +610,20 @@ export const AutomationForm: Component<{
     if (f.executionMode === "script" && !f.script.trim())
       return t(msg("A script is required for script automations."))
     if (f.executionMode === "recipe" && recipeUnavailable())
-      return t(msg("Recipes can only be scheduled from your Main workspace."))
+      return t(
+        msg(
+          "Multi-step workflows can only be scheduled from your Main workspace."
+        )
+      )
     if (f.executionMode === "recipe" && !f.recipeId)
-      return t(msg("Choose a recipe to schedule."))
+      return t(msg("Choose a workflow to schedule."))
     return null
   })
 
+  const templatesQ = useWorkflowTemplates()
+  const templates = createMemo(() =>
+    quickStartTemplates(templatesQ.isSuccess ? templatesQ.data.templates : [])
+  )
   const applyTemplate = (t: Template) => {
     for (const [k, v] of Object.entries(t.apply)) {
       set(k as keyof FormState, v as never)
@@ -831,12 +781,12 @@ export const AutomationForm: Component<{
         </div>
       </Show>
 
-      <Show when={!isEdit() && !props.initialSpec}>
+      <Show when={!isEdit() && !props.initialSpec && templates().length > 0}>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">
             <T>Start from a template:</T>
           </span>
-          <For each={TEMPLATES}>
+          <For each={templates()}>
             {(tpl) => (
               <Button
                 type="button"
@@ -977,9 +927,9 @@ export const AutomationForm: Component<{
                 disabled={recipeUnavailable()}
               >
                 {recipeUnavailable() ? (
-                  <T>Recipe (Main workspace only)</T>
+                  <T>Multi-step workflow (Main workspace only)</T>
                 ) : (
-                  <T>Recipe (saved multi-step flow)</T>
+                  <T>Multi-step workflow</T>
                 )}
               </option>
             </select>
@@ -988,7 +938,10 @@ export const AutomationForm: Component<{
 
         <Show when={recipeUnavailable()}>
           <p class="text-xs text-muted-foreground">
-            <T>Saved recipes can only be scheduled from your Main workspace.</T>
+            <T>
+              Multi-step workflows can only be scheduled from your Main
+              workspace.
+            </T>
           </p>
         </Show>
 
@@ -1007,11 +960,7 @@ export const AutomationForm: Component<{
             </T>
           </Show>
           <Show when={f.executionMode === "recipe"}>
-            <T>
-              Runs one of your saved recipes on this schedule as an ordered
-              multi-step flow. The automation is just the trigger; the recipe
-              owns the steps.
-            </T>
+            <T>Runs one of your saved workflows on this schedule.</T>
           </Show>
         </p>
 
@@ -1022,7 +971,7 @@ export const AutomationForm: Component<{
             label={t(msg("Workflow"))}
             hint={t(
               msg(
-                "Manage workflows in Settings → Workflows. Only enabled workflows run."
+                "Manage workflows in Customize → Workflows. Only enabled workflows run."
               )
             )}
           >
@@ -1038,14 +987,14 @@ export const AutomationForm: Component<{
                     fallback={
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          No recipes yet — create one in Settings → Recipes
-                          first.
+                          No multi-step workflows yet — create one in Customize
+                          → Workflows first.
                         </T>
                       </p>
                     }
                   >
                     <p class="text-sm text-muted-foreground">
-                      <T>Loading recipes…</T>
+                      <T>Loading workflows…</T>
                     </p>
                   </Show>
                 }
@@ -1057,7 +1006,7 @@ export const AutomationForm: Component<{
                   onChange={(e) => set("recipeId", e.currentTarget.value)}
                 >
                   <option class={optionClass} value="">
-                    <T>Choose a recipe…</T>
+                    <T>Choose a workflow…</T>
                   </option>
                   <For each={recipesList.data?.recipes ?? []}>
                     {(r) => (

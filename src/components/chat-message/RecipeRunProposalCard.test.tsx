@@ -5,9 +5,15 @@ import {
   RecipeRunProposalCard,
 } from "./RecipeRunProposalCard"
 
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  openWorkflowTarget: vi.fn(),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutateAsync: mocks.mutateAsync }),
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.openWorkflowTarget,
 }))
 
 const proposal = {
@@ -47,5 +53,38 @@ describe("RecipeRunProposalCard workspace scope", () => {
       kgId: "app_company_group_owner",
       context: undefined,
     })
+  })
+})
+
+describe("RecipeRunProposalCard after starting", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    mocks.openWorkflowTarget.mockReset()
+  })
+
+  it("confirms once and links to the live run", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "run-7" })
+    render(() => <RecipeRunProposalCard proposal={{ ...proposal, kgId: "" }} />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    expect(await screen.findByText("Run started")).toBeInTheDocument()
+    expect(screen.queryByText(/Settings/)).toBeNull()
+
+    await fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
+      recipeId: "recipe-1",
+      runId: "run-7",
+    })
+  })
+
+  it("never shows the raw error text", async () => {
+    mocks.mutateAsync.mockRejectedValue(new Error("pgx: connection refused"))
+    render(() => <RecipeRunProposalCard proposal={{ ...proposal, kgId: "" }} />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The run didn't start."
+    )
+    expect(screen.queryByText(/pgx/)).toBeNull()
   })
 })

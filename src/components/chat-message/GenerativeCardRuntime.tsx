@@ -28,6 +28,10 @@ import {
   RecipeRunProposalSchema,
 } from "./RecipeRunProposalCard"
 import {
+  WorkflowTemplateListCard,
+  WorkflowTemplateListSchema,
+} from "./WorkflowTemplateListCard"
+import {
   SettingsProposalCard,
   SettingsProposalSchema,
 } from "./SettingsProposalCard"
@@ -162,6 +166,14 @@ const CARD_ADAPTERS = [
         proposal={proposal}
         idempotencyKey={context.toolCallId}
       />
+    )
+  ),
+  // list_workflow_templates: pick a template and set it up in place.
+  defineCardAdapter(
+    "workflow_template_list",
+    WorkflowTemplateListSchema,
+    (list, context) => (
+      <WorkflowTemplateListCard list={list} toolCallId={context.toolCallId} />
     )
   ),
   defineCardAdapter(
@@ -310,6 +322,14 @@ export function generativeCardMetadata(
           "Review this workflow",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
+      }
+    // A browsable list, not a decision: it never asks for attention.
+    case "workflow_template_list":
+      return {
+        eyebrow: "WORKFLOWS",
+        title: "Workflow templates",
+        status: "Browse",
+        complete: true,
       }
     case "composio_action_proposal":
       return {
