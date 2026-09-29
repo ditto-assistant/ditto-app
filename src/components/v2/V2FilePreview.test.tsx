@@ -324,6 +324,26 @@ describe("V2FilePreview", () => {
     }
   )
 
+  it("returns focus to the actions button and closes the drawer when focus leaves", async () => {
+    renderPreview()
+    const trigger = screen.getByRole("button", {
+      name: "More file actions for Project brief",
+    })
+    await fireEvent.click(trigger)
+    const details = await screen.findByRole("menuitem", { name: "Details" })
+    // Tabbing out of the drawer closes it.
+    await fireEvent.focusOut(details, { relatedTarget: document.body })
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+
+    // Choosing an action closes the drawer and returns focus to the button.
+    await fireEvent.click(trigger)
+    await fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Copy path" })
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", { name: "Exit full screen" })

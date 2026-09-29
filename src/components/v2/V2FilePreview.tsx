@@ -574,7 +574,9 @@ export default function V2FilePreview(props: {
       class="v2-preview-drawer-item"
       classList={{ "v2-menu-danger": !!action.danger }}
       onClick={() => {
-        closeActions()
+        // Return focus to "…" before the action runs; an action that opens
+        // a dialog then takes focus from there as usual.
+        closeActions(true)
         action.onSelect()
       }}
     >
@@ -1237,6 +1239,15 @@ export default function V2FilePreview(props: {
             )
           }}
           onKeyDown={onActionsKeyDown}
+          onFocusOut={(event) => {
+            // Tabbing out closes the drawer. A null relatedTarget is a click
+            // on something unfocusable (Safari buttons included); the
+            // outside-pointer handler owns that case.
+            const next = event.relatedTarget as Node | null
+            if (!next || actionsDrawer?.contains(next)) return
+            if (actionsTrigger?.contains(next)) return
+            closeActions()
+          }}
         >
           <div class="v2-preview-drawer-group" role="none">
             <Show when={displayKind() === "markdown"}>
