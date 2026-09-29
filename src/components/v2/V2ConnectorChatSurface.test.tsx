@@ -1581,6 +1581,32 @@ describe("V2ConnectorChatSurface message actions", () => {
     isFromSelf: true,
   }
 
+  it("puts a Copy button in the action bar below the message", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    const bar = row.querySelector<HTMLElement>(
+      '[data-testid="message-actions"]'
+    )!
+    // Below the message: last child of the bubble column, after the bubble.
+    expect(bar.parentElement).toHaveClass("connector-bubble-column")
+    expect(bar.parentElement?.lastElementChild).toBe(bar)
+    const copy = bar.querySelector<HTMLElement>(
+      '[data-testid="action-copy-inline"]'
+    )!
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
+    fireEvent.click(copy)
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("who owns the status page?")
+    )
+    expect(copy).toHaveAttribute("aria-label", "Copied!")
+  })
+
   it.each([
     [
       "slack",

@@ -1123,8 +1123,21 @@ const MessageActions: Component<{
       )
   )
 
+  // Copy confirms in place (Check icon), like the agent chat's copy button;
+  // the toast from `onCopy` still reports success or failure.
+  const [copied, setCopied] = createSignal(false)
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(copiedTimer))
+  const copy = (): void => {
+    props.actions.onCopy(props.message)
+    setCopied(true)
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => setCopied(false), 1500)
+  }
+  const canCopy = () => connectorMessageHasText(props.message)
+
   return (
-    <Show when={allowed().canReply || allowed().canReact}>
+    <Show when={canCopy() || allowed().canReply || allowed().canReact}>
       <div
         class="v2-connector-message-actions"
         data-testid="message-actions"
@@ -1164,6 +1177,22 @@ const MessageActions: Component<{
             data-testid="action-reply"
           >
             <Reply size={15} aria-hidden="true" />
+          </button>
+        </Show>
+        <Show when={canCopy()}>
+          <button
+            type="button"
+            class="v2-connector-message-action"
+            aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+            onClick={copy}
+            data-testid="action-copy-inline"
+          >
+            <Show
+              when={copied()}
+              fallback={<Copy size={15} aria-hidden="true" />}
+            >
+              <Check size={15} aria-hidden="true" />
+            </Show>
           </button>
         </Show>
         <Show when={allowed().canEdit || allowed().canDelete}>
@@ -2144,17 +2173,19 @@ const PlatformMessageRow: Component<{
             {connectorTimeLabel(item().sentAt)}
           </time>
         </Show>
+        {/* Inside the bubble column so the bar opens directly below the
+            message (and its attachments), aligned with its bubble. */}
+        <MessageActions
+          message={item().message}
+          actions={props.actions}
+          contextPoint={contextPoint()}
+          onCloseContext={closeContext}
+          restoreContextFocus={() => row?.focus()}
+        />
       </div>
       <span class="v2-connector-swipe-reply" aria-hidden="true">
         <Reply size={18} />
       </span>
-      <MessageActions
-        message={item().message}
-        actions={props.actions}
-        contextPoint={contextPoint()}
-        onCloseContext={closeContext}
-        restoreContextFocus={() => row?.focus()}
-      />
     </div>
   )
 }
