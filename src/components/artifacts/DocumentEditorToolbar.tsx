@@ -21,7 +21,6 @@ import {
   Table2,
   Underline,
   Undo2,
-  X,
 } from "lucide-solid"
 import {
   createMemo,
@@ -174,7 +173,6 @@ export default function DocumentEditorToolbar(
     if (!props.canEdit || !instance?.isEditable) return
     commandCount += 1
     command(instance.chain().focus(undefined, { scrollIntoView: false })).run()
-    if (narrow()) setFormatOpen(false)
   }
   const formatting = createMemo(() => {
     const instance = editor()
@@ -221,11 +219,12 @@ export default function DocumentEditorToolbar(
     onClick: () => void
     disabled?: boolean
     pressed?: ToggleState
+    showLabel?: boolean
   }) {
     return (
       <button
         type="button"
-        class="v2-doc-tool"
+        class={`v2-doc-tool ${tool.showLabel ? "v2-doc-action-tool" : ""}`}
         aria-label={tool.label}
         title={tool.label}
         aria-pressed={tool.pressed}
@@ -233,6 +232,9 @@ export default function DocumentEditorToolbar(
         onClick={tool.onClick}
       >
         <Dynamic component={tool.icon} size={18} aria-hidden="true" />
+        <Show when={tool.showLabel}>
+          <span>{tool.label}</span>
+        </Show>
       </button>
     )
   }
@@ -313,6 +315,7 @@ export default function DocumentEditorToolbar(
     const selection = linkSelection
     linkApplied = true
     setLinkOpen(false)
+    if (narrow()) setFormatOpen(false)
     run((chain) => {
       const selected = chain.setTextSelection(selection)
       if (text === originalLinkText && selection.from !== selection.to)
@@ -330,357 +333,440 @@ export default function DocumentEditorToolbar(
     })
   }
 
-  let formatPanel: HTMLDivElement | undefined
-  let formatCommandAtOpen = 0
-  const FormattingControls = () => (
-    <>
-      <div class="v2-doc-group">
-        <Menu
-          label={t(msg("Document zoom"))}
-          class="v2-doc-zoom"
-          readOnly
-          trigger={<span>{props.zoom()}%</span>}
-        >
-          <DropdownMenuRadioGroup value={String(props.zoom())}>
-            <For each={[75, 100, 125, 150]}>
-              {(zoom) => (
-                <DropdownMenuRadioItem
-                  value={String(zoom)}
-                  onSelect={() => props.onZoom(zoom)}
-                >
-                  <span>{zoom}%</span>
-                </DropdownMenuRadioItem>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
-        </Menu>
-      </div>
-      <div class="v2-doc-group">
-        <Menu
-          label={t(msg("Paragraph style"))}
-          class="v2-doc-paragraph"
-          trigger={
-            <span>
-              {t(
-                paragraphLevel() === "mixed"
-                  ? msg("Mixed")
-                  : (paragraphStyles.find(
-                      (style) => style.level === paragraphLevel()
-                    )?.label ?? msg("Normal text"))
-              )}
-            </span>
-          }
-        >
-          <DropdownMenuRadioGroup value={String(paragraphLevel())}>
-            <For each={paragraphStyles}>
-              {(style) => (
-                <DropdownMenuRadioItem
-                  value={String(style.level)}
-                  class={`v2-doc-style-option v2-doc-style-${style.level}`}
-                  onSelect={() =>
-                    run((chain) =>
-                      style.level === 0
-                        ? chain.setParagraph()
-                        : chain.setHeading({ level: style.level })
-                    )
-                  }
-                >
-                  <span>{t(style.label)}</span>
-                </DropdownMenuRadioItem>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
-        </Menu>
-      </div>
-      <div class="v2-doc-group v2-doc-typeface">
-        <Menu
-          label={t(msg("Font family"))}
-          class="v2-doc-font"
-          trigger={
-            <span>
-              {fontFamilies.find((font) => font.value === fontFamily())
-                ?.label ??
-                (fontFamily() === "mixed" ? t(msg("Mixed")) : fontFamily())}
-            </span>
-          }
-        >
-          <DropdownMenuRadioGroup value={fontFamily()}>
-            <For each={fontFamilies}>
-              {(font) => (
-                <DropdownMenuRadioItem
-                  value={font.value}
-                  style={{ "font-family": font.value }}
-                  onSelect={() =>
-                    run((chain) => chain.setFontFamily(font.value))
-                  }
-                >
-                  <span>
-                    {font.label === "System" ? t(msg("System")) : font.label}
-                  </span>
-                </DropdownMenuRadioItem>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
-        </Menu>
-        <div class="v2-doc-size" role="group" aria-label={t(msg("Font size"))}>
-          <Tool
-            label={t(msg("Decrease font size"))}
-            icon={Minus}
-            disabled={Number(fontSize()) <= 6}
-            onClick={() => stepSize(-1)}
-          />
-          <input
-            type="text"
-            inputmode="decimal"
-            aria-label={t(msg("Font size in points"))}
-            title={t(msg("Font size in points"))}
-            value={
-              sizeDraft() ?? (fontSize() === "mixed" ? "" : String(fontSize()))
-            }
-            placeholder={fontSize() === "mixed" ? t(msg("Mixed")) : undefined}
-            disabled={disabled()}
-            onFocus={(event) => {
-              setSizeDraft(event.currentTarget.value)
-              event.currentTarget.select()
-            }}
-            onInput={(event) => setSizeDraft(event.currentTarget.value)}
-            onBlur={() => {
-              if (sizeDraft() !== null) applySize(sizeDraft()!)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault()
-                applySize(event.currentTarget.value)
-              } else if (event.key === "Escape") {
-                event.preventDefault()
-                setSizeDraft(null)
-                props
-                  .editor()
-                  ?.commands.focus(undefined, { scrollIntoView: false })
-              } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-                event.preventDefault()
-                stepSize(event.key === "ArrowUp" ? 1 : -1)
-              }
-            }}
-          />
-          <Tool
-            label={t(msg("Increase font size"))}
-            icon={Plus}
-            disabled={Number(fontSize()) >= 72}
-            onClick={() => stepSize(1)}
-          />
-        </div>
-      </div>
-      <div class="v2-doc-group v2-doc-emphasis">
-        <Tool
-          label={t(msg("Bold"))}
-          icon={Bold}
-          pressed={pressed("bold")}
-          onClick={() => run((chain) => chain.toggleBold())}
-        />
-        <Tool
-          label={t(msg("Italic"))}
-          icon={Italic}
-          pressed={pressed("italic")}
-          onClick={() => run((chain) => chain.toggleItalic())}
-        />
-        <Tool
-          label={t(msg("Underline"))}
-          icon={Underline}
-          pressed={pressed("underline")}
-          onClick={() => run((chain) => chain.toggleUnderline())}
-        />
-      </div>
-      <div class="v2-doc-group v2-doc-link v2-doc-secondary">
-        <Popover
-          modal={false}
-          open={linkOpen()}
-          onOpenChange={openLink}
-          anchorRef={linkAnchor}
-        >
-          <PopoverTrigger
-            ref={(element: HTMLButtonElement) => {
-              linkTrigger = element
-            }}
-            class="v2-doc-tool"
-            aria-label={t(msg("Insert or edit link"))}
-            title={t(msg("Insert or edit link"))}
-            disabled={disabled()}
-          >
-            <LinkIcon size={18} aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverPortal mount={getInteractiveOverlayRoot()}>
-            <PopoverContent
-              class="v2-doc-link-popover"
-              aria-label={t(msg("Insert or edit link"))}
-              onOpenAutoFocus={(event) => {
-                event.preventDefault()
-                linkInput?.focus({ preventScroll: true })
-              }}
-              onCloseAutoFocus={(event) => {
-                if (linkApplied) event.preventDefault()
-                else if (
-                  linkAnchor() === moreTrigger ||
-                  linkAnchor() === formatTrigger
-                ) {
-                  event.preventDefault()
-                  linkAnchor()?.focus({ preventScroll: true })
-                }
-              }}
+  const paragraphLabel = () =>
+    t(
+      paragraphLevel() === "mixed"
+        ? msg("Mixed")
+        : (paragraphStyles.find((style) => style.level === paragraphLevel())
+            ?.label ?? msg("Normal text"))
+    )
+
+  const ZoomMenu = () => (
+    <Menu
+      label={t(msg("Document zoom"))}
+      class="v2-doc-zoom"
+      readOnly
+      trigger={<span>{props.zoom()}%</span>}
+    >
+      <DropdownMenuRadioGroup value={String(props.zoom())}>
+        <For each={[75, 100, 125, 150]}>
+          {(zoom) => (
+            <DropdownMenuRadioItem
+              value={String(zoom)}
+              onSelect={() => props.onZoom(zoom)}
             >
-              <form
-                class="v2-doc-link-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  applyLink()
-                }}
-              >
-                <label class="v2-doc-link-field" for={`${fieldId}-text`}>
-                  <span>{t(msg("Text"))}</span>
-                  <input
-                    id={`${fieldId}-text`}
-                    value={linkText()}
-                    onInput={(event) => setLinkText(event.currentTarget.value)}
-                  />
-                </label>
-                <label class="v2-doc-link-field" for={`${fieldId}-url`}>
-                  <span>{t(msg("Link"))}</span>
-                  <input
-                    ref={(element) => {
-                      linkInput = element
-                    }}
-                    id={`${fieldId}-url`}
-                    type="text"
-                    inputmode="url"
-                    autocomplete="off"
-                    placeholder="https://"
-                    value={linkURL()}
-                    aria-invalid={linkError()}
-                    aria-describedby={
-                      linkError() ? `${fieldId}-error` : undefined
-                    }
-                    onInput={(event) => {
-                      setLinkURL(event.currentTarget.value)
-                      setLinkError(false)
-                    }}
-                  />
-                </label>
-                <Show when={linkError()}>
-                  <p
-                    class="v2-doc-link-error"
-                    id={`${fieldId}-error`}
-                    role="alert"
-                  >
-                    {t(msg("Enter a valid link."))}
-                  </p>
-                </Show>
-                <div class="v2-doc-link-actions">
-                  <Show when={editingLink()}>
-                    <button
-                      type="button"
-                      class="v2-doc-link-remove"
-                      onClick={() => {
-                        if (!linkSelection) return
-                        const selection = linkSelection
-                        linkApplied = true
-                        setLinkOpen(false)
-                        run((chain) =>
-                          chain.setTextSelection(selection).unsetLink()
-                        )
-                      }}
-                    >
-                      {t(msg("Remove link"))}
-                    </button>
-                  </Show>
-                  <button type="button" onClick={() => setLinkOpen(false)}>
-                    {t(msg("Cancel"))}
-                  </button>
-                  <button type="submit" class="v2-doc-link-apply">
-                    {t(msg("Apply"))}
-                  </button>
-                </div>
-              </form>
-            </PopoverContent>
-          </PopoverPortal>
-        </Popover>
-      </div>
-      <div class="v2-doc-group v2-doc-lists v2-doc-secondary">
-        <Menu
-          label={
-            formatting()?.alignment === "mixed"
-              ? t(msg("Text alignment: mixed"))
-              : t(msg("Text alignment"))
+              <span>{zoom}%</span>
+            </DropdownMenuRadioItem>
+          )}
+        </For>
+      </DropdownMenuRadioGroup>
+    </Menu>
+  )
+
+  const ParagraphMenu = () => (
+    <Menu
+      label={t(msg("Paragraph style"))}
+      class="v2-doc-paragraph"
+      trigger={<span>{paragraphLabel()}</span>}
+    >
+      <DropdownMenuRadioGroup value={String(paragraphLevel())}>
+        <For each={paragraphStyles}>
+          {(style) => (
+            <DropdownMenuRadioItem
+              value={String(style.level)}
+              class={`v2-doc-style-option v2-doc-style-${style.level}`}
+              onSelect={() =>
+                run((chain) =>
+                  style.level === 0
+                    ? chain.setParagraph()
+                    : chain.setHeading({ level: style.level })
+                )
+              }
+            >
+              <span>{t(style.label)}</span>
+            </DropdownMenuRadioItem>
+          )}
+        </For>
+      </DropdownMenuRadioGroup>
+    </Menu>
+  )
+
+  const FontMenu = () => (
+    <Menu
+      label={t(msg("Font family"))}
+      class="v2-doc-font"
+      trigger={
+        <span>
+          {fontFamilies.find((font) => font.value === fontFamily())?.label ??
+            (fontFamily() === "mixed" ? t(msg("Mixed")) : fontFamily())}
+        </span>
+      }
+    >
+      <DropdownMenuRadioGroup value={fontFamily()}>
+        <For each={fontFamilies}>
+          {(font) => (
+            <DropdownMenuRadioItem
+              value={font.value}
+              style={{ "font-family": font.value }}
+              onSelect={() => run((chain) => chain.setFontFamily(font.value))}
+            >
+              <span>
+                {font.label === "System" ? t(msg("System")) : font.label}
+              </span>
+            </DropdownMenuRadioItem>
+          )}
+        </For>
+      </DropdownMenuRadioGroup>
+    </Menu>
+  )
+
+  const SizeStepper = () => (
+    <div class="v2-doc-size" role="group" aria-label={t(msg("Font size"))}>
+      <Tool
+        label={t(msg("Decrease font size"))}
+        icon={Minus}
+        disabled={Number(fontSize()) <= 6}
+        onClick={() => stepSize(-1)}
+      />
+      <input
+        type="text"
+        inputmode="decimal"
+        aria-label={t(msg("Font size in points"))}
+        title={t(msg("Font size in points"))}
+        value={
+          sizeDraft() ?? (fontSize() === "mixed" ? "" : String(fontSize()))
+        }
+        placeholder={fontSize() === "mixed" ? t(msg("Mixed")) : undefined}
+        disabled={disabled()}
+        onFocus={(event) => {
+          setSizeDraft(event.currentTarget.value)
+          event.currentTarget.select()
+        }}
+        onInput={(event) => setSizeDraft(event.currentTarget.value)}
+        onBlur={() => {
+          if (sizeDraft() !== null) applySize(sizeDraft()!)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            applySize(event.currentTarget.value)
+          } else if (event.key === "Escape") {
+            event.preventDefault()
+            setSizeDraft(null)
+            props.editor()?.commands.focus(undefined, { scrollIntoView: false })
+          } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault()
+            stepSize(event.key === "ArrowUp" ? 1 : -1)
           }
-          class="v2-doc-alignment"
-          trigger={
-            <Show when={alignment()} fallback={<span>{t(msg("Mixed"))}</span>}>
-              <Dynamic
-                component={alignment()?.icon ?? AlignLeft}
-                size={18}
-                aria-hidden="true"
+        }}
+      />
+      <Tool
+        label={t(msg("Increase font size"))}
+        icon={Plus}
+        disabled={Number(fontSize()) >= 72}
+        onClick={() => stepSize(1)}
+      />
+    </div>
+  )
+
+  const BoldTool = () => (
+    <Tool
+      label={t(msg("Bold"))}
+      icon={Bold}
+      pressed={pressed("bold")}
+      onClick={() => run((chain) => chain.toggleBold())}
+    />
+  )
+  const ItalicTool = () => (
+    <Tool
+      label={t(msg("Italic"))}
+      icon={Italic}
+      pressed={pressed("italic")}
+      onClick={() => run((chain) => chain.toggleItalic())}
+    />
+  )
+  const UnderlineTool = () => (
+    <Tool
+      label={t(msg("Underline"))}
+      icon={Underline}
+      pressed={pressed("underline")}
+      onClick={() => run((chain) => chain.toggleUnderline())}
+    />
+  )
+  const BulletListTool = () => (
+    <Tool
+      label={t(msg("Bulleted list"))}
+      icon={List}
+      pressed={pressed("bulletList")}
+      onClick={() => run((chain) => chain.toggleBulletList())}
+    />
+  )
+  const NumberedListTool = () => (
+    <Tool
+      label={t(msg("Numbered list"))}
+      icon={ListOrdered}
+      pressed={pressed("orderedList")}
+      onClick={() => run((chain) => chain.toggleOrderedList())}
+    />
+  )
+
+  const LinkControl = () => (
+    <Popover
+      modal={false}
+      open={linkOpen()}
+      onOpenChange={openLink}
+      anchorRef={linkAnchor}
+    >
+      <PopoverTrigger
+        ref={(element: HTMLButtonElement) => {
+          linkTrigger = element
+        }}
+        class="v2-doc-tool"
+        aria-label={t(msg("Insert or edit link"))}
+        title={t(msg("Insert or edit link"))}
+        disabled={disabled()}
+      >
+        <LinkIcon size={18} aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverPortal mount={getInteractiveOverlayRoot()}>
+        <PopoverContent
+          class="v2-doc-link-popover"
+          aria-label={t(msg("Insert or edit link"))}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+            linkInput?.focus({ preventScroll: true })
+          }}
+          onCloseAutoFocus={(event) => {
+            if (linkApplied) event.preventDefault()
+            else if (
+              linkAnchor() === moreTrigger ||
+              linkAnchor() === formatTrigger
+            ) {
+              event.preventDefault()
+              linkAnchor()?.focus({ preventScroll: true })
+            }
+          }}
+        >
+          <form
+            class="v2-doc-link-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              applyLink()
+            }}
+          >
+            <label class="v2-doc-link-field" for={`${fieldId}-text`}>
+              <span>{t(msg("Text"))}</span>
+              <input
+                id={`${fieldId}-text`}
+                value={linkText()}
+                onInput={(event) => setLinkText(event.currentTarget.value)}
               />
+            </label>
+            <label class="v2-doc-link-field" for={`${fieldId}-url`}>
+              <span>{t(msg("Link"))}</span>
+              <input
+                ref={(element) => {
+                  linkInput = element
+                }}
+                id={`${fieldId}-url`}
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                placeholder="https://"
+                value={linkURL()}
+                aria-invalid={linkError()}
+                aria-describedby={linkError() ? `${fieldId}-error` : undefined}
+                onInput={(event) => {
+                  setLinkURL(event.currentTarget.value)
+                  setLinkError(false)
+                }}
+              />
+            </label>
+            <Show when={linkError()}>
+              <p class="v2-doc-link-error" id={`${fieldId}-error`} role="alert">
+                {t(msg("Enter a valid link."))}
+              </p>
             </Show>
-          }
-        >
-          <DropdownMenuRadioGroup value={formatting()?.alignment ?? "left"}>
-            <For each={alignments}>
-              {(item) => (
-                <DropdownMenuRadioItem
-                  value={item.value}
-                  onSelect={() =>
-                    run((chain) => chain.setTextAlign(item.value))
-                  }
-                >
-                  <item.icon size={18} aria-hidden="true" />
-                  <span>{t(item.label)}</span>
-                </DropdownMenuRadioItem>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
-        </Menu>
-        <Tool
-          label={t(msg("Numbered list"))}
-          icon={ListOrdered}
-          pressed={pressed("orderedList")}
-          onClick={() => run((chain) => chain.toggleOrderedList())}
-        />
-        <Tool
-          label={t(msg("Bulleted list"))}
-          icon={List}
-          pressed={pressed("bulletList")}
-          onClick={() => run((chain) => chain.toggleBulletList())}
-        />
-      </div>
-      <div class="v2-doc-group v2-doc-spacing">
-        <Menu
-          label={t(msg("Line spacing"))}
-          trigger={<span>{t(msg("Spacing"))}</span>}
-        >
-          <DropdownMenuRadioGroup value={formatting()?.lineHeight ?? "default"}>
-            <For each={["default", "1", "1.15", "1.5", "2"]}>
-              {(value) => (
-                <DropdownMenuRadioItem
-                  value={value}
-                  onSelect={() => {
-                    const instance = props.editor()
-                    if (!instance || disabled()) return
-                    commandCount += 1
-                    setDocumentEditorLineHeight(
-                      instance,
-                      value === "default" ? null : value
+            <div class="v2-doc-link-actions">
+              <Show when={editingLink()}>
+                <button
+                  type="button"
+                  class="v2-doc-link-remove"
+                  onClick={() => {
+                    if (!linkSelection) return
+                    const selection = linkSelection
+                    linkApplied = true
+                    setLinkOpen(false)
+                    run((chain) =>
+                      chain.setTextSelection(selection).unsetLink()
                     )
-                    instance.commands.focus(undefined, {
-                      scrollIntoView: false,
-                    })
-                    if (narrow()) setFormatOpen(false)
                   }}
                 >
-                  {value === "default" ? t(msg("Default")) : value}
-                </DropdownMenuRadioItem>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
-        </Menu>
+                  {t(msg("Remove link"))}
+                </button>
+              </Show>
+              <button type="button" onClick={() => setLinkOpen(false)}>
+                {t(msg("Cancel"))}
+              </button>
+              <button type="submit" class="v2-doc-link-apply">
+                {t(msg("Apply"))}
+              </button>
+            </div>
+          </form>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+
+  const AlignmentMenu = () => (
+    <Menu
+      label={
+        formatting()?.alignment === "mixed"
+          ? t(msg("Text alignment: mixed"))
+          : t(msg("Text alignment"))
+      }
+      class="v2-doc-alignment"
+      trigger={
+        <Show when={alignment()} fallback={<span>{t(msg("Mixed"))}</span>}>
+          <Dynamic
+            component={alignment()?.icon ?? AlignLeft}
+            size={18}
+            aria-hidden="true"
+          />
+        </Show>
+      }
+    >
+      <DropdownMenuRadioGroup value={formatting()?.alignment ?? "left"}>
+        <For each={alignments}>
+          {(item) => (
+            <DropdownMenuRadioItem
+              value={item.value}
+              onSelect={() => run((chain) => chain.setTextAlign(item.value))}
+            >
+              <item.icon size={18} aria-hidden="true" />
+              <span>{t(item.label)}</span>
+            </DropdownMenuRadioItem>
+          )}
+        </For>
+      </DropdownMenuRadioGroup>
+    </Menu>
+  )
+
+  const SpacingMenu = () => (
+    <Menu
+      label={t(msg("Line spacing"))}
+      trigger={<span>{t(msg("Spacing"))}</span>}
+    >
+      <DropdownMenuRadioGroup value={formatting()?.lineHeight ?? "default"}>
+        <For each={["default", "1", "1.15", "1.5", "2"]}>
+          {(value) => (
+            <DropdownMenuRadioItem
+              value={value}
+              onSelect={() => {
+                const instance = props.editor()
+                if (!instance || disabled()) return
+                commandCount += 1
+                setDocumentEditorLineHeight(
+                  instance,
+                  value === "default" ? null : value
+                )
+                instance.commands.focus(undefined, { scrollIntoView: false })
+                if (narrow()) setFormatOpen(false)
+              }}
+            >
+              {value === "default" ? t(msg("Default")) : value}
+            </DropdownMenuRadioItem>
+          )}
+        </For>
+      </DropdownMenuRadioGroup>
+    </Menu>
+  )
+
+  const FindTool = () => (
+    <Show when={props.onFind}>
+      <button
+        type="button"
+        class="v2-doc-tool v2-doc-find"
+        aria-label={t(msg("Find in document"))}
+        title={t(msg("Find in document"))}
+        onClick={() => {
+          setFormatOpen(false)
+          props.onFind?.()
+        }}
+      >
+        <Search size={18} aria-hidden="true" />
+      </button>
+    </Show>
+  )
+
+  const TableTools = (options: { showLabel?: boolean }) => (
+    <Show when={active("table")}>
+      <Tool
+        label={t(msg("Insert row below"))}
+        icon={Table2}
+        disabled={!can((instance) => instance.can().addRowAfter())}
+        onClick={() => run((chain) => chain.addRowAfter())}
+        showLabel={options.showLabel}
+      />
+      <Tool
+        label={t(msg("Insert column right"))}
+        icon={Table2}
+        disabled={!can((instance) => instance.can().addColumnAfter())}
+        onClick={() => run((chain) => chain.addColumnAfter())}
+        showLabel={options.showLabel}
+      />
+      <Tool
+        label={t(msg("Delete row"))}
+        icon={RemoveFormatting}
+        disabled={!can((instance) => instance.can().deleteRow())}
+        onClick={() => run((chain) => chain.deleteRow())}
+        showLabel={options.showLabel}
+      />
+      <Tool
+        label={t(msg("Delete column"))}
+        icon={RemoveFormatting}
+        disabled={!can((instance) => instance.can().deleteColumn())}
+        onClick={() => run((chain) => chain.deleteColumn())}
+        showLabel={options.showLabel}
+      />
+      <Tool
+        label={t(msg("Delete table"))}
+        icon={RemoveFormatting}
+        disabled={!can((instance) => instance.can().deleteTable())}
+        onClick={() => run((chain) => chain.deleteTable())}
+        showLabel={options.showLabel}
+      />
+    </Show>
+  )
+
+  /** Desktop and tablet-wide panes: one row, secondary tools in an overflow menu. */
+  const WideControls = () => (
+    <>
+      <div class="v2-doc-group">
+        <ZoomMenu />
+      </div>
+      <div class="v2-doc-group">
+        <ParagraphMenu />
+      </div>
+      <div class="v2-doc-group v2-doc-typeface">
+        <FontMenu />
+        <SizeStepper />
+      </div>
+      <div class="v2-doc-group v2-doc-emphasis">
+        <BoldTool />
+        <ItalicTool />
+        <UnderlineTool />
+      </div>
+      <div class="v2-doc-group v2-doc-link v2-doc-secondary">
+        <LinkControl />
+      </div>
+      <div class="v2-doc-group v2-doc-lists v2-doc-secondary">
+        <AlignmentMenu />
+        <NumberedListTool />
+        <BulletListTool />
+      </div>
+      <div class="v2-doc-group v2-doc-spacing">
+        <SpacingMenu />
       </div>
       <div class="v2-doc-group v2-doc-more">
         <Menu
@@ -693,7 +779,7 @@ export default function DocumentEditorToolbar(
         >
           <DropdownMenuItem
             class="v2-doc-overflow-item"
-            disabled={!compact() || narrow()}
+            disabled={!compact()}
             onSelect={() => {
               commandCount += 1
               queueMicrotask(() => openLink(true, moreTrigger))
@@ -708,7 +794,7 @@ export default function DocumentEditorToolbar(
                 <DropdownMenuRadioItem
                   value={item.value}
                   class="v2-doc-overflow-item"
-                  disabled={!compact() || narrow()}
+                  disabled={!compact()}
                   onSelect={() =>
                     run((chain) => chain.setTextAlign(item.value))
                   }
@@ -723,7 +809,7 @@ export default function DocumentEditorToolbar(
             checked={pressed("orderedList") === true}
             indeterminate={pressed("orderedList") === "mixed"}
             class="v2-doc-overflow-item"
-            disabled={!compact() || narrow()}
+            disabled={!compact()}
             onSelect={() => run((chain) => chain.toggleOrderedList())}
           >
             <ListOrdered size={18} aria-hidden="true" />
@@ -733,7 +819,7 @@ export default function DocumentEditorToolbar(
             checked={pressed("bulletList") === true}
             indeterminate={pressed("bulletList") === "mixed"}
             class="v2-doc-overflow-item"
-            disabled={!compact() || narrow()}
+            disabled={!compact()}
             onSelect={() => run((chain) => chain.toggleBulletList())}
           >
             <List size={18} aria-hidden="true" />
@@ -814,25 +900,86 @@ export default function DocumentEditorToolbar(
           </Show>
         </Menu>
       </div>
-      <Show when={props.onFind}>
-        <button
-          type="button"
-          class="v2-doc-tool v2-doc-find"
-          aria-label={t(msg("Find in document"))}
-          title={t(msg("Find in document"))}
-          onClick={() => {
-            setFormatOpen(false)
-            props.onFind?.()
-          }}
-        >
-          <Search size={18} aria-hidden="true" />
-          <Show when={narrow()}>
-            <span>{t(msg("Find in document"))}</span>
-          </Show>
-        </button>
-      </Show>
+      <FindTool />
       {props.viewSlot}
     </>
+  )
+
+  /** Narrow panes: the Format drawer groups tools by what they act on (type,
+   * marks, paragraph shape, inserted blocks). View tools (zoom, find) live in
+   * the always-visible row beside the View menu. Each cluster stays whole
+   * and clusters wrap only when the pane runs out of width, so a tablet pane
+   * uses one or two rows and a phone uses three. */
+  const FormatDrawer = () => (
+    <div class="v2-doc-drawer-flow">
+      <div class="v2-doc-drawer-cluster">
+        <FontMenu />
+        <SizeStepper />
+        <SpacingMenu />
+      </div>
+      <div class="v2-doc-drawer-cluster">
+        <UnderlineTool />
+        <Tool
+          label={t(msg("Strikethrough"))}
+          icon={Strikethrough}
+          pressed={pressed("strike")}
+          onClick={() => run((chain) => chain.toggleStrike())}
+        />
+        <LinkControl />
+        <Tool
+          label={t(msg("Clear formatting"))}
+          icon={RemoveFormatting}
+          onClick={() => run((chain) => chain.unsetAllMarks())}
+        />
+      </div>
+      <div class="v2-doc-drawer-cluster">
+        <AlignmentMenu />
+        <Tool
+          label={t(msg("Quote"))}
+          icon={Quote}
+          pressed={pressed("blockquote")}
+          onClick={() => run((chain) => chain.toggleBlockquote())}
+        />
+      </div>
+      <div class="v2-doc-drawer-cluster">
+        <Tool
+          label={t(msg("Insert table"))}
+          icon={Table2}
+          onClick={() =>
+            run((chain) =>
+              chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+            )
+          }
+        />
+        <Tool
+          label={t(msg("Divider"))}
+          icon={Minus}
+          onClick={() => run((chain) => chain.setHorizontalRule())}
+        />
+      </div>
+      <Show when={active("table")}>
+        <div class="v2-doc-drawer-cluster">
+          <TableTools showLabel />
+        </div>
+      </Show>
+    </div>
+  )
+
+  const History = () => (
+    <div class="v2-doc-group v2-doc-history">
+      <Tool
+        label={t(msg("Undo"))}
+        icon={Undo2}
+        disabled={!can((instance) => instance.can().undo())}
+        onClick={() => run((chain) => chain.undo())}
+      />
+      <Tool
+        label={t(msg("Redo"))}
+        icon={Redo2}
+        disabled={!can((instance) => instance.can().redo())}
+        onClick={() => run((chain) => chain.redo())}
+      />
+    </div>
   )
 
   return (
@@ -842,6 +989,7 @@ export default function DocumentEditorToolbar(
       }}
       class="v2-doc-toolbar v2-doc-toolbar-adaptive"
       data-narrow={narrow()}
+      data-format-open={formatOpen()}
       role="toolbar"
       aria-label={t(msg("Document formatting"))}
       onMouseDown={(event) => {
@@ -849,11 +997,16 @@ export default function DocumentEditorToolbar(
       }}
       onKeyDown={(event) => {
         if (
-          (event.target as Element).closest(
-            "input,[role=menu],[role=dialog]"
-          ) ||
-          !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+          (event.target as Element).closest("input,[role=menu],[role=dialog]")
         )
+          return
+        if (event.key === "Escape" && formatOpen()) {
+          event.preventDefault()
+          setFormatOpen(false)
+          formatTrigger?.focus({ preventScroll: true })
+          return
+        }
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
           return
         const controls = Array.from(
           event.currentTarget.querySelectorAll<
@@ -876,151 +1029,65 @@ export default function DocumentEditorToolbar(
         event.preventDefault()
         const next = controls[index]
         next.focus({ preventScroll: true })
-        const toolbarBounds = event.currentTarget.getBoundingClientRect()
-        const controlBounds = next.getBoundingClientRect()
-        if (controlBounds.left < toolbarBounds.left)
-          event.currentTarget.scrollLeft -=
-            toolbarBounds.left - controlBounds.left
-        else if (controlBounds.right > toolbarBounds.right)
-          event.currentTarget.scrollLeft +=
-            controlBounds.right - toolbarBounds.right
+        // Controls can sit in the toolbar itself or in the phone row's own
+        // horizontal scroller; reveal the focused one in whichever owns it.
+        next.scrollIntoView?.({ block: "nearest", inline: "nearest" })
       }}
     >
-      <div class="v2-doc-group v2-doc-history">
-        <Tool
-          label={t(msg("Undo"))}
-          icon={Undo2}
-          disabled={!can((instance) => instance.can().undo())}
-          onClick={() => run((chain) => chain.undo())}
-        />
-        <Tool
-          label={t(msg("Redo"))}
-          icon={Redo2}
-          disabled={!can((instance) => instance.can().redo())}
-          onClick={() => run((chain) => chain.redo())}
-        />
-      </div>
-      <Show when={narrow()} fallback={<FormattingControls />}>
-        <div class="v2-doc-group v2-doc-phone-style">
-          <Menu
-            label={t(msg("Paragraph style"))}
-            class="v2-doc-paragraph"
-            trigger={
-              <span>
-                {t(
-                  paragraphLevel() === "mixed"
-                    ? msg("Mixed")
-                    : (paragraphStyles.find(
-                        (style) => style.level === paragraphLevel()
-                      )?.label ?? msg("Normal text"))
-                )}
-              </span>
-            }
-          >
-            <DropdownMenuRadioGroup value={String(paragraphLevel())}>
-              <For each={paragraphStyles}>
-                {(style) => (
-                  <DropdownMenuRadioItem
-                    value={String(style.level)}
-                    class={`v2-doc-style-option v2-doc-style-${style.level}`}
-                    onSelect={() =>
-                      run((chain) =>
-                        style.level === 0
-                          ? chain.setParagraph()
-                          : chain.setHeading({ level: style.level })
-                      )
-                    }
-                  >
-                    <span>{t(style.label)}</span>
-                  </DropdownMenuRadioItem>
-                )}
-              </For>
-            </DropdownMenuRadioGroup>
-          </Menu>
-        </div>
-        <div class="v2-doc-group v2-doc-phone-emphasis">
-          <Tool
-            label={t(msg("Bold"))}
-            icon={Bold}
-            pressed={pressed("bold")}
-            onClick={() => run((chain) => chain.toggleBold())}
-          />
-          <Tool
-            label={t(msg("Italic"))}
-            icon={Italic}
-            pressed={pressed("italic")}
-            onClick={() => run((chain) => chain.toggleItalic())}
-          />
-        </div>
-        <div class="v2-doc-group v2-doc-phone-lists">
-          <Tool
-            label={t(msg("Bulleted list"))}
-            icon={List}
-            pressed={pressed("bulletList")}
-            onClick={() => run((chain) => chain.toggleBulletList())}
-          />
-          <Tool
-            label={t(msg("Numbered list"))}
-            icon={ListOrdered}
-            pressed={pressed("orderedList")}
-            onClick={() => run((chain) => chain.toggleOrderedList())}
-          />
-        </div>
-        <Popover
-          modal={false}
-          open={formatOpen()}
-          onOpenChange={setFormatOpen}
-          placement="bottom-end"
-        >
-          <PopoverTrigger
-            ref={(element: HTMLButtonElement) => {
+      <Show
+        when={narrow()}
+        fallback={
+          <>
+            <History />
+            <WideControls />
+          </>
+        }
+      >
+        <div class="v2-doc-phone-row">
+          <div class="v2-doc-phone-scroll">
+            <History />
+            <div class="v2-doc-group">
+              <ParagraphMenu />
+            </div>
+            <div class="v2-doc-group">
+              <BoldTool />
+              <ItalicTool />
+            </div>
+            <div class="v2-doc-group">
+              <BulletListTool />
+              <NumberedListTool />
+            </div>
+            <div class="v2-doc-group">
+              <ZoomMenu />
+              <FindTool />
+            </div>
+            <div class="v2-doc-view-slot">{props.viewSlot}</div>
+          </div>
+          <button
+            ref={(element) => {
               formatTrigger = element
             }}
+            type="button"
+            aria-expanded={formatOpen()}
+            aria-controls="v2-doc-format-row"
+            onClick={() => setFormatOpen((open) => !open)}
             class="v2-doc-format-trigger"
-            aria-label={t(msg("Format document"))}
+            aria-label={t(msg("More tools"))}
           >
-            {t(msg("Format"))}
+            {t(msg("More tools"))}
             <ChevronDown size={14} aria-hidden="true" />
-          </PopoverTrigger>
-          <PopoverPortal mount={getInteractiveOverlayRoot()}>
-            <PopoverContent
-              class="v2-doc-format-panel"
-              aria-label={t(msg("Document formatting"))}
-              onInteractOutside={(event) => {
-                if (linkOpen()) event.preventDefault()
-              }}
-              onOpenAutoFocus={(event) => {
-                event.preventDefault()
-                if (linkOpen()) return
-                formatPanel
-                  ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-                  ?.focus({ preventScroll: true })
-              }}
-              onCloseAutoFocus={(event) => {
-                if (formatCommandAtOpen !== commandCount) event.preventDefault()
-              }}
-            >
-              <div
-                ref={(element) => {
-                  formatPanel = element
-                  formatCommandAtOpen = commandCount
-                }}
-              >
-                <div class="v2-doc-format-heading">
-                  <strong>{t(msg("Format"))}</strong>
-                  <button
-                    type="button"
-                    aria-label={t(msg("Close formatting"))}
-                    onClick={() => setFormatOpen(false)}
-                  >
-                    <X size={18} aria-hidden="true" />
-                  </button>
-                </div>
-                <FormattingControls />
-              </div>
-            </PopoverContent>
-          </PopoverPortal>
-        </Popover>
+          </button>
+        </div>
+        <Show when={formatOpen()}>
+          <div
+            id="v2-doc-format-row"
+            class="v2-doc-format-row"
+            role="group"
+            aria-label={t(msg("Additional formatting tools"))}
+          >
+            <FormatDrawer />
+          </div>
+        </Show>
       </Show>
     </div>
   )

@@ -13,59 +13,69 @@
   color: var(--v2-ink);
   font-size: 13px;
 }
-.v2-doc-format-panel {
-  width: min(360px, calc(100vw - 16px));
-  max-height: min(70dvh, var(--kb-popper-content-available-height, 70dvh));
-  overflow-y: auto;
-  padding: 12px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-}
-.v2-doc-format-heading {
+.v2-doc-view-slot {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
 }
-.v2-doc-format-heading button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-.v2-doc-format-panel .v2-doc-group {
+/* Phones: one row that scrolls sideways, with Format pinned outside it so the
+   drawer toggle never scrolls away. The View label collapses to its icon. */
+.v2-doc-phone-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  border: 0;
-  border-top: 1px solid var(--v2-line);
-  padding: 8px 0;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
 }
-.v2-doc-format-panel .v2-doc-overflow-item {
+.v2-doc-phone-scroll {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* Fade the trailing edge so clipped tools read as "more this way". */
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.v2-doc-phone-scroll::-webkit-scrollbar {
   display: none;
 }
-.v2-doc-format-panel .v2-doc-find {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 8px;
+.v2-doc-phone-scroll .v2-doc-view-slot .v2-doc-menu-trigger > span {
+  display: none;
 }
-.v2-doc-format-panel .v2-doc-more-trigger {
+/* The drawer sits below the outline toggle, so it reclaims the left gutter. */
+.v2-doc-format-row {
+  display: grid;
+  width: calc(100% + 48px);
+  min-width: 0;
+  margin-inline-start: -48px;
+  margin-top: 4px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 4px;
+  color: var(--v2-ink);
+}
+.v2-doc-drawer-flow {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+.v2-doc-drawer-cluster {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.v2-doc-format-row .v2-doc-action-tool {
   width: auto;
-  padding-inline: 12px;
-}
-.v2-doc-format-panel .v2-doc-more-trigger::after {
-  content: attr(aria-label);
-}
-.v2-doc-format-panel .v2-doc-paragraph {
-  width: 150px;
+  gap: 6px;
+  padding-inline: 8px;
+  white-space: nowrap;
 }
 .v2-doc-tool:focus-visible,
 .v2-doc-menu-trigger:focus-visible,
-.v2-doc-format-trigger:focus-visible,
-.v2-doc-format-heading button:focus-visible {
+.v2-doc-format-trigger:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
 }
@@ -74,28 +84,39 @@
   box-shadow: inset 0 -2px var(--v2-muted);
 }
 .v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
+  display: block;
   overflow: visible;
   min-height: 52px;
-  padding-left: 48px;
+  padding-left: 56px;
   gap: 0;
 }
 .v2-document-workspace.is-outline-collapsed
   .v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
-  padding-left: 48px;
+  padding-left: 56px;
 }
-.v2-doc-toolbar[data-narrow="true"] > .v2-doc-group {
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-group {
   padding-inline: 0;
   gap: 0;
   border: 0;
 }
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-format-trigger {
+  flex: none;
+  margin-inline-end: 8px;
+  white-space: nowrap;
+}
 .v2-doc-toolbar[data-narrow="true"] .v2-doc-tool,
-.v2-doc-format-panel :is(.v2-doc-tool, .v2-doc-menu-trigger, input),
+.v2-doc-format-row :is(.v2-doc-tool, .v2-doc-menu-trigger, input),
 .v2-doc-menu[data-narrow="true"] [role^="menuitem"] {
   min-height: 44px;
   min-width: 44px;
 }
 .v2-doc-toolbar[data-narrow="true"] .v2-doc-tool {
   width: 44px;
+}
+.v2-doc-toolbar[data-narrow="true"] .v2-doc-format-row .v2-doc-action-tool {
+  width: auto;
+  flex: 0 1 auto;
+  padding-inline: 8px;
 }
 @media (pointer: coarse) {
   .v2-doc-menu [role^="menuitem"],

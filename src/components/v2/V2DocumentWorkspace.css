@@ -58,11 +58,18 @@
   outline: 2px solid var(--v2-ink);
   outline-offset: -2px;
 }
+/* Sit 8px inside the toolbar's rounded edge (toolbar margin: 12px, or 4px on
+   phones), not on it. */
 .v2-document-workspace.is-outline-narrow .v2-document-outline-entry {
   top: 4px;
-  left: 6px;
+  left: 20px;
   width: 44px;
   height: 44px;
+}
+@media (max-width: 767px) {
+  .v2-document-workspace.is-outline-narrow .v2-document-outline-entry {
+    left: 12px;
+  }
 }
 @media (pointer: coarse) {
   .v2-document-outline li button {

@@ -63,7 +63,11 @@ const mount = (markdown = "A document", pane: number | boolean = 1100) => {
       zoom={zoom}
       onZoom={setZoom}
       onFind={onFind}
-      viewSlot={<button type="button">Page appearance</button>}
+      viewSlot={
+        <button type="button" aria-label="Page appearance">
+          Page appearance
+        </button>
+      }
     />
   ))
   return {
@@ -128,7 +132,7 @@ describe("document formatting toolbar", () => {
       "mixed"
     )
   })
-  it("keeps core text tools visible on phones and puts advanced tools in a labelled panel", async () => {
+  it("keeps the Format and view controls visible on phones and expands the toolbar for advanced tools", async () => {
     const { editor } = mount("A document", true)
     select(editor, "document")
     const toolbar = screen.getByRole("toolbar")
@@ -144,7 +148,10 @@ describe("document formatting toolbar", () => {
       "Italic",
       "Bulleted list",
       "Numbered list",
-      "Format document",
+      "Document zoom",
+      "Find in document",
+      "Page appearance",
+      "More tools",
     ])
     press(within(toolbar).getByRole("button", { name: "Paragraph style" }))
     fireEvent.keyDown(
@@ -154,20 +161,44 @@ describe("document formatting toolbar", () => {
     expect(editor.isActive("heading", { level: 2 })).toBe(true)
     press(within(toolbar).getByRole("button", { name: "Bulleted list" }))
     expect(editor.isActive("bulletList")).toBe(true)
-    press(screen.getByRole("button", { name: "Format document" }))
-    const dialog = await screen.findByRole("dialog", {
-      name: "Document formatting",
+    press(screen.getByRole("button", { name: "More tools" }))
+    const drawer = await screen.findByRole("group", {
+      name: "Additional formatting tools",
     })
     expect(
-      within(dialog).getByRole("button", { name: "Font family" })
+      within(drawer).getByRole("button", { name: "Font family" })
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole("button", { name: "Find in document" })
+      within(toolbar).getByRole("button", { name: "Find in document" })
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole("button", { name: "Page appearance" })
+      within(drawer).queryByRole("button", { name: "Find in document" })
+    ).not.toBeInTheDocument()
+    for (const name of [
+      "Strikethrough",
+      "Clear formatting",
+      "Insert table",
+      "Quote",
+      "Divider",
+    ]) {
+      expect(within(drawer).getByRole("button", { name })).toBeInTheDocument()
+    }
+    expect(
+      within(drawer).queryByRole("button", { name: "More formatting" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(toolbar).getByRole("button", { name: "Page appearance" })
     ).toBeInTheDocument()
-    press(within(dialog).getByRole("button", { name: "Underline" }))
+    expect(
+      within(drawer).queryByRole("button", { name: "Page appearance" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(drawer).queryByRole("button", { name: "Bold" })
+    ).not.toBeInTheDocument()
+    expect(
+      within(drawer).queryByRole("button", { name: "Bulleted list" })
+    ).not.toBeInTheDocument()
+    press(within(drawer).getByRole("button", { name: "Underline" }))
     expect(editor.isActive("underline")).toBe(true)
     expect(
       editor.state.doc.textBetween(
@@ -175,23 +206,19 @@ describe("document formatting toolbar", () => {
         editor.state.selection.to
       )
     ).toBe("document")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Document formatting" })
-      ).not.toBeInTheDocument()
-    )
+    press(within(drawer).getByRole("button", { name: "Strikethrough" }))
+    expect(editor.isActive("strike")).toBe(true)
+    expect(drawer).toBeInTheDocument()
   })
-  it("returns phone panel focus on cancel and opens Find without mutating the document", async () => {
+  it("returns focus on Escape and opens Find without mutating the document", async () => {
     const { editor, onFind } = mount("A document", true)
-    const trigger = screen.getByRole("button", { name: "Format document" })
+    const trigger = screen.getByRole("button", { name: "More tools" })
     trigger.focus()
     press(trigger)
-    const dialog = await screen.findByRole("dialog", {
-      name: "Document formatting",
+    const drawer = await screen.findByRole("group", {
+      name: "Additional formatting tools",
     })
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close formatting" })
-    )
+    fireEvent.keyDown(drawer, { key: "Escape" })
     await waitFor(() => expect(trigger).toHaveFocus())
     press(trigger)
     const source = editor.getJSON()
@@ -254,11 +281,9 @@ describe("document formatting toolbar", () => {
     fireEvent.submit(link.querySelector("form")!)
     expect(editor.getAttributes("link").href).toBe("https://example.com/notes")
     expect(editor.state.doc.textContent).toBe("A document")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Document formatting" })
-      ).not.toBeInTheDocument()
-    )
+    expect(
+      screen.queryByRole("group", { name: "Additional formatting tools" })
+    ).not.toBeInTheDocument()
   })
 
   it("preserves keyboard navigation between the visible phone controls", () => {
@@ -272,28 +297,26 @@ describe("document formatting toolbar", () => {
     fireEvent.keyDown(bold, { key: "ArrowRight" })
     expect(screen.getByRole("button", { name: "Italic" })).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: "End" })
-    expect(
-      screen.getByRole("button", { name: "Format document" })
-    ).toHaveFocus()
+    expect(screen.getByRole("button", { name: "More tools" })).toHaveFocus()
   })
   it("adapts to a tablet pane independently of viewport width and responds to pane resizing", async () => {
     const { editor, resize } = mount("A document", 768)
     select(editor, "document")
     expect(window.innerWidth).toBeGreaterThan(767)
     expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
-    const trigger = screen.getByRole("button", { name: "Format document" })
+    const trigger = screen.getByRole("button", { name: "More tools" })
     press(trigger)
     expect(
-      await screen.findByRole("dialog", { name: "Document formatting" })
+      await screen.findByRole("group", { name: "Additional formatting tools" })
     ).toBeInTheDocument()
     resize(1100)
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: "Document formatting" })
+        screen.queryByRole("group", { name: "Additional formatting tools" })
       ).not.toBeInTheDocument()
     )
     expect(
-      screen.queryByRole("button", { name: "Format document" })
+      screen.queryByRole("button", { name: "More tools" })
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Font family" })
@@ -306,7 +329,7 @@ describe("document formatting toolbar", () => {
     ).toBe("document")
     resize(899)
     expect(
-      screen.getByRole("button", { name: "Format document" })
+      screen.getByRole("button", { name: "More tools" })
     ).toBeInTheDocument()
   })
 })
