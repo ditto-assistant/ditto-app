@@ -11,6 +11,36 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useRunRecipeNow: () => ({ mutateAsync: mocks.mutateAsync }),
+  // The run the card follows inline: finished, with one suggested next step.
+  useRecipeRunDetail: () => ({
+    isSuccess: true,
+    data: {
+      status: "completed",
+      actions: [],
+      events: [],
+      stepRuns: [
+        {
+          id: "s1",
+          name: "Decide",
+          kind: "agentic",
+          status: "completed",
+          output: {
+            summary: "You promised Sam the Q3 deck on the 18th.",
+            suggestions: [
+              {
+                title: "Email Sam the deck",
+                reason: "Promised on the 18th; still open.",
+                prompt: "Draft an email to Sam with the Q3 deck",
+              },
+            ],
+          },
+        },
+      ],
+    },
+  }),
+}))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <div>{props.children}</div>,
 }))
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: mocks.openWorkflowTarget,
@@ -62,13 +92,16 @@ describe("RecipeRunProposalCard after starting", () => {
     mocks.openWorkflowTarget.mockReset()
   })
 
-  it("confirms once and links to the live run", async () => {
+  it("follows the run in the chat: result, next steps, and a link to it", async () => {
     mocks.mutateAsync.mockResolvedValue({ id: "run-7" })
     render(() => <RecipeRunProposalCard proposal={{ ...proposal, kgId: "" }} />)
 
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }))
     expect(await screen.findByText("Run started")).toBeInTheDocument()
     expect(screen.queryByText(/Settings/)).toBeNull()
+    expect(await screen.findByText(/promised Sam the Q3 deck/)).toBeTruthy()
+    expect(screen.getByText("Email Sam the deck")).toBeTruthy()
+    expect(screen.getByText(/Promised on the 18th; still open/)).toBeTruthy()
 
     await fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
     expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({

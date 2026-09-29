@@ -82,7 +82,7 @@ jobs:
 
           # Account-switching surfaces get the two-account consent QA below.
           account_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
-          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/OAuthConsent\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
+          if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
@@ -300,6 +300,7 @@ jobs:
 
       # Two preview accounts on one consent request: sign in, Add account,
       # switch both ways, then Continue must authorize as the account shown.
+      # The same two accounts then drive agent claim and Slack/Discord link.
       - name: QA account switcher on the OAuth consent screen
         if: steps.backend_alias.outputs.mint == 'true' && needs.changes.outputs.account_switcher == 'true'
         env:

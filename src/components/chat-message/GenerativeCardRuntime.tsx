@@ -28,6 +28,10 @@ import {
   RecipeRunProposalSchema,
 } from "./RecipeRunProposalCard"
 import {
+  WorkflowActionProposalCard,
+  WorkflowActionProposalSchema,
+} from "./WorkflowActionProposalCard"
+import {
   WorkflowTemplateListCard,
   WorkflowTemplateListSchema,
 } from "./WorkflowTemplateListCard"
@@ -181,6 +185,12 @@ const CARD_ADAPTERS = [
     RecipeRunProposalSchema,
     (proposal) => <RecipeRunProposalCard proposal={proposal} />
   ),
+  // manage_workflow: pause, resume or delete, behind one button.
+  defineCardAdapter(
+    "workflow_action_proposal",
+    WorkflowActionProposalSchema,
+    (proposal) => <WorkflowActionProposalCard proposal={proposal} />
+  ),
   // Same card as recipe_proposal; it switches to a PATCH on Apply when the
   // proposal names a workflow that already exists.
   defineCardAdapter(
@@ -314,6 +324,7 @@ export function generativeCardMetadata(
     case "recipe_proposal":
     case "recipe_update_proposal":
     case "recipe_run_proposal":
+    case "workflow_action_proposal":
       return {
         eyebrow: "WORKFLOW",
         title:

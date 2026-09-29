@@ -423,6 +423,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   )
 }
 
+/** The composer, or undefined outside a ComposeProvider (tests, previews). */
+export const useOptionalComposeContext = (): ComposeContextType | undefined =>
+  useContext(ComposeContext)
+
 export const useComposeContext = (): ComposeContextType => {
   const context = useContext(ComposeContext)
   if (!context) {

@@ -51,10 +51,12 @@ export function scriptDescription(script: string, t: TranslateFn): string {
 // Templates append a standing instruction to every AI goal; it is for the
 // model, not the reader.
 const UNATTENDED = /\s*This runs unattended:[\s\S]*$/
+// And the answer format a suggestNextSteps step is given (recipes/nextsteps.go).
+const NEXT_STEPS = /\s*Finish with your answer as JSON:[\s\S]*$/
 
 /** The goal an AI step pursues, without instructions meant only for the model. */
 export function goalDescription(goal: string): string {
-  return goal.replace(UNATTENDED, "").trim()
+  return goal.replace(NEXT_STEPS, "").replace(UNATTENDED, "").trim()
 }
 
 interface DescribableStep {

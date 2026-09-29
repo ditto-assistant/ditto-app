@@ -40,6 +40,7 @@ import type {
 } from "@/api/recipes"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { NextStepsList } from "./NextSteps"
 import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -64,6 +65,7 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   elapsedMs,
+  findNextSteps,
   findSavedFiles,
   formatDuration,
   hasBranching,
@@ -453,6 +455,7 @@ export const RecipeRunDetail: Component<{
                     </Show>
                   </div>
                 </Show>
+                <NextStepsList steps={findNextSteps(steps())} inChat={false} />
               </section>
             </Show>
 

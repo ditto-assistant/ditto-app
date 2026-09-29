@@ -1,8 +1,12 @@
-import { Component, createMemo, Show } from "solid-js"
+import { Component, createMemo, For, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  findNextSteps,
+  findSavedFiles,
   outputToMarkdown,
+  type SavedFile,
   selectResultStep,
 } from "@/components/recipes/runPresentation"
 import { Button } from "@/components/ui/button"
@@ -10,8 +14,10 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  FileText,
   Loader2,
 } from "@/components/v2/V2AppIcons"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useRecipeRunDetail } from "@/hooks/useRecipes"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T } from "@/i18n"
@@ -37,8 +43,16 @@ export const InlineRunStatus: Component<{
     steps().find(
       (s) => s.status === "running" || s.status === "awaiting_approval"
     )
+  const saved = createMemo(() =>
+    findSavedFiles(steps(), data()?.actions ?? [], data()?.events ?? [])
+  )
+  // What the run found worth doing next, each with its reason and a button
+  // that asks Ditto to do it right here in the chat.
+  const nextSteps = createMemo(() =>
+    status() === "completed" ? findNextSteps(steps()) : []
+  )
   const result = createMemo(() => {
-    const step = selectResultStep(steps(), false)
+    const step = selectResultStep(steps(), saved().length > 0)
     const md = step ? outputToMarkdown(step.output) : ""
     return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
   })
@@ -104,6 +118,33 @@ export const InlineRunStatus: Component<{
           <MarkdownRenderer>{result()}</MarkdownRenderer>
         </div>
       </Show>
+      <Show when={saved().length > 0}>
+        <SavedFileButtons files={saved()} />
+      </Show>
+      <NextStepsList steps={nextSteps()} inChat />
     </div>
+  )
+}
+
+// Mounted only when a run saved something: opening a file needs the chat
+// thread context, which a card without files never has to depend on.
+const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
+  const { viewArtifact } = useArtifactViewer()
+  return (
+    <For each={props.files}>
+      {(f) => (
+        <button
+          type="button"
+          class="mt-2 flex w-full items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted/50"
+          onClick={() => viewArtifact(f.id)}
+        >
+          <FileText size={14} class="shrink-0 text-muted-foreground" />
+          <span class="min-w-0 flex-1 truncate">{f.path.split("/").pop()}</span>
+          <span class="shrink-0 text-xs text-muted-foreground">
+            <T>Open</T>
+          </span>
+        </button>
+      )}
+    </For>
   )
 }
