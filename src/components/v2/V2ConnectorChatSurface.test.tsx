@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import type { ServerDraft } from "@/lib/composerDrafts"
@@ -1604,7 +1604,29 @@ describe("V2ConnectorChatSurface message actions", () => {
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith("who owns the status page?")
     )
-    expect(copy).toHaveAttribute("aria-label", "Copied!")
+    await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
+  })
+
+  it("does not confirm a copy the clipboard rejected", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"))
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    const execCommand = document.execCommand
+    document.execCommand = vi.fn().mockReturnValue(false)
+    onTestFinished(() => {
+      document.execCommand = execCommand
+    })
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const copy = document.querySelector<HTMLElement>(
+      '[data-message-id="500"] [data-testid="action-copy-inline"]'
+    )!
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(copy).toHaveAttribute("aria-label", "Copy message")
   })
 
   it.each([

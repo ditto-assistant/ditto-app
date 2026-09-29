@@ -864,7 +864,8 @@ function groupConnectorAttachments(
 interface MessageRowActions {
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
-  onCopy: (message: ConnectorMessage) => void
+  /** Resolves true once the text is on the clipboard (a toast reports either way). */
+  onCopy: (message: ConnectorMessage) => Promise<boolean>
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   reactionOptions: () => {
@@ -1129,10 +1130,13 @@ const MessageActions: Component<{
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
   const copy = (): void => {
-    props.actions.onCopy(props.message)
-    setCopied(true)
-    clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => setCopied(false), 1500)
+    void props.actions.onCopy(props.message).then((ok) => {
+      // A failed write already shows an error toast; never claim "Copied!".
+      if (!ok) return
+      setCopied(true)
+      clearTimeout(copiedTimer)
+      copiedTimer = setTimeout(() => setCopied(false), 1500)
+    })
   }
   const canCopy = () => connectorMessageHasText(props.message)
 
@@ -3335,15 +3339,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (fieldRef) fieldRef.style.height = ""
   }
 
-  const copyMessage = (message: ConnectorMessage): void => {
-    void copyTextToClipboard(message.text).then((copied) => {
-      if (copied) {
-        toast.success(t(msg("Message copied")))
-        return
-      }
-      toast.error(t(msg("Couldn't copy the message")))
+  const copyMessage = (message: ConnectorMessage): Promise<boolean> =>
+    copyTextToClipboard(message.text).then((copied) => {
+      if (copied) toast.success(t(msg("Message copied")))
+      else toast.error(t(msg("Couldn't copy the message")))
+      return copied
     })
-  }
 
   const messageActions: MessageRowActions = {
     onReply: beginReply,
