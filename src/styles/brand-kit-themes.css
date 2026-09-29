@@ -724,6 +724,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     .v2-mobile-settings-header
   ) {
     --v2-surface: var(--ditto-action);
+    --v2-header-surface: var(--ditto-action);
     --v2-ink: var(--ditto-action-ink);
     --v2-muted: color-mix(
       in oklch,
