@@ -215,6 +215,64 @@ export function normalizeDevAPIBaseURL(value: string | null | undefined) {
   }
 }
 
+function isLoopbackHostname(hostname: string) {
+  return (
+    hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]"
+  )
+}
+
+/**
+ * The API base a link may name for one page (the OAuth consent page's
+ * `_api_base`): a Ditto-operated API host (the lanes and previews
+ * normalizeDevAPIBaseURL accepts) or, outside production builds, a loopback
+ * backend. Anything else is null, so the caller keeps the app's own API and
+ * never sends credentials to a host chosen by the link.
+ */
+export function trustedLinkAPIBaseURL(
+  value: string | null | undefined,
+  mode = MODE
+): string | null {
+  const normalized = normalizeDevAPIBaseURL(value)
+  if (normalized) return normalized
+  if (mode === "production") return null
+  try {
+    const candidate = new URL(value?.trim() ?? "")
+    if (
+      (candidate.protocol === "http:" || candidate.protocol === "https:") &&
+      !candidate.username &&
+      !candidate.password &&
+      isLoopbackHostname(candidate.hostname)
+    )
+      return candidate.origin
+  } catch {
+    return null
+  }
+  return null
+}
+
+/**
+ * Whether a request to `url` may carry the signed-in user's Ditto credentials:
+ * this app's own origin, its configured API, or another Ditto-operated API
+ * host (or loopback outside production). A URL from anywhere else gets no
+ * Authorization header, whoever built it.
+ */
+export function mayCarryDittoCredentials(url: string, mode = MODE): boolean {
+  const here = typeof window === "undefined" ? undefined : window.location.href
+  let target: URL
+  try {
+    target = new URL(url, here)
+  } catch {
+    return false
+  }
+  if (here && target.origin === new URL(here).origin) return true
+  try {
+    if (target.origin === new URL(getAPIBaseURL()).origin) return true
+  } catch {
+    // An unparsable configured base cannot vouch for anything.
+  }
+  return trustedLinkAPIBaseURL(target.origin, mode) === target.origin
+}
+
 export function readDevAPIBaseURLFromSearch(search: string) {
   const params = new URLSearchParams(search)
   for (const key of DEV_API_BASE_QUERY_PARAMS) {
