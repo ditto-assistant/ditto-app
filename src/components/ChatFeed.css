@@ -22,19 +22,59 @@
   z-index: 30;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   max-width: calc(100% - 40px);
   left: 20px;
   right: 20px;
   bottom: calc(8px + env(safe-area-inset-bottom));
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 120ms ease,
+    visibility 120ms ease;
+}
+
+.chat-feed-container:has(
+    .v2-connector-composer:focus-within,
+    .v2-primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within
+  )
+  .connector-destination-shelf {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .v2-connector-composer:focus-within,
+      .v2-primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within
+    )
+  )
+  .v2-connector-composer,
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .v2-connector-composer:focus-within,
+      .v2-primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within
+    )
+  )
+  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .connector-private-context-label {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
   min-width: 0;
   overflow: hidden;
   color: var(--v2-muted);
   font-size: 12px;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -43,7 +83,7 @@
    Keep the shelf's width stable while removing the label from hit testing. */
 .has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
   .connector-private-context-label {
-  visibility: hidden;
+  display: none;
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
@@ -58,14 +98,8 @@
     padding-inline: 13px;
   }
 
-  /* Focus opens a context row in the private composer. Reserve that height
-     in both destinations so the transcript stays put on phones and tablets. */
-  .v2-product-shell .has-inline-connector .v2-connector-composer,
-  .v2-product-shell
-    .has-inline-connector
-    > .v2-mobile-command-region:not(.is-composer-hidden) {
-    min-height: max(var(--connector-composer-space, 86px), 188px);
-  }
+  /* ChatFeed measures each destination's actual controls. Do not pin the
+     connected composer to the private composer's expanded-context height. */
 }
 
 @media (min-width: 1024px) {

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
+const feedStyles = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
 
 describe("V2 mobile composer drawer styles", () => {
   it("does not reserve an empty dock track below an active composer", () => {
@@ -30,6 +31,24 @@ describe("V2 mobile composer drawer styles", () => {
     )
     expect(styles).toMatch(
       /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-layout="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+    )
+  })
+
+  it("does not force an empty connected composer drawer to stay expanded", () => {
+    expect(feedStyles).not.toMatch(
+      /min-height:\s*max\(var\(--connector-composer-space,\s*86px\),\s*188px\)/
+    )
+    expect(feedStyles).toMatch(
+      /min-height:\s*var\(--connector-composer-space,\s*86px\)/
+    )
+  })
+
+  it("centers destination choices and reveals them only while composing", () => {
+    expect(feedStyles).toMatch(
+      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
+    )
+    expect(feedStyles).toMatch(
+      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/
     )
   })
 
