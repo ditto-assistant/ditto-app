@@ -286,6 +286,8 @@ export const WorkflowEditor: Component<{
           control: s.control,
           condition: s.condition,
           allowedTools: s.allowedTools,
+          outputSchema: s.outputSchema,
+          suggestNextSteps: s.suggestNextSteps,
           inputMapping: s.inputMapping ?? undefined,
         })),
         edges: (d.edges ?? []).map((e) => ({
