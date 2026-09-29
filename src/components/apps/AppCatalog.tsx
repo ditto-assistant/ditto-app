@@ -1777,8 +1777,8 @@ const AccountManagerDialog: Component<{
                 <Show when={choosesDefault()}>
                   {" "}
                   <T>
-                    Ditto uses the default account unless you ask for a
-                    specific one.
+                    Ditto uses the default account unless you ask for a specific
+                    one.
                   </T>
                 </Show>
               </DialogDescription>
