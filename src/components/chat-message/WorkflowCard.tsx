@@ -15,7 +15,7 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { useRecipesList, useRunRecipeNow } from "@/hooks/useRecipes"
-import { T, useT } from "@/i18n"
+import { T } from "@/i18n"
 
 /**
  * WorkflowCardSchema mirrors the backend workflowCard
@@ -40,7 +40,6 @@ export const WorkflowCardSchema = z.object({
 export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
 
 export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
-  const t = useT()
   const recipes = useRecipesList()
   const automations = useAutomationsList()
   const setEnabled = useSetAutomationEnabled()
