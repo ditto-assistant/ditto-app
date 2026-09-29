@@ -1,5 +1,6 @@
 import { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { mayCarryDittoCredentials } from "@/lib/apiBase"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
@@ -81,6 +82,7 @@ export async function fetchWithDittoHeadersForUser(
   headers.set("X-App-Version", APP_VERSION)
   headers.set("X-Platform", getPlatformString())
   let url: string
+  let credentialed = false
   if (typeof urlOrBuilder === "function") {
     if (!user) {
       return new Response(JSON.stringify({ error: "User not logged in" }), {
@@ -92,17 +94,23 @@ export async function fetchWithDittoHeadersForUser(
     headers.set("Authorization", `Bearer ${token}`)
     headers.set("X-Email", user.email ?? "")
     url = `${getAPIBaseURL()}${urlOrBuilder(user.uid)}`
+    credentialed = true
   } else {
     url = urlOrBuilder
-    if (user) {
+    // An absolute URL can come from data or a link; only Ditto's own hosts
+    // ever see the user's token.
+    if (user && mayCarryDittoCredentials(url)) {
       const token = await user.getIdToken()
       headers.set("Authorization", `Bearer ${token}`)
       headers.set("X-Email", user.email ?? "")
+      credentialed = true
     }
   }
 
   const response = await fetch(url, { ...options, headers })
-  if (response.status === 401 && user) {
+  // Only a 401 to a request that carried this user's token says anything about
+  // the session; another host's 401 is its own business.
+  if (response.status === 401 && user && credentialed) {
     // The only place the app learns that another device revoked this session
     // (a password change there kills the tokens minted here). Fire and forget:
     // the check never replays the request, so a mutation cannot run twice, and
