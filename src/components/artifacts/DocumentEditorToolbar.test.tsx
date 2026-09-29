@@ -286,6 +286,32 @@ describe("document formatting toolbar", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("keeps an open phone drawer open after line spacing or a link", async () => {
+    const { editor } = mount("A document", true)
+    select(editor, "document")
+    press(screen.getByRole("button", { name: "More tools" }))
+    const drawerName = { name: "Additional formatting tools" }
+    const drawer = await screen.findByRole("group", drawerName)
+    press(within(drawer).getByRole("button", { name: "Line spacing" }))
+    fireEvent.keyDown(await screen.findByRole("menuitemradio", { name: "2" }), {
+      key: "Enter",
+    })
+    expect(editor.getAttributes("paragraph").lineHeight).toBe("2")
+    expect(screen.getByRole("group", drawerName)).toBeInTheDocument()
+
+    select(editor, "document")
+    fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+    const link = await screen.findByRole("dialog", {
+      name: "Insert or edit link",
+    })
+    fireEvent.input(within(link).getByRole("textbox", { name: "Link" }), {
+      target: { value: "https://example.com" },
+    })
+    fireEvent.submit(link.querySelector("form")!)
+    expect(editor.getAttributes("link").href).toBe("https://example.com")
+    expect(screen.getByRole("group", drawerName)).toBeInTheDocument()
+  })
+
   it("preserves keyboard navigation between the visible phone controls", () => {
     mount("A document", true)
     for (const button of screen.getAllByRole("button"))

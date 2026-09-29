@@ -115,6 +115,9 @@ export default function DocumentEditorToolbar(
   let linkSelection: { from: number; to: number } | undefined
   let originalLinkText = ""
   let linkApplied = false
+  /** True when opening the link popover had to open the drawer too; only
+   * then does finishing the link close the drawer again. */
+  let drawerOpenedForLink = false
   let commandCount = 0
 
   onMount(() => {
@@ -300,7 +303,8 @@ export default function DocumentEditorToolbar(
     setLinkError(false)
     linkApplied = false
     setLinkOpen(true)
-    if (narrow()) setFormatOpen(true)
+    drawerOpenedForLink = narrow() && !formatOpen()
+    if (drawerOpenedForLink) setFormatOpen(true)
   }
   const applyLink = () => {
     const instance = props.editor()
@@ -315,7 +319,8 @@ export default function DocumentEditorToolbar(
     const selection = linkSelection
     linkApplied = true
     setLinkOpen(false)
-    if (narrow()) setFormatOpen(false)
+    if (drawerOpenedForLink) setFormatOpen(false)
+    drawerOpenedForLink = false
     run((chain) => {
       const selected = chain.setTextSelection(selection)
       if (text === originalLinkText && selection.from !== selection.to)
@@ -671,7 +676,6 @@ export default function DocumentEditorToolbar(
                   value === "default" ? null : value
                 )
                 instance.commands.focus(undefined, { scrollIntoView: false })
-                if (narrow()) setFormatOpen(false)
               }}
             >
               {value === "default" ? t(msg("Default")) : value}

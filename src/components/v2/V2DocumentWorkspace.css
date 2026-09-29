@@ -71,6 +71,12 @@
     left: 12px;
   }
 }
+/* The read-only toolbar reserves the same 56px as the editing toolbar so its
+   first control starts clear of the entry (entry ends 8px + 44px in). */
+.v2-document-workspace.is-outline-narrow
+  .v2-doc-toolbar.v2-doc-reading-toolbar {
+  padding-left: 56px;
+}
 @media (pointer: coarse) {
   .v2-document-outline li button {
     min-height: 44px;
