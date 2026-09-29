@@ -351,6 +351,9 @@ export interface RecipeStepSpec {
   inputMapping?: unknown
   outputKey?: string
   outputSchema?: unknown
+  // suggestNextSteps asks an AI step to finish with suggested next steps; the
+  // server turns it into the step's output schema.
+  suggestNextSteps?: boolean
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control?: NodeControl | null
   condition?: StepCondition | null
@@ -646,6 +649,8 @@ export const RecipeStepDraftSchema = z.object({
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),
   // The fields an AI step promises in its answer; carried to save unchanged.
   outputSchema: z.unknown().optional(),
+  // Finish this AI step with suggested next steps (saved as its output schema).
+  suggestNextSteps: z.boolean().optional(),
 })
 export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
 
