@@ -36,6 +36,8 @@ export function connectionAccountName(
 export default function ConnectionAccountIdentity(props: {
   connection: ComposioConnection
   fallbackLabel: string
+  /** Marks the account app actions use when they do not name one. */
+  isDefault?: boolean
   children?: JSX.Element
 }) {
   const t = useT()
@@ -88,6 +90,14 @@ export default function ConnectionAccountIdentity(props: {
           <span class="min-w-0 break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]">
             {accountName()}
           </span>
+          <Show when={props.isDefault}>
+            <span
+              class="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
+              title={t(msg("Ditto uses this account unless you name another"))}
+            >
+              {t(msg("Default"))}
+            </span>
+          </Show>
         </div>
         <Show
           when={email()}

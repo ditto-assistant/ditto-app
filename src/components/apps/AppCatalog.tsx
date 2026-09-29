@@ -62,6 +62,7 @@ import {
   useComposioApps,
   useConnectComposioApp,
   useDisconnectComposioApp,
+  useSetComposioDefaultConnection,
   useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
 import {
@@ -507,6 +508,7 @@ export const AppCatalog: Component<{
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
   const updateAlias = useUpdateComposioConnectionAlias()
+  const setDefault = useSetComposioDefaultConnection()
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
@@ -1386,6 +1388,26 @@ export const AppCatalog: Component<{
                 ? updateAlias.variables.connectionId
                 : undefined
             }
+            settingDefaultId={
+              setDefault.isPending && setDefault.variables?.slug === app.slug
+                ? setDefault.variables.connectionId
+                : undefined
+            }
+            onMakeDefault={(connection) =>
+              setDefault.mutate(
+                { slug: app.slug, connectionId: connection.id },
+                {
+                  onSuccess: () =>
+                    toast.success(
+                      t(msg("Default {{name}} account updated."), {
+                        name: app.name,
+                      })
+                    ),
+                  onError: () =>
+                    toast.error(t(msg("Couldn't change the default account."))),
+                }
+              )
+            }
             onOpenChange={(open) => !open && setManagedAppSlug(undefined)}
             onAddAccount={() => handleConnect(app)}
             onDisconnect={(connection) => handleDisconnect(app, connection)}
@@ -1716,14 +1738,18 @@ const AccountManagerDialog: Component<{
   connecting: boolean
   disconnectingId?: string
   updatingId?: string
+  settingDefaultId?: string
   onOpenChange: (open: boolean) => void
   onAddAccount: () => void
   onDisconnect: (connection: ComposioConnection) => void
   onUpdateAlias: (connection: ComposioConnection, alias: string) => void
+  onMakeDefault: (connection: ComposioConnection) => void
 }> = (props) => {
   const t = useT()
   const activeConnections = () =>
     props.app.connections.filter((connection) => connection.status === "ACTIVE")
+  // A default only matters once there is a choice to make.
+  const choosesDefault = () => activeConnections().length > 1
   const atAccountLimit = () =>
     activeConnections().length >= props.app.maxConnections
 
@@ -1748,6 +1774,13 @@ const AccountManagerDialog: Component<{
                   Connected accounts are identified automatically. Add another
                   whenever you need one; labels are optional.
                 </T>
+                <Show when={choosesDefault()}>
+                  {" "}
+                  <T>
+                    Ditto uses the default account unless you ask for a
+                    specific one.
+                  </T>
+                </Show>
               </DialogDescription>
             </div>
           </div>
@@ -1769,8 +1802,16 @@ const AccountManagerDialog: Component<{
                 }
                 updating={props.updatingId === connection.id}
                 disconnecting={props.disconnectingId === connection.id}
+                isDefault={choosesDefault() && connection.isDefault === true}
+                canMakeDefault={
+                  choosesDefault() &&
+                  connection.status === "ACTIVE" &&
+                  connection.isDefault !== true
+                }
+                settingDefault={props.settingDefaultId === connection.id}
                 onSave={(alias) => props.onUpdateAlias(connection, alias)}
                 onDisconnect={() => props.onDisconnect(connection)}
+                onMakeDefault={() => props.onMakeDefault(connection)}
               />
             )}
           </For>
@@ -1825,8 +1866,12 @@ const ConnectionAccountRow: Component<{
   fallbackLabel: string
   updating: boolean
   disconnecting: boolean
+  isDefault: boolean
+  canMakeDefault: boolean
+  settingDefault: boolean
   onSave: (alias: string) => void
   onDisconnect: () => void
+  onMakeDefault: () => void
 }> = (props) => {
   const t = useT()
   const [alias, setAlias] = createSignal(props.connection.label ?? "")
@@ -1843,6 +1888,7 @@ const ConnectionAccountRow: Component<{
       <ConnectionAccountIdentity
         connection={props.connection}
         fallbackLabel={props.fallbackLabel}
+        isDefault={props.isDefault}
       >
         <Show when={editing()}>
           <label class="relative mt-2 block">
@@ -1876,6 +1922,29 @@ const ConnectionAccountRow: Component<{
         </p>
       </Show>
       <div class="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+        <Show when={props.canMakeDefault && !editing()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-auto min-h-11 max-w-full whitespace-normal py-2 text-muted-foreground"
+            disabled={props.settingDefault}
+            aria-label={t(msg("Make {{account}} the default account"), {
+              account: accountName(),
+            })}
+            onClick={props.onMakeDefault}
+          >
+            <Show
+              when={!props.settingDefault}
+              fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+            >
+              <Star class="h-4 w-4" />
+            </Show>
+            <span>
+              <T>Make default</T>
+            </span>
+          </Button>
+        </Show>
         <Show
           when={editing()}
           fallback={

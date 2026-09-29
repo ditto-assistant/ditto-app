@@ -18,6 +18,7 @@ import {
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  setComposioDefaultConnection,
   updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
@@ -185,6 +186,28 @@ export function useUpdateComposioConnectionAlias() {
           connectionId,
           alias
         )
+      ),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export interface SetComposioDefaultConnectionVariables {
+  slug: string
+  connectionId: string
+}
+
+export function useSetComposioDefaultConnection() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+
+  return useMutation<
+    ComposioUpdateConnectionResponse,
+    Error,
+    SetComposioDefaultConnectionVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) =>
+      unwrap(
+        await setComposioDefaultConnection(user()!.uid, slug, connectionId)
       ),
     onSuccess: invalidateCaches,
   }))
