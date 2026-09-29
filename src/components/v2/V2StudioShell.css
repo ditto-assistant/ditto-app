@@ -451,10 +451,19 @@
 .v2-studio-agent-group {
   min-width: 0;
 }
+/* The whole row (toggle + "…") highlights as one, so the menu never floats
+   outside the hovered row. */
 .v2-studio-agent-head {
   display: flex;
   align-items: center;
   min-width: 0;
+  border-radius: 7px;
+}
+.v2-studio-agent-head:is(:hover, :focus-within) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-agent-head .v2-studio-agent-toggle:is(:hover, :focus-visible) {
+  background: transparent;
 }
 .v2-studio-agent-toggle {
   display: flex;
@@ -509,8 +518,66 @@
   width: 16px;
   height: 16px;
 }
+/* Rail cleanup: one chevron style on every row (14px, muted, like the app
+   groups), one chevron column (Ditto's "…" sits beside its chevron instead
+   of taking that column), and row menus that appear on hover or keyboard
+   focus rather than sitting on every row. Touch keeps them visible. */
+/* Agent rows put the chevron on the right like the app groups; the "…"
+   overlays just left of it (shown on hover/focus), so the chevron keeps one
+   column whether or not the menu is visible. */
+.v2-studio-agent-head:has(.v2-agent-row-menu) {
+  position: relative;
+}
+.v2-studio-agent-head .v2-agent-row-menu {
+  position: absolute;
+  top: 50%;
+  right: 38px;
+  z-index: 1;
+  transform: translateY(-50%);
+}
+.v2-studio-agent-toggle .v2-icon {
+  order: 2;
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--v2-muted);
+}
+/* With the chevron on the right, each level starts under its parent's label:
+   agent names under "Ditto" (16px icon + 8px gap = 24px), thread icons under
+   the agent names. Nested chevrons sit 12px in from the top-level chevron
+   column so the nesting shows on the right edge too. */
+.v2-studio-agents .v2-studio-agent-toggle {
+  padding-left: 24px;
+  padding-right: 20px;
+}
+.v2-studio-group-label:has(.v2-studio-app-group-toggle):has(
+    .v2-studio-group-actions
+  ) {
+  position: relative;
+}
+.v2-studio-group-label:has(.v2-studio-app-group-toggle)
+  .v2-studio-group-actions {
+  position: absolute;
+  top: 50%;
+  right: 30px;
+  z-index: 1;
+  transform: translateY(-50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .v2-studio-group-label .v2-studio-group-actions,
+  .v2-agent-row-menu {
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+  .v2-studio-group-label:is(:hover, :focus-within) .v2-studio-group-actions,
+  .v2-studio-group-actions:has([data-expanded]),
+  .v2-studio-agent-head:is(:hover, :focus-within) .v2-agent-row-menu,
+  .v2-agent-row-menu[data-expanded] {
+    opacity: 1;
+  }
+}
 .v2-studio-agent-threads {
-  padding-left: 12px;
+  padding-left: 16px;
 }
 .v2-studio-pending-thread-title {
   font-style: italic;
