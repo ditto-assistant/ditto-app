@@ -884,15 +884,15 @@
     gap: 12px;
     padding: 16px 16px 40px;
   }
-  /* Title, New and settings share the first row; search takes the second
-     row's width with the filter and view controls beside it. The toolbar's
-     own box dissolves so its controls can join the header grid. */
+  /* Actions sit above a full-width search row; filters and view controls
+     align together beneath the gear and New. The toolbar joins this grid. */
   .v2-library-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto;
     grid-template-areas:
-      "title title new settings"
-      "search filter view view";
+      "title title settings new"
+      "search search search search"
+      ". . filter view";
     align-items: center;
     gap: 10px 6px;
   }
