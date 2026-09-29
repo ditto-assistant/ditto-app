@@ -7,6 +7,10 @@ const studioStyles = readFileSync(
   resolve("src/components/v2/V2StudioShell.css"),
   "utf8"
 )
+const brandThemes = readFileSync(
+  resolve("src/styles/brand-kit-themes.css"),
+  "utf8"
+)
 const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 const activeBlurRules = [
@@ -21,6 +25,16 @@ const declarations = (name: string): string[] =>
   )
 
 describe("V2 material style contract", () => {
+  it("paints Vermilion dark header text on its contrasting action surface", () => {
+    const vermilionDark = brandThemes.slice(
+      brandThemes.indexOf(
+        'html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]'
+      )
+    )
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-action\);/
+    )
+  })
   it("reserves active backdrop blur for the paired mobile edge cards", () => {
     expect(activeBlurRules).toHaveLength(3)
     expect(
