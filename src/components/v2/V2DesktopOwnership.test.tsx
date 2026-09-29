@@ -381,6 +381,10 @@ vi.mock("@/components/SubjectSurface", () => ({
 }))
 
 vi.mock("@/components/memories/MemoryGraphOverview", () => ({
+  default: () => <div role="application" aria-label="Memory topics overview" />,
+}))
+
+vi.mock("@/components/memories/MemoryMapView", () => ({
   default: () => <div role="application" aria-label="Knowledge graph viewer" />,
 }))
 
