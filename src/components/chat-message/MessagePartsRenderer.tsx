@@ -269,6 +269,11 @@ const TOOL_META: Record<
     activeLabel: msg("Preparing the change..."),
     doneLabel: msg("Change ready to confirm"),
   },
+  show_workflow: {
+    icon: Waypoints,
+    activeLabel: msg("Checking the workflow..."),
+    doneLabel: msg("Checked the workflow"),
+  },
   list_workflow_runs: {
     icon: Waypoints,
     activeLabel: msg("Checking recent runs..."),
@@ -608,6 +613,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "tool_approval_proposal",
   "workflow_action_proposal",
   "workflow_approval_proposal",
+  "workflow_card",
   "workflow_template_list",
 ])
 

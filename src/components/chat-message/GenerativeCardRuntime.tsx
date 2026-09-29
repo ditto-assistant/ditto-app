@@ -31,6 +31,7 @@ import {
   WorkflowActionProposalCard,
   WorkflowActionProposalSchema,
 } from "./WorkflowActionProposalCard"
+import { WorkflowCard, WorkflowCardSchema } from "./WorkflowCard"
 import {
   WorkflowTemplateListCard,
   WorkflowTemplateListSchema,
@@ -191,6 +192,11 @@ const CARD_ADAPTERS = [
     WorkflowActionProposalSchema,
     (proposal) => <WorkflowActionProposalCard proposal={proposal} />
   ),
+  // show_workflow (or create_workflow for one the user already has): a saved
+  // workflow with its live state.
+  defineCardAdapter("workflow_card", WorkflowCardSchema, (card) => (
+    <WorkflowCard card={card} />
+  )),
   // Same card as recipe_proposal; it switches to a PATCH on Apply when the
   // proposal names a workflow that already exists.
   defineCardAdapter(
@@ -333,6 +339,14 @@ export function generativeCardMetadata(
           "Review this workflow",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
+      }
+    // A saved workflow, not a decision: it never asks for attention.
+    case "workflow_card":
+      return {
+        eyebrow: "WORKFLOW",
+        title: textField(record, "name") ?? "Workflow",
+        status: "Saved",
+        complete: true,
       }
     // A browsable list, not a decision: it never asks for attention.
     case "workflow_template_list":
