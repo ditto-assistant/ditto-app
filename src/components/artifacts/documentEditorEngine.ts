@@ -290,8 +290,12 @@ const originalDocuments = new WeakMap<
   { doc: ProseMirrorNode; markdown: string }
 >()
 
+// token.raw is unsanitized Markdown source, and the compatibility probes parse
+// it before DOMPurify runs. Elements owned by this inert document never fetch
+// images or run inline handlers; a detached div of the live document does.
+const inertDocument = document.implementation.createHTMLDocument("")
 const container = (html: string): HTMLDivElement => {
-  const root = document.createElement("div")
+  const root = inertDocument.createElement("div")
   root.innerHTML = html
   return root
 }
