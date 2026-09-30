@@ -198,6 +198,54 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
   })
 
+  // The follow-up demo card warned that each run would pause, over tools
+  // (search_memories, save_artifact) that never need approval; its Run now
+  // finished without one. The backend now names the tools that do pause.
+  it("does not warn when the backend reports no tool that pauses", () => {
+    const plain = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: [] as string[],
+    }
+    plain.spec.steps[0].allowedTools = ["search_memories", "save_artifact"]
+    plain.spec.steps[0].autoApproveTools = []
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={plain} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+  })
+
+  it("warns only for a reported tool that is not pre-authorized", () => {
+    const unapproved = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: ["read_links"],
+    }
+    unapproved.spec.steps[0].autoApproveTools = []
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={unapproved} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+    view.unmount()
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...gatedProposal(cronSchedule),
+            approvalTools: ["read_links"],
+          }}
+          idempotencyKey="c2"
+        />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+  })
+
   it("does not warn about pausing for a manual workflow, where the user is present", () => {
     const plain = gatedProposal()
     plain.spec.steps[0].autoApproveTools = []
