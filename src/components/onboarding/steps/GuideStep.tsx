@@ -11,7 +11,6 @@ import { For, type JSX } from "solid-js"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { msg, T, useT } from "@/i18n"
 
-
 type Message = ReturnType<typeof msg>
 
 type GuideConceptID = "memories" | "chats" | "agents" | "workflows"
@@ -60,39 +59,38 @@ const GUIDE_CONCEPTS: {
 ]
 
 /** "I want…" → "create this", one row per kind of thing a person can make. */
-const GUIDE_CHOICES: { id: string; need: Message; create: Message }[] =
-  [
-    {
-      id: "workspace",
-      need: msg("A separate project, client or team"),
-      create: msg("A new workspace"),
-    },
-    {
-      id: "chat",
-      need: msg("A new question or topic in the same project"),
-      create: msg("A new chat"),
-    },
-    {
-      id: "agent",
-      need: msg("The same kind of help, often, with set instructions"),
-      create: msg("An agent"),
-    },
-    {
-      id: "workflow",
-      need: msg("A task that should happen without you asking"),
-      create: msg("A workflow"),
-    },
-    {
-      id: "connected-chat",
-      need: msg("Ditto inside Slack, Telegram or Discord"),
-      create: msg("A connected chat"),
-    },
-    {
-      id: "memory",
-      need: msg("Something Ditto should remember"),
-      create: msg("Nothing: say it in a chat"),
-    },
-  ]
+const GUIDE_CHOICES: { id: string; need: Message; create: Message }[] = [
+  {
+    id: "workspace",
+    need: msg("A separate project, client or team"),
+    create: msg("A new workspace"),
+  },
+  {
+    id: "chat",
+    need: msg("A new question or topic in the same project"),
+    create: msg("A new chat"),
+  },
+  {
+    id: "agent",
+    need: msg("The same kind of help, often, with set instructions"),
+    create: msg("An agent"),
+  },
+  {
+    id: "workflow",
+    need: msg("A task that should happen without you asking"),
+    create: msg("A workflow"),
+  },
+  {
+    id: "connected-chat",
+    need: msg("Ditto inside Slack, Telegram or Discord"),
+    create: msg("A connected chat"),
+  },
+  {
+    id: "memory",
+    need: msg("Something Ditto should remember"),
+    create: msg("Nothing: say it in a chat"),
+  },
+]
 
 /** The recommended starting structure, simplest first. */
 const GUIDE_START: Message[] = [
