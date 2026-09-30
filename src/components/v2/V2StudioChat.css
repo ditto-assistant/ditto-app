@@ -338,7 +338,8 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     .chat-message-row.is-assistant:not(.is-agent-memory)
     :is(
       .v2-response-actions > [aria-haspopup],
-      .chat-response-utility-row > [data-slot="collapsible-trigger"]
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow]
     ) {
     opacity: 0;
     transition: opacity 120ms ease-out;
@@ -353,8 +354,18 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
     )
     :is(
       .v2-response-actions > [aria-haspopup],
-      .chat-response-utility-row > [data-slot="collapsible-trigger"]
+      .chat-response-utility-row > [data-slot="collapsible-trigger"],
+      .chat-response-utility-row > [data-save-as-workflow]
     ) {
+    opacity: 1;
+  }
+  /* Drafting a workflow is in progress: keep its working state in view. */
+  html
+    .v2-product-shell.v2-studio-shell
+    .message-pair:not([data-streaming="true"])
+    .chat-message-row.is-assistant:not(.is-agent-memory)
+    .chat-response-utility-row
+    > [data-save-as-workflow][aria-busy="true"] {
     opacity: 1;
   }
 }

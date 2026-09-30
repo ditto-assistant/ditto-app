@@ -69,7 +69,10 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
-import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  isAgentSavedMemoryPair,
+  isClientPlaceholderPairId,
+} from "@/lib/memory-utils"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -1776,6 +1779,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
                           genUIEnabled={genUIEnabled()}
+                          sessionId={activeAgentID()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
                           compactions={threadCompaction.entries()}
@@ -1962,6 +1966,11 @@ interface MessagesListProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  /**
+   * Server id of the conversation these rows belong to ("main" for the main
+   * chat). Lets a finished turn offer "Save as workflow".
+   */
+  sessionId?: string
   isStreaming: boolean
   isSummarizing: boolean
   compactions?: ThreadCompactionEntry[]
@@ -2291,6 +2300,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
+        sessionId={props.sessionId}
         latestMessageId={latestMessageId()}
         failedPrompts={props.failedPrompts}
         retryAvailable={props.retryAvailable}
@@ -2373,6 +2383,8 @@ interface ServerMessagesProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  /** Server id of the conversation ("main" for the main chat). */
+  sessionId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
   retryAvailable: boolean
@@ -2397,6 +2409,8 @@ interface MessageRowProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  /** Server id of the conversation ("main" for the main chat). */
+  sessionId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -2478,6 +2492,19 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   })
 
   const heightFreeze = () => messageHeightFreezes[props.message.id]
+
+  // "Save as workflow" compiles this turn from the server's copy of the
+  // thread, so it needs a saved pair (not a pending placeholder) that the
+  // signed-in person wrote, in a known conversation.
+  const saveAsWorkflow = createMemo(() => {
+    const sessionId = props.sessionId
+    const pairId = props.message.id
+    if (!sessionId || !pairId || isClientPlaceholderPairId(pairId)) return
+    if (!props.actorUID) return
+    if (props.message.authorUID && props.message.authorUID !== props.actorUID)
+      return
+    return { sessionId, pairId }
+  })
 
   return (
     <div
@@ -2568,6 +2595,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                 kgID={props.kgID}
                 canModerate={props.canModerate}
                 genUIEnabled={props.genUIEnabled}
+                saveAsWorkflow={saveAsWorkflow()}
                 menuProps={{
                   id: props.message.id,
                 }}
@@ -2680,6 +2708,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   kgID={props.kgID}
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
+                  sessionId={props.sessionId}
                   latestMessageId={props.latestMessageId}
                 />
               )}

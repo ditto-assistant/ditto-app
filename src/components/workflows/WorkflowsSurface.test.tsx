@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import WorkflowsSurface from "./WorkflowsSurface"
+import { openWorkflowTarget } from "./workflowNavigation"
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -206,8 +207,24 @@ vi.mock("./WorkflowTemplateGallery", () => ({
   WorkflowTemplateGallery: () => null,
 }))
 vi.mock("./WorkflowEditor", () => ({
-  WorkflowEditor: (props: { seedName?: string }) => (
-    <p>Editor: {props.seedName || "New workflow"}</p>
+  WorkflowEditor: (props: {
+    seedName?: string
+    seedSteps?: unknown[]
+    seedAdvancedSpec?: unknown
+    source?: unknown
+    toolsNotInTrace?: string[]
+  }) => (
+    <>
+      <p>Editor: {props.seedName || "New workflow"}</p>
+      <pre data-testid="editor-seed">
+        {JSON.stringify({
+          steps: props.seedSteps?.length ?? 0,
+          graph: !!props.seedAdvancedSpec,
+          source: props.source,
+          toolsNotInTrace: props.toolsNotInTrace,
+        })}
+      </pre>
+    </>
   ),
 }))
 
@@ -492,4 +509,43 @@ describe("WorkflowsSurface row actions", () => {
       { replace: true }
     )
   })
+})
+
+describe("WorkflowsSurface drafts from chat", () => {
+  beforeEach(() => state.setParams.mockReset())
+
+  it.each([
+    [false, { steps: 1, graph: false }],
+    [true, { steps: 0, graph: true }],
+  ])(
+    "opens the editor on a Save as workflow draft (graph: %s)",
+    async (needsGraph, shape) => {
+      renderSurface(
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      )
+      await screen.findByRole("button", { name: /Daily project brief/ })
+      const source = { sessionId: "main", pairIds: ["pair-1"] }
+      openWorkflowTarget({
+        draft: {
+          draft: {
+            name: "Weekly PR digest",
+            needsGraph,
+            spec: { name: "Weekly PR digest", steps: [] },
+            steps: [{ type: "agentic", goal: "Gather PRs" }],
+          },
+          source,
+          toolsNotInTrace: ["notify_me"],
+        },
+      })
+      expect(await screen.findByText("Editor: Weekly PR digest")).toBeVisible()
+      expect(
+        JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+      ).toEqual({ ...shape, source, toolsNotInTrace: ["notify_me"] })
+      // A new workflow, not a detail page left open underneath.
+      expect(state.setParams).toHaveBeenCalledWith(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+    }
+  )
 })

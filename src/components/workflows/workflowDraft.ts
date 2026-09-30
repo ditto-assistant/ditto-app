@@ -1,0 +1,89 @@
+import type {
+  RecipeSource,
+  RecipeSynthesis,
+  RecipeWriteSpec,
+} from "@/api/recipes"
+import type { SimpleSeedStep } from "./simpleStepSpec"
+
+/**
+ * A synthesized workflow, shaped for the editor: the full write spec for the
+ * graph editor, and the same steps as simple-editor steps for a linear draft.
+ * "Describe it" and "Save as workflow" both open the editor through this, so a
+ * draft reads the same whichever way it was made.
+ */
+export interface WorkflowDraft {
+  name: string
+  // Branches, control nodes or declared inputs: only the graph editor can hold
+  // it. The simple step list has no inputs, so a linear draft with inputs
+  // would lose them there.
+  needsGraph: boolean
+  spec: RecipeWriteSpec
+  steps: SimpleSeedStep[]
+}
+
+/** A draft waiting for the Workflows editor to open it (see workflowNavigation). */
+export interface PendingWorkflowDraft {
+  draft: WorkflowDraft
+  // The chat turns it came from; passed through when the workflow is created.
+  source?: RecipeSource
+  // Tools the draft calls that the chat never used.
+  toolsNotInTrace?: string[]
+}
+
+export function synthesisToWorkflowDraft(
+  d: RecipeSynthesis,
+  fallbackName: string
+): WorkflowDraft {
+  const name = d.name.trim() || fallbackName
+  const needsGraph =
+    d.edges.length > 0 ||
+    d.inputSchema.length > 0 ||
+    d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
+  // autoApproveTools is left out on purpose: pre-authorizing a gated tool
+  // needs the person's consent, which only the in-chat approval card asks for.
+  // Full write spec preserving control nodes, guards, conditions, and inputs
+  // (not just name/goal/script) so a rich draft survives into the graph editor.
+  const spec: RecipeWriteSpec = {
+    name,
+    description: d.description,
+    status: "draft",
+    steps: d.steps.map((s) => ({
+      name: s.name,
+      key: s.key,
+      kind: s.kind,
+      goal: s.goal,
+      script: s.script,
+      outputKey: s.outputKey,
+      onError: s.onError,
+      control: s.control,
+      condition: s.condition,
+      allowedTools: s.allowedTools,
+      outputSchema: s.outputSchema,
+      suggestNextSteps: s.suggestNextSteps,
+      inputMapping: s.inputMapping ?? undefined,
+    })),
+    edges: d.edges.map((e) => ({
+      from: e.from,
+      to: e.to,
+      kind: e.kind,
+      guard: e.guard,
+      maxIterations: e.maxIterations,
+    })),
+    inputSchema: d.inputSchema,
+  }
+  // A drafted linear flow threads data through outputKey/inputMapping and may
+  // promise an answer shape, so the simple steps keep all of it.
+  const steps: SimpleSeedStep[] = d.steps.map((s) => ({
+    type: s.kind === "script" ? "script" : "agentic",
+    goal: s.goal,
+    script: s.script,
+    name: s.name || undefined,
+    allowedTools: s.allowedTools,
+    outputKey: s.outputKey || undefined,
+    inputMapping: s.inputMapping ?? undefined,
+    outputSchema: s.outputSchema,
+    suggestNextSteps: s.suggestNextSteps,
+    onError: s.onError,
+  }))
+  return { name, needsGraph, spec, steps }
+}

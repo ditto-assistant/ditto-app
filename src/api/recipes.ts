@@ -200,6 +200,10 @@ export const RecipeSchema = z.object({
     )
     .nullish()
     .transform((v) => v ?? []),
+  // The chat a workflow was saved from ("Save as workflow"). Absent on
+  // workflows made any other way, and on older backends.
+  sourceSessionId: z.string().nullish(),
+  sourcePairIds: z.array(z.string()).nullish(),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
 export type RecipeIssue = Recipe["issues"][number]
@@ -374,6 +378,13 @@ export interface RecipeEdgeSpec {
   maxIterations?: number
 }
 
+// The chat turns a workflow was drafted from. Written on create only; the
+// backend ignores it on update.
+export interface RecipeSource {
+  sessionId: string
+  pairIds: string[]
+}
+
 export interface RecipeWriteSpec {
   name: string
   description?: string
@@ -391,6 +402,8 @@ export interface RecipeWriteSpec {
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
   idempotencyKey?: string
+  // The chat this workflow was saved from (create only).
+  source?: RecipeSource
 }
 
 const userBase = (userId: string) =>
@@ -696,4 +709,56 @@ export function synthesizeRecipe(
     method: "POST",
     body: { description, model: model || undefined },
   })
+}
+
+// "Save as workflow" on a chat turn (POST .../recipes/synthesize-from-thread):
+// the same draft as synthesizeRecipe, compiled from what was actually done in
+// the chat instead of from a description.
+export const RecipeThreadSynthesisSchema = RecipeSynthesisSchema.extend({
+  // The turns the draft was compiled from; passed through to create.
+  source: z.object({
+    sessionId: z.string(),
+    pairIds: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? []),
+  }),
+  // Tools the draft calls that the chat never did: where the compiler went
+  // beyond what the person saw happen.
+  toolsNotInTrace: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type RecipeThreadSynthesis = z.infer<typeof RecipeThreadSynthesisSchema>
+
+export interface SynthesizeFromThreadRequest {
+  sessionId: string
+  // The exact turns to compile; omit to let the backend choose the span ending
+  // at anchorPairId (or at the latest turn).
+  pairIds?: string[]
+  anchorPairId?: string
+  // Extra instruction, e.g. "and email me the result".
+  request?: string
+  model?: string
+}
+
+export function synthesizeRecipeFromThread(
+  userId: string,
+  req: SynthesizeFromThreadRequest
+): Promise<Result<RecipeThreadSynthesis>> {
+  return fetchDittoAPI(
+    `${base(userId)}/synthesize-from-thread`,
+    RecipeThreadSynthesisSchema,
+    {
+      method: "POST",
+      body: {
+        sessionId: req.sessionId,
+        pairIds: req.pairIds?.length ? req.pairIds : undefined,
+        anchorPairId: req.anchorPairId || undefined,
+        request: req.request?.trim() || undefined,
+        model: req.model || undefined,
+      },
+    }
+  )
 }

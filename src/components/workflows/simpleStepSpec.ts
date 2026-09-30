@@ -16,6 +16,21 @@ export interface SimpleStep {
   model?: string
   outputKey?: string
   inputMapping?: unknown
+  // The fields an AI step promises in its answer, and whether it finishes with
+  // suggested next steps. A drafted step carries these; losing them on save
+  // changes what the step returns.
+  outputSchema?: unknown
+  suggestNextSteps?: boolean
+  onError?: "stop" | "continue"
+}
+
+/**
+ * A step as a caller seeds the simple editor with (a template, a draft, or a
+ * workflow being edited): the same as SimpleStep, with the body optional.
+ */
+export type SimpleSeedStep = Omit<SimpleStep, "goal" | "script"> & {
+  goal?: string
+  script?: string
 }
 
 /**
@@ -30,7 +45,9 @@ export interface SimpleStep {
  * variable later steps read this step's result by (`context.<outputKey>`,
  * inputMapping, condition keys, fanout sourceKey), so they silently read
  * `undefined` or, after a reorder, another step's output; without
- * `inputMapping` a step lost the names it reads earlier results by.
+ * `inputMapping` a step lost the names it reads earlier results by; without
+ * `outputSchema`/`suggestNextSteps` a drafted AI step stopped answering in the
+ * shape later steps read.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -55,10 +72,17 @@ export function simpleStepsToSpec(
     // step's own; only a genuinely new step gets a positional default.
     outputKey: s.outputKey || defaultKey(i),
     inputMapping: s.inputMapping ?? undefined,
-    onError: "stop" as const,
+    onError: s.onError ?? "stop",
     autoApproveTools: s.autoApproveTools,
     allowedTools: s.allowedTools,
     // "" is the backend's "use the default model"; omit rather than send it.
     model: s.model || undefined,
+    // An AI step's answer shape; a code step returns whatever it returns.
+    outputSchema:
+      s.type === "agentic" && s.outputSchema != null
+        ? s.outputSchema
+        : undefined,
+    suggestNextSteps:
+      s.type === "agentic" && s.suggestNextSteps ? true : undefined,
   }))
 }

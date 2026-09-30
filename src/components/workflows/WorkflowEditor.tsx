@@ -19,14 +19,21 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
-import { simpleStepsToSpec } from "./simpleStepSpec"
+import {
+  type SimpleSeedStep,
+  type SimpleStep,
+  simpleStepsToSpec,
+} from "./simpleStepSpec"
+import { synthesisToWorkflowDraft } from "./workflowDraft"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  type RecipeSource,
   type RecipeWriteSpec,
   synthesizeRecipe,
 } from "@/api/recipes"
+import { toolAction } from "@/components/recipes/stepDescription"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -52,28 +59,12 @@ import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
-interface WFStep {
+// Everything else on SimpleStep is carried straight through from the loaded
+// workflow or draft so a save preserves what this editor does not expose (see
+// simpleStepsToSpec for what each field protects).
+interface WFStep extends SimpleStep {
   // Editor-local key for <For>; NOT the persisted step id.
   id: number
-  type: "agentic" | "script"
-  goal: string
-  script: string
-  // Carried straight through from the loaded workflow so a save preserves what
-  // this editor does not expose. Without backendId a save replaces the step,
-  // which mints a new id and breaks any run suspended on it; without
-  // autoApproveTools a save silently disarms the pre-authorization that keeps a
-  // scheduled workflow from parking on its first gated tool call; without model
-  // a save quietly moves a step the author pinned to a model back onto the
-  // default one; without outputKey a save renames the variable later steps read
-  // this step's result by; without inputMapping the step forgets which earlier
-  // results it reads.
-  backendId?: string
-  name?: string
-  autoApproveTools?: string[]
-  allowedTools?: string[]
-  model?: string
-  outputKey?: string
-  inputMapping?: unknown
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -118,18 +109,7 @@ export const WorkflowEditor: Component<{
   // edited). Steps derived from a linear step flow; branches live in the
   // advanced editor.
   seedName?: string
-  seedSteps?: {
-    type: "agentic" | "script"
-    goal?: string
-    script?: string
-    backendId?: string
-    name?: string
-    autoApproveTools?: string[]
-    allowedTools?: string[]
-    model?: string
-    outputKey?: string
-    inputMapping?: unknown
-  }[]
+  seedSteps?: SimpleSeedStep[]
   seedSchedule?: {
     runMode: RunMode
     cronExpr?: string
@@ -144,6 +124,11 @@ export const WorkflowEditor: Component<{
   // carries the existing schedule row's full spec so a save preserves its
   // advanced settings (budget, tools, limits) the simple editor doesn't expose.
   existing?: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  // The chat this new workflow was drafted from ("Save as workflow"). Sent on
+  // create so the workflow links back to it.
+  source?: RecipeSource
+  // Tools the drafted workflow calls that the chat never used.
+  toolsNotInTrace?: string[]
   // Open the run history for the workflow being edited.
   onViewRuns?: () => void
   onDone: () => void
@@ -151,23 +136,17 @@ export const WorkflowEditor: Component<{
   onSaved?: (saved: { recipeId: string; automationId?: string }) => void
 }> = (props) => {
   const t = useT()
-  const seeded = (): WFStep[] => {
-    if (props.seedSteps && props.seedSteps.length)
-      return props.seedSteps.map((s) => ({
-        id: nextStepId++,
-        type: s.type,
-        goal: s.goal ?? "",
-        script: s.script ?? "",
-        backendId: s.backendId,
-        name: s.name,
-        autoApproveTools: s.autoApproveTools,
-        allowedTools: s.allowedTools,
-        model: s.model,
-        outputKey: s.outputKey,
-        inputMapping: s.inputMapping,
-      }))
-    return [blankStep()]
-  }
+  const toWFSteps = (steps: SimpleSeedStep[]): WFStep[] =>
+    steps.map((s) => ({
+      ...s,
+      id: nextStepId++,
+      goal: s.goal ?? "",
+      script: s.script ?? "",
+    }))
+  const seeded = (): WFStep[] =>
+    props.seedSteps && props.seedSteps.length
+      ? toWFSteps(props.seedSteps)
+      : [blankStep()]
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
     steps: seeded(),
@@ -256,75 +235,32 @@ export const WorkflowEditor: Component<{
         setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
         return
       }
-      const d = res.ok
-      if (!d.steps.length) {
+      if (!res.ok.steps.length) {
         setGenError(
           t(msg("The draft came back empty — try describing it differently."))
         )
         return
       }
+      const d = synthesisToWorkflowDraft(
+        res.ok,
+        f.name.trim() || t(msg("New workflow"))
+      )
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
-      if (d.name && !f.name.trim()) set("name", d.name)
-      const branchy =
-        (d.edges?.length ?? 0) > 0 ||
-        d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
-      // Full write spec preserving control nodes, guards, conditions, and inputs
-      // (not just name/goal/script) so a rich draft survives into the graph editor.
-      const spec: RecipeWriteSpec = {
-        name: d.name || f.name.trim() || "New workflow",
-        description: d.description,
-        status: "draft",
-        steps: d.steps.map((s) => ({
-          name: s.name,
-          key: s.key,
-          kind: s.kind,
-          goal: s.goal,
-          script: s.script,
-          outputKey: s.outputKey,
-          onError: s.onError,
-          control: s.control,
-          condition: s.condition,
-          allowedTools: s.allowedTools,
-          outputSchema: s.outputSchema,
-          suggestNextSteps: s.suggestNextSteps,
-          inputMapping: s.inputMapping ?? undefined,
-        })),
-        edges: (d.edges ?? []).map((e) => ({
-          from: e.from,
-          to: e.to,
-          kind: e.kind,
-          guard: e.guard,
-          maxIterations: e.maxIterations,
-        })),
-        inputSchema: d.inputSchema,
-      }
+      if (res.ok.name.trim() && !f.name.trim()) set("name", d.name)
       // Route into whichever surface is active.
       if (advanced()) {
         const h = advHandle()
-        if (h) h.load(spec)
-        else goAdvanced(spec)
+        if (h) h.load(d.spec)
+        else goAdvanced(d.spec)
         return
       }
-      if (branchy) {
-        goAdvanced(spec)
+      if (d.needsGraph) {
+        goAdvanced(d.spec)
         return
       }
       // Linear draft in simple mode → fill the step list right here.
-      set(
-        "steps",
-        d.steps.map((s) => ({
-          id: nextStepId++,
-          type: s.kind === "script" ? "script" : "agentic",
-          goal: s.goal ?? "",
-          script: s.script ?? "",
-          // A drafted linear flow threads data through these, so keep them.
-          name: s.name,
-          allowedTools: s.allowedTools,
-          outputKey: s.outputKey,
-          inputMapping: s.inputMapping ?? undefined,
-        }))
-      )
+      set("steps", toWFSteps(d.steps))
     } catch {
       setGenError(t(msg("Couldn't draft a workflow — try again.")))
     } finally {
@@ -369,12 +305,24 @@ export const WorkflowEditor: Component<{
   // the name WorkflowEditor owns), else the simple step flow. Null while the
   // embedded editor is mounting and hasn't reported its handle yet.
   const recipeSpec = (): RecipeWriteSpec | null => {
+    let spec: RecipeWriteSpec
     if (advanced()) {
       const h = advHandle()
       if (!h) return null
-      return { ...h.spec(), name: f.name.trim() }
-    }
-    return toRecipeSpec()
+      spec = { ...h.spec(), name: f.name.trim() }
+    } else spec = toRecipeSpec()
+    // The source is written on create only, and the first write may be the
+    // draft autosave (Create then promotes that row), so every spec carries it.
+    return props.source && !isEdit() ? { ...spec, source: props.source } : spec
+  }
+
+  // Where the draft went beyond the chat it came from, in plain words.
+  const toolsNotInTraceLine = () => {
+    const tools = props.toolsNotInTrace ?? []
+    if (!tools.length) return ""
+    return t(msg("This adds tools you didn't use in chat: {{tools}}"), {
+      tools: tools.map((name) => toolAction(name, t)).join(", "),
+    })
   }
 
   const scheduleSpec = (recipeId: string): AutomationWriteSpec => ({
@@ -700,6 +648,10 @@ export const WorkflowEditor: Component<{
             <p class="mt-1 text-xs text-destructive">{genError()}</p>
           </Show>
         </div>
+
+        <Show when={toolsNotInTraceLine()}>
+          <p class="text-sm text-muted-foreground">{toolsNotInTraceLine()}</p>
+        </Show>
 
         <label class="flex flex-col gap-1.5">
           <span class="text-sm font-medium">

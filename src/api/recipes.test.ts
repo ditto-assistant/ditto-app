@@ -4,7 +4,9 @@ import {
   PendingRecipeActionsResponseSchema,
   RecipeRunSchema,
   RecipeSchema,
+  RecipeThreadSynthesisSchema,
   runRecipeNow,
+  synthesizeRecipeFromThread,
 } from "./recipes"
 
 const mockFetchDittoAPI = vi.fn()
@@ -170,5 +172,84 @@ describe("approvals inbox rows", () => {
     expect(
       PendingRecipeActionsResponseSchema.parse({ actions: null }).actions
     ).toEqual([])
+  })
+})
+
+describe("synthesizeRecipeFromThread", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("drafts from the turn it was asked on", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await synthesizeRecipeFromThread("user 1", {
+      sessionId: "main",
+      anchorPairId: "pair-9",
+    })
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    const [url, schema, init] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("/api/v2/users/user%201/recipes/synthesize-from-thread")
+    expect(schema).toBe(RecipeThreadSynthesisSchema)
+    // Unset fields are left out so the backend chooses the span.
+    expect(init).toEqual({
+      method: "POST",
+      body: {
+        sessionId: "main",
+        pairIds: undefined,
+        anchorPairId: "pair-9",
+        request: undefined,
+        model: undefined,
+      },
+    })
+  })
+
+  it("sends explicit turns and an extra request when given", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await synthesizeRecipeFromThread("u", {
+      sessionId: "s-1",
+      pairIds: ["p1", "p2"],
+      request: "  and email me  ",
+      model: "m",
+    })
+    expect(mockFetchDittoAPI.mock.calls[0][2].body).toEqual({
+      sessionId: "s-1",
+      pairIds: ["p1", "p2"],
+      anchorPairId: undefined,
+      request: "and email me",
+      model: "m",
+    })
+  })
+})
+
+describe("RecipeThreadSynthesisSchema", () => {
+  it("reads the synthesis plus its source, defaulting toolsNotInTrace", () => {
+    const parsed = RecipeThreadSynthesisSchema.parse({
+      name: "Digest",
+      steps: [{ name: "A", kind: "agentic", goal: "Do it" }],
+      issues: null,
+      source: { sessionId: "main", pairIds: ["p1"] },
+    })
+    expect(parsed.source).toEqual({ sessionId: "main", pairIds: ["p1"] })
+    expect(parsed.toolsNotInTrace).toEqual([])
+    expect(parsed.steps[0].kind).toBe("agentic")
+  })
+})
+
+describe("RecipeSchema source", () => {
+  it("keeps the chat a workflow was saved from, and tolerates its absence", () => {
+    const base = {
+      id: "r1",
+      userId: "u",
+      name: "W",
+      enabled: true,
+      createdAt: "2026-09-30T00:00:00Z",
+      updatedAt: "2026-09-30T00:00:00Z",
+    }
+    const linked = RecipeSchema.parse({
+      ...base,
+      sourceSessionId: "main",
+      sourcePairIds: ["p1", "p2"],
+    })
+    expect(linked.sourceSessionId).toBe("main")
+    expect(linked.sourcePairIds).toEqual(["p1", "p2"])
+    expect(RecipeSchema.parse(base).sourceSessionId).toBeUndefined()
   })
 })

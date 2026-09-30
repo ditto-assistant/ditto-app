@@ -75,6 +75,8 @@ import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
 } from "./workflowNavigation"
+import type { SimpleSeedStep } from "./simpleStepSpec"
+import type { PendingWorkflowDraft } from "./workflowDraft"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -305,12 +307,20 @@ const WorkflowsSurface: Component = () => {
     })
 
   // A surface outside this page (an in-chat workflow card) asked to open a
-  // workflow or one of its runs.
+  // workflow or one of its runs, or ("Save as workflow") a drafted one.
   createEffect(() => {
     const target = pendingWorkflowTarget()
     if (!target) return
     consumeWorkflowTarget()
     closeEditor()
+    if (target.draft) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      openDraft(target.draft)
+      return
+    }
     setParams(
       {
         a: target.automationId || undefined,
@@ -334,24 +344,16 @@ const WorkflowsSurface: Component = () => {
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
-    steps?: {
-      type: "agentic" | "script"
-      goal?: string
-      script?: string
-      // Carried so a simple-editor save preserves the step's identity and its
-      // pre-authorized tools instead of silently recreating and disarming it.
-      backendId?: string
-      name?: string
-      autoApproveTools?: string[]
-      allowedTools?: string[]
-      model?: string
-      outputKey?: string
-      inputMapping?: unknown
-    }[]
+    // Carries each step's identity and the settings the simple editor does not
+    // expose, so a save preserves them instead of recreating the step.
+    steps?: SimpleSeedStep[]
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
     schedule?: EditorSchedule
+    // Drafted from a chat ("Save as workflow"): linked back to it on create.
+    source?: PendingWorkflowDraft["source"]
+    toolsNotInTrace?: string[]
     existing?: {
       automationId?: string
       recipeId?: string
@@ -490,6 +492,7 @@ const WorkflowsSurface: Component = () => {
         model: s.model,
         outputKey: s.outputKey,
         inputMapping: s.inputMapping,
+        onError: s.onError,
       })),
       schedule: el.schedule,
       existing: {
@@ -566,6 +569,23 @@ const WorkflowsSurface: Component = () => {
     closeEditor()
     if (existing?.automationId) openAutomation(existing.automationId)
     else if (existing?.recipeId) openRecipe(existing.recipeId)
+  }
+
+  // A workflow drafted outside this page (a chat turn's "Save as workflow"):
+  // open the editor on it, unsaved, exactly as "Describe it" would fill it.
+  const openDraft = (pending: PendingWorkflowDraft) => {
+    setEditLoad(null)
+    const { draft } = pending
+    setEditorSeed({
+      name: draft.name,
+      ...(draft.needsGraph
+        ? { advancedSpec: draft.spec }
+        : { steps: draft.steps }),
+      source: pending.source,
+      toolsNotInTrace: pending.toolsNotInTrace,
+      n: ++seedNonce,
+    })
+    setCreatingNew(true)
   }
 
   const openNew = () => {
@@ -1089,6 +1109,8 @@ const WorkflowsSurface: Component = () => {
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}
+                    source={editorSeed()?.source}
+                    toolsNotInTrace={editorSeed()?.toolsNotInTrace}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
                     onSaved={afterSave}

@@ -36,6 +36,7 @@ import {
 import MessageActions from "./MessageActions"
 import InferenceTurnHeader from "./InferenceTurnHeader"
 import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
+import type { SaveAsWorkflowSource } from "./SaveAsWorkflowButton"
 import { assistantResponsePresentation } from "@/lib/assistantResponsePresentation"
 import "./ChatResponsePresentation.css"
 import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
@@ -129,6 +130,11 @@ interface ChatMessageProps {
   canModerate?: boolean
   /** Backroom-controlled Gen UI capability for tool-result presentation. */
   genUIEnabled?: boolean
+  /**
+   * The saved turn a finalized assistant reply belongs to; offers "Save as
+   * workflow" on its Details row when the turn used tools.
+   */
+  saveAsWorkflow?: SaveAsWorkflowSource
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -705,6 +711,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
                                     compactAssistant
+                                    saveAsWorkflow={props.saveAsWorkflow}
                                     footer={
                                       usesRendererFooter() ? (
                                         <MessageUtility />

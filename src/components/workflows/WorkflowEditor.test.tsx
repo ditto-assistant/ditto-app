@@ -207,3 +207,76 @@ describe("workflow draft exits", () => {
     expect(state.promote).not.toHaveBeenCalled()
   })
 })
+
+describe("a workflow drafted from a chat", () => {
+  const source = { sessionId: "main", pairIds: ["pair-1", "pair-2"] }
+  function renderDraft(toolsNotInTrace: string[] = []) {
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedName="Weekly PR digest"
+        seedSteps={[{ type: "agentic", goal: "Original goal" }]}
+        source={source}
+        toolsNotInTrace={toolsNotInTrace}
+        onDone={closed}
+      />
+    ))
+    return closed
+  }
+  const create = () =>
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create workflow" }).closest("form")!
+    )
+
+  it("links the new workflow back to the chat on Create", async () => {
+    const closed = renderDraft()
+    create()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create).not.toHaveBeenCalled()
+    expect(state.promote).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "active", source })
+    )
+  })
+
+  it("links the autosaved draft too, since Create promotes that row", async () => {
+    const closed = renderDraft()
+    editGoal("Edited before create")
+    create()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create).toHaveBeenCalledTimes(1)
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      status: "draft",
+      source,
+    })
+  })
+
+  it("says so when the draft adds tools the chat never used", () => {
+    renderDraft(["notify_me"])
+    expect(
+      screen.getByText(/This adds tools you didn't use in chat/)
+    ).toBeInTheDocument()
+    cleanup()
+    renderDraft()
+    expect(
+      screen.queryByText(/This adds tools you didn't use in chat/)
+    ).not.toBeInTheDocument()
+  })
+
+  it("never sends a source when editing an existing workflow", async () => {
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r-1" }}
+        seedName="Existing"
+        seedSteps={[{ type: "agentic", goal: "Original goal" }]}
+        source={source}
+        onDone={closed}
+      />
+    ))
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls[0][0].spec.source).toBeUndefined()
+  })
+})

@@ -141,9 +141,37 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
   Purchases: {},
 }))
 
+const saveAsWorkflowMock = vi.hoisted(() => ({
+  synthesize: vi.fn(),
+  openTarget: vi.fn(),
+  notifyError: vi.fn(),
+}))
+
+vi.mock("@/api/recipes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/recipes")>()
+  return {
+    ...actual,
+    synthesizeRecipeFromThread: saveAsWorkflowMock.synthesize,
+  }
+})
+
+vi.mock("@/components/workflows/workflowNavigation", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/components/workflows/workflowNavigation")
+    >()
+  return { ...actual, openWorkflowTarget: saveAsWorkflowMock.openTarget }
+})
+
+vi.mock("@/lib/errors", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/errors")>()
+  return { ...actual, notifyError: saveAsWorkflowMock.notifyError }
+})
+
 import MessagePartsRenderer, {
   MAX_INLINE_TOOL_RESULT_CHARS,
 } from "./MessagePartsRenderer"
+import { RecipeThreadSynthesisSchema } from "@/api/recipes"
 
 beforeEach(() => {
   Object.assign(platformMock.info, {
@@ -2376,5 +2404,150 @@ describe("compact assistant transcript", () => {
     expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
     expect(document.activeElement).toBe(approve)
     expect(approve.closest(".chat-response-details")).toBeNull()
+  })
+})
+
+describe("Save as workflow", () => {
+  const call = (id: string): ContentV2 => ({
+    type: "tool_call",
+    content: "",
+    toolCall: { id, name: "search_web", args: `{"query":"ditto"}` },
+  })
+  const result = (id: string): ContentV2 => ({
+    type: "tool_result",
+    content: "",
+    toolCallResponse: { id, output: JSON.stringify({ results: [] }) },
+  })
+  const twoCalls: ContentV2[] = [
+    call("c1"),
+    result("c1"),
+    call("c2"),
+    result("c2"),
+    { type: "text", content: "Done." },
+  ]
+  const source = { sessionId: "main", pairId: "pair-1" }
+  const saveButton = () =>
+    screen.queryByRole("button", { name: /Save as workflow/i })
+
+  it("is offered on a finished turn that used two or more tools", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf"
+        compactAssistant
+        saveAsWorkflow={source}
+      />
+    ))
+    expect(saveButton()).toBeInTheDocument()
+    // Its own control, beside the Details disclosure rather than inside it.
+    expect(
+      screen.getByRole("button", { name: /Details/i })
+    ).not.toContainElement(saveButton())
+  })
+
+  it("is not offered for one tool call, mid-stream, or without a saved turn", () => {
+    const one = render(() => (
+      <MessagePartsRenderer
+        parts={[call("c1"), result("c1"), { type: "text", content: "Hi" }]}
+        keyPrefix="save-wf-one"
+        compactAssistant
+        saveAsWorkflow={source}
+      />
+    ))
+    expect(saveButton()).not.toBeInTheDocument()
+    one.unmount()
+
+    const streaming = render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf-streaming"
+        compactAssistant
+        isMessageStreaming
+        saveAsWorkflow={source}
+      />
+    ))
+    expect(saveButton()).not.toBeInTheDocument()
+    streaming.unmount()
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf-unsaved"
+        compactAssistant
+      />
+    ))
+    expect(saveButton()).not.toBeInTheDocument()
+  })
+
+  it("drafts from this turn and opens the editor with the draft and its source", async () => {
+    let finish!: (value: unknown) => void
+    saveAsWorkflowMock.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const draft = {
+      ok: RecipeThreadSynthesisSchema.parse({
+        name: "Weekly PR digest",
+        steps: [{ name: "Gather", kind: "agentic", goal: "Gather PRs" }],
+        issues: null,
+        source: { sessionId: "main", pairIds: ["pair-0", "pair-1"] },
+        toolsNotInTrace: ["notify_me"],
+      }),
+    }
+    render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf-click"
+        compactAssistant
+        saveAsWorkflow={source}
+      />
+    ))
+    fireEvent.click(saveButton()!)
+    expect(
+      await screen.findByRole("button", { name: /Drafting/i })
+    ).toHaveAttribute("aria-busy", "true")
+    finish(draft)
+    await vi.waitFor(() =>
+      expect(saveAsWorkflowMock.openTarget).toHaveBeenCalledOnce()
+    )
+    expect(saveAsWorkflowMock.synthesize).toHaveBeenCalledWith("user-1", {
+      sessionId: "main",
+      anchorPairId: "pair-1",
+    })
+    const target = saveAsWorkflowMock.openTarget.mock.calls[0][0]
+    expect(target.draft.draft.name).toBe("Weekly PR digest")
+    expect(target.draft.draft.needsGraph).toBe(false)
+    expect(target.draft.source).toEqual({
+      sessionId: "main",
+      pairIds: ["pair-0", "pair-1"],
+    })
+    expect(target.draft.toolsNotInTrace).toEqual(["notify_me"])
+    expect(
+      await screen.findByRole("button", { name: /Save as workflow/i })
+    ).not.toBeDisabled()
+  })
+
+  it("shows a failure through the shared error toast, never its text", async () => {
+    const err = new Error("pq: relation chat_pairs does not exist")
+    saveAsWorkflowMock.synthesize.mockResolvedValue({ err })
+    render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf-error"
+        compactAssistant
+        saveAsWorkflow={source}
+      />
+    ))
+    fireEvent.click(saveButton()!)
+    await vi.waitFor(() =>
+      expect(saveAsWorkflowMock.notifyError).toHaveBeenCalledOnce()
+    )
+    expect(saveAsWorkflowMock.notifyError.mock.calls[0][0]).toBe(err)
+    expect(saveAsWorkflowMock.notifyError.mock.calls[0][2]).toMatchObject({
+      operation: "Couldn't draft a workflow from this chat",
+    })
+    expect(saveAsWorkflowMock.openTarget).not.toHaveBeenCalled()
+    expect(screen.queryByText(/relation chat_pairs/)).not.toBeInTheDocument()
   })
 })
