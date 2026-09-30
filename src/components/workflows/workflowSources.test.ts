@@ -4,6 +4,7 @@ import {
   allowApp,
   connectedApps,
   disallowApp,
+  disconnectedApps,
   stepSources,
   toolApp,
   workflowApps,
@@ -111,6 +112,52 @@ describe("workflowApps", () => {
   it("is empty when no step reaches a connected app", () => {
     expect(
       workflowApps([{ allowedTools: ["search_memories"] }], catalog)
+    ).toEqual([])
+  })
+})
+
+describe("disconnectedApps", () => {
+  // Saved while Google Drive and composio Notion were connected; both have
+  // since gone from the catalog.
+  const steps = [
+    { allowedTools: ["search_memories", "docs_read", "notion__search"] },
+    { allowedTools: ["docs_append", "googlecalendar__events_list"] },
+  ]
+
+  it("offers one Connect per app whose tools the catalog lost", () => {
+    expect(
+      disconnectedApps(steps, catalog).map((r) => [r.app, r.connect, r.tools])
+    ).toEqual([
+      [
+        "Google Docs",
+        { kind: "google", service: "docs" },
+        ["docs_read", "docs_append"],
+      ],
+      ["Notion", { kind: "composio", toolkit: "notion" }, ["notion__search"]],
+      [
+        "Google Calendar",
+        { kind: "composio", toolkit: "googlecalendar" },
+        ["googlecalendar__events_list"],
+      ],
+    ])
+  })
+
+  it("never offers an app that is still connected", () => {
+    // Google Calendar is connected natively, so a missing composio calendar
+    // action is not a reason to say "Connect Google Calendar".
+    const got = disconnectedApps(
+      [{ allowedTools: ["googlecalendar__events_list", "gmail__send_email"] }],
+      catalog
+    )
+    expect(got).toEqual([])
+  })
+
+  it("is empty for a workflow whose tools are all in the catalog", () => {
+    expect(
+      disconnectedApps(
+        [{ allowedTools: ["calendar_list_events"] }, { allowedTools: [] }],
+        catalog
+      )
     ).toEqual([])
   })
 })
