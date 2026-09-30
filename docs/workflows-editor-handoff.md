@@ -221,4 +221,4 @@ user must do the login; drive the rest via the browser (see WSL2 note).
   libasound workaround).
 - **`diagnose`** — if the authenticated save/edit path throws (the recipe+
   automation reconciliation is the likely suspect).
-- **`graphite`** / **`github`** — only if/when the user asks to push or open a PR.
+- **`github`** — only if/when the user asks to push or open a PR.
