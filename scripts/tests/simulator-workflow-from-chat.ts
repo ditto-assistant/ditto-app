@@ -13,27 +13,36 @@
  * - a new multi-step turn streams tool calls and ends with a fresh chip; a
  *   `workflow.suggestion` socket frame (answered on another device) settles
  *   it live into the Save link; the next turn asks again;
- * - its "Save as workflow" opens the editor on the draft: the draft's name,
- *   "From your chat · review and create", "Change something…", no template
- *   gallery, labelled inputs (a relative "Days to look back"), the script
- *   step's auto-approved "reads web pages", Slack posting said on its own
- *   step, and the "Runs on its own without asking" disclosure above Create;
- * - taking the auto-approval back shows the warning with Undo; creating like
- *   that is refused inline with the backend's workflow_invalid sentence;
- * - Undo, then Create: the payload carries autoApproveTools, labels, source
- *   and inputSchema, the answer is recorded as accepted, and the app lands on
- *   the new workflow's page, at the top.
+ * - its "Save as workflow" opens a short review of the draft: the draft's
+ *   name as the title (click to rename; no second Name field), "From your
+ *   chat · review and create", "Change something…", no template gallery,
+ *   each input as one line ("Repository · …", a relative "Days to look
+ *   back · 7") with Edit opening the form, the code step summed up by every
+ *   app it calls ("Lists pull requests on GitHub, then reads web pages")
+ *   behind "Show code", goals with input labels instead of `inputs.x`,
+ *   posting to Slack said outright on its step, "When it runs" prefilled
+ *   from the chat ("Mondays at 9:00 · Suggested from your chat") and the
+ *   consent, with its shield, above Create;
+ * - taking read_links back from the code step says it can't stop to ask and
+ *   what it then can't do, with Undo, and Create waits with the same words;
+ * - a call the backend refuses (a new create_image call) comes back as
+ *   "Step 1 needs your OK to create images." on the step, focused on Allow;
+ *   Allow, then Create: the payload carries autoApproveTools, labels, source,
+ *   inputSchema and the schedule, the answer is recorded as accepted, the app
+ *   lands on the new workflow's page, at the top, and it heads the list;
+ * - "Jump to latest" is gone once the newest turn and its chip are in view.
  *
  * Mobile (390×844):
  * - the chip fits with 44px targets, "Don't suggest this" waits in "More
  *   options";
  * - a live turn's offer replaces the older one (only the newest asks);
  * - "Don't suggest this" from the menu leaves a receipt and the Save link,
- *   which opens the editor; Create saves the workflow from that turn.
+ *   which opens the review; the step's Undo stays on its sentence's line,
+ *   the graph editor link is left-aligned; Create saves the workflow.
  *
  * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
  * SIMULATOR_URL). Screenshots land in WORKFLOW_FROM_CHAT_SHOTS (default
- * .tmp/sim-shots-v2). PLAYWRIGHT_CHROME_PATH runs a local Chrome instead of
+ * .tmp/sim-shots-v3). PLAYWRIGHT_CHROME_PATH runs a local Chrome instead of
  * the Playwright-managed one.
  */
 import { strict as assert } from "node:assert"
@@ -44,18 +53,21 @@ const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(
   /\/$/,
   ""
 )
-const OUT = process.env.WORKFLOW_FROM_CHAT_SHOTS ?? ".tmp/sim-shots-v2"
+const OUT = process.env.WORKFLOW_FROM_CHAT_SHOTS ?? ".tmp/sim-shots-v3"
 await mkdir(OUT, { recursive: true })
 
 const SESSION_ID = "sim-workflow-from-chat"
 const SEEDED_PAIR = "sim-workflow-from-chat-digest"
 const CHIP_COPY = "Want to do this again later? Save it as a workflow."
 const AUTO_RUN =
-  "Runs on its own without asking: reads web pages. Creating the workflow allows this."
-const ASK_FIRST =
-  "This step will stop and wait for you each time it reads web pages."
-const INVALID =
-  /^step 1 \(Collect merged pull requests\): this script calls read_links, which needs approval before it runs/
+  "Runs on its own without asking: reads web pages, posts to Slack. Creating the workflow allows this."
+const CANT_ASK =
+  "This step can't stop to ask. Without this, it can't read web pages."
+const CANT_ASK_CREATE =
+  "Step 1 can't stop to ask. Without this, it can't read web pages."
+const NEEDS_OK = "Step 1 needs your OK to create images."
+const STEP1_SUMMARY = "Lists pull requests on GitHub, then reads web pages"
+const SLACK_LINE = "Posts to Slack every time it runs, without asking."
 const workflowName = (repository: string) =>
   `Weekly ${repository.split("/").pop()} PR digest`
 const executablePath = process.env.PLAYWRIGHT_CHROME_PATH
@@ -163,14 +175,30 @@ async function sendLiveTurn(page: Page, text: string) {
 
 /** A step card in the simple editor, by its 1-based position. */
 const stepCard = (page: Page, n: number) =>
-  page
-    .locator("div.rounded-lg.border")
-    .filter({
-      has: page.locator(
-        `[aria-label="Goal for step ${n}"], [aria-label="Code for step ${n}"]`
-      ),
-    })
-    .last()
+  page.locator(`[data-step-card="${n}"]`).first()
+
+/** "Jump to latest" is not offered: nothing below the newest turn. */
+async function assertNoJumpToLatest(page: Page, where: string) {
+  // The streaming buffer collapses ~1.4s after the turn ends.
+  await page.waitForTimeout(1_800)
+  const state = await page.evaluate(() => {
+    const panel = document.querySelector(".v2-composer-scroll-panel")
+    const scroller = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    return {
+      active: panel?.getAttribute("data-active") ?? null,
+      below: scroller
+        ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+        : null,
+    }
+  })
+  assert.notEqual(
+    state.active,
+    "true",
+    `${where}: "Jump to latest" shows with the newest turn in view (${JSON.stringify(state)})`
+  )
+}
 
 /** The editor opened from chat, as a person reviewing the draft sees it. */
 async function assertDraftEditor(
@@ -181,10 +209,17 @@ async function assertDraftEditor(
   await page
     .getByText("From your chat · review and create", { exact: true })
     .waitFor({ timeout: 20_000 })
+  const main = page.locator("#main-content")
   assert.equal(
-    (await page.locator("#main-content h3").first().innerText()).trim(),
+    (await main.locator("h3").first().innerText()).trim(),
     workflowName(repository),
     `${where}: the title is the draft's name`
+  )
+  assert.equal(
+    (await main.getByText("e.g. Weekly research digest").count()) +
+      (await main.getByPlaceholder("e.g. Weekly research digest").count()),
+    0,
+    `${where}: no second Name field`
   )
   await page
     .getByRole("button", { name: "Change something…", exact: true })
@@ -194,16 +229,102 @@ async function assertDraftEditor(
     0,
     `${where}: no template gallery on a draft from chat`
   )
-  assert.equal(
-    await page.getByLabel("Name", { exact: true }).first().inputValue(),
-    workflowName(repository),
-    `${where}: draft name`
+
+  // Inputs, one line each.
+  const inputs = main.locator("[data-inputs-summary]")
+  await inputs.waitFor()
+  assert.deepEqual(
+    (await inputs.locator("li").allInnerTexts()).map((x) => x.trim()),
+    [`Repository · ${repository}`, "Days to look back · 7"],
+    `${where}: inputs as summary lines`
   )
 
-  // Labelled inputs, the second one relative ("Days to look back", 7).
-  await page
-    .getByText("Things that change each time", { exact: true })
+  // Step 1 is code, summed up by every app it calls, the code a click away.
+  const step1 = stepCard(page, 1)
+  await step1.getByText(STEP1_SUMMARY, { exact: true }).waitFor()
+  assert.equal(
+    await step1.getByLabel("Code for step 1", { exact: true }).count(),
+    0,
+    `${where}: code folded away`
+  )
+  await step1.getByText("Runs on its own:", { exact: true }).waitFor()
+  await step1
+    .getByRole("button", { name: "Ask before step 1 reads web pages" })
     .waitFor()
+  // Step 3 names the repository by its label, and says it posts outright.
+  const step3 = stepCard(page, 3)
+  assert.equal(
+    (await step3.locator("[data-input-token]").allInnerTexts()).join(","),
+    "Repository",
+    `${where}: the goal shows the input's label`
+  )
+  await step3.getByText(SLACK_LINE).waitFor()
+  assert.equal(
+    await page.getByText(/Posts to Slack every time/).count(),
+    1,
+    `${where}: posting to Slack is said once, on its step`
+  )
+  assert.equal(
+    await main.getByText(/slack__|read_links|inputs\.|This adds tools/).count(),
+    0,
+    `${where}: no raw tool or input names`
+  )
+  // Every step is titled by its name.
+  assert.deepEqual(
+    (await main.locator("[data-step-card] h5").allInnerTexts()).map((x) =>
+      x.replace(/\s+/g, " ").trim()
+    ),
+    [
+      "1 Collect merged pull requests",
+      "2 Check what the updates change",
+      "3 Write and post the digest",
+    ],
+    `${where}: step titles`
+  )
+
+  // When it runs: as the chat said, marked as a suggestion.
+  assert(
+    await page.getByLabel("On a schedule").isChecked(),
+    `${where}: the suggested schedule is selected`
+  )
+  const suggestedLine = main.locator("[data-suggested-schedule]")
+  assert.equal(
+    (await suggestedLine.innerText()).replace(/\s+/g, " ").trim(),
+    "Mondays at 9:00 · Suggested from your chat Change"
+  )
+  // The picker waits behind Change.
+  assert.equal(
+    await main.getByRole("combobox").count(),
+    0,
+    `${where}: no schedule picker until Change`
+  )
+
+  // The consent sits right above Create.
+  const autoRun = page.locator("#wf-auto-run")
+  assert.equal((await autoRun.innerText()).trim(), AUTO_RUN)
+  assert.equal(await autoRun.locator("svg").count(), 1, "consent has its icon")
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Create workflow" })
+      .getAttribute("aria-describedby"),
+    "wf-auto-run",
+    `${where}: Create is described by the consent`
+  )
+  // Every visible control stays inside the viewport.
+  const overflow = await page.evaluate(() => {
+    const root = document.querySelector("#main-content") ?? document.body
+    return Array.from(root.querySelectorAll("input, select, button, textarea"))
+      .filter((el) => (el as HTMLElement).offsetParent !== null)
+      .some((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5)
+  })
+  assert(!overflow, `${where}: a control overflows the viewport`)
+}
+
+/** Edit opens the inputs form: labels, kinds and usual values. */
+async function assertInputsForm(page: Page, where: string, repository: string) {
+  await page
+    .getByRole("button", { name: "Edit the things that change each time" })
+    .click()
   const field = (suffix: string) =>
     page
       .locator(`#main-content [id$="-${suffix}"]`)
@@ -219,47 +340,6 @@ async function assertDraftEditor(
     [repository, "7"],
     `${where}: usual values (the repository the turn used; 7 days)`
   )
-
-  // Step 1 is code that runs "reads web pages" on its own.
-  const step1 = stepCard(page, 1)
-  await step1.getByLabel("Code for step 1").waitFor()
-  await step1.getByText("Runs on its own:", { exact: true }).waitFor()
-  await step1
-    .getByRole("button", { name: "Ask before step 1 reads web pages" })
-    .waitFor()
-  // Posting to Slack is new (the chat never did it): said on step 3 only,
-  // in plain words, and not as a line under the title.
-  await stepCard(page, 3)
-    .getByText("Posts to Slack every time it runs.", { exact: true })
-    .waitFor()
-  assert.equal(
-    await page.getByText("Posts to Slack every time it runs.").count(),
-    1,
-    `${where}: the new tool is named once, on its step`
-  )
-  assert.equal(
-    await page.getByText(/slack__|read_links|This adds tools/).count(),
-    0,
-    `${where}: no raw tool names or the old "tools you didn't use" line`
-  )
-  // The consent sits right above Create.
-  const autoRun = page.locator("#wf-auto-run")
-  assert.equal((await autoRun.innerText()).trim(), AUTO_RUN)
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Create workflow" })
-      .getAttribute("aria-describedby"),
-    "wf-auto-run",
-    `${where}: Create is described by the consent`
-  )
-  // Every visible control stays inside the viewport.
-  const overflow = await page.evaluate(() => {
-    const main = document.querySelector("#main-content") ?? document.body
-    return Array.from(main.querySelectorAll("input, select, button, textarea"))
-      .filter((el) => (el as HTMLElement).offsetParent !== null)
-      .some((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5)
-  })
-  assert(!overflow, `${where}: a control overflows the viewport`)
 }
 
 interface WriteSpec {
@@ -291,6 +371,7 @@ async function createAndVerify(
   label: string,
   expectedPairId: string,
   repository: string,
+  step1Tools: string[],
   shots: { page: string; list: string }
 ) {
   const before = (await createWrites(page)).length
@@ -307,9 +388,9 @@ async function createAndVerify(
   assert.deepEqual(
     body.steps.map((s) => [s.kind, s.autoApproveTools ?? []]),
     [
-      ["script", ["read_links"]],
+      ["script", step1Tools],
       ["agentic", []],
-      ["agentic", []],
+      ["agentic", ["slack__send_message"]],
     ],
     `${label}: autoApproveTools is sent per step`
   )
@@ -332,7 +413,7 @@ async function createAndVerify(
     hasText: workflowName(repository),
   })
   await title.first().waitFor({ timeout: 15_000 })
-  await page.getByRole("button", { name: "Run now" }).waitFor()
+  await page.getByRole("button", { name: "Run now" }).first().waitFor()
   await page.waitForTimeout(500)
   const atTop = await page.evaluate(() => {
     const scrolled = Array.from(document.querySelectorAll("*")).some(
@@ -366,13 +447,20 @@ async function createAndVerify(
       recipe.sourcePairIds?.includes(expectedPairId)
   )
   assert(created, `${label}: the workflow was saved with its chat source`)
-  assert.deepEqual(created.steps[0]?.autoApproveTools, ["read_links"])
+  assert.deepEqual(created.steps[0]?.autoApproveTools, step1Tools)
 
-  // And it is in the Workflows list.
+  // And it heads the Workflows list, newest first.
   await page.getByRole("button", { name: "Back to workflows" }).click()
   const listed = page.getByText(workflowName(repository), { exact: true })
   await listed.first().waitFor({ timeout: 15_000 })
-  await listed.first().scrollIntoViewIfNeeded()
+  const firstRow = await page
+    .locator("#main-content .workflow-directory-row")
+    .first()
+    .innerText()
+  assert(
+    firstRow.includes(workflowName(repository)),
+    `${label}: the new workflow is the first row (got ${firstRow.split("\n")[0]})`
+  )
   await shot(page, shots.list)
 }
 
@@ -452,6 +540,7 @@ async function desktop() {
   )
   const liveChip = chipIn(livePair)
   await liveChip.scrollIntoViewIfNeeded()
+  await assertNoJumpToLatest(page, `${label} live chip`)
   await shot(page, `${label}-03-live-turn-chip`)
 
   await liveChip
@@ -459,71 +548,93 @@ async function desktop() {
     .click()
   const repository = "ditto-assistant/ditto-app"
   await assertDraftEditor(page, label, repository)
-  await shot(page, `${label}-04-editor`)
-  await stepCard(page, 1).scrollIntoViewIfNeeded()
-  await shot(page, `${label}-05-editor-step1-auto-approved`)
+  await shot(page, `${label}-04-review`)
   await stepCard(page, 3).scrollIntoViewIfNeeded()
-  await shot(page, `${label}-06-editor-step3-slack`)
+  await shot(page, `${label}-05-review-steps`)
   const create = page.getByRole("button", { name: "Create workflow" })
   await create.scrollIntoViewIfNeeded()
-  await shot(page, `${label}-07-editor-consent`)
+  await shot(page, `${label}-06-review-schedule-consent`)
 
-  // Take the auto-approval back: the step says it will stop, with Undo, and
-  // the consent line goes.
+  // Taking read_links back from the code step: it can't stop to ask, so it
+  // says what it can then not do, and Create waits, in the same words.
   const step1 = stepCard(page, 1)
   await step1
     .getByRole("button", { name: "Ask before step 1 reads web pages" })
     .click()
-  await step1.getByText(ASK_FIRST, { exact: false }).waitFor()
-  await step1.getByRole("button", { name: "Undo", exact: true }).waitFor()
+  await step1.getByText(CANT_ASK, { exact: false }).waitFor()
   assert.equal(
-    await page.locator("#wf-auto-run").count(),
+    await page.getByText(/stop and wait for you/).count(),
     0,
-    "No consent line once nothing runs on its own"
+    "A code step never says it will stop and wait"
   )
+  await step1.getByRole("button", { name: "Undo", exact: true }).waitFor()
+  await page.getByText(CANT_ASK_CREATE, { exact: true }).waitFor()
+  assert(await create.isDisabled(), "Create waits while step 1 can't run")
   await step1.scrollIntoViewIfNeeded()
-  await shot(page, `${label}-08-ask-first-undo`)
-
-  // Undo puts it back…
+  await shot(page, `${label}-07-code-step-cant-ask`)
   await step1.getByRole("button", { name: "Undo", exact: true }).click()
   await step1
     .getByRole("button", { name: "Ask before step 1 reads web pages" })
     .waitFor()
+  assert(await create.isEnabled(), "Undo lets Create go ahead")
   assert.equal(
     (await page.locator("#wf-auto-run").innerText()).trim(),
     AUTO_RUN
   )
 
-  // …and creating without it is refused inline, as the backend would.
+  // A call the backend refuses: the code step now also makes images.
+  await step1.getByRole("button", { name: "Show the code for step 1" }).click()
+  const code = step1.getByLabel("Code for step 1", { exact: true })
+  await code.fill(
+    `${await code.inputValue()}\nawait tools.create_image({ prompt: "chart" })`
+  )
+  await step1.getByRole("button", { name: "Hide code" }).click()
   await step1
-    .getByRole("button", { name: "Ask before step 1 reads web pages" })
-    .click()
+    .getByText(
+      "Lists pull requests on GitHub, reads web pages, then creates an image",
+      { exact: true }
+    )
+    .waitFor()
   await create.click()
-  const error = page.locator("#wf-save-error")
-  await error.waitFor({ timeout: 10_000 })
-  assert.match((await error.innerText()).trim(), INVALID)
+  await step1.getByText(NEEDS_OK, { exact: true }).waitFor({ timeout: 10_000 })
+  const allowButton = step1.getByRole("button", { name: "Allow", exact: true })
+  await page.waitForFunction(
+    () => document.activeElement?.id.startsWith("wf-allow-") ?? false,
+    undefined,
+    { timeout: 5_000 }
+  )
   assert.equal(
-    await create.getAttribute("aria-describedby"),
-    "wf-save-error",
-    "Create is described by the refusal"
+    await main(page)
+      .getByText(/autoApproveTools|create_image|script/)
+      .count(),
+    0,
+    "The refusal is in the person's words"
   )
   const refused = (await createWrites(page)).at(-1)
   assert.deepEqual(
     refused?.body.steps[0]?.autoApproveTools,
-    [],
-    "The refused write had no auto-approval"
+    ["read_links"],
+    "The refused write had no OK for the new call"
   )
   await page
     .getByText("From your chat · review and create", { exact: true })
     .waitFor()
-  await create.scrollIntoViewIfNeeded()
-  await shot(page, `${label}-09-create-refused-inline`)
+  await shot(page, `${label}-08-needs-ok`)
+  await allowButton.click()
+  assert.equal(await page.getByText(NEEDS_OK).count(), 0, "Allow answers it")
+  await assertInputsForm(page, label, repository)
 
-  await step1.getByRole("button", { name: "Undo", exact: true }).click()
-  await createAndVerify(page, label, liveId, repository, {
-    page: `${label}-10-created-page`,
-    list: `${label}-11-list`,
-  })
+  await createAndVerify(
+    page,
+    label,
+    liveId,
+    repository,
+    ["read_links", "create_image"],
+    {
+      page: `${label}-09-created-page`,
+      list: `${label}-10-list`,
+    }
+  )
   const answers = await readSession<Record<string, { status: string }>>(
     page,
     "ditto.simulator.workflow-suggestions"
@@ -532,6 +643,8 @@ async function desktop() {
   assert.equal(answers?.[SEEDED_PAIR]?.status, "dismissed")
   await page.context().close()
 }
+
+const main = (page: Page) => page.locator("#main-content")
 
 async function mobile() {
   const label = "wfc-mobile"
@@ -577,6 +690,7 @@ async function mobile() {
     "Only the newest suggestion shows"
   )
   await liveChip.scrollIntoViewIfNeeded()
+  await assertNoJumpToLatest(page, `${label} newest chip`)
   await shot(page, `${label}-02-newest-only`)
 
   await liveChip.getByRole("button", { name: "More options" }).click()
@@ -589,29 +703,59 @@ async function mobile() {
     .waitFor({ timeout: 10_000 })
   await assertSaveLinkUnderReply(livePair, "muted")
   await answeredIn(livePair).scrollIntoViewIfNeeded()
+  await assertNoJumpToLatest(page, `${label} receipt`)
   await shot(page, `${label}-04-muted-receipt`)
 
   await answeredIn(livePair).locator("[data-save-as-workflow]").click()
   await assertDraftEditor(page, label, repository)
-  await shot(page, `${label}-05-editor`)
+  await shot(page, `${label}-05-review`)
   await stepCard(page, 1).scrollIntoViewIfNeeded()
-  await shot(page, `${label}-06-editor-step1-auto-approved`)
+  await shot(page, `${label}-06-review-steps`)
   await stepCard(page, 3).scrollIntoViewIfNeeded()
-  await shot(page, `${label}-07-editor-step3-slack`)
+  await shot(page, `${label}-07-review-step3`)
+
+  // The graph editor link reads from the left edge, like Add step.
+  const graphLink = page.getByRole("button", {
+    name: "Need branches or loops? Open the graph editor",
+  })
+  const addStep = page.getByRole("button", { name: "Add step" })
+  const [graphBox, addBox] = await Promise.all([
+    graphLink.boundingBox(),
+    addStep.boundingBox(),
+  ])
+  assert(
+    graphBox && addBox && Math.abs(graphBox.x - addBox.x) < 2,
+    "The graph editor link is left-aligned with Add step"
+  )
+  assert.equal(
+    await graphLink.evaluate((el) => getComputedStyle(el).textAlign),
+    "left"
+  )
   await page
     .getByRole("button", { name: "Create workflow" })
     .scrollIntoViewIfNeeded()
-  await shot(page, `${label}-08-editor-consent`)
-  await stepCard(page, 1)
+  await shot(page, `${label}-08-review-schedule-consent`)
+
+  const step1 = stepCard(page, 1)
+  await step1
     .getByRole("button", { name: "Ask before step 1 reads web pages" })
     .click()
-  await stepCard(page, 1).getByText(ASK_FIRST, { exact: false }).waitFor()
-  await stepCard(page, 1).scrollIntoViewIfNeeded()
-  await shot(page, `${label}-09-ask-first-undo`)
-  await stepCard(page, 1)
-    .getByRole("button", { name: "Undo", exact: true })
-    .click()
-  await createAndVerify(page, label, liveId, repository, {
+  const cantAsk = step1.locator("p[role=status]", { hasText: CANT_ASK })
+  await cantAsk.waitFor()
+  // Undo stays in the sentence, not on a line of its own.
+  const undo = cantAsk.getByRole("button", { name: "Undo", exact: true })
+  const [sentenceBox, undoBox] = await Promise.all([
+    cantAsk.boundingBox(),
+    undo.boundingBox(),
+  ])
+  assert(
+    sentenceBox && undoBox && undoBox.x > sentenceBox.x + 8,
+    "Undo continues the sentence's last line"
+  )
+  await step1.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-09-code-step-cant-ask`)
+  await undo.click()
+  await createAndVerify(page, label, liveId, repository, ["read_links"], {
     page: `${label}-10-created-page`,
     list: `${label}-11-list`,
   })

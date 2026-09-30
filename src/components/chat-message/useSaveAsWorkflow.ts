@@ -104,6 +104,7 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
             draft: synthesisToWorkflowDraft(res.ok, t(msg("New workflow"))),
             source: res.ok.source,
             toolsNotInTrace: res.ok.toolsNotInTrace,
+            suggestedSchedule: res.ok.suggestedSchedule,
           },
         },
         !disposed && currentPlace() === startedOn

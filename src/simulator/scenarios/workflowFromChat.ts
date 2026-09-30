@@ -11,8 +11,10 @@
  *
  * The REST side (src/simulator/routes/chatToWorkflow.ts) answers
  * synthesize-from-thread with a 3-step draft (a script that pre-authorizes
- * read_links, then two AI steps; the last posts to Slack, which the chat never
- * did) and two labelled inputs, one relative ("Days to look back"), records suggestion answers for the tab's session, and
+ * read_links, then two AI steps; the last posts to Slack on its own, which
+ * the chat never did), two labelled inputs, one relative ("Days to look
+ * back"), and a suggested weekly schedule; records suggestion answers for the
+ * tab's session, and
  * mockRecipes.ts keeps the created workflow (with its source) in the list.
  */
 import type { PromptV2Content } from "@/api/LLM"
@@ -378,7 +380,7 @@ const isMuted = (signature: string) => {
 // The seeded thread
 // ---------------------------------------------------------------------------
 
-const SEED_PROMPT = `Can you pull together what got merged in ${WORKFLOW_FROM_CHAT_REPOSITORY} since Monday? Check the release notes for anything that bumps a dependency, and give me a short digest I can paste into #eng-updates.`
+const SEED_PROMPT = `Can you pull together what got merged in ${WORKFLOW_FROM_CHAT_REPOSITORY} since Monday? Check the release notes for anything that bumps a dependency, and give me a short digest I can paste into #eng-updates. I do this every Monday morning.`
 
 export function workflowFromChatSession(now = new Date()): Session {
   const at = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString()
@@ -547,6 +549,9 @@ export async function runWorkflowFromChatTurn(
 export const digestWorkflowName = (repository: string) =>
   `Weekly ${repository.split("/").pop() || repository} PR digest`
 
+/** Every Monday at 9:00, as the chat asked for it. */
+export const DIGEST_CRON = "0 9 * * 1"
+
 /** The draft's first step: a script that reads GitHub and the release notes. */
 export const DIGEST_COLLECT_STEP = "Collect merged pull requests"
 
@@ -619,6 +624,9 @@ export function digestWorkflowSynthesis(
         key: "digest",
         goal: "Write a short digest of what was merged into inputs.repository, grouped into Features, Fixes and Dependencies, under 200 words, and post it to #eng-updates in Slack.",
         allowedTools: ["slack__send_message"],
+        // A weekly digest nobody is there to approve: posting is proposed
+        // to run on its own, and Create is the person's agreement.
+        autoApproveTools: ["slack__send_message"],
         inputMapping: { merged: "merged", releaseNotes: "releaseNotes" },
       }),
     ],
@@ -648,5 +656,13 @@ export function digestWorkflowSynthesis(
     source: { sessionId, pairIds },
     // The chat only produced the digest; posting it is new.
     toolsNotInTrace: ["slack__send_message"],
+    // "I do this every Monday morning": the chat said how often. No
+    // timezone, so the editor uses the browser's.
+    suggestedSchedule: {
+      runMode: "recurring",
+      cron: DIGEST_CRON,
+      timezone: "",
+      note: "Mondays at 9:00",
+    },
   }
 }

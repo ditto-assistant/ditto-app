@@ -378,10 +378,18 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const checkOverflow = () => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+    // The gesture buffer (and what is retained of it under a short exchange)
+    // is empty space below the last message. With the last message in view
+    // there is nothing later to jump to, however much of it is left below.
+    // Read from the inline custom property: no style recalc on scroll.
+    const list = scrollContainerRef.firstElementChild as HTMLElement | null
+    const bufferPx =
+      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "") || 0
+    const distanceFromBottom =
+      scrollHeight - scrollTop - clientHeight - Math.max(0, bufferPx)
     const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-    const hasOverflow = scrollHeight > clientHeight
+    const hasOverflow = scrollHeight - Math.max(0, bufferPx) > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
@@ -407,8 +415,32 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         checkOverflow()
       })
     })
+    // The streaming gesture buffer is the list's padding-bottom. A content-box
+    // observer never sees it change, and collapsing it leaves scrollTop where
+    // it was, so no scroll event fires either: the reader ends up at the
+    // bottom with "Jump to latest" still showing. Watch the list's border box
+    // for that, and only re-measure (the iOS resize preserver above stays on
+    // content-box changes, as before).
+    const bufferObserver = new ResizeObserver(() => {
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
     let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
+    // The list can be swapped under the scroller (a skeleton, then the
+    // thread), so follow whichever element is its first child now.
+    let bufferTarget: Element | null = null
+    const followList = () => {
+      const list = el.firstElementChild
+      if (list === bufferTarget) return
+      if (bufferTarget) bufferObserver.unobserve(bufferTarget)
+      bufferTarget = list
+      if (list) bufferObserver.observe(list, { box: "border-box" })
+    }
     const mutationObserver = new MutationObserver(() => {
+      followList()
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       mutationDebounceTimer = setTimeout(() => {
         mutationDebounceTimer = null
@@ -419,6 +451,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (el.firstElementChild) {
       observer.observe(el.firstElementChild)
     }
+    followList()
     mutationObserver.observe(el, {
       childList: true,
       characterData: true,
@@ -428,6 +461,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      bufferObserver.disconnect()
       nativeResize?.dispose()
       mutationObserver.disconnect()
     })

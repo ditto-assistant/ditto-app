@@ -62,7 +62,7 @@ describe("workflow-from-chat simulator scenario", () => {
     expect(lastMondayISO(new Date("2026-09-28T12:00:00Z"))).toBe("2026-09-21")
   })
 
-  it("drafts the digest: a script that pre-authorizes read_links, labelled inputs, a new tool", async () => {
+  it("drafts the digest: a script that pre-authorizes read_links, labelled inputs, a new tool, a schedule", async () => {
     const res = await synthesizeRecipeFromThread(uid, {
       sessionId: SESSION,
       anchorPairId: PAIR,
@@ -84,6 +84,14 @@ describe("workflow-from-chat simulator scenario", () => {
     ])
     expect(res.ok.source).toEqual({ sessionId: SESSION, pairIds: [PAIR] })
     expect(res.ok.toolsNotInTrace).toEqual(["slack__send_message"])
+    expect(res.ok.steps[2]?.autoApproveTools).toEqual(["slack__send_message"])
+    // The chat said "every Monday morning"; the schema keeps the suggestion.
+    expect(res.ok.suggestedSchedule).toEqual({
+      runMode: "recurring",
+      cron: "0 9 * * 1",
+      timezone: "",
+      note: "Mondays at 9:00",
+    })
     // Linear, script + AI steps: the simple editor can hold it.
     expect(synthesisToWorkflowDraft(res.ok, "New workflow").needsGraph).toBe(
       false

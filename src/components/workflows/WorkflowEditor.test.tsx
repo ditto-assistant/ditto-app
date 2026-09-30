@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   saveHookOptions: [] as unknown[],
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
+  copied: [] as string[],
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
@@ -57,6 +58,13 @@ vi.mock("@/components/automations/CronBuilder", () => ({
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
 vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: (text: string) => {
+    state.copied.push(text)
+    return Promise.resolve(true)
+  },
+}))
+vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string, vars?: Record<string, unknown>) =>
@@ -72,6 +80,7 @@ beforeEach(() => {
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
   state.synthesizeFromThread.mockReset()
   state.saveHookOptions = []
+  state.copied = []
 })
 afterEach(cleanup)
 
@@ -330,6 +339,28 @@ describe("things that change each time", () => {
   const submit = (name = "Create workflow") =>
     fireEvent.submit(screen.getByRole("button", { name }).closest("form")!)
   const savedSpec = () => state.promote.mock.calls[0][0].spec
+  const openStep = (n: number) =>
+    fireEvent.click(screen.getByRole("button", { name: `Edit step ${n}` }))
+
+  it("shows a goal that names an input with the input's label, not code", () => {
+    renderInputs({
+      inputs: [{ ...topic, label: "Subject" }],
+      goal: "Research inputs.topic",
+    })
+    const step = screen.getByRole("region", { name: "Step 1" })
+    expect(within(step).getByText("Subject")).toHaveAttribute(
+      "data-input-token"
+    )
+    expect(within(step).queryByText(/inputs\.topic/)).toBeNull()
+    expect(within(step).queryByLabelText("Goal for step 1")).toBeNull()
+    // Edit swaps in the text as the step reads it, and Done swaps back.
+    openStep(1)
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "Research inputs.topic"
+    )
+    fireEvent.click(within(step).getByRole("button", { name: "Done" }))
+    expect(within(step).queryByLabelText("Goal for step 1")).toBeNull()
+  })
 
   it("saves a linear workflow's inputs back exactly as loaded", async () => {
     // Fields the simple editor does not edit (a description, an object
@@ -475,6 +506,7 @@ describe("things that change each time", () => {
     fireEvent.input(within(section()).getByLabelText("Name"), {
       target: { value: "Subject" },
     })
+    openStep(1)
     expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
       "Research inputs.topic"
     )
@@ -509,6 +541,7 @@ describe("things that change each time", () => {
       goals: ["Summarize inputs.repo_name"],
     })
     expect(within(section()).getByLabelText("Name")).toHaveValue("Repository")
+    openStep(1)
     expect(screen.getByText("Uses: Repository")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
     expect(
@@ -535,6 +568,7 @@ describe("things that change each time", () => {
       existing: { recipeId: "r-1" },
     })
     expect(within(section()).getByLabelText("Name")).toHaveValue("Repo name")
+    openStep(1)
     expect(screen.getByText("Uses: Repo name")).toBeVisible()
     fireEvent.input(screen.getByLabelText("Goal for step 1"), {
       target: { value: "Summarize inputs.repo_name today" },
@@ -679,8 +713,14 @@ describe("tools a workflow runs on its own", () => {
     expect(screen.queryByText("Runs on its own:")).toBeNull()
   })
 
-  it("takes a tool back so the step stops and asks, and can undo it", async () => {
-    const closed = renderAutoRun([fetchStep])
+  it("takes a tool back from an AI step so it stops and asks, and can undo it", async () => {
+    const closed = renderAutoRun([
+      {
+        type: "agentic",
+        goal: "Read the news",
+        autoApproveTools: ["read_links", "search_web"],
+      },
+    ])
     fireEvent.click(
       screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
     )
@@ -713,6 +753,64 @@ describe("tools a workflow runs on its own", () => {
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(savedSpec().steps[0].autoApproveTools).toEqual([])
     expect(savedSpec().steps[0]).not.toHaveProperty("askFirst")
+  })
+
+  it("never says a code step will stop to ask, and blocks Create instead", async () => {
+    const closed = renderAutoRun([fetchStep])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
+    )
+    expect(screen.queryByText(/stop and wait/)).toBeNull()
+    expect(
+      screen.getByText(
+        "This step can't stop to ask. Without this, it can't read web pages."
+      )
+    ).toHaveAttribute("role", "status")
+    const create = screen.getByRole("button", { name: "Create workflow" })
+    expect(create).toBeDisabled()
+    expect(
+      screen.getByText(
+        "Step 1 can't stop to ask. Without this, it can't read web pages."
+      )
+    ).toBeVisible()
+    submit()
+    await Promise.resolve()
+    expect(state.promote).not.toHaveBeenCalled()
+    // search_web isn't called by the code, so taking it back blocks nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask before step 1 searches the web" })
+    )
+    expect(create).toBeEnabled()
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().steps[0].autoApproveTools).toEqual(["read_links"])
+  })
+
+  it("says outright what a step posts on its own, with a way to ask first", () => {
+    renderAutoRun([
+      {
+        type: "agentic",
+        goal: "Post the digest",
+        autoApproveTools: ["slack__send_message"],
+      },
+    ])
+    expect(
+      screen.getByText("Posts to Slack every time it runs, without asking.")
+    ).toBeVisible()
+    expect(screen.queryByText("Runs on its own:")).toBeNull()
+    expect(disclosure()).toHaveTextContent(
+      "Runs on its own without asking: posts to Slack."
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask before step 1 posts to Slack" })
+    )
+    expect(
+      screen.getByText(
+        "This step will stop and wait for you each time it posts to Slack."
+      )
+    ).toBeVisible()
+    expect(disclosure()).toBeNull()
   })
 })
 
@@ -749,6 +847,80 @@ describe("a workflow the backend won't save as written", () => {
     expect(screen.queryByRole("alert")).toBeNull()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+  })
+
+  it("asks for the OK on the step a code call needs it for, with Allow", async () => {
+    const raw =
+      "step 1 (Collect): this script calls read_links, which needs approval before it runs. A script cannot pause to ask, so the step would fail on every run. List it in the step's autoApproveTools to let it run unattended (the user is asked to agree when they save), or make that call from an agentic step, which can wait for approval."
+    state.promote.mockRejectedValueOnce(
+      new DittoHTTPError(400, `HTTP 400: ${raw}`, {
+        payload: { code: "workflow_invalid", message: raw, status: 400 },
+        referenceId: "ref-123",
+      })
+    )
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedName="Read the news"
+        seedSteps={[
+          {
+            type: "script",
+            name: "Collect",
+            script: 'return tools.read_links({ urls: ["https://x.test"] })',
+          },
+        ]}
+        onDone={closed}
+      />
+    ))
+    submit()
+    const step = screen.getByRole("region", { name: /Collect/ })
+    await within(step).findByText("Step 1 needs your OK to read web pages.")
+    // In the person's words everywhere; the backend's only in Copy details.
+    expect(screen.queryByText(/autoApproveTools|read_links|script/)).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toHaveAccessibleDescription("Step 1 needs your OK to read web pages.")
+    const allowButton = within(step).getByRole("button", { name: "Allow" })
+    await waitFor(() => expect(allowButton).toHaveFocus())
+    fireEvent.click(within(step).getByRole("button", { name: "Copy details" }))
+    await waitFor(() => expect(state.copied).toHaveLength(1))
+    expect(state.copied[0]).toContain("Reference: ref-123")
+    expect(state.copied[0]).toContain(`Detail: ${raw}`)
+    // Allow puts the tool on the step's list; Create goes through.
+    fireEvent.click(allowButton)
+    expect(screen.queryByText(/needs your OK/)).toBeNull()
+    expect(
+      screen.getByText(/Runs on its own without asking: reads web pages\./)
+    ).toBeVisible()
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    const spec = state.promote.mock.calls[1][0]
+    expect((spec.spec ?? spec).steps[0].autoApproveTools).toEqual([
+      "read_links",
+    ])
+  })
+
+  it("names a step by its number in any other refusal, capitalised", async () => {
+    const raw =
+      'step 1 (Gather): "gather" returns nothing for the next step to read'
+    state.promote.mockRejectedValueOnce(
+      new DittoHTTPError(400, `HTTP 400: ${raw}`, {
+        payload: { code: "workflow_invalid", message: raw, status: 400 },
+      })
+    )
+    render(() => (
+      <WorkflowEditor
+        seedName="Research"
+        seedSteps={[
+          { type: "agentic", name: "Gather", outputKey: "gather", goal: "x" },
+        ]}
+        onDone={vi.fn()}
+      />
+    ))
+    submit()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Step 1: Step 1 returns nothing for the next step to read"
+    )
   })
 
   it("never shows raw text for any other failure", async () => {
@@ -817,8 +989,12 @@ describe("the editor opened on a draft from a chat", () => {
     expect(
       screen.getByText("Also uses: sends you a notification")
     ).toBeVisible()
+    // The name is the title: there is no second Name field.
+    expect(
+      screen.queryByPlaceholderText("e.g. Weekly research digest")
+    ).toBeNull()
     const order = [
-      screen.getByPlaceholderText("e.g. Weekly research digest"),
+      screen.getByRole("heading", { name: "Weekly PR digest" }),
       screen.getByRole("region", { name: "Things that change each time" }),
       screen.getByText("Steps"),
       screen.getByText("When it runs"),
@@ -861,6 +1037,97 @@ describe("the editor opened on a draft from a chat", () => {
     expect(screen.getAllByText(/^Also uses:/)).toHaveLength(1)
   })
 
+  it("shows each input as one line, with Edit opening the form", () => {
+    renderFromChat()
+    const inputs = screen.getByRole("region", {
+      name: "Things that change each time",
+    })
+    expect(inputs).toHaveTextContent("Repo · ditto-app")
+    expect(within(inputs).queryByLabelText("Name")).toBeNull()
+    fireEvent.click(
+      within(inputs).getByRole("button", {
+        name: "Edit the things that change each time",
+      })
+    )
+    expect(
+      within(
+        screen.getByRole("region", { name: "Things that change each time" })
+      ).getByLabelText("Name")
+    ).toHaveValue("Repo")
+  })
+
+  it("renames the workflow from its title", async () => {
+    renderFromChat()
+    fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+    const field = screen.getByLabelText("Workflow name")
+    fireEvent.input(field, { target: { value: "Monday digest" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
+    // Clearing it and leaving keeps the name it had.
+    fireEvent.click(screen.getByRole("button", { name: "Monday digest" }))
+    fireEvent.input(screen.getByLabelText("Workflow name"), {
+      target: { value: "  " },
+    })
+    fireEvent.keyDown(screen.getByLabelText("Workflow name"), { key: "Enter" })
+    expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
+  })
+
+  it("sums a code step up by what it calls, with the code a click away", () => {
+    renderFromChat()
+    const step = screen.getByRole("region", { name: "Step 1" })
+    expect(within(step).getByText("Reads web pages")).toBeVisible()
+    expect(within(step).queryByLabelText("Code for step 1")).toBeNull()
+    fireEvent.click(
+      within(step).getByRole("button", { name: "Show the code for step 1" })
+    )
+    expect(within(step).getByLabelText("Code for step 1")).toHaveValue(
+      "return tools.read_links({ urls: [inputs.repo] })"
+    )
+    fireEvent.click(within(step).getByRole("button", { name: "Hide code" }))
+    expect(within(step).queryByLabelText("Code for step 1")).toBeNull()
+  })
+
+  it("prefills When it runs from the chat and says so", () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Weekly PR digest"
+        seedSteps={[{ type: "agentic", goal: "Gather PRs" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * 1",
+          timezone: "",
+          suggestedNote: "Mondays at 9:00",
+        }}
+        source={source}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(screen.getByLabelText("On a schedule")).toBeChecked()
+    expect(screen.getByText("Mondays at 9:00")).toBeVisible()
+    expect(screen.getByText("Suggested from your chat")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Change when it runs" }))
+    expect(
+      screen.queryByRole("button", { name: "Change when it runs" })
+    ).toBeNull()
+    fireEvent.click(screen.getByLabelText("Only when I start it"))
+    expect(screen.queryByText("Suggested from your chat")).toBeNull()
+  })
+
+  it("does not guess a schedule from the name", () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Weekly PR digest"
+        seedSteps={[{ type: "agentic", goal: "Gather PRs" }]}
+        source={source}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(screen.getByLabelText("Only when I start it")).toBeChecked()
+    expect(screen.queryByText("Suggested from your chat")).toBeNull()
+  })
+
   it("Change something… redrafts from the same chat with the change", async () => {
     state.synthesizeFromThread.mockResolvedValue({
       ok: {
@@ -898,7 +1165,7 @@ describe("the editor opened on a draft from a chat", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Redraft" }))
     await waitFor(() =>
-      expect(screen.getByDisplayValue("Gather PRs and email me")).toBeVisible()
+      expect(screen.getByText("Gather PRs and email me")).toBeVisible()
     )
     expect(state.synthesizeFromThread).toHaveBeenCalledWith("workflow-user", {
       sessionId: "main",
@@ -907,6 +1174,8 @@ describe("the editor opened on a draft from a chat", () => {
     })
     // Folded away again, with what the new draft adds said on its step.
     expect(screen.queryByLabelText("What should change?")).toBeNull()
-    expect(screen.getByText("Sends an email every time it runs.")).toBeVisible()
+    expect(
+      screen.getByText("Sends an email every time it runs, without asking.")
+    ).toBeVisible()
   })
 })

@@ -2,6 +2,7 @@ import type {
   RecipeSource,
   RecipeSynthesis,
   RecipeWriteSpec,
+  SuggestedSchedule,
 } from "@/api/recipes"
 import type { SimpleSeedStep } from "./simpleStepSpec"
 
@@ -28,6 +29,8 @@ export interface PendingWorkflowDraft {
   source?: RecipeSource
   // Tools the draft calls that the chat never used.
   toolsNotInTrace?: string[]
+  // How often the chat said to do it, to prefill "When it runs".
+  suggestedSchedule?: SuggestedSchedule
 }
 
 export function synthesisToWorkflowDraft(

@@ -215,6 +215,7 @@ vi.mock("./WorkflowEditor", () => ({
     source?: unknown
     toolsNotInTrace?: string[]
     fromChat?: boolean
+    seedSchedule?: unknown
   }) => (
     <>
       <p>Editor: {props.seedName || "New workflow"}</p>
@@ -226,6 +227,7 @@ vi.mock("./WorkflowEditor", () => ({
           source: props.source,
           toolsNotInTrace: props.toolsNotInTrace,
           fromChat: props.fromChat,
+          schedule: props.seedSchedule,
         })}
       </pre>
     </>
@@ -605,4 +607,36 @@ describe("WorkflowsSurface drafts from chat", () => {
       )
     }
   )
+
+  it("starts When it runs where the chat said, and nowhere when it didn't", async () => {
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    await screen.findByRole("button", { name: /Daily project brief/ })
+    openWorkflowTarget({
+      draft: {
+        draft: {
+          name: "Weekly PR digest",
+          needsGraph: false,
+          spec: { name: "Weekly PR digest", steps: [] },
+          steps: [{ type: "agentic", goal: "Gather PRs" }],
+        },
+        suggestedSchedule: {
+          runMode: "recurring",
+          cron: "0 9 * * 1",
+          timezone: "",
+          note: "Mondays at 9:00",
+        },
+      },
+    })
+    await screen.findByText("Editor: Weekly PR digest")
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "").schedule
+    ).toEqual({
+      runMode: "cron",
+      cronExpr: "0 9 * * 1",
+      timezone: "",
+      suggestedNote: "Mondays at 9:00",
+    })
+  })
 })

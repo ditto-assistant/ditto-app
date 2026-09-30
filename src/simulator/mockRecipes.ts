@@ -1,4 +1,5 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
+import { scriptToolCalls } from "@/components/recipes/stepDescription"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
@@ -42,7 +43,21 @@ function persist() {
   }
 }
 
-function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
+// A person's write lands after the seed, and after their previous write, so
+// the Workflows list (newest-updated first) puts what they just made on top,
+// as the backend's updated_at does. The seed keeps its fixed time.
+let lastWriteAt = Date.parse(timestamp)
+function writeTime(): string {
+  lastWriteAt = Math.max(Date.now(), lastWriteAt + 1)
+  return new Date(lastWriteAt).toISOString()
+}
+
+function writeRecipe(
+  userId: string,
+  id: string,
+  spec: RecipeWriteSpec,
+  at = writeTime()
+) {
   const existing = recipes.get(id)
   const steps = spec.steps.map((step, index) => ({
     ...step,
@@ -51,8 +66,8 @@ function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
     position: index,
     allowedTools: step.allowedTools ?? [],
     autoApproveTools: step.autoApproveTools ?? [],
-    createdAt: existing?.steps[index]?.createdAt ?? timestamp,
-    updatedAt: timestamp,
+    createdAt: existing?.steps[index]?.createdAt ?? at,
+    updatedAt: at,
   }))
   const stepId = (key: string) => {
     const index = spec.steps.findIndex(
@@ -71,8 +86,8 @@ function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
     id,
     userId,
     enabled: spec.enabled ?? existing?.enabled ?? true,
-    createdAt: existing?.createdAt ?? timestamp,
-    updatedAt: timestamp,
+    createdAt: existing?.createdAt ?? at,
+    updatedAt: at,
     steps,
     edges: (spec.edges ?? []).map((edge) => ({
       ...edge,
@@ -126,22 +141,8 @@ function needsApproval(name: string): boolean {
   return !!local && !READ_VERBS.has(local.split("_")[0].toLowerCase())
 }
 
-/** The tools a Code Mode script calls: tools.x(…), tools.app.x(…), tools["x"](…), tools.call("x", …). */
-export function scriptToolCalls(script: string): string[] {
-  const names = new Set<string>()
-  const site =
-    /\b(?:tools|mcp)(?:\.call\(\s*["']([\w.-]+)["']|((?:\.\w+|\[\s*["'][\w.-]+["']\s*\]){1,2})\s*\()/g
-  for (const m of script.matchAll(site)) {
-    if (m[1]) names.add(m[1])
-    else if (m[2])
-      names.add(
-        [...m[2].matchAll(/\.(\w+)|\[\s*["']([\w.-]+)["']/g)]
-          .map((part) => part[1] ?? part[2])
-          .join("__")
-      )
-  }
-  return [...names]
-}
+/** The tools a Code Mode script calls (shared with the app's step summaries). */
+export { scriptToolCalls }
 
 /** The first step the backend would refuse to save, as its 400 message. */
 export function workflowInvalidMessage(
@@ -232,17 +233,22 @@ export function handleMockRecipes(
   const seedId = `sim-recipe-review-${userId}`
   if (!seededUsers.has(userId)) {
     seededUsers.add(userId)
-    writeRecipe(userId, seedId, {
-      name: "Review project updates",
-      status: "active",
-      steps: [
-        {
-          name: "Summarize updates",
-          kind: "agentic",
-          goal: "Summarize project updates and open questions.",
-        },
-      ],
-    })
+    writeRecipe(
+      userId,
+      seedId,
+      {
+        name: "Review project updates",
+        status: "active",
+        steps: [
+          {
+            name: "Summarize updates",
+            kind: "agentic",
+            goal: "Summarize project updates and open questions.",
+          },
+        ],
+      },
+      timestamp
+    )
   }
   if (!id && method === "GET")
     return {

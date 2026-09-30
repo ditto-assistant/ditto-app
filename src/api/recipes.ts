@@ -716,6 +716,22 @@ export function synthesizeRecipe(
   })
 }
 
+/** A repeating schedule a chat implied: cron in `timezone` ("" = the viewer's). */
+export const SuggestedScheduleSchema = z.object({
+  runMode: z.literal("recurring"),
+  cron: z.string().min(1),
+  timezone: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+  // How the chat put it, for people: "Mondays at 9:00".
+  note: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+})
+export type SuggestedSchedule = z.infer<typeof SuggestedScheduleSchema>
+
 // "Save as workflow" on a chat turn (POST .../recipes/synthesize-from-thread):
 // the same draft as synthesizeRecipe, compiled from what was actually done in
 // the chat instead of from a description.
@@ -734,6 +750,12 @@ export const RecipeThreadSynthesisSchema = RecipeSynthesisSchema.extend({
     .array(z.string())
     .nullish()
     .transform((v) => v ?? []),
+  // When the chat said how often ("every Monday at 9"), the schedule it
+  // implies, for the editor to prefill. Absent when the chat didn't say; the
+  // editor never guesses one from the draft's name.
+  suggestedSchedule: SuggestedScheduleSchema.nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
 })
 export type RecipeThreadSynthesis = z.infer<typeof RecipeThreadSynthesisSchema>
 

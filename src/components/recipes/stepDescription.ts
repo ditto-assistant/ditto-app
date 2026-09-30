@@ -22,6 +22,26 @@ const TOOL_ACTIONS: Record<string, string> = {
   execute_agent_job: msg("starts a Ditto Code task"),
 }
 
+// The same actions as something a step can or can't do ("it can't read web
+// pages", "needs your OK to read web pages").
+const TOOL_ABILITIES: Record<string, string> = {
+  search_memories: msg("search your memories"),
+  search_memories_in_subjects: msg("search your memories"),
+  fetch_memories: msg("read memories"),
+  search_subjects: msg("look up topics"),
+  save_memory: msg("save a memory"),
+  save_artifact: msg("save a file"),
+  search_web: msg("search the web"),
+  search_x: msg("search X"),
+  read_links: msg("read web pages"),
+  read_link: msg("read a web page"),
+  notify_me: msg("send you a notification"),
+  send_email: msg("send an email"),
+  create_image: msg("create images"),
+  run_code: msg("run code"),
+  execute_agent_job: msg("start a Ditto Code task"),
+}
+
 // Built-in tools whose effect reaches other people or can't be taken back.
 const OUTWARD_TOOLS = new Set(["send_email"])
 
@@ -75,10 +95,11 @@ function appVerb(app: string, action: string): AppVerb {
   return "use"
 }
 
-// A connected-app tool ("slack__send_message"): its app and what it does.
+// A connected-app tool ("slack__send_message"): its app, what it does, and
+// the action as named ("list_pull_requests").
 function connectedTool(
   name: string
-): { appName: string; verb: AppVerb } | undefined {
+): { appName: string; verb: AppVerb; action: string } | undefined {
   const parts = name.split("__")
   if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined
   const app = parts[0].toLowerCase()
@@ -88,7 +109,7 @@ function connectedTool(
   const bare = action.startsWith(`${app}_`)
     ? action.slice(app.length + 1)
     : action
-  return { appName, verb: appVerb(app, bare) }
+  return { appName, verb: appVerb(app, bare), action: bare }
 }
 
 /** A tool as a short action phrase, e.g. "searches the web", "posts to Slack". */
@@ -119,6 +140,121 @@ export function toolAction(name: string, t: TranslateFn): string {
 }
 
 /**
+ * A tool as something a step can do, e.g. "read web pages", "post to Slack":
+ * for "it can't …" and "needs your OK to …".
+ */
+export function toolAbility(name: string, t: TranslateFn): string {
+  const known = TOOL_ABILITIES[name]
+  if (known) return t(known)
+  const tool = connectedTool(name)
+  if (tool) {
+    const app = { app: tool.appName }
+    switch (tool.verb) {
+      case "email":
+        return t(msg("send an email from {{app}}"), app)
+      case "post":
+        return t(msg("post to {{app}}"), app)
+      case "delete":
+        return t(msg("delete in {{app}}"), app)
+      case "add":
+        return t(msg("add to {{app}}"), app)
+      case "update":
+        return t(msg("update {{app}}"), app)
+      case "read":
+        return t(msg("read from {{app}}"), app)
+      default:
+        return t(msg("use {{app}}"), app)
+    }
+  }
+  return t(msg("use {{tool}}"), {
+    tool: name.replace(/_/g, " ").trim().toLowerCase(),
+  })
+}
+
+// "list_pull_requests" → "pull requests": what a list/get/search action reads,
+// when its name says so in a few plain words.
+function readObject(action: string, verb: string): string | undefined {
+  const rest = action.slice(verb.length).replace(/^_+/, "")
+  const words = rest.split("_").filter(Boolean)
+  if (!words.length || words.length > 3) return undefined
+  if (words.some((w) => !/^[a-z]+$/.test(w))) return undefined
+  return words.join(" ")
+}
+
+/**
+ * A tool as a step summary names it: like toolAction, but a connected app's
+ * read says what it reads when the name does ("lists pull requests on
+ * GitHub" rather than "reads from GitHub").
+ */
+export function toolSummary(name: string, t: TranslateFn): string {
+  const tool = connectedTool(name)
+  if (tool && tool.verb === "read") {
+    const verb = /^(list|get|fetch|search|find)/.exec(tool.action)?.[1]
+    const things = verb ? readObject(tool.action, verb) : undefined
+    if (verb && things) {
+      const vars = { things, app: tool.appName }
+      switch (verb) {
+        case "list":
+          return t(msg("lists {{things}} on {{app}}"), vars)
+        case "search":
+        case "find":
+          return t(msg("searches {{things}} on {{app}}"), vars)
+        default:
+          return t(msg("gets {{things}} from {{app}}"), vars)
+      }
+    }
+  }
+  return toolAction(name, t)
+}
+
+/**
+ * Several actions as one phrase: "reads web pages", "lists pull requests on
+ * GitHub, then reads web pages", "a, b, then c".
+ */
+export function actionSequence(actions: string[], t: TranslateFn): string {
+  const unique = [...new Set(actions)]
+  if (unique.length <= 1) return unique[0] ?? ""
+  return t(msg("{{first}}, then {{last}}"), {
+    first: unique.slice(0, -1).join(", "),
+    last: unique[unique.length - 1],
+  })
+}
+
+/**
+ * Alternatives as one phrase, for what a step can't do: "read web pages",
+ * "read web pages or create images".
+ */
+export function abilityList(abilities: string[], t: TranslateFn): string {
+  const unique = [...new Set(abilities)]
+  if (unique.length <= 1) return unique[0] ?? ""
+  return t(msg("{{first}} or {{last}}"), {
+    first: unique.slice(0, -1).join(", "),
+    last: unique[unique.length - 1],
+  })
+}
+
+/**
+ * The tools a Code Mode script calls, by the names the runner sees:
+ * tools.x(…) → "x", tools.app.x(…) → "app__x", tools["x"](…), and
+ * tools.call("x", …). Mirrors the backend's reading (scriptcalls.Sites): it
+ * may miss a call written some other way, but never invents one.
+ */
+export function scriptToolCalls(script: string): string[] {
+  const names: string[] = []
+  const site =
+    /\b(?:tools|mcp)(?:\.call\(\s*["']([\w.-]+)["']|((?:\.\w+|\[\s*["'][\w.-]+["']\s*\]){1,2})\s*\()/g
+  for (const m of script.matchAll(site)) {
+    const name = m[1]
+      ? m[1]
+      : [...(m[2] ?? "").matchAll(/\.(\w+)|\[\s*["']([\w.-]+)["']/g)]
+          .map((part) => part[1] ?? part[2])
+          .join("__")
+    if (name && name !== "call" && !names.includes(name)) names.push(name)
+  }
+  return names
+}
+
+/**
  * Whether a tool sends, posts or deletes: something that reaches other people
  * or can't be taken back, and so happens again on every run of a workflow.
  */
@@ -137,18 +273,19 @@ export function toolActionTitle(name: string, t: TranslateFn): string {
   return sentence(toolAction(name, t))
 }
 
-/** "Searches your memories and saves a file" for a script step. */
+/**
+ * "Lists pull requests on GitHub, then reads web pages" for a script step:
+ * every app and action it calls, in the order it first calls them.
+ */
 export function scriptDescription(script: string, t: TranslateFn): string {
-  const names: string[] = []
-  for (const m of script.matchAll(/\btools\.([a-zA-Z0-9_]+)\s*\(/g))
-    if (!names.includes(m[1])) names.push(m[1])
+  const names = scriptToolCalls(script)
   if (names.length === 0) return t(msg("Prepares results for the next step"))
-  const actions = names.map((n) => toolAction(n, t))
-  const shown =
-    actions.length <= 2
-      ? actions.join(t(msg(" and ")))
-      : `${actions.slice(0, 2).join(", ")}${t(msg(" and more"))}`
-  return sentence(shown)
+  return sentence(
+    actionSequence(
+      names.map((n) => toolSummary(n, t)),
+      t
+    )
+  )
 }
 
 // Templates append a standing instruction to every AI goal; it is for the

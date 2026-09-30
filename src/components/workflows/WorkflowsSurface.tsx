@@ -352,6 +352,8 @@ const WorkflowsSurface: Component = () => {
     cronExpr?: string
     runAt?: string
     timezone?: string
+    // Prefilled from what the chat said ("Mondays at 9:00").
+    suggestedNote?: string
   }
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
@@ -601,6 +603,19 @@ const WorkflowsSurface: Component = () => {
         : { steps: draft.steps, inputs: draft.spec.inputSchema }),
       source: pending.source,
       toolsNotInTrace: pending.toolsNotInTrace,
+      // The chat said how often: "When it runs" starts there. With no
+      // suggestion it stays "Only when I start it", whatever the name says.
+      ...(pending.suggestedSchedule
+        ? {
+            schedule: {
+              runMode: "cron" as const,
+              cronExpr: pending.suggestedSchedule.cron,
+              // "" → the editor fills in this browser's timezone.
+              timezone: pending.suggestedSchedule.timezone,
+              suggestedNote: pending.suggestedSchedule.note,
+            },
+          }
+        : {}),
       fromChat: true,
       n: ++seedNonce,
     })

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
+  abilityList,
   goalDescription,
   scriptDescription,
+  toolAbility,
   toolAction,
   toolActionTitle,
   toolActsOutward,
@@ -17,7 +19,25 @@ describe("stepDescription", () => {
     const script = `const week = await tools.search_memories({ queries: ["work"] })
 return await tools.save_artifact({ path: "a.md", content: "x" })`
     expect(scriptDescription(script, t)).toBe(
-      "Searches your memories and saves a file"
+      "Searches your memories, then saves a file"
+    )
+  })
+
+  it("names every app a script uses, in the order it calls them", () => {
+    const script = `const { pullRequests } = await tools.github.list_pull_requests({})
+const notes = await tools.read_links({ urls: [] })
+await tools.slack__send_message({ text: "x" })
+return tools.github.list_pull_requests({})`
+    expect(scriptDescription(script, t)).toBe(
+      "Lists pull requests on GitHub, reads web pages, then posts to Slack"
+    )
+  })
+
+  it("says what a step can't do or needs an OK for", () => {
+    expect(toolAbility("read_links", t)).toBe("read web pages")
+    expect(toolAbility("slack__send_message", t)).toBe("post to Slack")
+    expect(abilityList(["read web pages", "create images"], t)).toBe(
+      "read web pages or create images"
     )
   })
 
