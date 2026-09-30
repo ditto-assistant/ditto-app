@@ -1131,11 +1131,11 @@ const MessageActions: Component<{
   onCleanup(() => clearTimeout(copiedTimer))
   const copy = (): void => {
     void props.actions.onCopy(props.message).then((ok) => {
-      // A failed write already shows an error toast; never claim "Copied!".
-      if (!ok) return
-      setCopied(true)
+      // A failed write already shows an error toast; never claim "Copied!",
+      // including a check left over from an earlier successful copy.
       clearTimeout(copiedTimer)
-      copiedTimer = setTimeout(() => setCopied(false), 1500)
+      setCopied(ok)
+      if (ok) copiedTimer = setTimeout(() => setCopied(false), 1500)
     })
   }
   const canCopy = () => connectorMessageHasText(props.message)
