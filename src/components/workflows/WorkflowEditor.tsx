@@ -7,6 +7,7 @@ import {
   Sparkles,
   TextCursorInput,
   Trash2,
+  X,
 } from "lucide-solid"
 import {
   Component,
@@ -48,16 +49,24 @@ import {
   type InputParam,
   type InputType,
   type RecipeSource,
+  type RecipeSynthesis,
   type RecipeWriteSpec,
   synthesizeRecipe,
+  synthesizeRecipeFromThread,
 } from "@/api/recipes"
-import { toolAction } from "@/components/recipes/stepDescription"
+import {
+  toolAction,
+  toolActionTitle,
+  toolActsOutward,
+} from "@/components/recipes/stepDescription"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
+import { workflowInvalidReason } from "@/lib/errors"
+import type { Result } from "@/types/common"
 import {
   registerSurfaceLeaveGuard,
   runAfterSurfaceLeave,
@@ -83,6 +92,11 @@ import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 interface WFStep extends SimpleStep {
   // Editor-local key for <For>; NOT the persisted step id.
   id: number
+  // Tools the person took off this step's "runs on its own" list here, so the
+  // step says it will now stop and ask, and the list as it was, for Undo.
+  // Editor-only; simpleStepsToSpec never saves them.
+  askFirst?: string[]
+  autoRunBefore?: string[]
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -156,6 +170,10 @@ export const WorkflowEditor: Component<{
   source?: RecipeSource
   // Tools the drafted workflow calls that the chat never used.
   toolsNotInTrace?: string[]
+  // Opened on a draft from a chat ("Save as workflow"): the page is about
+  // reviewing that draft, so it leads with its name and keeps "describe it"
+  // folded away as "Change something…".
+  fromChat?: boolean
   // Open the run history for the workflow being edited.
   onViewRuns?: () => void
   onDone: () => void
@@ -185,6 +203,7 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  const fromChat = () => !!props.fromChat && !isEdit()
   const { user } = useAuth()
   const editorUserID = user()?.uid
   const [leaving, setLeaving] = createSignal(false)
@@ -195,9 +214,15 @@ export const WorkflowEditor: Component<{
     disposed = true
   })
   const queryClient = useQueryClient()
-  const createRecipe = useCreateRecipe()
-  const updateRecipe = useUpdateRecipe()
-  const createAutomation = useCreateAutomation()
+  // A workflow the backend won't save as written comes back as a sentence
+  // shown next to Create (serverError), not as a toast. Creating opens the new
+  // workflow's page, which is the confirmation; a toast would cover its title.
+  // (Create may promote the autosaved draft, so that is an update too.)
+  const saveOptions = { invalidInline: true, quietSuccess: !isEdit() }
+  const createRecipe = useCreateRecipe(saveOptions)
+  const updateRecipe = useUpdateRecipe(saveOptions)
+  const [serverError, setServerError] = createSignal("")
+  const createAutomation = useCreateAutomation({ quietSuccess: !isEdit() })
   const updateAutomation = useUpdateAutomation()
   const deleteAutomation = useDeleteAutomation()
 
@@ -249,14 +274,29 @@ export const WorkflowEditor: Component<{
   const [prompt, setPrompt] = createSignal("")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // A draft from a chat keeps "describe it" folded into "Change something…".
+  const [reviseOpen, setReviseOpen] = createSignal(false)
+  const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
+    props.toolsNotInTrace ?? []
+  )
   const generate = async () => {
     const desc = prompt().trim()
     const uid = user()?.uid
     if (!desc || !uid) return
     setGenerating(true)
     setGenError("")
+    // A chat draft is revised against the chat it came from ("…and email me
+    // the result"), so the change is applied to what was done there rather
+    // than a fresh workflow drafted from the change alone.
+    const chat = fromChat() ? props.source : undefined
     try {
-      const res = await synthesizeRecipe(uid, desc)
+      const res: Result<RecipeSynthesis & { toolsNotInTrace?: string[] }> = chat
+        ? await synthesizeRecipeFromThread(uid, {
+            sessionId: chat.sessionId,
+            pairIds: chat.pairIds,
+            request: desc,
+          })
+        : await synthesizeRecipe(uid, desc)
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
         return
       if (res.err || !res.ok) {
@@ -276,6 +316,11 @@ export const WorkflowEditor: Component<{
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
       if (res.ok.name.trim() && !f.name.trim()) set("name", d.name)
+      if (chat) {
+        setToolsNotInTrace(res.ok.toolsNotInTrace ?? [])
+        setPrompt("")
+        setReviseOpen(false)
+      }
       // Route into whichever surface is active.
       if (advanced()) {
         const h = advHandle()
@@ -313,6 +358,33 @@ export const WorkflowEditor: Component<{
         if (i >= 0) Object.assign(s[i], patch)
       })
     )
+
+  // ---- Tools a step runs on its own ---------------------------------------
+  // A step's autoApproveTools run without stopping to ask. Taking one back
+  // means the step stops at that call and waits for the person.
+  const askBefore = (step: WFStep, tool: string) => {
+    const current = step.autoApproveTools ?? []
+    setStep(step.id, {
+      autoApproveTools: current.filter((x) => x !== tool),
+      askFirst: [...(step.askFirst ?? []), tool],
+      autoRunBefore: step.autoRunBefore ?? [...current],
+    })
+  }
+  const undoAskBefore = (step: WFStep) =>
+    setStep(step.id, {
+      autoApproveTools: step.autoRunBefore ?? step.autoApproveTools,
+      askFirst: undefined,
+      autoRunBefore: undefined,
+    })
+  const toolPhrases = (tools: string[]) =>
+    tools.map((name) => toolAction(name, t)).join(", ")
+  // Every tool the workflow will run without asking, in either editor.
+  const autoRunTools = createMemo((): string[] => {
+    const steps: { autoApproveTools?: string[] }[] = advanced()
+      ? (advHandle()?.spec().steps ?? [])
+      : f.steps
+    return [...new Set(steps.flatMap((s) => s.autoApproveTools ?? []))]
+  })
 
   // ---- Things that change each time --------------------------------------
   const setInput = (id: number, patch: Partial<EditorInput>) =>
@@ -438,13 +510,22 @@ export const WorkflowEditor: Component<{
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 
-  // Where the draft went beyond the chat it came from, in plain words.
+  // Where the draft went beyond the chat it came from, in plain words, on
+  // the step that does it. A tool no step can be pinned to (the graph
+  // editor, or an AI step free to pick) is named under the title instead.
+  const stepCalls = (s: WFStep, tool: string) =>
+    !!s.allowedTools?.includes(tool) ||
+    !!s.autoApproveTools?.includes(tool) ||
+    (s.type === "script" &&
+      new RegExp(`\\btools\\.${tool}\\s*\\(`).test(s.script))
+  const extraToolsFor = (s: WFStep) =>
+    advanced() ? [] : toolsNotInTrace().filter((tool) => stepCalls(s, tool))
   const toolsNotInTraceLine = () => {
-    const tools = props.toolsNotInTrace ?? []
+    const tools = toolsNotInTrace().filter(
+      (tool) => advanced() || !f.steps.some((s) => stepCalls(s, tool))
+    )
     if (!tools.length) return ""
-    return t(msg("This adds tools you didn't use in chat: {{tools}}"), {
-      tools: tools.map((name) => toolAction(name, t)).join(", "),
-    })
+    return t(msg("Also uses: {{tools}}"), { tools: toolPhrases(tools) })
   }
 
   const scheduleSpec = (recipeId: string): AutomationWriteSpec => ({
@@ -511,6 +592,15 @@ export const WorkflowEditor: Component<{
     )
   }
 
+  // The backend's reason goes stale once the workflow changes.
+  createEffect(
+    on(
+      () => recipeSpec(),
+      () => setServerError(""),
+      { defer: true }
+    )
+  )
+
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
@@ -563,6 +653,7 @@ export const WorkflowEditor: Component<{
     if (!base) return
     // Saved inputs keep the names they were saved with.
     for (const i of f.inputs) fixInputName(i.id)
+    setServerError("")
     setSubmitting(true)
     try {
       // 1. The steps always live in a recipe. Reuse the autosaved draft row (or
@@ -608,9 +699,11 @@ export const WorkflowEditor: Component<{
       submitted = true
       props.onSaved?.({ recipeId, automationId })
       props.onDone()
-    } catch {
-      // Mutation onError surfaces a toast; keep the editor open and re-enable
-      // autosave so the user can retry.
+    } catch (err) {
+      // A workflow the backend won't save as written: say why next to Create.
+      // Anything else was raised as a toast by the mutation. Either way keep
+      // the editor open and re-enable autosave so the draft is kept.
+      if (!disposed) setServerError(workflowInvalidReason(err) ?? "")
       draft.resume()
     } finally {
       if (!disposed) setSubmitting(false)
@@ -679,16 +772,31 @@ export const WorkflowEditor: Component<{
         </button>
 
         <div class="flex items-start justify-between gap-3">
-          <div>
-            <h3 class="text-lg font-semibold">
-              {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold text-pretty">
+              {fromChat() ? (
+                f.name.trim() || <T>New workflow</T>
+              ) : isEdit() ? (
+                <T>Edit workflow</T>
+              ) : (
+                <T>New workflow</T>
+              )}
             </h3>
             <p class="mt-0.5 text-sm text-muted-foreground">
-              <T>
-                One or more steps Ditto runs for you. Each step is an AI goal or
-                a bit of code; results flow from one step to the next.
-              </T>
+              {fromChat() ? (
+                <T>From your chat · review and create</T>
+              ) : (
+                <T>
+                  One or more steps Ditto runs for you. Each step is an AI goal
+                  or a bit of code; results flow from one step to the next.
+                </T>
+              )}
             </p>
+            <Show when={toolsNotInTraceLine()}>
+              <p class="mt-0.5 text-sm text-muted-foreground">
+                {toolsNotInTraceLine()}
+              </p>
+            </Show>
           </div>
           <Show when={isEdit() && props.onViewRuns}>
             <button
@@ -701,8 +809,9 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
 
-        {/* Draft autosave notice + failure warning (create only). */}
-        <Show when={!isEdit()}>
+        {/* Draft autosave notice (create only; a chat draft skips the
+          reassurance to keep the page to the draft itself) + failure warning. */}
+        <Show when={!isEdit() && !fromChat()}>
           <p
             class="text-xs text-muted-foreground"
             role="status"
@@ -743,62 +852,104 @@ export const WorkflowEditor: Component<{
         {/* Describe it, Ditto drafts the steps. Always available — for a new or
           existing workflow, in the simple list or the graph editor. Rich goals
           ("until X", "at the same time", "if Y then Z") become branches, bounded
-          loops, and parallel steps in the graph editor. */}
-        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
-          <div class="flex items-center gap-1.5 text-sm font-medium">
-            <Sparkles size={14} class="text-primary" />
-            {isEdit() ? (
-              <T>Describe changes, and Ditto redrafts the steps</T>
-            ) : (
-              <T>Describe it, and Ditto drafts the steps</T>
-            )}
-          </div>
-          <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-            <Textarea
-              value={prompt()}
-              onInput={(e) => setPrompt(e.currentTarget.value)}
-              rows={2}
-              placeholder={
-                isEdit()
-                  ? t(
-                      msg(
-                        "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
-                      )
-                    )
-                  : t(
-                      msg(
-                        "e.g. Every Monday, gather my open PRs and email me a summary"
-                      )
-                    )
-              }
-              class="flex-1"
-            />
-            <Button
+          loops, and parallel steps in the graph editor. A draft from a chat
+          already has its steps, so there it waits behind "Change something…"
+          and redrafts from the same chat. */}
+        <Show
+          when={!fromChat() || reviseOpen()}
+          fallback={
+            <button
               type="button"
-              class="shrink-0 self-start"
-              onClick={generate}
-              disabled={generating() || !prompt().trim()}
+              class="flex min-h-11 items-center gap-1.5 self-start rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+              aria-expanded="false"
+              onClick={() => setReviseOpen(true)}
             >
-              <Show
-                when={generating()}
-                fallback={
-                  <>
-                    <Sparkles size={14} />{" "}
-                    {isEdit() ? <T>Redraft</T> : <T>Generate</T>}
-                  </>
+              <Sparkles size={14} aria-hidden="true" />
+              <T>Change something…</T>
+            </button>
+          }
+        >
+          <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+            <label
+              for="wf-describe"
+              class="flex items-center gap-1.5 text-sm font-medium"
+            >
+              <Sparkles size={14} class="text-primary" aria-hidden="true" />
+              {fromChat() ? (
+                <T>What should change?</T>
+              ) : isEdit() ? (
+                <T>Describe changes, and Ditto redrafts the steps</T>
+              ) : (
+                <T>Describe it, and Ditto drafts the steps</T>
+              )}
+            </label>
+            <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+              <Textarea
+                id="wf-describe"
+                ref={(el: HTMLTextAreaElement) => {
+                  if (fromChat()) queueMicrotask(() => el.focus())
+                }}
+                value={prompt()}
+                onInput={(e) => setPrompt(e.currentTarget.value)}
+                rows={2}
+                placeholder={
+                  fromChat()
+                    ? t(msg("e.g. also email me the result"))
+                    : isEdit()
+                      ? t(
+                          msg(
+                            "e.g. also post the summary to Slack, and keep revising the draft until it's approved"
+                          )
+                        )
+                      : t(
+                          msg(
+                            "e.g. Every Monday, gather my open PRs and email me a summary"
+                          )
+                        )
                 }
-              >
-                <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
-              </Show>
-            </Button>
+                class="flex-1"
+              />
+              <div class="flex shrink-0 items-start gap-2">
+                <Button
+                  type="button"
+                  onClick={generate}
+                  disabled={generating() || !prompt().trim()}
+                >
+                  <Show
+                    when={generating()}
+                    fallback={
+                      <>
+                        <Sparkles size={14} />{" "}
+                        {isEdit() || fromChat() ? (
+                          <T>Redraft</T>
+                        ) : (
+                          <T>Generate</T>
+                        )}
+                      </>
+                    }
+                  >
+                    <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
+                  </Show>
+                </Button>
+                <Show when={fromChat()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={generating()}
+                    onClick={() => {
+                      setReviseOpen(false)
+                      setGenError("")
+                    }}
+                  >
+                    <T>Never mind</T>
+                  </Button>
+                </Show>
+              </div>
+            </div>
+            <Show when={genError()}>
+              <p class="mt-1 text-xs text-destructive">{genError()}</p>
+            </Show>
           </div>
-          <Show when={genError()}>
-            <p class="mt-1 text-xs text-destructive">{genError()}</p>
-          </Show>
-        </div>
-
-        <Show when={toolsNotInTraceLine()}>
-          <p class="text-sm text-muted-foreground">{toolsNotInTraceLine()}</p>
         </Show>
 
         <label class="flex flex-col gap-1.5">
@@ -1005,6 +1156,79 @@ export const WorkflowEditor: Component<{
                       </For>
                     </div>
                   </Show>
+                  {/* What this step does without stopping to ask, each with
+                    a way to take it back. */}
+                  <Show when={step.autoApproveTools?.length}>
+                    <div class="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                      <span>
+                        <T>Runs on its own:</T>
+                      </span>
+                      <For each={step.autoApproveTools}>
+                        {(tool) => (
+                          <span class="inline-flex items-center rounded-full border border-border pl-2 text-foreground">
+                            {toolAction(tool, t)}
+                            <button
+                              type="button"
+                              class="-my-3 inline-flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:my-0 md:size-6"
+                              aria-label={t(
+                                msg("Ask before step {{n}} {{action}}"),
+                                { n: i() + 1, action: toolAction(tool, t) }
+                              )}
+                              onClick={() => askBefore(step, tool)}
+                            >
+                              <X size={12} aria-hidden="true" />
+                            </button>
+                          </span>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  {/* Beyond the chat: what this step also does. Sending,
+                    posting or deleting is said outright, since it happens
+                    again on every run. */}
+                  <For each={extraToolsFor(step).filter(toolActsOutward)}>
+                    {(tool) => (
+                      <p class="mt-2 text-xs font-medium text-foreground">
+                        {t(msg("{{action}} every time it runs."), {
+                          action: toolActionTitle(tool, t),
+                        })}
+                      </p>
+                    )}
+                  </For>
+                  <Show
+                    when={
+                      extraToolsFor(step).filter((x) => !toolActsOutward(x))
+                        .length
+                    }
+                  >
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      {t(msg("Also uses: {{tools}}"), {
+                        tools: toolPhrases(
+                          extraToolsFor(step).filter((x) => !toolActsOutward(x))
+                        ),
+                      })}
+                    </p>
+                  </Show>
+                  <Show when={step.askFirst?.length}>
+                    <p
+                      role="status"
+                      class="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-[var(--v2-warning,var(--foreground))]"
+                    >
+                      {t(
+                        msg(
+                          "This step will stop and wait for you each time it {{actions}}."
+                        ),
+                        { actions: toolPhrases(step.askFirst ?? []) }
+                      )}
+                      <button
+                        type="button"
+                        class="inline-flex min-h-11 items-center font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-6"
+                        onClick={() => undoAskBefore(step)}
+                      >
+                        <T>Undo</T>
+                      </button>
+                    </p>
+                  </Show>
                 </div>
               )}
             </For>
@@ -1058,12 +1282,43 @@ export const WorkflowEditor: Component<{
 
         {scheduleFieldset()}
 
+        {/* The consent for what runs without asking: pressing Create (or
+          Save) is the agreement, so it sits right above that button. */}
+        <Show when={autoRunTools().length}>
+          <p id="wf-auto-run" class="text-sm text-muted-foreground">
+            {t(msg("Runs on its own without asking: {{tools}}."), {
+              tools: toolPhrases(autoRunTools()),
+            })}{" "}
+            {isEdit() ? (
+              <T>Saving the workflow allows this.</T>
+            ) : (
+              <T>Creating the workflow allows this.</T>
+            )}
+          </p>
+        </Show>
+
         <Show when={validationError()}>
           <p class="text-sm text-destructive">{validationError()}</p>
         </Show>
+        <Show when={!validationError() && serverError()}>
+          <p id="wf-save-error" role="alert" class="text-sm text-destructive">
+            {serverError()}
+          </p>
+        </Show>
 
         <div class="flex items-center gap-2">
-          <Button type="submit" disabled={saving() || !!validationError()}>
+          <Button
+            type="submit"
+            disabled={saving() || !!validationError()}
+            aria-describedby={
+              [
+                autoRunTools().length ? "wf-auto-run" : "",
+                serverError() ? "wf-save-error" : "",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+          >
             {saving() ? (
               <T>Saving…</T>
             ) : isEdit() ? (

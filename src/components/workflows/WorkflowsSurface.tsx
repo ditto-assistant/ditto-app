@@ -81,6 +81,7 @@ import type { PendingWorkflowDraft } from "./workflowDraft"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import "./workflows-surface.css"
 
 /**
@@ -269,11 +270,21 @@ const WorkflowsSurface: Component = () => {
   // Moving between the list, a workflow's page and a run is a page change:
   // start each at the top. Otherwise opening a run from a long page, or the new
   // workflow after scrolling the editor, lands mid-page with its header hidden.
+  // The scroller may be an ancestor (Settings' panel), whose reset guard would
+  // otherwise put the old offset back once the taller list mounts again;
+  // scrollPageToTop tells it this one is intended.
   const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
   createEffect(
     on(
-      () => [selectedAutomationId(), selectedRecipeId(), selectedRunId()],
-      () => scrollRoot()?.scrollTo?.({ top: 0 }),
+      () => [
+        selectedAutomationId(),
+        selectedRecipeId(),
+        selectedRunId(),
+        // Opening the editor (a draft from chat included) is a page too.
+        creatingNew(),
+        editorSeed()?.n,
+      ],
+      () => scrollPageToTop(scrollRoot()),
       { defer: true }
     )
   )
@@ -357,6 +368,9 @@ const WorkflowsSurface: Component = () => {
     // Drafted from a chat ("Save as workflow"): linked back to it on create.
     source?: PendingWorkflowDraft["source"]
     toolsNotInTrace?: string[]
+    // Opened from a chat: the page is for reviewing that draft, so no
+    // template gallery above it.
+    fromChat?: boolean
     existing?: {
       automationId?: string
       recipeId?: string
@@ -587,6 +601,7 @@ const WorkflowsSurface: Component = () => {
         : { steps: draft.steps, inputs: draft.spec.inputSchema }),
       source: pending.source,
       toolsNotInTrace: pending.toolsNotInTrace,
+      fromChat: true,
       n: ++seedNonce,
     })
     setCreatingNew(true)
@@ -673,7 +688,7 @@ const WorkflowsSurface: Component = () => {
       // itself only renders once the list lands, after the router's transition
       // — by then the editor's scroll offset had come back. Start the new page
       // at its title once it has actually painted.
-      requestAnimationFrame(() => scrollRoot()?.scrollTo?.({ top: 0 }))
+      requestAnimationFrame(() => scrollPageToTop(scrollRoot()))
     })
   }
   onCleanup(() => setOpeningCreated(false))
@@ -1103,7 +1118,9 @@ const WorkflowsSurface: Component = () => {
               {/* Single-page workflow editor. The template gallery seeds it;
                   graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
-                <WorkflowTemplateGallery onPick={pickTemplate} />
+                <Show when={!editorSeed()?.fromChat}>
+                  <WorkflowTemplateGallery onPick={pickTemplate} />
+                </Show>
                 <div ref={setEditorAnchor} class="scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
@@ -1116,6 +1133,7 @@ const WorkflowsSurface: Component = () => {
                     existing={editorSeed()?.existing}
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}
+                    fromChat={editorSeed()?.fromChat}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
                     onSaved={afterSave}

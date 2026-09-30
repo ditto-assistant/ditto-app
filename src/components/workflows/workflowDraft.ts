@@ -38,8 +38,10 @@ export function synthesisToWorkflowDraft(
   const needsGraph =
     d.edges.length > 0 ||
     d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
-  // autoApproveTools is left out on purpose: pre-authorizing a gated tool
-  // needs the person's consent, which only the in-chat approval card asks for.
+  // autoApproveTools is kept: a step that calls a gated tool without it is
+  // rejected on save (a code step cannot stop to ask). The editor shows the
+  // list above Create, per step, with a way to take a tool back; pressing
+  // Create is the person's consent.
   // Full write spec preserving control nodes, guards, conditions, and inputs
   // (not just name/goal/script) so a rich draft survives into the graph editor.
   const spec: RecipeWriteSpec = {
@@ -57,6 +59,7 @@ export function synthesisToWorkflowDraft(
       control: s.control,
       condition: s.condition,
       allowedTools: s.allowedTools,
+      autoApproveTools: s.autoApproveTools,
       outputSchema: s.outputSchema,
       suggestNextSteps: s.suggestNextSteps,
       inputMapping: s.inputMapping ?? undefined,
@@ -78,6 +81,7 @@ export function synthesisToWorkflowDraft(
     script: s.script,
     name: s.name || undefined,
     allowedTools: s.allowedTools,
+    autoApproveTools: s.autoApproveTools,
     outputKey: s.outputKey || undefined,
     inputMapping: s.inputMapping ?? undefined,
     outputSchema: s.outputSchema,

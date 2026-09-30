@@ -204,7 +204,7 @@ vi.mock("@/components/recipes/RecipeRunDetail", () => ({
   RecipeRunDetail: () => null,
 }))
 vi.mock("./WorkflowTemplateGallery", () => ({
-  WorkflowTemplateGallery: () => null,
+  WorkflowTemplateGallery: () => <p>Start from a template</p>,
 }))
 vi.mock("./WorkflowEditor", () => ({
   WorkflowEditor: (props: {
@@ -214,6 +214,7 @@ vi.mock("./WorkflowEditor", () => ({
     seedAdvancedSpec?: unknown
     source?: unknown
     toolsNotInTrace?: string[]
+    fromChat?: boolean
   }) => (
     <>
       <p>Editor: {props.seedName || "New workflow"}</p>
@@ -224,6 +225,7 @@ vi.mock("./WorkflowEditor", () => ({
           graph: !!props.seedAdvancedSpec,
           source: props.source,
           toolsNotInTrace: props.toolsNotInTrace,
+          fromChat: props.fromChat,
         })}
       </pre>
     </>
@@ -366,6 +368,8 @@ describe("workflow edit loading", () => {
       )
       const expected = destination === "New" ? "New workflow" : destination
       expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
+      // Starting from scratch still offers the templates.
+      expect(screen.getByText("Start from a template")).toBeVisible()
       pending.resolve(recipe)
       await pending.promise
       await new Promise((done) => setTimeout(done, 0))
@@ -586,7 +590,14 @@ describe("WorkflowsSurface drafts from chat", () => {
       expect(await screen.findByText("Editor: Weekly PR digest")).toBeVisible()
       expect(
         JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
-      ).toEqual({ ...shape, source, toolsNotInTrace: ["notify_me"] })
+      ).toEqual({
+        ...shape,
+        source,
+        toolsNotInTrace: ["notify_me"],
+        fromChat: true,
+      })
+      // Reviewing a draft from chat: no template gallery above it.
+      expect(screen.queryByText("Start from a template")).toBeNull()
       // A new workflow, not a detail page left open underneath.
       expect(state.setParams).toHaveBeenCalledWith(
         { a: undefined, r: undefined, run: undefined },

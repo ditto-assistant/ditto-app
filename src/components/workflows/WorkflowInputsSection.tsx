@@ -2,6 +2,7 @@ import { Plus, Trash2 } from "lucide-solid"
 import { Component, createSignal, createUniqueId, For, Show } from "solid-js"
 import {
   type EditorInput,
+  humanizeInputName,
   inputKind,
   type InputProblem,
 } from "./workflowInputs"
@@ -66,6 +67,10 @@ export const WorkflowInputsSection: Component<{
     }
   }
   const displayName = (i: EditorInput) => i.label.trim() || t(msg("this input"))
+  // What the card is called: the input's own label, else its name in plain
+  // words; only a brand-new, unnamed input is "Input 2".
+  const cardTitle = (i: EditorInput, n: number) =>
+    i.label.trim() || humanizeInputName(i.name) || t(msg("Input {{n}}"), { n })
 
   const add = () => {
     props.onAdd()
@@ -147,7 +152,7 @@ export const WorkflowInputsSection: Component<{
                 <li class="rounded-lg border border-border p-3">
                   <fieldset class="flex flex-col gap-3">
                     <legend class="sr-only">
-                      {t(msg("Input {{n}}"), { n: index() + 1 })}
+                      {cardTitle(input, index() + 1)}
                     </legend>
                     <div class="grid gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_minmax(0,3fr)]">
                       <div class="flex min-w-0 flex-col gap-1">

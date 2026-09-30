@@ -4,6 +4,8 @@ import {
   defaultToText,
   editorInputsToSchema,
   exposeInputs,
+  goalPieces,
+  goalWithInputLabels,
   humanizeInputName,
   inputLabel,
   inputNameFromLabel,
@@ -326,5 +328,39 @@ describe("insertToken", () => {
     expect(insertToken("About .", 6, 6, "inputs.topic").text).toBe(
       "About inputs.topic."
     )
+  })
+})
+
+describe("goals as a person reads them", () => {
+  const inputs = [
+    { name: "repository", label: "Repository" },
+    { name: "since_date" },
+  ]
+
+  it("shows each input reference as the input's name", () => {
+    expect(
+      goalPieces(
+        "List PRs in inputs.repository opened after context.inputs.since_date.",
+        inputs
+      )
+    ).toEqual([
+      { text: "List PRs in " },
+      { input: "Repository" },
+      { text: " opened after " },
+      { input: "Since date" },
+      { text: "." },
+    ])
+    expect(
+      goalWithInputLabels('Check inputs["repository"] daily', inputs)
+    ).toBe("Check Repository daily")
+  })
+
+  it("leaves other text alone, and names an undeclared input in plain words", () => {
+    expect(
+      goalWithInputLabels("myinputs.x stays; inputs.old_topic", inputs)
+    ).toBe("myinputs.x stays; Old topic")
+    expect(goalPieces("No inputs here", inputs)).toEqual([
+      { text: "No inputs here" },
+    ])
   })
 })

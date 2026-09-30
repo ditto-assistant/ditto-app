@@ -34,10 +34,14 @@ export const SaveAsWorkflowButton: Component<SaveAsWorkflowSource> = (
         when={working()}
         fallback={<Workflow size={14} aria-hidden="true" />}
       >
-        <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+        <Loader2
+          size={14}
+          class="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
       </Show>
       <Show when={working()} fallback={<T>Save as workflow</T>}>
-        <T>Drafting…</T>
+        <T>Drafting your workflow…</T>
       </Show>
     </button>
   )

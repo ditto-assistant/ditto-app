@@ -10,12 +10,15 @@ import { createSignal, type JSX, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
+import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
 
 const state = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   promote: vi.fn(),
+  saveHookOptions: [] as unknown[],
+  synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -28,10 +31,18 @@ vi.mock("@/api/recipes", () => ({
   createRecipe: (...args: unknown[]) => state.create(...args),
   updateRecipe: (...args: unknown[]) => state.update(...args),
   synthesizeRecipe: vi.fn(),
+  synthesizeRecipeFromThread: (...args: unknown[]) =>
+    state.synthesizeFromThread(...args),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: state.promote }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: state.promote }),
+  useCreateRecipe: (opts: unknown) => {
+    state.saveHookOptions.push(opts)
+    return { isPending: false, mutateAsync: state.promote }
+  },
+  useUpdateRecipe: (opts: unknown) => {
+    state.saveHookOptions.push(opts)
+    return { isPending: false, mutateAsync: state.promote }
+  },
 }))
 vi.mock("@/hooks/useAutomations", () => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() })
@@ -59,6 +70,8 @@ beforeEach(() => {
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
+  state.synthesizeFromThread.mockReset()
+  state.saveHookOptions = []
 })
 afterEach(cleanup)
 
@@ -253,16 +266,14 @@ describe("a workflow drafted from a chat", () => {
     })
   })
 
-  it("says so when the draft adds tools the chat never used", () => {
+  it("says so, plainly, when the draft adds tools the chat never used", () => {
     renderDraft(["notify_me"])
     expect(
-      screen.getByText(/This adds tools you didn't use in chat/)
+      screen.getByText("Also uses: sends you a notification")
     ).toBeInTheDocument()
     cleanup()
     renderDraft()
-    expect(
-      screen.queryByText(/This adds tools you didn't use in chat/)
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/Also uses/)).not.toBeInTheDocument()
   })
 
   it("never sends a source when editing an existing workflow", async () => {
@@ -474,6 +485,24 @@ describe("things that change each time", () => {
     expect(savedSpec().steps[0].goal).toBe("Research inputs.topic")
   })
 
+  it("calls each input's card by its label, else its name in plain words", () => {
+    renderInputs({
+      inputs: [
+        { ...topic, name: "count", type: "number", default: 5, label: "Count" },
+        { ...topic, name: "repo_name" },
+      ],
+    })
+    expect(
+      within(section()).getByRole("group", { name: "Count" })
+    ).toBeVisible()
+    expect(
+      within(section()).getByRole("group", { name: "Repo name" })
+    ).toBeVisible()
+    expect(
+      within(section()).queryByRole("group", { name: /^Input \d/ })
+    ).toBeNull()
+  })
+
   it("shows a saved label everywhere the editor names an input", () => {
     renderInputs({
       inputs: [{ ...topic, name: "repo_name", label: "Repository" }],
@@ -566,5 +595,318 @@ describe("things that change each time", () => {
         "Scheduled runs can't ask for this, so they'll stop without a usual value."
       )
     ).toBeVisible()
+  })
+})
+
+describe("tools a workflow runs on its own", () => {
+  function renderAutoRun(
+    steps: {
+      type: "agentic" | "script"
+      goal?: string
+      script?: string
+      autoApproveTools?: string[]
+    }[],
+    existing?: { recipeId: string }
+  ) {
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={existing}
+        seedName="Read the news"
+        seedSteps={steps}
+        onDone={closed}
+      />
+    ))
+    return closed
+  }
+  const fetchStep = {
+    type: "script" as const,
+    script: 'return tools.read_links({ urls: ["https://example.com"] })',
+    autoApproveTools: ["read_links", "search_web"],
+  }
+  const submit = (name = "Create workflow") =>
+    fireEvent.submit(screen.getByRole("button", { name }).closest("form")!)
+  // Create promotes the autosaved draft ({ id, spec }) or, untouched, creates.
+  const savedSpec = () => {
+    const arg = state.promote.mock.calls[0][0]
+    return arg.spec ?? arg
+  }
+  const disclosure = () => screen.queryByText(/Runs on its own without asking/)
+
+  it("says what runs without asking right above Create, and Create saves it", async () => {
+    const closed = renderAutoRun([
+      fetchStep,
+      {
+        type: "agentic",
+        goal: "Summarize",
+        autoApproveTools: ["search_web"],
+      },
+    ])
+    expect(disclosure()).toHaveTextContent(
+      "Runs on its own without asking: reads web pages, searches the web. Creating the workflow allows this."
+    )
+    const create = screen.getByRole("button", { name: "Create workflow" })
+    // Pressing Create is the agreement, so the button is described by it.
+    expect(create).toHaveAccessibleDescription(
+      /Runs on its own without asking: reads web pages, searches the web/
+    )
+    // The disclosure is the last thing before the buttons.
+    expect(
+      disclosure()!.compareDocumentPosition(create) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    // Each step says what it runs on its own.
+    expect(screen.getAllByText("Runs on its own:")).toHaveLength(2)
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(
+      savedSpec().steps.map(
+        (s: { autoApproveTools?: string[] }) => s.autoApproveTools
+      )
+    ).toEqual([["read_links", "search_web"], ["search_web"]])
+  })
+
+  it("says Saving allows it when editing", () => {
+    renderAutoRun([fetchStep], { recipeId: "r-1" })
+    expect(disclosure()).toHaveTextContent("Saving the workflow allows this.")
+  })
+
+  it("shows nothing when nothing runs without asking", () => {
+    renderAutoRun([
+      { type: "agentic", goal: "Summarize", autoApproveTools: [] },
+    ])
+    expect(disclosure()).toBeNull()
+    expect(screen.queryByText("Runs on its own:")).toBeNull()
+  })
+
+  it("takes a tool back so the step stops and asks, and can undo it", async () => {
+    const closed = renderAutoRun([fetchStep])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
+    )
+    expect(
+      screen.getByText(
+        "This step will stop and wait for you each time it reads web pages."
+      )
+    ).toHaveAttribute("role", "status")
+    expect(disclosure()).toHaveTextContent(
+      "Runs on its own without asking: searches the web."
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    expect(disclosure()).toHaveTextContent("reads web pages, searches the web")
+    expect(screen.queryByText(/will stop and wait for you/)).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ask before step 1 reads web pages" })
+    )
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Ask before step 1 searches the web",
+      })
+    )
+    // Nothing left to allow: no disclosure, and the warning names both.
+    expect(disclosure()).toBeNull()
+    expect(
+      screen.getByText(/each time it reads web pages, searches the web\./)
+    ).toBeVisible()
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().steps[0].autoApproveTools).toEqual([])
+    expect(savedSpec().steps[0]).not.toHaveProperty("askFirst")
+  })
+})
+
+describe("a workflow the backend won't save as written", () => {
+  const reason =
+    "Step 1 reads web pages without asking. Allow it on that step, or remove the call."
+  const invalid = () =>
+    new DittoHTTPError(400, `HTTP 400: ${reason}`, {
+      payload: { code: "workflow_invalid", message: reason, status: 400 },
+    })
+  const submit = () =>
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create workflow" }).closest("form")!
+    )
+
+  it("shows the reason next to Create, keeps the draft, and asks for no toast", async () => {
+    state.promote.mockRejectedValueOnce(invalid())
+    const closed = renderEditor()
+    // No success toast either: Create opens the new workflow's page.
+    expect(state.saveHookOptions).toEqual([
+      { invalidInline: true, quietSuccess: true },
+      { invalidInline: true, quietSuccess: true },
+    ])
+    submit()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(reason)
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toHaveAccessibleDescription(reason)
+    expect(closed).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("Original goal")).toBeVisible()
+    // Changing the workflow clears the stale reason; Create works again.
+    editGoal("Original goal, fixed")
+    expect(screen.queryByRole("alert")).toBeNull()
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+  })
+
+  it("never shows raw text for any other failure", async () => {
+    state.promote.mockRejectedValueOnce(
+      new DittoHTTPError(400, "HTTP 400: pq: violates check constraint", {
+        payload: { code: "invalid_request", message: "pq: violates" },
+      })
+    )
+    const closed = renderEditor()
+    submit()
+    await waitFor(() => expect(state.promote).toHaveBeenCalledTimes(1))
+    await Promise.resolve()
+    expect(screen.queryByText(/pq:/)).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(closed).not.toHaveBeenCalled()
+  })
+})
+
+describe("the editor opened on a draft from a chat", () => {
+  const source = { sessionId: "main", pairIds: ["pair-1"] }
+  function renderFromChat(toolsNotInTrace: string[] = []) {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Weekly PR digest"
+        seedInputs={[
+          {
+            name: "repo",
+            type: "string",
+            required: false,
+            default: "ditto-app",
+            description: "",
+          },
+        ]}
+        seedSteps={[
+          {
+            type: "script",
+            script: "return tools.read_links({ urls: [inputs.repo] })",
+            autoApproveTools: ["read_links"],
+          },
+        ]}
+        source={source}
+        toolsNotInTrace={toolsNotInTrace}
+        onDone={vi.fn()}
+      />
+    ))
+  }
+
+  it("leads with the draft's name and nothing generic", () => {
+    renderFromChat()
+    expect(
+      screen.getByRole("heading", { name: "Weekly PR digest" })
+    ).toBeVisible()
+    expect(screen.getByText("From your chat · review and create")).toBeVisible()
+    expect(screen.queryByText(/One or more steps Ditto runs/)).toBeNull()
+    expect(screen.queryByText(/autosave as a draft/)).toBeNull()
+    expect(screen.queryByText(/Describe it, and Ditto drafts/)).toBeNull()
+    expect(screen.queryByText(/Also uses/)).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Change something…" })
+    ).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("keeps the order: name, inputs, steps, when it runs, disclosure, Create", () => {
+    renderFromChat(["notify_me"])
+    expect(
+      screen.getByText("Also uses: sends you a notification")
+    ).toBeVisible()
+    const order = [
+      screen.getByPlaceholderText("e.g. Weekly research digest"),
+      screen.getByRole("region", { name: "Things that change each time" }),
+      screen.getByText("Steps"),
+      screen.getByText("When it runs"),
+      screen.getByText(/Runs on its own without asking/),
+      screen.getByRole("button", { name: "Create workflow" }),
+    ]
+    for (let i = 1; i < order.length; i++) {
+      expect(
+        order[i - 1].compareDocumentPosition(order[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+  })
+
+  it("names tools beyond the chat on the step that uses them, and says what repeats", () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="PR digest"
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Gather PRs",
+            allowedTools: ["github__list_pull_requests"],
+          },
+          {
+            type: "script",
+            script: 'return tools.slack__send_message({ channel: "#eng" })',
+          },
+        ]}
+        source={source}
+        toolsNotInTrace={["github__list_pull_requests", "slack__send_message"]}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Also uses: reads from GitHub")).toBeVisible()
+    expect(screen.getByText("Posts to Slack every time it runs.")).toBeVisible()
+    // Never the raw tool name, and nothing floating under the title.
+    expect(screen.queryByText(/slack send message/i)).toBeNull()
+    expect(screen.getAllByText(/^Also uses:/)).toHaveLength(1)
+  })
+
+  it("Change something… redrafts from the same chat with the change", async () => {
+    state.synthesizeFromThread.mockResolvedValue({
+      ok: {
+        name: "Weekly PR digest",
+        description: "",
+        steps: [
+          {
+            name: "Gather",
+            key: "",
+            kind: "agentic",
+            goal: "Gather PRs and email me",
+            script: "",
+            outputKey: "",
+            control: null,
+            allowedTools: [],
+            autoApproveTools: ["send_email"],
+            onError: "stop",
+            condition: null,
+          },
+        ],
+        edges: [],
+        inputSchema: [],
+        issues: [],
+        model: "",
+        attempts: 1,
+        ok: true,
+        source,
+        toolsNotInTrace: ["send_email"],
+      },
+    })
+    renderFromChat()
+    fireEvent.click(screen.getByRole("button", { name: "Change something…" }))
+    fireEvent.input(screen.getByLabelText("What should change?"), {
+      target: { value: "also email me the result" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Redraft" }))
+    await waitFor(() =>
+      expect(screen.getByDisplayValue("Gather PRs and email me")).toBeVisible()
+    )
+    expect(state.synthesizeFromThread).toHaveBeenCalledWith("workflow-user", {
+      sessionId: "main",
+      pairIds: ["pair-1"],
+      request: "also email me the result",
+    })
+    // Folded away again, with what the new draft adds said on its step.
+    expect(screen.queryByLabelText("What should change?")).toBeNull()
+    expect(screen.getByText("Sends an email every time it runs.")).toBeVisible()
   })
 })

@@ -370,6 +370,47 @@ export function unknownInputRefs(
   return [...out]
 }
 
+/** A stretch of goal text, or an input reference shown as the input's name. */
+export type GoalPiece = { text: string } | { input: string }
+
+// Any input reference: `inputs.<name>`, `context.inputs.<name>`, or
+// `inputs["<name>"]`, not preceded by an identifier character.
+const anyRef =
+  /(^|[^\w$])(?:context\.)?inputs(?:\.([A-Za-z_$][\w$]*)|\[(["'])([^"'\]]+)\3\])/g
+
+/**
+ * A goal as a person reads it: each `inputs.repository` becomes the input's
+ * label ("Repository"), or for one that is not declared, its name in plain
+ * words. Text around the references is kept as written.
+ */
+export function goalPieces(
+  goal: string,
+  inputs: readonly Pick<InputParam, "name" | "label">[] = []
+): GoalPiece[] {
+  const byName = new Map(inputs.map((p) => [p.name, inputLabel(p)]))
+  const pieces: GoalPiece[] = []
+  let at = 0
+  for (const m of goal.matchAll(anyRef)) {
+    const name = m[2] ?? m[4]
+    const start = (m.index ?? 0) + m[1].length
+    if (start > at) pieces.push({ text: goal.slice(at, start) })
+    pieces.push({ input: byName.get(name) ?? humanizeInputName(name) })
+    at = (m.index ?? 0) + m[0].length
+  }
+  if (at < goal.length) pieces.push({ text: goal.slice(at) })
+  return pieces
+}
+
+/** goalPieces as one line of text, for places that can only show a string. */
+export function goalWithInputLabels(
+  goal: string,
+  inputs: readonly Pick<InputParam, "name" | "label">[] = []
+): string {
+  return goalPieces(goal, inputs)
+    .map((p) => ("text" in p ? p.text : p.input))
+    .join("")
+}
+
 /**
  * The inputMapping a step needs to read `inputs.*` in its goal. With no mapping
  * the step already sees the whole run context; with one, it sees only the

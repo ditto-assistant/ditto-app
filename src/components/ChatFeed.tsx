@@ -71,6 +71,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   detailsRowSaveSource,
+  newestOpenSuggestionPairId,
   saveAsWorkflowSourceFor,
   workflowSuggestionOffer,
 } from "@/lib/workflowSuggestions"
@@ -2288,6 +2289,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   const latestMessageId = createMemo(
     () => props.messages[props.messages.length - 1]?.id
   )
+  // Only the newest unanswered "save as a workflow?" offer asks; older ones
+  // left open stay quiet rather than stacking up the thread.
+  const openSuggestionPairId = createMemo(() =>
+    newestOpenSuggestionPairId(props.messages, {
+      sessionId: props.sessionId,
+      actorUID: props.actorUID,
+    })
+  )
 
   return (
     <div ref={containerRef} class="messages-list">
@@ -2304,6 +2313,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
         sessionId={props.sessionId}
+        openSuggestionPairId={openSuggestionPairId()}
         latestMessageId={latestMessageId()}
         failedPrompts={props.failedPrompts}
         retryAvailable={props.retryAvailable}
@@ -2388,6 +2398,8 @@ interface ServerMessagesProps {
   genUIEnabled: boolean
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
+  /** The one pair whose open workflow suggestion may ask. */
+  openSuggestionPairId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
   retryAvailable: boolean
@@ -2414,6 +2426,8 @@ interface MessageRowProps {
   genUIEnabled: boolean
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
+  /** The one pair whose open workflow suggestion may ask. */
+  openSuggestionPairId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -2507,7 +2521,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     })
   )
   const workflowSuggestion = createMemo(() =>
-    workflowSuggestionOffer(saveAsWorkflow(), props.message.metadata)
+    workflowSuggestionOffer(
+      saveAsWorkflow(),
+      props.message.metadata,
+      props.openSuggestionPairId
+    )
   )
   const detailsSaveAsWorkflow = () =>
     detailsRowSaveSource(saveAsWorkflow(), workflowSuggestion())
@@ -2725,6 +2743,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
                   sessionId={props.sessionId}
+                  openSuggestionPairId={props.openSuggestionPairId}
                   latestMessageId={props.latestMessageId}
                 />
               )}

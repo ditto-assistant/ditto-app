@@ -1,21 +1,38 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
+import { toast } from "sonner-solid"
 import { synthesizeRecipeFromThread } from "@/api/recipes"
 import { synthesisToWorkflowDraft } from "@/components/workflows/workflowDraft"
-import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
+import {
+  openWorkflowTarget,
+  type WorkflowTarget,
+} from "@/components/workflows/workflowNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import type { SaveAsWorkflowSource } from "@/lib/workflowSuggestions"
 
 export type { SaveAsWorkflowSource } from "@/lib/workflowSuggestions"
 
+/** How long the "draft is ready" toast stays: long enough to notice later. */
+const READY_TOAST_MS = 12_000
+
+// Where the person is, for "did they move on while it drafted". A new chat
+// turning into a saved one is the same place.
+const currentPlace = () => {
+  const surface = mainSurface()
+  return surface === "new-chat" ? "chat" : surface
+}
+
 export interface SaveAsWorkflow {
   /** A draft is being compiled. */
   working: Accessor<boolean>
   /**
-   * Compile the turn into a workflow draft and open the Workflows editor on
-   * it, unsaved. Resolves true once the editor has the draft; false when
-   * nothing opened (failure already shown, signed out, or already working).
+   * Compile the turn into a workflow draft and hand it over: the Workflows
+   * editor opens on it, unsaved, if the person is still where they asked;
+   * if they moved on, a toast offers to open it. Resolves true once the draft
+   * is handed over; false when there is none (failure already shown, signed
+   * out, or already working).
    */
   save: (source: SaveAsWorkflowSource) => Promise<boolean>
 }
@@ -25,6 +42,11 @@ export interface SaveAsWorkflow {
  * workflow draft and opens the Workflows editor on it, the same way "Describe
  * it" fills the editor. Nothing is created until the person presses Create
  * there. Shared by the Details-row button and the end-of-turn suggestion.
+ *
+ * Drafting takes a while (often 10–20 s). If the person leaves the chat in the
+ * meantime (another surface, or another chat, which unmounts the turn) the
+ * finished draft does not pull them away from what they are doing; a toast
+ * says it is ready and opens it on request.
  */
 export function useSaveAsWorkflow(): SaveAsWorkflow {
   const t = useT()
@@ -38,9 +60,25 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
   const operation = () => t(msg("Couldn't draft a workflow from this chat"))
   const where = () => t(msg("Chat › Save as workflow"))
 
+  const handOver = (target: WorkflowTarget, stayed: boolean) => {
+    if (stayed) {
+      openWorkflowTarget(target)
+      return
+    }
+    toast(t(msg("Your workflow draft is ready")), {
+      description: t(msg("Nothing is saved until you create it.")),
+      duration: READY_TOAST_MS,
+      action: {
+        label: t(msg("Open")),
+        onClick: () => openWorkflowTarget(target),
+      },
+    })
+  }
+
   const save = async (source: SaveAsWorkflowSource): Promise<boolean> => {
     const uid = user()?.uid
     if (!uid || working()) return false
+    const startedOn = currentPlace()
     setWorking(true)
     try {
       const res = await synthesizeRecipeFromThread(uid, {
@@ -60,13 +98,16 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
         })
         return false
       }
-      openWorkflowTarget({
-        draft: {
-          draft: synthesisToWorkflowDraft(res.ok, t(msg("New workflow"))),
-          source: res.ok.source,
-          toolsNotInTrace: res.ok.toolsNotInTrace,
+      handOver(
+        {
+          draft: {
+            draft: synthesisToWorkflowDraft(res.ok, t(msg("New workflow"))),
+            source: res.ok.source,
+            toolsNotInTrace: res.ok.toolsNotInTrace,
+          },
         },
-      })
+        !disposed && currentPlace() === startedOn
+      )
       return true
     } catch (err) {
       notifyError(err, t, { operation: operation(), where: where() })

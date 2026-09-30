@@ -3,6 +3,7 @@ import { createStore, reconcile } from "solid-js/store"
 import type {
   WorkflowSuggestion,
   WorkflowSuggestionEvent,
+  WorkflowSuggestionStatus,
 } from "@/api/workflowSuggestions"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
@@ -37,26 +38,58 @@ export interface WorkflowSuggestionOffer {
   suggestion: WorkflowSuggestion
 }
 
-/** The suggestion to render under a turn, if it is the viewer's own. */
+/**
+ * The suggestion to render under a turn, if it is the viewer's own. Only the
+ * newest open offer in a thread asks (`newestOpenPairId`, from
+ * newestOpenSuggestionPairId): an older one left unanswered renders nothing,
+ * and nothing is recorded for it.
+ */
 export function workflowSuggestionOffer(
   source: SaveAsWorkflowSource | undefined,
-  metadata?: Memory["metadata"]
+  metadata: Memory["metadata"] | undefined,
+  newestOpenPairId: string | undefined
 ): WorkflowSuggestionOffer | undefined {
   if (!source) return
   const suggestion = workflowSuggestionFor(source.pairId, metadata)
-  return suggestion ? { source, suggestion } : undefined
+  if (!suggestion) return
+  if (suggestion.status === "open" && source.pairId !== newestOpenPairId) return
+  return { source, suggestion }
 }
 
 /**
- * The Details-row "Save as workflow" source. While the offer is still asking,
- * the chip owns that action; showing both would put the same button twice
- * under one reply.
+ * The pair whose open offer may ask: the newest of the viewer's turns (rows
+ * are oldest-first) that has an offer, while that offer is still open. Once it
+ * is answered no older offer starts asking in its place.
+ */
+export function newestOpenSuggestionPairId(
+  rows: readonly Pick<Memory, "id" | "metadata" | "authorUID">[],
+  viewer: { sessionId?: string; actorUID?: string }
+): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]
+    const source = saveAsWorkflowSourceFor({
+      sessionId: viewer.sessionId,
+      pairId: row.id,
+      actorUID: viewer.actorUID,
+      authorUID: row.authorUID,
+    })
+    const suggestion = source && workflowSuggestionFor(row.id, row.metadata)
+    if (suggestion) return suggestion.status === "open" ? row.id : undefined
+  }
+  return undefined
+}
+
+/**
+ * The Details-row "Save as workflow" source. A turn with an offer keeps its
+ * save action where the offer is, under the reply (the chip, then a small
+ * "Save as workflow" once answered), so the Details row at the top of a long
+ * reply does not show a second one.
  */
 export function detailsRowSaveSource(
   source: SaveAsWorkflowSource | undefined,
   offer: WorkflowSuggestionOffer | undefined
 ): SaveAsWorkflowSource | undefined {
-  return offer?.suggestion.status === "open" ? undefined : source
+  return offer ? undefined : source
 }
 
 /**
@@ -76,7 +109,46 @@ export function workflowSuggestionFor(
   pairId: string,
   metadata?: Memory["metadata"]
 ): WorkflowSuggestion | undefined {
-  return suggestions[pairId] ?? metadata?.workflowSuggestion
+  const recorded = suggestions[pairId]
+  if (recorded) return recorded
+  const fromHistory = metadata?.workflowSuggestion
+  // Answered on this tab before a reload the persisted cache had not caught
+  // up with (it saves on a throttle): keep the answer, not the stale "open".
+  const answered = fromHistory && answeredThisTab()[pairId]
+  return answered ? { ...fromHistory, status: answered } : fromHistory
+}
+
+// Answers this tab recorded, by pair id, in sessionStorage: it survives a
+// reload and is read before the persisted query cache (which saves on a
+// throttle, so a reload right after "Not now" could restore the open offer).
+const ANSWERED_KEY = "ditto.workflowSuggestionAnswers"
+type Answered = Record<string, Exclude<WorkflowSuggestionStatus, "open">>
+let answeredCache: Answered | undefined
+
+function answeredThisTab(): Answered {
+  if (answeredCache) return answeredCache
+  try {
+    const raw = sessionStorage.getItem(ANSWERED_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    answeredCache =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Answered)
+        : {}
+  } catch {
+    answeredCache = {}
+  }
+  return answeredCache
+}
+
+function rememberAnswer(pairId: string, status: WorkflowSuggestionStatus) {
+  if (status === "open") return
+  answeredCache = { ...answeredThisTab(), [pairId]: status }
+  try {
+    sessionStorage.setItem(ANSWERED_KEY, JSON.stringify(answeredCache))
+  } catch {
+    // Storage unavailable (private mode, quota): the in-memory record and
+    // the cache write-through still cover this session.
+  }
 }
 
 /**
@@ -89,6 +161,7 @@ export function applyWorkflowSuggestion(
   { pairId, suggestion }: WorkflowSuggestionEvent
 ): void {
   setSuggestions(pairId, reconcile(suggestion))
+  rememberAnswer(pairId, suggestion.status)
   queryClient?.setQueriesData<unknown>(
     { queryKey: ["conversations"] },
     (data: unknown) => patchConversationPages(data, pairId, suggestion)
@@ -98,6 +171,12 @@ export function applyWorkflowSuggestion(
 /** Forget every recorded suggestion (sign-out, tests). */
 export function clearWorkflowSuggestions(): void {
   setSuggestions(reconcile({}))
+  answeredCache = {}
+  try {
+    sessionStorage.removeItem(ANSWERED_KEY)
+  } catch {
+    // Nothing stored, or storage unavailable.
+  }
 }
 
 type Page = { items?: Memory[] }

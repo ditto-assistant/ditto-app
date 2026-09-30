@@ -99,26 +99,38 @@ afterEach(() => {
 })
 
 describe("WorkflowSuggestionChip", () => {
-  it("asks with the turn's step count and three 44px actions", () => {
+  it("asks without promising a step count, with one primary and quiet options", () => {
     renderChip()
     expect(
-      screen.getByText(
-        "That took 14 steps. Save it as a workflow so it's one click next time?"
-      )
+      screen.getByText("Want to do this again later? Save it as a workflow.")
     ).toBeInTheDocument()
+    expect(screen.queryByText(/14/)).not.toBeInTheDocument()
+    // Save is the one filled action; the others are quiet text.
+    expect(button(/Save as workflow/)).toHaveClass("bg-primary")
+    for (const name of [/Not now/, /Don't suggest this/]) {
+      expect(button(name)).not.toHaveClass("bg-primary")
+      expect(button(name)).toHaveClass("text-muted-foreground")
+    }
+    // Every action is a 44px target.
     for (const name of [/Save as workflow/, /Not now/, /Don't suggest this/]) {
       expect(button(name)).toHaveClass("min-h-11", "min-w-11")
     }
+    // On a phone "Don't suggest this" waits in a small menu, so the row
+    // stays on one line.
+    expect(button(/Don't suggest this/)).toHaveClass("hidden", "sm:inline-flex")
+    expect(button(/More options/)).toHaveClass("sm:hidden")
     expect(
       screen.getByRole("group", { name: "Workflow suggestion" })
     ).toBeInTheDocument()
   })
 
-  it("renders nothing for a suggestion that was already answered", () => {
+  it("keeps a small Save as workflow in its place once answered", () => {
     for (const status of ["accepted", "dismissed", "muted"] as const) {
       const { unmount } = renderChip({ ...open, status })
       expect(screen.queryByRole("group")).not.toBeInTheDocument()
       expect(screen.queryByText(/Won't suggest/)).not.toBeInTheDocument()
+      expect(button(/Save as workflow/)).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /Not now/ })).toBeNull()
       unmount()
     }
   })
@@ -130,6 +142,8 @@ describe("WorkflowSuggestionChip", () => {
     await vi.waitFor(() =>
       expect(screen.queryByRole("group")).not.toBeInTheDocument()
     )
+    // Saving stays under the reply, not only at the top of a long one.
+    expect(button(/Save as workflow/)).not.toHaveClass("bg-primary")
     expect(mocks.setStatus).toHaveBeenCalledWith(
       "user-1",
       "pair-1",
@@ -148,6 +162,24 @@ describe("WorkflowSuggestionChip", () => {
     expect(mocks.setStatus).toHaveBeenCalledWith("user-1", "pair-1", "muted")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
     expect(workflowSuggestionFor("pair-1")?.status).toBe("muted")
+  })
+
+  it("on a phone, Don't suggest this is in the More options menu", async () => {
+    renderChip()
+    const more = button(/More options/)
+    fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(more, { button: 0, pointerType: "mouse" })
+    fireEvent.click(more)
+    const item = await screen.findByRole("menuitem", {
+      name: "Don't suggest this",
+    })
+    fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    fireEvent.click(item)
+    expect(
+      await screen.findByText("Won't suggest this again.")
+    ).toBeInTheDocument()
+    expect(mocks.setStatus).toHaveBeenCalledWith("user-1", "pair-1", "muted")
   })
 
   it("renders the status the server recorded, not the one it asked for", async () => {

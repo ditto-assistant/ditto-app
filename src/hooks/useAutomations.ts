@@ -151,7 +151,11 @@ export function useAutomationByKey(
   })
 }
 
-export function useCreateAutomation() {
+/**
+ * `quietSuccess`: the caller shows the outcome itself (the workflow editor
+ * opens the new workflow's page, which shows its schedule), so no toast.
+ */
+export function useCreateAutomation(opts: { quietSuccess?: boolean } = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -169,6 +173,7 @@ export function useCreateAutomation() {
         )
       }
       track("automations", { action: "create", context: a.id })
+      if (opts.quietSuccess) return
       // Say WHICH schedule: a template can carry one ("every Monday") the
       // person never set themselves.
       const when =

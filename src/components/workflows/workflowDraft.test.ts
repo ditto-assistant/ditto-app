@@ -178,7 +178,10 @@ describe("synthesisToWorkflowDraft", () => {
       ],
       edges: [{ from: "r", to: "q", kind: "branch", guard: { key: "x" } }],
     })
-    // Pre-authorizing a gated tool needs consent the editor does not ask for.
-    expect(d.spec.steps[1].autoApproveTools).toBeUndefined()
+    // A step's pre-authorized tools survive into the editor, which shows them
+    // above Create (consent) instead of letting save fail without them.
+    expect(d.spec.steps[1].autoApproveTools).toEqual(["send_email"])
+    expect(d.spec.steps[0].autoApproveTools).toEqual([])
+    expect(d.steps[1].autoApproveTools).toEqual(["send_email"])
   })
 })

@@ -21,6 +21,7 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { GoalText } from "@/components/workflows/GoalText"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
@@ -148,9 +149,13 @@ export const RecipeDetail: Component<{
           <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <h3 class="truncate text-lg font-semibold">{props.recipe.name}</h3>
+            <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
+              {props.recipe.name}
+            </h3>
             <Show when={props.recipe.description}>
               <p class="text-sm text-muted-foreground">
                 {props.recipe.description}
@@ -271,7 +276,15 @@ export const RecipeDetail: Component<{
                       )}
                     </Show>
                     <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                      {stepDescription(s, t)}
+                      <Show
+                        when={s.kind === "agentic"}
+                        fallback={stepDescription(s, t)}
+                      >
+                        <GoalText
+                          text={stepDescription(s, t)}
+                          inputs={inputParams()}
+                        />
+                      </Show>
                     </p>
                   </div>
                 </div>

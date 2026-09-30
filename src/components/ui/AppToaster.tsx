@@ -9,6 +9,9 @@ import { Toaster } from "sonner-solid"
 import { msg, useT } from "@/i18n"
 
 export const TOAST_CLOSE_BUTTON_CLASS = "ditto-toast-close-button"
+// Every toast carries this class so global.css can lay it out for phones: below
+// 480px its buttons stack under the text instead of squeezing it into a column.
+export const TOAST_CLASS = "ditto-toast"
 
 const CLOSE_BUTTON_SELECTOR = "button[data-close-button]"
 const DITTO_LABEL_ATTRIBUTE = "data-ditto-close-label"
@@ -73,7 +76,10 @@ export function AppToaster(props: AppToasterProps) {
         offset={props.offset}
         style={props.style}
         toastOptions={{
-          classNames: { closeButton: TOAST_CLOSE_BUTTON_CLASS },
+          classNames: {
+            toast: TOAST_CLASS,
+            closeButton: TOAST_CLOSE_BUTTON_CLASS,
+          },
         }}
       />
     </div>

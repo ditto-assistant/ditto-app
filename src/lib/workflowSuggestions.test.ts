@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/solid-query"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowSuggestion } from "@/api/workflowSuggestions"
 import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
 import type { Memory } from "@/types/memory"
@@ -7,6 +7,7 @@ import {
   applyWorkflowSuggestion,
   clearWorkflowSuggestions,
   detailsRowSaveSource,
+  newestOpenSuggestionPairId,
   saveAsWorkflowSourceFor,
   workflowSuggestionFor,
   workflowSuggestionOffer,
@@ -129,23 +130,92 @@ describe("who is offered it", () => {
     ).toBeUndefined()
   })
 
-  it("shows the suggestion only with a source, and hides the Details button only while open", () => {
+  it("shows the suggestion only with a source, and keeps one save action per turn", () => {
     const source = saveAsWorkflowSourceFor(own)
     expect(
-      workflowSuggestionOffer(undefined, { workflowSuggestion: open })
+      workflowSuggestionOffer(undefined, { workflowSuggestion: open }, "pair-1")
     ).toBeUndefined()
-    expect(workflowSuggestionOffer(source, undefined)).toBeUndefined()
+    expect(workflowSuggestionOffer(source, undefined, "pair-1")).toBeUndefined()
 
-    const offer = workflowSuggestionOffer(source, { workflowSuggestion: open })
+    const offer = workflowSuggestionOffer(
+      source,
+      { workflowSuggestion: open },
+      "pair-1"
+    )
     expect(offer?.suggestion).toEqual(open)
     expect(detailsRowSaveSource(source, offer)).toBeUndefined()
 
+    // Answered: the save action stays under the reply, where the offer was,
+    // so the Details row (at the top of a long reply) shows none.
     for (const status of ["accepted", "dismissed", "muted"] as const) {
-      const answered = workflowSuggestionOffer(source, {
-        workflowSuggestion: { ...open, status },
-      })
-      expect(detailsRowSaveSource(source, answered)).toEqual(source)
+      const answered = workflowSuggestionOffer(
+        source,
+        { workflowSuggestion: { ...open, status } },
+        undefined
+      )
+      expect(answered?.suggestion.status).toBe(status)
+      expect(detailsRowSaveSource(source, answered)).toBeUndefined()
     }
+    // No offer at all: the Details row has it.
     expect(detailsRowSaveSource(source, undefined)).toEqual(source)
+  })
+
+  it("asks only on the newest open offer in a thread", () => {
+    const rows = [
+      { id: "pair-1", metadata: { workflowSuggestion: open } },
+      { id: "pair-2", metadata: { workflowSuggestion: open } },
+      {
+        id: "pair-3",
+        authorUID: "someone-else",
+        metadata: { workflowSuggestion: open },
+      },
+      { id: "pair-4" },
+    ]
+    const newest = newestOpenSuggestionPairId(rows, {
+      sessionId: "main",
+      actorUID: "user-1",
+    })
+    // pair-3 is another member's turn; pair-4 has no offer.
+    expect(newest).toBe("pair-2")
+    const older = saveAsWorkflowSourceFor({ ...own, pairId: "pair-1" })
+    expect(
+      workflowSuggestionOffer(older, { workflowSuggestion: open }, newest)
+    ).toBeUndefined()
+    // The older turn falls back to its Details-row button.
+    expect(detailsRowSaveSource(older, undefined)).toEqual(older)
+    // Answering the newest does not make an older one start asking.
+    applyWorkflowSuggestion(undefined, {
+      pairId: "pair-2",
+      suggestion: { ...open, status: "dismissed" },
+    })
+    expect(
+      newestOpenSuggestionPairId(rows, {
+        sessionId: "main",
+        actorUID: "user-1",
+      })
+    ).toBeUndefined()
+  })
+})
+
+describe("an answer survives a quick reload", () => {
+  it("keeps the answer from this tab over a stale open copy from history", async () => {
+    applyWorkflowSuggestion(undefined, {
+      pairId: "pair-9",
+      suggestion: { ...open, status: "dismissed" },
+    })
+    expect(sessionStorage.getItem("ditto.workflowSuggestionAnswers")).toContain(
+      "pair-9"
+    )
+    // A reload: the in-memory record is gone, the persisted cache is stale.
+    vi.resetModules()
+    const fresh = await import("./workflowSuggestions")
+    expect(
+      fresh.workflowSuggestionFor("pair-9", { workflowSuggestion: open })
+        ?.status
+    ).toBe("dismissed")
+    expect(
+      fresh.workflowSuggestionFor("pair-8", { workflowSuggestion: open })
+        ?.status
+    ).toBe("open")
   })
 })
