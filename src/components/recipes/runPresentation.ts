@@ -195,7 +195,18 @@ const scalarText = (v: Scalar): string =>
 // Continuation lines of a list item are indented so they stay inside it.
 const indent = (s: string, by: string) => s.replace(/\n/g, `\n${by}`)
 
-const inlineJSON = (v: unknown) => "`" + JSON.stringify(v) + "`"
+// A code span fenced longer than any backtick run inside it, so a value like
+// "run `bun test`" cannot close it early.
+const inlineJSON = (v: unknown) => {
+  const json = JSON.stringify(v)
+  const longest = Math.max(0, ...(json.match(/`+/g) ?? []).map((r) => r.length))
+  const fence = "`".repeat(longest + 1)
+  return longest ? `${fence} ${json} ${fence}` : fence + json + fence
+}
+
+// A headline sits inside one bold span on the bullet line, so any line break
+// in it would split the list item or the bold.
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
 // A suggestNextSteps list: the run page already renders it as Next steps.
 const isNextStepsList = (v: unknown) =>
@@ -235,8 +246,8 @@ function itemLines(
   )
   const used = new Set([labelKey, detailKey, ...(checklist ? DONE_KEYS : [])])
   let head = ""
-  if (labelKey) head = `**${(rec[labelKey] as string).trim()}**`
-  if (detailKey) head += (head ? " — " : "") + (rec[detailKey] as string).trim()
+  if (labelKey) head = `**${oneLine(rec[labelKey] as string)}**`
+  if (detailKey) head += (head ? " — " : "") + oneLine(rec[detailKey] as string)
   const rest = Object.entries(rec).filter(
     ([k, v]) => !used.has(k) && !isBlank(v)
   )
@@ -245,8 +256,19 @@ function itemLines(
     const i = rest.findIndex(([, v]) => isScalar(v))
     if (i >= 0) {
       const [k, v] = rest.splice(i, 1)[0]
-      head = `**${keyLabel(k)}:** ${scalarText(v as Scalar)}`
+      head = `**${keyLabel(k)}:** ${oneLine(scalarText(v as Scalar))}`
     }
+  }
+  if (!head && rest.length > 0) {
+    // Only nested fields: the first one's label becomes the bullet line, so
+    // the record is not shown once as JSON and again field by field.
+    const [k, v] = rest.shift()!
+    const [first, ...nested] = fieldLines(k, v, depth + 1, pad)
+    return [
+      pad + bullet(rec) + first.slice(pad.length + 2),
+      ...nested,
+      ...rest.flatMap(([k, v]) => fieldLines(k, v, depth + 1, pad + "  ")),
+    ]
   }
   const lines = [
     pad + bullet(rec) + indent(head || inlineJSON(rec), pad + "  "),
@@ -340,6 +362,8 @@ export function outputToMarkdown(output: unknown): string {
   if (typeof output === "string") return output.trim()
   if (typeof output === "number" || typeof output === "boolean")
     return String(output)
+  // An empty list is no result, so an earlier step's output leads instead.
+  if (Array.isArray(output) && output.length === 0) return ""
   const md = structuredToMarkdown(output)
   if (md) return md
   return "```json\n" + JSON.stringify(output, null, 2) + "\n```"

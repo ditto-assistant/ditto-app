@@ -234,8 +234,27 @@ describe("outputToMarkdown", () => {
     )
   })
 
+  it("lays out a record with only nested fields once", () => {
+    expect(outputToMarkdown([{ metadata: { a: 1 }, tags: ["x"] }])).toBe(
+      ["- **Metadata:**", "  - **A:** 1", "  - **Tags:**", "    - x"].join("\n")
+    )
+  })
+
+  it("keeps backticks inside inline JSON", () => {
+    expect(
+      outputToMarkdown({ stats: { a: { b: { c: ["run `bun test`"] } } } })
+    ).toContain('`` ["run `bun test`"] ``')
+  })
+
+  it("keeps a multi-line headline on its bullet line", () => {
+    expect(outputToMarkdown([{ title: "A\n# B", note: "x\n\ny" }])).toBe(
+      "- **A # B** — x y"
+    )
+  })
+
   it("is empty for no output", () => {
     expect(outputToMarkdown(null)).toBe("")
+    expect(outputToMarkdown([])).toBe("")
     expect(outputToMarkdown(undefined)).toBe("")
     expect(outputToMarkdown("   ")).toBe("")
   })
@@ -256,6 +275,14 @@ describe("selectFinalOutput", () => {
       step({ id: "a", output: "answer" }),
       step({ id: "b", kind: "router", output: { branch: "yes" } }),
       step({ id: "c", status: "skipped", output: "stale" }),
+    ]
+    expect(selectFinalOutput(steps)?.id).toBe("a")
+  })
+
+  it("passes over a trailing empty list", () => {
+    const steps = [
+      step({ id: "a", output: { summary: "answer" } }),
+      step({ id: "b", output: [] }),
     ]
     expect(selectFinalOutput(steps)?.id).toBe("a")
   })
