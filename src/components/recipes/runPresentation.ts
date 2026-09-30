@@ -115,23 +115,25 @@ const TEXT_KEYS = [
   "report",
 ] as const
 
-// Lists under these keys are things a person acts on, so they read as a
-// checklist rather than plain bullets. Compared with case, "_", "-" and
-// spaces removed ("action_items", "actionItems" and "Next steps" all match).
-const CHECKLIST_KEYS = new Set([
+// Lists whose key ends in one of these words are things a person acts on,
+// so they read as a checklist rather than plain bullets: "reminders",
+// "action_items", "suggestedActions" and "Next steps" all match, while
+// "transactions" does not.
+const CHECKLIST_WORDS = new Set([
   "action",
   "actions",
-  "actionitems",
   "todo",
   "todos",
   "tasks",
   "reminder",
   "reminders",
-  "nextsteps",
   "checklist",
+  "actionitems",
+  "nextsteps",
   "followup",
   "followups",
 ])
+
 // Fields an item's headline, its one-line explanation, and its done state
 // usually sit in.
 const LABEL_KEYS = [
@@ -170,7 +172,6 @@ const isBlank = (v: unknown): boolean =>
   (Array.isArray(v) && v.length === 0) ||
   (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0)
 
-const normKey = (k: string) => k.toLowerCase().replace(/[\s_-]+/g, "")
 
 /** "actionItems" / "action_items" → "Action items". */
 function keyLabel(key: string): string {
@@ -180,6 +181,13 @@ function keyLabel(key: string): string {
     .trim()
     .toLowerCase()
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
+}
+
+const isChecklistKey = (key: string) => {
+  const words = keyLabel(key).toLowerCase().split(" ")
+  const last = words[words.length - 1] ?? ""
+  const lastTwo = words.slice(-2).join("")
+  return CHECKLIST_WORDS.has(last) || CHECKLIST_WORDS.has(lastTwo)
 }
 
 const scalarText = (v: Scalar): string =>
@@ -261,7 +269,7 @@ function fieldLines(
     return [`${pad}- ${label} ${indent(scalarText(value), pad + "  ")}`]
   if (depth >= MAX_DEPTH) return [`${pad}- ${label} ${inlineJSON(value)}`]
   if (Array.isArray(value)) {
-    const checklist = CHECKLIST_KEYS.has(normKey(key))
+    const checklist = isChecklistKey(key)
     return [
       `${pad}- ${label}`,
       ...value.flatMap((v) => itemLines(v, checklist, depth + 1, pad + "  ")),
@@ -281,7 +289,7 @@ function fieldLines(
 function sectionMarkdown(key: string, value: unknown): string {
   const heading = `### ${keyLabel(key)}`
   if (Array.isArray(value)) {
-    const checklist = CHECKLIST_KEYS.has(normKey(key))
+    const checklist = isChecklistKey(key)
     const lines = value.flatMap((v) => itemLines(v, checklist, 1, ""))
     return `${heading}\n\n${lines.join("\n")}`
   }

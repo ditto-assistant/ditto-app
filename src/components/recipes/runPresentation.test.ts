@@ -174,6 +174,25 @@ describe("outputToMarkdown", () => {
     expect(md).not.toContain("```")
   })
 
+  it("checks off lists named for actions, not look-alikes", () => {
+    expect(
+      outputToMarkdown({
+        suggestedActions: ["Pay rent"],
+        transactions: ["Coffee"],
+      })
+    ).toBe(
+      [
+        "### Suggested actions",
+        "",
+        "- [ ] Pay rent",
+        "",
+        "### Transactions",
+        "",
+        "- Coffee",
+      ].join("\n")
+    )
+  })
+
   it("leaves suggested next steps to the Next steps list", () => {
     expect(
       outputToMarkdown({
