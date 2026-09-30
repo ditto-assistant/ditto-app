@@ -143,6 +143,7 @@ vi.mock("./steps/RoleStep", () => ({
   ),
 }))
 vi.mock("./steps/HandleStep", () => stepMock("handle", "onClaimed"))
+vi.mock("./steps/GuideStep", () => stepMock("guide", "onContinue"))
 vi.mock("./steps/AppsStep", () => ({
   default: (props: { onContinue: (count: number) => void }) => (
     <div data-testid="step-apps">
@@ -205,7 +206,7 @@ describe("OnboardingScreen", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument()
   })
 
-  it("walks terms → role → handle → apps → finish and records each answer", async () => {
+  it("walks terms → role → handle → guide → apps → finish and records each answer", async () => {
     render(() => <OnboardingScreen />)
     mocks.setTosAccepted(true)
     click("terms-next")
@@ -217,6 +218,10 @@ describe("OnboardingScreen", () => {
       steps: { role: "completed" },
     })
     click("handle-next")
+    click("guide-next")
+    expect(mocks.patch).toHaveBeenCalledWith({
+      steps: { guide: "completed" },
+    })
     click("apps-next")
     expect(mocks.patch).toHaveBeenCalledWith({
       steps: { apps: "completed" },
@@ -238,7 +243,7 @@ describe("OnboardingScreen", () => {
       ...EMPTY_ONBOARDING_PROFILE,
       exists: true,
       role: "developer",
-      steps: { apps: "skipped" },
+      steps: { guide: "completed", apps: "skipped" },
     }
     render(() => <OnboardingScreen />)
     expect(screen.getByTestId("step-agent")).toBeInTheDocument()
@@ -267,6 +272,7 @@ describe("OnboardingScreen", () => {
     }
     render(() => <OnboardingScreen />)
     expect(screen.getByText("You're setting up")).toBeInTheDocument()
+    click("guide-next")
     expect(screen.queryByTestId("step-apps")).toBeNull()
     click("template-setup")
     expect(mocks.patch).toHaveBeenCalledWith({
@@ -285,6 +291,21 @@ describe("OnboardingScreen", () => {
       replace: true,
     })
     expect(mocks.patch).not.toHaveBeenCalled()
+  })
+
+  it("explains the workspace model before anything is connected, and can be skipped", () => {
+    mocks.setTosAccepted(true)
+    mocks.handle = "fresh"
+    mocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      role: "marketing",
+    }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-guide")).toBeInTheDocument()
+    click("guide-skip")
+    expect(mocks.patch).toHaveBeenCalledWith({ steps: { guide: "skipped" } })
+    expect(screen.getByTestId("step-apps")).toBeInTheDocument()
   })
 
   it("lets a consented account skip the rest of setup", async () => {
