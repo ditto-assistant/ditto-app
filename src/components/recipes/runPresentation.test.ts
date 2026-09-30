@@ -128,9 +128,90 @@ describe("outputToMarkdown", () => {
     expect(outputToMarkdown(["a", "b"])).toBe("- a\n- b")
   })
 
-  it("fences anything else as JSON", () => {
-    expect(outputToMarkdown({ count: 3 })).toBe(
-      '```json\n{\n  "count": 3\n}\n```'
+  it("fences JSON only when there is nothing to lay out", () => {
+    expect(outputToMarkdown({})).toBe("```json\n{}\n```")
+    expect(outputToMarkdown({ note: null })).toBe(
+      '```json\n{\n  "note": null\n}\n```'
+    )
+  })
+
+  it("lays out loose fields as labelled lines", () => {
+    expect(outputToMarkdown({ count: 3, weekOf: "Sep 28" })).toBe(
+      "**Count:** 3  \n**Week of:** Sep 28"
+    )
+  })
+
+  it("renders a digest as a summary with sections and a checklist", () => {
+    const md = outputToMarkdown({
+      summary: "Two things need you this week.",
+      reminders: [
+        { title: "Renew passport", due: "Oct 3", done: false },
+        { title: "Call the dentist", reason: "Overdue check-up", done: true },
+      ],
+      action_items: ["Reply to Sam", "Book flights"],
+      highlights: [{ name: "Launch", details: "Shipped on Tuesday" }],
+    })
+    expect(md).toBe(
+      [
+        "Two things need you this week.",
+        "",
+        "### Reminders",
+        "",
+        "- [ ] **Renew passport**",
+        "  - **Due:** Oct 3",
+        "- [x] **Call the dentist** — Overdue check-up",
+        "",
+        "### Action items",
+        "",
+        "- [ ] Reply to Sam",
+        "- [ ] Book flights",
+        "",
+        "### Highlights",
+        "",
+        "- **Launch** — Shipped on Tuesday",
+      ].join("\n")
+    )
+    expect(md).not.toContain("```")
+  })
+
+  it("leaves suggested next steps to the Next steps list", () => {
+    expect(
+      outputToMarkdown({
+        summary: "Done.",
+        suggestions: [{ title: "Share it", reason: "", prompt: "Share" }],
+      })
+    ).toBe("Done.")
+  })
+
+  it("groups a nested object and caps depth with inline JSON", () => {
+    expect(
+      outputToMarkdown({
+        stats: { sent: 4, byDay: { mon: { a: { b: 1 } } } },
+      })
+    ).toBe(
+      [
+        "### Stats",
+        "",
+        "- **Sent:** 4",
+        "- **By day:**",
+        "  - **Mon:**",
+        '    - **A:** `{"b":1}`',
+      ].join("\n")
+    )
+  })
+
+  it("lists an array of records", () => {
+    expect(
+      outputToMarkdown([
+        { title: "A", url: "https://a.example" },
+        { url: "https://b.example" },
+      ])
+    ).toBe(
+      [
+        "- **A**",
+        "  - **Url:** https://a.example",
+        "- **Url:** https://b.example",
+      ].join("\n")
     )
   })
 

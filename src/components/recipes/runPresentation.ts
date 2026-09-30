@@ -97,6 +97,11 @@ export function toolLabel(name: string, t: TranslateFn): string {
   return known ? t(known) : humanize(name)
 }
 
+const asRecord = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null
+
 // Keys a structured step output commonly carries its human-readable body in.
 const TEXT_KEYS = [
   "markdown",
@@ -110,25 +115,218 @@ const TEXT_KEYS = [
   "report",
 ] as const
 
+// Lists under these keys are things a person acts on, so they read as a
+// checklist rather than plain bullets. Compared with case, "_", "-" and
+// spaces removed ("action_items", "actionItems" and "Next steps" all match).
+const CHECKLIST_KEYS = new Set([
+  "action",
+  "actions",
+  "actionitems",
+  "todo",
+  "todos",
+  "tasks",
+  "reminder",
+  "reminders",
+  "nextsteps",
+  "checklist",
+  "followup",
+  "followups",
+])
+// Fields an item's headline, its one-line explanation, and its done state
+// usually sit in.
+const LABEL_KEYS = [
+  "title",
+  "name",
+  "task",
+  "action",
+  "reminder",
+  "item",
+  "label",
+  "text",
+  "summary",
+  "description",
+]
+const DETAIL_KEYS = ["description", "details", "detail", "reason", "why", "note"]
+const DONE_KEYS = ["done", "completed", "complete", "checked"]
+
+// How deep a digest is laid out before the rest shows as inline JSON.
+const MAX_DEPTH = 3
+
+type Scalar = string | number | boolean
+
+const isScalar = (v: unknown): v is Scalar =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+
+const isBlank = (v: unknown): boolean =>
+  v == null ||
+  (typeof v === "string" && !v.trim()) ||
+  (Array.isArray(v) && v.length === 0) ||
+  (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0)
+
+const normKey = (k: string) => k.toLowerCase().replace(/[\s_-]+/g, "")
+
+/** "actionItems" / "action_items" → "Action items". */
+function keyLabel(key: string): string {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key
+}
+
+const scalarText = (v: Scalar): string =>
+  typeof v === "boolean" ? (v ? "Yes" : "No") : String(v).trim()
+
+// Continuation lines of a list item are indented so they stay inside it.
+const indent = (s: string, by: string) => s.replace(/\n/g, `\n${by}`)
+
+const inlineJSON = (v: unknown) => "`" + JSON.stringify(v) + "`"
+
+// A suggestNextSteps list: the run page already renders it as Next steps.
+const isNextStepsList = (v: unknown) =>
+  Array.isArray(v) &&
+  v.some((item) => {
+    const r = asRecord(item)
+    return typeof r?.title === "string" && typeof r?.prompt === "string"
+  })
+
+function firstString(rec: Record<string, unknown>, keys: string[]) {
+  for (const k of keys) {
+    const v = rec[k]
+    if (typeof v === "string" && v.trim()) return k
+  }
+  return null
+}
+
+/** One list item: "**Headline** — detail", then its other fields nested. */
+function itemLines(
+  item: unknown,
+  checklist: boolean,
+  depth: number,
+  pad: string
+): string[] {
+  const done = (rec: Record<string, unknown> | null) =>
+    !!rec && DONE_KEYS.some((k) => rec[k] === true)
+  const bullet = (rec: Record<string, unknown> | null) =>
+    checklist ? `- [${done(rec) ? "x" : " "}] ` : "- "
+  if (isScalar(item))
+    return [pad + bullet(null) + indent(scalarText(item), pad + "  ")]
+  const rec = asRecord(item)
+  if (!rec || depth >= MAX_DEPTH) return [pad + bullet(null) + inlineJSON(item)]
+  const labelKey = firstString(rec, LABEL_KEYS)
+  const detailKey = firstString(
+    rec,
+    DETAIL_KEYS.filter((k) => k !== labelKey)
+  )
+  const used = new Set([labelKey, detailKey, ...(checklist ? DONE_KEYS : [])])
+  let head = ""
+  if (labelKey) head = `**${(rec[labelKey] as string).trim()}**`
+  if (detailKey)
+    head += (head ? " — " : "") + (rec[detailKey] as string).trim()
+  const rest = Object.entries(rec).filter(
+    ([k, v]) => !used.has(k) && !isBlank(v)
+  )
+  if (!head && rest.length > 0) {
+    // No headline field: the first plain field stands in for one.
+    const i = rest.findIndex(([, v]) => isScalar(v))
+    if (i >= 0) {
+      const [k, v] = rest.splice(i, 1)[0]
+      head = `**${keyLabel(k)}:** ${scalarText(v as Scalar)}`
+    }
+  }
+  const lines = [pad + bullet(rec) + indent(head || inlineJSON(rec), pad + "  ")]
+  for (const [k, v] of rest)
+    lines.push(...fieldLines(k, v, depth + 1, pad + "  "))
+  return lines
+}
+
+/** A nested field as "- **Key:** value", or a labelled sub-list. */
+function fieldLines(
+  key: string,
+  value: unknown,
+  depth: number,
+  pad: string
+): string[] {
+  const label = `**${keyLabel(key)}:**`
+  if (isScalar(value))
+    return [`${pad}- ${label} ${indent(scalarText(value), pad + "  ")}`]
+  if (depth >= MAX_DEPTH) return [`${pad}- ${label} ${inlineJSON(value)}`]
+  if (Array.isArray(value)) {
+    const checklist = CHECKLIST_KEYS.has(normKey(key))
+    return [
+      `${pad}- ${label}`,
+      ...value.flatMap((v) => itemLines(v, checklist, depth + 1, pad + "  ")),
+    ]
+  }
+  const rec = asRecord(value)
+  if (!rec) return [`${pad}- ${label} ${inlineJSON(value)}`]
+  return [
+    `${pad}- ${label}`,
+    ...Object.entries(rec)
+      .filter(([, v]) => !isBlank(v))
+      .flatMap(([k, v]) => fieldLines(k, v, depth + 1, pad + "  ")),
+  ]
+}
+
+/** A top-level field as its own "### Key" section. */
+function sectionMarkdown(key: string, value: unknown): string {
+  const heading = `### ${keyLabel(key)}`
+  if (Array.isArray(value)) {
+    const checklist = CHECKLIST_KEYS.has(normKey(key))
+    const lines = value.flatMap((v) => itemLines(v, checklist, 1, ""))
+    return `${heading}\n\n${lines.join("\n")}`
+  }
+  const rec = asRecord(value)
+  if (!rec) return `${heading}\n\n${scalarText(value as Scalar)}`
+  const lines = Object.entries(rec)
+    .filter(([, v]) => !isBlank(v))
+    .flatMap(([k, v]) => fieldLines(k, v, 1, ""))
+  return `${heading}\n\n${lines.join("\n")}`
+}
+
 /**
- * Renders a step output as markdown. A string is already prose; an object
- * whose body sits in a well-known text field shows that field; anything else
- * becomes a fenced JSON block so it still reads as data rather than a wall.
+ * A structured result (a digest of reminders, actions, findings…) laid out
+ * as a person would write it: the prose body first, each list or group as a
+ * headed section, actionable lists as a checklist. The raw JSON stays on the
+ * step's details view.
+ */
+function structuredToMarkdown(output: unknown): string {
+  if (Array.isArray(output))
+    return output.flatMap((v) => itemLines(v, false, 0, "")).join("\n")
+  const rec = asRecord(output)
+  if (!rec) return ""
+  const textKey = firstString(rec, [...TEXT_KEYS])
+  const parts: string[] = []
+  if (textKey) parts.push((rec[textKey] as string).trim())
+  const facts: string[] = []
+  for (const [k, v] of Object.entries(rec)) {
+    if (k === textKey || isBlank(v)) continue
+    if (k === "suggestions" && isNextStepsList(v)) continue
+    if (isScalar(v)) {
+      // Beside a prose body, loose scalars (counts, ids) are bookkeeping.
+      if (!textKey) facts.push(`**${keyLabel(k)}:** ${scalarText(v)}`)
+      continue
+    }
+    parts.push(sectionMarkdown(k, v))
+  }
+  if (facts.length) parts.splice(textKey ? 1 : 0, 0, facts.join("  \n"))
+  return parts.join("\n\n")
+}
+
+/**
+ * Renders a step output as markdown. A string is already prose; an object or
+ * list becomes a readable summary — its text field, then headed sections and
+ * checklists for its structured parts. Only a value with nothing to lay out
+ * falls back to a fenced JSON block.
  */
 export function outputToMarkdown(output: unknown): string {
   if (output == null) return ""
   if (typeof output === "string") return output.trim()
   if (typeof output === "number" || typeof output === "boolean")
     return String(output)
-  if (typeof output === "object" && !Array.isArray(output)) {
-    const rec = output as Record<string, unknown>
-    for (const k of TEXT_KEYS) {
-      const v = rec[k]
-      if (typeof v === "string" && v.trim()) return v.trim()
-    }
-  }
-  if (Array.isArray(output) && output.every((v) => typeof v === "string"))
-    return output.map((v) => `- ${v}`).join("\n")
+  const md = structuredToMarkdown(output)
+  if (md) return md
   return "```json\n" + JSON.stringify(output, null, 2) + "\n```"
 }
 
@@ -188,11 +386,6 @@ export interface SavedFile {
   id: string
   path: string
 }
-
-const asRecord = (v: unknown): Record<string, unknown> | null =>
-  v && typeof v === "object" && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : null
 
 const parseJSON = (v: unknown): unknown => {
   if (typeof v !== "string") return v

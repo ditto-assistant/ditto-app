@@ -543,6 +543,19 @@
   display: inline;
 }
 
+/* GFM task lists ("- [ ] item"): the checkbox is the marker, not a bullet */
+.markdown-content li:has(> input[type="checkbox"]),
+.markdown-content li:has(> p > input[type="checkbox"]) {
+  list-style-type: none;
+}
+
+.markdown-content li > input[type="checkbox"],
+.markdown-content li > p > input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
+}
+
 /* Ensure that ordered and unordered lists have correct spacing */
 .markdown-content ol,
 .markdown-content ul {
