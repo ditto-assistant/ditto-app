@@ -124,7 +124,7 @@ import {
   MAIN_SESSION_ID,
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
-import { buildChatTimeline } from "@/lib/chatTimeline"
+import { buildChatTimeline, timelineTurnNumbers } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
@@ -2399,6 +2399,8 @@ interface MessageRowProps {
   genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  /** The prompt's "#N" thread reference (see timelineTurnNumbers). */
+  turn?: number
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -2537,7 +2539,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
             isLatestMessagePair={isLatestEditablePair()}
-            turn={props.message.turn}
+            turn={props.turn}
             menuProps={{
               id: props.message.id,
             }}
@@ -2640,6 +2642,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   const timelineByKey = createMemo(
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
+  const turnNumbers = createMemo(() => timelineTurnNumbers(timeline()))
 
   return (
     <For each={timelineKeys()}>
@@ -2682,6 +2685,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
                   latestMessageId={props.latestMessageId}
+                  turn={turnNumbers().get(message().id)}
                 />
               )}
             </Show>

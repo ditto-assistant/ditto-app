@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import type { Memory } from "@/types/memory"
-import { buildChatTimeline, shouldToastFailedMessage } from "./chatTimeline"
+import {
+  buildChatTimeline,
+  shouldToastFailedMessage,
+  timelineTurnNumbers,
+} from "./chatTimeline"
 
 const memory = (id: string, timestamp: string): Memory => ({
   id,
@@ -290,5 +294,48 @@ describe("buildChatTimeline compaction markers", () => {
         ]
       ).map((e) => e.key)
     ).toEqual(["memory:a", "compaction:1", "compaction:2"])
+  })
+})
+
+describe("timelineTurnNumbers", () => {
+  const numbered = (id: string, minute: number, turn?: number): Memory => ({
+    ...memory(id, `2026-09-30T12:0${minute}:00Z`),
+    turn,
+  })
+
+  it("uses saved turns and continues the count for rows sent since", () => {
+    const timeline = buildChatTimeline(
+      [
+        numbered("a", 1, 7),
+        numbered("b", 2, 8),
+        numbered("pending-1", 3),
+        numbered("pending-2", 4),
+      ],
+      []
+    )
+    expect([...timelineTurnNumbers(timeline)]).toEqual([
+      ["a", 7],
+      ["b", 8],
+      ["pending-1", 9],
+      ["pending-2", 10],
+    ])
+  })
+
+  it("does not guess numbers for unnumbered rows before the newest saved turn", () => {
+    const timeline = buildChatTimeline(
+      [numbered("remote-dup", 1), numbered("a", 2, 1), numbered("b", 3, 2)],
+      []
+    )
+    const turns = timelineTurnNumbers(timeline)
+    expect(turns.has("remote-dup")).toBe(false)
+    expect(turns.get("b")).toBe(2)
+  })
+
+  it("numbers nothing when the feed carries no turns (older backend)", () => {
+    const timeline = buildChatTimeline(
+      [numbered("a", 1), numbered("pending-1", 2)],
+      []
+    )
+    expect(timelineTurnNumbers(timeline).size).toBe(0)
   })
 })

@@ -122,6 +122,35 @@ export function buildChatTimeline(
 }
 
 /**
+ * Thread references ("#12") for the loaded timeline, keyed by message id. Saved
+ * pairs carry `turn` from the conversations feed. Rows appended after the
+ * newest numbered one (a prompt sent this session keeps its optimistic row
+ * until the feed is refetched) continue the count, since nothing can sort
+ * between them. Unnumbered rows anywhere else stay unnumbered rather than
+ * guessed.
+ */
+export function timelineTurnNumbers(
+  timeline: ChatTimelineEntry[]
+): Map<string, number> {
+  const turns = new Map<string, number>()
+  const memories = timeline.flatMap((entry) =>
+    entry.kind === "memory" ? [entry.message] : []
+  )
+  let newestNumbered = -1
+  memories.forEach((message, index) => {
+    if (!message.turn || message.turn <= 0) return
+    turns.set(message.id, message.turn)
+    newestNumbered = index
+  })
+  if (newestNumbered < 0) return turns
+  let next = memories[newestNumbered].turn!
+  for (const message of memories.slice(newestNumbered + 1)) {
+    turns.set(message.id, ++next)
+  }
+  return turns
+}
+
+/**
  * Historical message replay should restore the inline failure card silently.
  * A toast is only useful for a failure that just happened while the user is
  * present. failedAt is the durable failure-transition time; createdAt may be
