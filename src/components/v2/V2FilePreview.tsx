@@ -1220,7 +1220,10 @@ export default function V2FilePreview(props: {
             // reaching the button is then only keyboard (Shift+Tab), which
             // closes the drawer.
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => setActionsOpen((open) => !open)}
+            onClick={() =>
+              // Closing removes the focused item, so hand focus back here.
+              actionsOpen() ? closeActions(true) : setActionsOpen(true)
+            }
           >
             <V2Icon name="more" />
           </button>

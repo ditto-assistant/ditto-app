@@ -344,6 +344,13 @@ describe("V2FilePreview", () => {
     expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
 
+    // Clicking the button again to close returns focus to it.
+    await fireEvent.click(trigger)
+    await screen.findByRole("menuitem", { name: "Details" })
+    await fireEvent.click(trigger)
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveFocus()
+
     // Choosing an action closes the drawer and returns focus to the button.
     await fireEvent.click(trigger)
     await fireEvent.click(
