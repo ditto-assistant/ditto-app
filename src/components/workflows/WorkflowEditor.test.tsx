@@ -53,6 +53,7 @@ vi.mock("./ConnectAppButton", () => ({ ConnectAppButton: () => null }))
 vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
+  Plural: () => null,
   useT: () => (text: string) => text,
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,

@@ -2,7 +2,7 @@ import { Plug, Plus, X } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import type { AutomationTool } from "@/api/automations"
 import type { InputParam } from "@/api/recipes"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { ConnectAppButton } from "./ConnectAppButton"
 import {
   allowApp,
@@ -189,15 +189,19 @@ export const WorkflowSourcesSummary: Component<{
           >
             <p>
               <T>
-                Its steps use{" "}
+                Not connected any more:{" "}
                 <Var name="apps">
                   {disconnected()
                     .map((r) => r.app)
                     .join(", ")}
                 </Var>
-                , which isn't connected now. Runs can't read it until you
-                connect it again.
-              </T>
+                .
+              </T>{" "}
+              <Plural
+                n={disconnected().length}
+                one="A step uses it, and runs can't read from it until it's connected again."
+                other="Steps use them, and runs can't read from them until they're connected again."
+              />
             </p>
             <div class="flex flex-wrap gap-1.5">
               <For each={disconnected()}>
