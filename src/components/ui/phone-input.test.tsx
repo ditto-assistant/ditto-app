@@ -70,4 +70,21 @@ describe("PhoneInput", () => {
     fireEvent.input(input, { target: { value: "7911123456" } })
     expect(onChange).toHaveBeenLastCalledWith("+917911123456")
   })
+
+  it("uses French number rules to distinguish a pasted dial code from national digits", () => {
+    const onChange = vi.fn()
+    render(() => <PhoneInput onChange={onChange} />)
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "FR" },
+    })
+    const input = screen.getByRole("textbox") as HTMLInputElement
+
+    fireEvent.input(input, { target: { value: "33612345678" } })
+    expect(input.value).toBe("612345678")
+    expect(onChange).toHaveBeenLastCalledWith("+33612345678")
+
+    fireEvent.input(input, { target: { value: "336123456" } })
+    expect(input.value).toBe("336123456")
+    expect(onChange).toHaveBeenLastCalledWith("+33336123456")
+  })
 })

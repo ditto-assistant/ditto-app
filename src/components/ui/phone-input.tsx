@@ -1,3 +1,7 @@
+import {
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from "libphonenumber-js/min"
 import { ChevronDown } from "lucide-solid"
 import { Component, createSignal, For } from "solid-js"
 
@@ -332,14 +336,19 @@ export const PhoneInput: Component<{
       return
     }
     const digits = value.replace(/\D/g, "")
-    // A common paste includes the selected dial code without a leading "+".
-    // Strip it when exactly ten national digits remain; shorter national
-    // input that happens to begin with the dial code stays intact.
-    const dial = country().dial
-    const nationalDigits = digits.startsWith(dial)
-      ? digits.slice(dial.length)
-      : ""
-    const nationalValue = nationalDigits.length === 10 ? nationalDigits : value
+    // Country metadata distinguishes a pasted dial code from a national
+    // number that happens to begin with the same digits. Normalize only when
+    // the parser recognizes a possible number for the selected country.
+    const parsed = parsePhoneNumberFromString(
+      digits,
+      country().iso as CountryCode
+    )
+    const nationalValue =
+      parsed?.isPossible() &&
+      parsed.countryCallingCode === country().dial &&
+      digits !== parsed.nationalNumber
+        ? parsed.nationalNumber
+        : value
     setNational(nationalValue)
     emit(country(), nationalValue)
   }
