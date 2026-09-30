@@ -291,7 +291,11 @@ function splitInternational(
 
 /** True when the composed value looks like a plausible E.164 number. */
 export function isLikelyE164(value: string): boolean {
-  return /^\+\d{6,15}$/.test(value)
+  if (!/^\+[1-9]\d{5,14}$/.test(value)) return false
+  // NANP numbers have exactly ten national digits. The generic length check
+  // accepted a doubled country code (+11...) and incomplete numbers.
+  if (value.startsWith("+1")) return /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(value)
+  return true
 }
 
 /**
@@ -321,9 +325,21 @@ export const PhoneInput: Component<{
         emit(split.country, split.national)
         return
       }
+      // Do not prepend the selected dial code to an unrecognized international
+      // number. Keep the text editable, but block submission.
+      setNational(value)
+      props.onChange("")
+      return
     }
-    setNational(value)
-    emit(country(), value)
+    const digits = value.replace(/\D/g, "")
+    // A common paste is 1 + ten NANP digits without a leading "+". The
+    // country selector already contributes +1, so strip the duplicated 1.
+    const nationalValue =
+      country().dial === "1" && digits.length === 11 && digits.startsWith("1")
+        ? digits.slice(1)
+        : value
+    setNational(nationalValue)
+    emit(country(), nationalValue)
   }
 
   return (
