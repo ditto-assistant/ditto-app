@@ -146,7 +146,14 @@ const LABEL_KEYS = [
   "summary",
   "description",
 ]
-const DETAIL_KEYS = ["description", "details", "detail", "reason", "why", "note"]
+const DETAIL_KEYS = [
+  "description",
+  "details",
+  "detail",
+  "reason",
+  "why",
+  "note",
+]
 const DONE_KEYS = ["done", "completed", "complete", "checked"]
 
 // How deep a digest is laid out before the rest shows as inline JSON.
@@ -222,8 +229,7 @@ function itemLines(
   const used = new Set([labelKey, detailKey, ...(checklist ? DONE_KEYS : [])])
   let head = ""
   if (labelKey) head = `**${(rec[labelKey] as string).trim()}**`
-  if (detailKey)
-    head += (head ? " — " : "") + (rec[detailKey] as string).trim()
+  if (detailKey) head += (head ? " — " : "") + (rec[detailKey] as string).trim()
   const rest = Object.entries(rec).filter(
     ([k, v]) => !used.has(k) && !isBlank(v)
   )
@@ -235,7 +241,9 @@ function itemLines(
       head = `**${keyLabel(k)}:** ${scalarText(v as Scalar)}`
     }
   }
-  const lines = [pad + bullet(rec) + indent(head || inlineJSON(rec), pad + "  ")]
+  const lines = [
+    pad + bullet(rec) + indent(head || inlineJSON(rec), pad + "  "),
+  ]
   for (const [k, v] of rest)
     lines.push(...fieldLines(k, v, depth + 1, pad + "  "))
   return lines
