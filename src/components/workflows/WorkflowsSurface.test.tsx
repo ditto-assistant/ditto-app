@@ -206,8 +206,21 @@ vi.mock("./WorkflowTemplateGallery", () => ({
   WorkflowTemplateGallery: () => null,
 }))
 vi.mock("./WorkflowEditor", () => ({
-  WorkflowEditor: (props: { seedName?: string }) => (
-    <p>Editor: {props.seedName || "New workflow"}</p>
+  WorkflowEditor: (props: {
+    seedName?: string
+    seedAdvancedSpec?: { inputSchema?: { name: string }[] }
+  }) => (
+    <>
+      <p>Editor: {props.seedName || "New workflow"}</p>
+      {props.seedAdvancedSpec && (
+        <p>
+          Graph editor inputs:{" "}
+          {(props.seedAdvancedSpec.inputSchema ?? [])
+            .map((p) => p.name)
+            .join(",")}
+        </p>
+      )}
+    </>
   ),
 }))
 
@@ -295,6 +308,31 @@ describe("workflow edit loading", () => {
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
     expect(state.recipeDetail).toHaveBeenCalledTimes(attempts + 1)
   }, 15000)
+
+  // The simple step list saves an empty input signature, so a workflow with
+  // run inputs must open where they survive a Save.
+  it("opens a linear workflow with run inputs in the graph editor", async () => {
+    state.showRecipes = true
+    state.recipeDetail.mockResolvedValue({
+      ...recipe,
+      steps: [
+        {
+          id: "s1",
+          name: "Digest",
+          kind: "agentic",
+          goal: "Write my digest",
+          allowedTools: ["search_memories"],
+        },
+      ],
+      edges: [],
+      inputSchema: [{ name: "todays_notes", type: "string", required: true }],
+    })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    expect(
+      await screen.findByText("Graph editor inputs: todays_notes")
+    ).toBeVisible()
+  })
 
   it.each(["New", "Daily project brief"])(
     "ignores a late recipe after opening %s",

@@ -457,12 +457,17 @@ const WorkflowsSurface: Component = () => {
     if (!el || el.userId !== authUser()?.uid || !editRecipeQ.isSuccess) return
     const r = editRecipeQ.data
     if (!r || r.id !== el.recipeId) return
+    // Declared run inputs count as "not simple" too: the simple step list has no
+    // inputs editor and saves an empty signature, so a Save there silently
+    // deleted every field the owner fills in on Run now.
     const linear =
       (r.edges?.length ?? 0) === 0 &&
-      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+      r.steps.every((s) => s.kind === "agentic" || s.kind === "script") &&
+      (r.inputSchema?.length ?? 0) === 0
     setEditLoad(null)
     if (!linear) {
-      // Branches/loops → open the editor straight into its inline graph editor.
+      // Branches/loops/inputs → open the editor straight into its inline graph
+      // editor, which round-trips the input signature.
       setEditorSeed({
         name: el.name,
         advancedSpec: recipeToWriteSpec(r),
