@@ -87,6 +87,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
+  // Thread position from the conversations feed (see Memory.turn).
+  turn: z.number().int().positive().optional(),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),

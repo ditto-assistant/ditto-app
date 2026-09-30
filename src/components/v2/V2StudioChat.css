@@ -454,6 +454,13 @@ html
   min-width: 0;
   max-width: calc(100% - 48px) !important;
 }
+/* The "#12" turn reference shares the prompt's row with its menu. */
+html
+  .v2-product-shell.v2-studio-shell
+  .is-user.has-compact-message-meta.has-turn-ref
+  .chat-message-bubble {
+  max-width: calc(100% - 96px) !important;
+}
 html
   .v2-product-shell.v2-studio-shell
   .has-compact-message-meta

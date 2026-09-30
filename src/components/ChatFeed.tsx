@@ -2537,6 +2537,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
             isLatestMessagePair={isLatestEditablePair()}
+            turn={props.message.turn}
             menuProps={{
               id: props.message.id,
             }}

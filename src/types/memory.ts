@@ -91,6 +91,9 @@ export interface Memory {
   // rather than typed chat. Always present on new backends (false is
   // authoritative); absent only on pre-flag backends.
   agentSaved?: boolean
+  // 1-based position of this pair in its thread (oldest = 1), set by the v2
+  // conversations feed and shown as a "#12" reference (ditto-app#3131).
+  turn?: number
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]

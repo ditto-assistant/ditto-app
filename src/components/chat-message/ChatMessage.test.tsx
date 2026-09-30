@@ -3,6 +3,12 @@ import type { JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage from "./ChatMessage"
 
+const copyTextToClipboardMock = vi.fn(async (_text: string) => true)
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: (text: string) => copyTextToClipboardMock(text),
+}))
+
 interface AvatarMockProps {
   children?: JSX.Element
   class?: string
@@ -286,6 +292,49 @@ describe("ChatMessage", () => {
       "data-can-copy-unformatted",
       "false"
     )
+  })
+
+  it("shows a prompt's thread reference and copies it on click", async () => {
+    render(() => (
+      <ChatMessage
+        content="Draft clause four"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        turn={12}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    const reference = screen.getByRole("button", {
+      name: "Copy reference #12",
+    })
+    expect(reference).toHaveTextContent("#12")
+    reference.click()
+    await vi.waitFor(() =>
+      expect(copyTextToClipboardMock).toHaveBeenCalledWith("#12")
+    )
+  })
+
+  it("does not number assistant rows or prompts without a turn", () => {
+    render(() => (
+      <>
+        <ChatMessage
+          content="Answer"
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          turn={12}
+          menuProps={{ id: "message-1" }}
+        />
+        <ChatMessage
+          content="Optimistic prompt"
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser
+          menuProps={{ id: "message-2" }}
+        />
+      </>
+    ))
+
+    expect(screen.queryByRole("button", { name: /Copy reference/ })).toBeNull()
   })
 
   it("uses the provided profile avatar for user messages", () => {

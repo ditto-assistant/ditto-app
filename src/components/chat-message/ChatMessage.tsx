@@ -110,6 +110,12 @@ interface ChatMessageProps {
   /** Feedback data from conversations endpoint */
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
+  /**
+   * The prompt's 1-based position in its thread (conversations feed `turn`),
+   * shown as a "#12" reference the user can cite later (ditto-app#3131).
+   * Absent on optimistic rows until the saved pair is refetched.
+   */
+  turn?: number
   /** Profile avatar URL resolved once by the chat feed for user messages. */
   userAvatarSrc?: string | null
   /**
@@ -369,6 +375,16 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     }
   }
 
+  const turnReference = () =>
+    props.turn && props.turn > 0 ? `#${props.turn}` : undefined
+  const copyTurnReference = async (reference: string) => {
+    if (!(await copyTextToClipboard(reference))) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
+    toast.success(t(msg("Copied {{reference}}"), { reference }))
+  }
+
   const usesCompactMessageMeta = () =>
     !parseConnectorSource(props.source) &&
     !senderIdentity() &&
@@ -464,6 +480,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           props.isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
+        <Show when={props.isUser ? turnReference() : undefined}>
+          {(reference) => (
+            <button
+              type="button"
+              class="chat-message-turn-ref"
+              aria-label={t(msg("Copy reference {{reference}}"), {
+                reference: reference(),
+              })}
+              title={t(
+                msg("Reference {{reference}}. Copy it to cite this message."),
+                {
+                  reference: reference(),
+                }
+              )}
+              onClick={() => void copyTurnReference(reference())}
+            >
+              {reference()}
+            </button>
+          )}
+        </Show>
         {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
         <Show when={senderIdentity()}>
           {(identity) => <SenderTag identity={identity()} />}
@@ -550,6 +586,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         "is-user": props.isUser,
         "has-other-author": !!senderIdentity(),
         "has-compact-message-meta": usesCompactMessageMeta(),
+        "has-turn-ref": props.isUser && !!turnReference(),
         "is-assistant": !props.isUser,
         "is-agent-memory": isAgentMemory(),
         "is-onboarding-message": isOnboardingMessage(),

@@ -138,3 +138,33 @@
 .v2-product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
 }
+
+/* A prompt's thread reference ("#12"), always visible like a clause number so
+   the user can cite it; clicking copies it. Muted text alone meets contrast. */
+.chat-message-row .chat-message-turn-ref {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-message-row .chat-message-turn-ref:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.chat-message-row .chat-message-turn-ref:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .chat-message-row .chat-message-turn-ref {
+    min-height: 44px;
+  }
+}
