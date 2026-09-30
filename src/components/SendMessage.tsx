@@ -308,8 +308,8 @@ import {
   findMemoryLinks,
   memoryComposerMentions,
   memoryMentionToken,
-  pasteMemoryLinks,
   type PastedMemoryLink,
+  pasteMemoryLinks,
 } from "@/lib/memoryLinks"
 import {
   ensureConversationMemoryShare,
@@ -6146,7 +6146,9 @@ export default function SendMessage(props: SendMessageProps) {
       links.map(async (link) => {
         if (link.kind === "share") return link.shareId
         try {
-          return (await ensureConversationMemoryShare(link.pairId)).shareId || null
+          return (
+            (await ensureConversationMemoryShare(link.pairId)).shareId || null
+          )
         } catch (error) {
           console.error("Failed to create a memory link:", error)
           return null
@@ -6236,7 +6238,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (memoryReferencesEnabled() && event.target instanceof HTMLTextAreaElement) {
+    if (
+      memoryReferencesEnabled() &&
+      event.target instanceof HTMLTextAreaElement
+    ) {
       const pasted = event.clipboardData?.getData("text/plain") ?? ""
       const links = findMemoryLinks(pasted)
       if (links.length > 0) {

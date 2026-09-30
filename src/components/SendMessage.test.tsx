@@ -268,6 +268,9 @@ const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
+  fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
+    Promise.resolve().then(options.queryFn)
+  ),
   invalidateQueries: vi.fn(),
   getQueryData: vi.fn(),
   setQueryData: vi.fn(),
@@ -723,6 +726,25 @@ vi.mock("@/components/theme-provider", () => ({
 const mockMemoryShares = vi.hoisted(() => ({
   ensure: vi.fn(),
   get: vi.fn(),
+  // What a reference chip's query reports (solid-query is mocked wholesale).
+  query: {
+    isSuccess: true,
+    isError: false,
+    dataUpdatedAt: 1,
+    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as {
+      shareId: string
+      title: string
+    } | null,
+  },
+}))
+
+vi.mock("@/hooks/useMemoryShare", () => ({
+  memoryShareQueryKey: (uid: string | undefined, shareId: string) => [
+    "memory-share",
+    uid ?? "",
+    shareId,
+  ],
+  useMemoryShare: () => mockMemoryShares.query,
 }))
 
 vi.mock("@/api/memoryShares", () => ({
@@ -8359,7 +8381,10 @@ describe("SendMessage", () => {
         return pasteEvent
       }
 
-      const typeAndPlaceCaret = (textarea: HTMLTextAreaElement, text: string) => {
+      const typeAndPlaceCaret = (
+        textarea: HTMLTextAreaElement,
+        text: string
+      ) => {
         fireEvent.input(textarea, { target: { value: text } })
         textarea.setSelectionRange(text.length, text.length)
       }
@@ -8376,6 +8401,12 @@ describe("SendMessage", () => {
           shareId: SHARE_ID,
           title: "Garden plan",
         })
+        mockMemoryShares.query = {
+          isSuccess: true,
+          isError: false,
+          dataUpdatedAt: 1,
+          data: { shareId: SHARE_ID, title: "Garden plan" },
+        }
       })
 
       it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
@@ -8394,9 +8425,15 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
         )
-        await waitFor(() => expect(memoryChip()).toHaveTextContent("Garden plan"))
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
         expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
         expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        expect(toast.warning).not.toHaveBeenCalled()
 
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
@@ -8445,7 +8482,9 @@ describe("SendMessage", () => {
 
         fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
 
-        await waitFor(() => expect(memoryChip()).toHaveTextContent("Garden plan"))
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
         fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
         expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
@@ -8457,6 +8496,12 @@ describe("SendMessage", () => {
         mockMemoryShares.get.mockRejectedValue(
           Object.assign(new Error("share not found"), { status: 404 })
         )
+        mockMemoryShares.query = {
+          isSuccess: false,
+          isError: true,
+          dataUpdatedAt: 0,
+          data: null,
+        }
         renderSendMessage()
         const textarea = screen.getByTestId(
           "chat-composer-textarea"

@@ -62,7 +62,10 @@ export async function getMemoryShare(
     PublicMemoryShareSchema
   )
   const artifact = share.artifact?.artifact
-  if (share.content_type !== "agent_artifact" || artifact?.artifactType !== "memory")
+  if (
+    share.content_type !== "agent_artifact" ||
+    artifact?.artifactType !== "memory"
+  )
     return null
   return { shareId: share.share_id, title: artifact.title || share.title }
 }

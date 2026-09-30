@@ -17,7 +17,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 const SHARE_ID = "[23456789A-HJ-NP-Za-km-z]{10}"
 const shareIdPattern = new RegExp(`^${SHARE_ID}$`)
 
-export const MEMORY_MENTION_PREFIX = "@memory:"
+const MEMORY_MENTION_PREFIX = "@memory:"
 
 /** `@memory:<shareId>` anywhere in text; group 1 is the share id. */
 export const memoryMentionPattern = new RegExp(
@@ -106,9 +106,11 @@ export function memoryComposerMentions(text: string): ComposerContextMention[] {
 export const canLinkMemoryInGraph = (
   kgID: string | undefined,
   uid: string | undefined
-): boolean => !kgID || kgID === "main" || (!!uid && kgID === `user_memories_${uid}`)
+): boolean =>
+  !kgID || kgID === "main" || (!!uid && kgID === `user_memories_${uid}`)
 
-const isBoundary = (char: string | undefined) => char === undefined || /\s/.test(char)
+const isBoundary = (char: string | undefined) =>
+  char === undefined || /\s/.test(char)
 
 /**
  * The composer after pasting `pasted` over `value[start, end)`, with every

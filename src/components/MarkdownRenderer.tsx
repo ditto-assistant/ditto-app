@@ -539,8 +539,9 @@ function MarkdownMemoryMention(props: {
   createEffect(() => {
     // Reapply after a streamed markdown parse replaces the generated links.
     void props.html
-    const unavailable = share.isError || share.data === null
-    const title = share.data?.title
+    const data = share.isSuccess ? share.data : undefined
+    const unavailable = share.isError || data === null
+    const title = data?.title
     if (!unavailable && !title) return
     const label = unavailable ? t(msg("Unavailable memory")) : title!
     const accessible = unavailable

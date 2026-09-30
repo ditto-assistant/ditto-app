@@ -46,6 +46,7 @@ const copyTextToClipboardMock = vi.hoisted(() =>
 )
 const memoryShareState = vi.hoisted(() => ({
   value: {
+    isSuccess: true,
     isError: false,
     data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as
       | { shareId: string; title: string }
@@ -823,6 +824,7 @@ describe("memory references in history", () => {
   const id = "Ab3xYz9K2m"
   beforeEach(() => {
     memoryShareState.value = {
+      isSuccess: true,
       isError: false,
       data: { shareId: id, title: "Garden plan" },
     }
@@ -843,7 +845,11 @@ describe("memory references in history", () => {
   })
 
   it("marks a reference the viewer cannot open as unavailable", async () => {
-    memoryShareState.value = { isError: true, data: undefined }
+    memoryShareState.value = {
+      isSuccess: false,
+      isError: true,
+      data: undefined,
+    }
     const { container } = render(() => (
       <MarkdownRenderer>{`see @memory:${id}`}</MarkdownRenderer>
     ))

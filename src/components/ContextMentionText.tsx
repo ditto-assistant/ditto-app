@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { For, Show, untrack } from "solid-js"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
@@ -72,14 +72,21 @@ function ArtifactMentionLink(props: {
  * user can see it; a link they cannot open (unknown, revoked, not shared with
  * them) says so rather than pretending to be a reference the model will read.
  */
-export function MemoryMentionChip(props: { shareId: string }) {
+function MemoryMentionChip(props: { shareId: string }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
-  const unavailable = () => share.isError || share.data === null
+  // The composer is always-mounted chrome: read .data untracked (tracking only
+  // plain store props) so a refetch can never suspend the boundary above it.
+  const data = () => {
+    if (!share.isSuccess) return undefined
+    void share.dataUpdatedAt
+    return untrack(() => share.data)
+  }
+  const unavailable = () => share.isError || data() === null
   const label = () =>
     unavailable()
       ? t(msg("Unavailable memory"))
-      : share.data?.title || t(msg("Memory"))
+      : data()?.title || t(msg("Memory"))
   const display = () =>
     resolveContextMentionDisplay("memory", props.shareId, label())
   return (
