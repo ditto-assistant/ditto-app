@@ -284,9 +284,19 @@ export default function DocumentEditorToolbar(
     )
   }
 
+  /** Every way the link popover closes (apply, cancel, remove, Escape,
+   * outside click) ends here, undoing the drawer only if the link opened it. */
+  const closeLink = () => {
+    // Clear the flag before closing: closing the popover re-enters here
+    // synchronously through its onOpenChange.
+    const closeDrawer = drawerOpenedForLink
+    drawerOpenedForLink = false
+    setLinkOpen(false)
+    if (closeDrawer) setFormatOpen(false)
+  }
   const openLink = (open: boolean, anchor?: HTMLElement) => {
     if (!open) {
-      setLinkOpen(false)
+      closeLink()
       return
     }
     const instance = props.editor()
@@ -303,8 +313,12 @@ export default function DocumentEditorToolbar(
     setLinkError(false)
     linkApplied = false
     setLinkOpen(true)
-    drawerOpenedForLink = narrow() && !formatOpen()
-    if (drawerOpenedForLink) setFormatOpen(true)
+    // Only ever set here; closeLink clears it. The popover inside the drawer
+    // re-enters openLink when it mounts, which must not forget who opened it.
+    if (narrow() && !formatOpen()) {
+      drawerOpenedForLink = true
+      setFormatOpen(true)
+    }
   }
   const applyLink = () => {
     const instance = props.editor()
@@ -318,9 +332,7 @@ export default function DocumentEditorToolbar(
     const text = linkText().trim() || href
     const selection = linkSelection
     linkApplied = true
-    setLinkOpen(false)
-    if (drawerOpenedForLink) setFormatOpen(false)
-    drawerOpenedForLink = false
+    closeLink()
     run((chain) => {
       const selected = chain.setTextSelection(selection)
       if (text === originalLinkText && selection.from !== selection.to)
@@ -601,7 +613,7 @@ export default function DocumentEditorToolbar(
                     if (!linkSelection) return
                     const selection = linkSelection
                     linkApplied = true
-                    setLinkOpen(false)
+                    closeLink()
                     run((chain) =>
                       chain.setTextSelection(selection).unsetLink()
                     )
@@ -610,7 +622,7 @@ export default function DocumentEditorToolbar(
                   {t(msg("Remove link"))}
                 </button>
               </Show>
-              <button type="button" onClick={() => setLinkOpen(false)}>
+              <button type="button" onClick={closeLink}>
                 {t(msg("Cancel"))}
               </button>
               <button type="submit" class="v2-doc-link-apply">

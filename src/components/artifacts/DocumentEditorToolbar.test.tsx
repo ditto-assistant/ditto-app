@@ -312,6 +312,21 @@ describe("document formatting toolbar", () => {
     expect(screen.getByRole("group", drawerName)).toBeInTheDocument()
   })
 
+  it("closes a drawer the link shortcut opened when the link is cancelled", async () => {
+    const { editor } = mount("A document", true)
+    select(editor, "document")
+    fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+    const link = await screen.findByRole("dialog", {
+      name: "Insert or edit link",
+    })
+    const drawerName = { name: "Additional formatting tools" }
+    expect(screen.getByRole("group", drawerName)).toBeInTheDocument()
+    fireEvent.click(within(link).getByRole("button", { name: "Cancel" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("group", drawerName)).not.toBeInTheDocument()
+    )
+  })
+
   it("preserves keyboard navigation between the visible phone controls", () => {
     mount("A document", true)
     for (const button of screen.getAllByRole("button"))
