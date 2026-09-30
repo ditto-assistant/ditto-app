@@ -8472,6 +8472,23 @@ describe("SendMessage", () => {
         expect(mockMemoryShares.ensure).toHaveBeenCalledWith("pair-123")
       })
 
+      it("puts back a non-memory share link exactly as pasted, punctuation and all", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "see ")
+
+        pasteText(textarea, `(https://share.heyditto.ai/s/${SHARE_ID}) ok`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `see (https://share.heyditto.ai/s/${SHARE_ID}) ok`
+          )
+        )
+      })
+
       it("puts back a pasted ditto://memory link whose share is not a memory", async () => {
         mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
         mockMemoryShares.get.mockResolvedValue(null)
@@ -8483,7 +8500,7 @@ describe("SendMessage", () => {
         pasteText(textarea, "ditto://memory/pair-123")
 
         await waitFor(() =>
-          expect(textarea.value).toBe("ditto://memory/pair-123 ")
+          expect(textarea.value).toBe("ditto://memory/pair-123")
         )
         expect(toast.warning).toHaveBeenCalledWith(
           "Couldn't link that memory, so it was pasted as text."

@@ -19,13 +19,20 @@ const shareIdPattern = new RegExp(`^${SHARE_ID}$`)
 
 const MEMORY_MENTION_PREFIX = "@memory:"
 
+/** A `@memory:<shareId>` token; group 1 is the share id. */
+export const memoryMentionTokenSource = `@memory:(${SHARE_ID})(?![\\w-])`
+
 /**
  * `@memory:<shareId>` as a word of its own (at the start or after whitespace,
  * so `email@memory:…` is plain text); group 1 is the share id. What is sent,
- * the composer chips and history all use this one pattern, so they agree.
+ * the composer chips and history all use this boundary, so they agree.
+ *
+ * The boundary is a consumed `(?:^|\s)`, not a lookbehind: WebViews before
+ * iOS 16.4 (the app supports iOS 15) reject lookbehind and would fail to load
+ * the module. A match can therefore begin with that whitespace character.
  */
 export const memoryMentionPattern = new RegExp(
-  `(?<!\\S)@memory:(${SHARE_ID})(?![\\w-])`,
+  `(?:^|\\s)${memoryMentionTokenSource}`,
   "g"
 )
 
@@ -126,6 +133,9 @@ const isBoundary = (char: string | undefined) =>
  * renders a chip for a token that starts a word — and a paste that ends in a
  * token gets a trailing space, as a picked @ mention does, so typing continues
  * after the chip rather than inside it. The caret lands after the paste.
+ * `inserted[i]` is exactly what replaced `links[i]` (the token and any
+ * separator spaces), or null when the link was kept as text, so a link that
+ * turns out not to be a memory can be put back as it was pasted.
  */
 export function pasteMemoryLinks(input: {
   value: string
@@ -134,8 +144,9 @@ export function pasteMemoryLinks(input: {
   pasted: string
   links: readonly PastedMemoryLink[]
   shareIds: readonly (string | null)[]
-}): { message: string; caret: number } {
+}): { message: string; caret: number; inserted: (string | null)[] } {
   const { value, start, end, pasted, links, shareIds } = input
+  const inserted: (string | null)[] = []
   let rewritten = ""
   let cursor = 0
   links.forEach((link, index) => {
@@ -144,21 +155,23 @@ export function pasteMemoryLinks(input: {
     cursor = link.end
     if (!shareId) {
       rewritten += pasted.slice(link.start, link.end)
+      inserted.push(null)
       return
     }
     const before = rewritten.length > 0 ? rewritten.at(-1) : value[start - 1]
-    if (!isBoundary(before)) rewritten += " "
-    rewritten += memoryMentionToken(shareId)
-    if (!isBoundary(pasted[link.end] ?? value[end])) rewritten += " "
+    let segment = isBoundary(before) ? "" : " "
+    segment += memoryMentionToken(shareId)
+    const isLast = index === links.length - 1
+    if (!isBoundary(pasted[link.end] ?? value[end])) segment += " "
+    else if (isLast && link.end === pasted.length && value[end] === undefined)
+      segment += " "
+    rewritten += segment
+    inserted.push(segment)
   })
   rewritten += pasted.slice(cursor)
-  const endsWithToken =
-    links.length > 0 &&
-    !!shareIds[links.length - 1] &&
-    links[links.length - 1]!.end === pasted.length
-  if (endsWithToken && value[end] === undefined) rewritten += " "
   return {
     message: value.slice(0, start) + rewritten + value.slice(end),
     caret: start + rewritten.length,
+    inserted,
   }
 }

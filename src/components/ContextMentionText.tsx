@@ -25,10 +25,14 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
   const segments: Segment[] = []
   let cursor = 0
   for (const match of text.matchAll(serializedContextMentionPattern)) {
-    const index = match.index ?? 0
+    const memoryShareId = match[4]
+    // A memory match includes the whitespace before it (see
+    // memoryMentionPattern); that belongs to the text, not the chip.
+    const lead = memoryShareId && /^\s/.test(match[0]) ? 1 : 0
+    const index = (match.index ?? 0) + lead
+    const token = match[0].slice(lead)
     if (index > cursor) segments.push({ text: text.slice(cursor, index) })
     const repo = match[1]
-    const memoryShareId = match[4]
     const kind: ContextMentionKind = memoryShareId
       ? "memory"
       : repo
@@ -40,10 +44,10 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
             : "mcp_server"
     const id = memoryShareId || repo || match[3] || ""
     segments.push({
-      text: match[0],
+      text: token,
       mention: resolveContextMentionDisplay(kind, id),
     })
-    cursor = index + match[0].length
+    cursor = index + token.length
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor) })
   return segments.length > 0 ? segments : [{ text }]

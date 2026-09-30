@@ -7,7 +7,10 @@ import slackIcon from "@/components/connectors/brand-icons/slack.svg?raw"
 import telegramIcon from "@/components/connectors/brand-icons/telegram.svg?raw"
 import whatsappIcon from "@/components/connectors/brand-icons/whatsapp.svg?raw"
 import { resolveShareURL } from "@/lib/apiBase"
-import { memoryMentionPattern } from "@/lib/memoryLinks"
+import {
+  memoryMentionPattern,
+  memoryMentionTokenSource,
+} from "@/lib/memoryLinks"
 import gmailIcon from "@/components/apps/google-icons/gmail.svg?raw"
 import googleCalendarIcon from "@/components/apps/google-icons/google-calendar.svg?raw"
 import googleDocsIcon from "@/components/apps/google-icons/google-docs.svg?raw"
@@ -165,7 +168,7 @@ const markdownCodePattern =
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
     new RegExp(
-      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionPattern.source})`,
+      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionTokenSource})`,
       "g"
     ),
     (

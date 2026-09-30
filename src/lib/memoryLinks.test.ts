@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { serializedContextMentionPattern } from "@/lib/contextMentionPresentation"
 import {
   canLinkMemoryInGraph,
   findMemoryLinks,
   memoryComposerMentions,
+  memoryMentionPattern,
   memoryMentionShareIds,
+  memoryMentionTokenSource,
   parseMemoryShareLink,
   pasteMemoryLinks,
 } from "@/lib/memoryLinks"
@@ -87,7 +90,11 @@ describe("pasteMemoryLinks", () => {
         links: findMemoryLinks(pasted),
         shareIds: [ID],
       })
-    ).toEqual({ message: `see @memory:${ID} `, caret: 23 })
+    ).toEqual({
+      message: `see @memory:${ID} `,
+      caret: 23,
+      inserted: [`@memory:${ID} `],
+    })
   })
 
   it("keeps tokens word-separated from surrounding text", () => {
@@ -101,6 +108,8 @@ describe("pasteMemoryLinks", () => {
       shareIds: [ID],
     })
     expect(result.message).toBe(`a @memory:${ID} b`)
+    // What replaced the link, separators included, so it can be put back.
+    expect(result.inserted).toEqual([` @memory:${ID} `])
   })
 
   it("replaces the selection and keeps an unresolved link as text", () => {
@@ -119,6 +128,29 @@ describe("pasteMemoryLinks", () => {
     expect(result.caret).toBe(
       `before ditto://memory/pair-1 and @memory:${ID}`.length
     )
+  })
+})
+
+describe("regex compatibility", () => {
+  // WebViews before iOS 16.4 reject lookbehind; the app supports iOS 15, and
+  // one unsupported pattern stops the module (and the composer) from loading.
+  it("uses no lookbehind in the shared memory patterns", () => {
+    for (const source of [
+      memoryMentionPattern.source,
+      memoryMentionTokenSource,
+      serializedContextMentionPattern.source,
+    ]) {
+      expect(source).not.toMatch(/\(\?<[=!]/)
+    }
+  })
+
+  it("still finds adjacent references and skips mid-word ones", () => {
+    expect(
+      memoryMentionShareIds(
+        `@memory:${ID} @memory:Zz9xYz9K2m\n@memory:Qq9xYz9K2m`
+      )
+    ).toEqual([ID, "Zz9xYz9K2m", "Qq9xYz9K2m"])
+    expect(memoryMentionShareIds(`(@memory:${ID})`)).toEqual([])
   })
 })
 

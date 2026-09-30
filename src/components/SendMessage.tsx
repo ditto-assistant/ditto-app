@@ -316,7 +316,6 @@ import {
   getMemoryShare,
 } from "@/api/memoryShares"
 import { memoryShareQueryKey } from "@/hooks/useMemoryShare"
-import { resolveShareURL } from "@/lib/apiBase"
 import { provideCard } from "@/a2ui/providers/live"
 import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -6176,7 +6175,11 @@ export default function SendMessage(props: SendMessageProps) {
     setComposerText(result.message)
     scheduleMentionTextareaFocus({ force: true, caretPosition: result.caret })
     track("compose", { action: "attach", context: "memory_link" })
-    void checkPastedMemoryReferences(links, shareIds)
+    void checkPastedMemoryReferences(
+      links.map((link) => pasted.slice(link.start, link.end)),
+      shareIds,
+      result.inserted
+    )
   }
 
   /**
@@ -6185,12 +6188,13 @@ export default function SendMessage(props: SendMessageProps) {
    * the plain URL it was.
    */
   const checkPastedMemoryReferences = async (
-    links: readonly PastedMemoryLink[],
-    shareIds: readonly (string | null)[]
+    originals: readonly string[],
+    shareIds: readonly (string | null)[],
+    inserted: readonly (string | null)[]
   ) => {
     const uid = authUser()?.uid
     await Promise.all(
-      links.map(async (link, index) => {
+      originals.map(async (original, index) => {
         const shareId = shareIds[index]
         if (!shareId) return
         try {
@@ -6200,14 +6204,16 @@ export default function SendMessage(props: SendMessageProps) {
             staleTime: 60_000,
           })
           if (share === null) {
-            // Visible, but not a memory: put back what was pasted.
-            const token = memoryMentionToken(shareId)
-            const original =
-              link.kind === "share"
-                ? resolveShareURL("", shareId)
-                : `ditto://memory/${link.pairId}`
-            setComposerText(composerText().replaceAll(token, original))
-            if (link.kind === "pair") {
+            // Visible, but not a memory: put back exactly what was pasted,
+            // dropping the separator spaces added around the token.
+            const text = composerText()
+            const segment = inserted[index]
+            setComposerText(
+              segment && text.includes(segment)
+                ? text.replace(segment, original)
+                : text.replaceAll(memoryMentionToken(shareId), original)
+            )
+            if (original.startsWith("ditto://")) {
               toast.warning(
                 t(msg("Couldn't link that memory, so it was pasted as text."))
               )
