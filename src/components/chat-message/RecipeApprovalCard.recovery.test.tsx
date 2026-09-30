@@ -122,7 +122,7 @@ describe("scheduled workflow proposal recovery", () => {
     mount(2)
     await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
     fireEvent.click(
-      screen.getAllByRole("button", { name: /^create and schedule$/i })[0]
+      screen.getAllByRole("button", { name: /^create workflow$/i })[0]
     )
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
     expect(screen.queryByText("Workflow created")).toBeNull()
@@ -138,7 +138,7 @@ describe("scheduled workflow proposal recovery", () => {
     expect(screen.queryByText("Workflow created")).toBeNull()
     expect(mocks.recordDecision).not.toHaveBeenCalled()
     fireEvent.click(
-      screen.getAllByRole("button", { name: /^create and schedule$/i })[1]
+      screen.getAllByRole("button", { name: /^create workflow$/i })[1]
     )
     await waitFor(() =>
       expect(screen.getAllByText("Workflow created")).toHaveLength(2)
@@ -167,9 +167,7 @@ describe("scheduled workflow proposal recovery", () => {
       )
     )
     expect(screen.queryByText("Workflow created")).toBeNull()
-    fireEvent.click(
-      screen.getByRole("button", { name: /^create and schedule$/i })
-    )
+    fireEvent.click(screen.getByRole("button", { name: /^create workflow$/i }))
     await waitFor(() =>
       expect(screen.getByText("Workflow created")).toBeInTheDocument()
     )
@@ -184,7 +182,7 @@ describe("scheduled workflow proposal recovery", () => {
       expect(screen.getByText("Workflow created")).toBeInTheDocument()
     )
     expect(
-      screen.queryByRole("button", { name: /^create and schedule$/i })
+      screen.queryByRole("button", { name: /^create workflow$/i })
     ).toBeNull()
     expect(mocks.createRecipe).not.toHaveBeenCalled()
     expect(mocks.createAutomation).not.toHaveBeenCalled()
@@ -206,7 +204,7 @@ describe("scheduled workflow proposal recovery", () => {
     await settleLookups()
     expect(screen.queryByText("Workflow created")).toBeNull()
     expect(
-      screen.getByRole("button", { name: /^create and schedule$/i })
+      screen.getByRole("button", { name: /^create workflow$/i })
     ).toBeEnabled()
   })
 
@@ -217,7 +215,7 @@ describe("scheduled workflow proposal recovery", () => {
       mount()
       await waitFor(() => expect(mocks.getRecipeByKey).toHaveBeenCalled())
       fireEvent.click(
-        screen.getByRole("button", { name: /^create and schedule$/i })
+        screen.getByRole("button", { name: /^create workflow$/i })
       )
       await waitFor(() =>
         expect(mocks.createAutomation).toHaveBeenCalledTimes(1)
@@ -233,7 +231,7 @@ describe("scheduled workflow proposal recovery", () => {
         )
       )
       fireEvent.click(
-        screen.getByRole("button", { name: /^create and schedule$/i })
+        screen.getByRole("button", { name: /^create workflow$/i })
       )
       await waitFor(() =>
         expect(screen.getByText("Workflow created")).toBeInTheDocument()

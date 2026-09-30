@@ -237,8 +237,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
         />
       ))
     )
-    const apply = () =>
-      screen.getByRole("button", { name: /create and schedule/i })
+    const apply = () => screen.getByRole("button", { name: /create workflow/i })
     expect(screen.queryByRole("status")).toBeNull()
 
     fireEvent.click(screen.getByRole("checkbox"))
@@ -281,7 +280,7 @@ describe("RecipeApprovalCard consent for script steps", () => {
       expect(
         (
           screen.getByRole("button", {
-            name: /create and schedule/i,
+            name: /create workflow/i,
           }) as HTMLButtonElement
         ).disabled
       ).toBe(false)

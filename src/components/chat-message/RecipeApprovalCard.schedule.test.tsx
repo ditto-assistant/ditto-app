@@ -99,7 +99,7 @@ describe("RecipeApprovalCard scheduling", () => {
     __resetSupersededProposals()
   })
 
-  it("shows the schedule and offers to create and schedule in one click", () => {
+  it("shows the schedule and creates it with its schedule in one click", () => {
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={scheduled} idempotencyKey="call-1" />
@@ -112,14 +112,14 @@ describe("RecipeApprovalCard scheduling", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("Repeats")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /^create and schedule$/i })
+      screen.getByRole("button", { name: /^create workflow$/i })
     ).toBeInTheDocument()
   })
 
   // formatCron cannot read ranges, day names or @yearly and would show the raw
   // cron; the backend's summary can, so the card falls back to it.
   it.each([
-    ["0 8 * * 1-5", "Weekly on weekdays at 8:00 AM (UTC)"],
+    ["0 8 * * 1-5", "Weekdays at 8:00 AM (UTC)"],
     ["0 9 * * MON", "Weekly on Mon at 9:00 AM (UTC)"],
     ["@yearly", "Yearly on Jan 1 at 12:00 AM (UTC)"],
     ["@weekly", "Weekly on Sun at 12:00 AM (UTC)"],
@@ -169,9 +169,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /create and schedule/i })
-    )
+    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
 
     await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
@@ -209,9 +207,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /create and schedule/i })
-    )
+    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -244,7 +240,7 @@ describe("RecipeApprovalCard scheduling", () => {
     expect(screen.getByText("One time")).toBeInTheDocument()
     expect(screen.queryByText("Repeats")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /create and schedule once/i })
+      screen.getByRole("button", { name: /create workflow/i })
     ).toBeInTheDocument()
   })
 
@@ -257,9 +253,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /create and schedule/i })
-    )
+    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
 
     await waitFor(() => expect(mocks.recordDecision).toHaveBeenCalledTimes(1))
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-7", {
@@ -288,7 +282,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     const buttons = screen.getAllByRole("button", {
-      name: /create and schedule/i,
+      name: /create workflow/i,
     })
     expect(buttons).toHaveLength(2)
     fireEvent.click(buttons[0])
@@ -297,7 +291,7 @@ describe("RecipeApprovalCard scheduling", () => {
       expect(screen.getAllByText("Workflow created")).toHaveLength(2)
     )
     expect(
-      screen.queryAllByRole("button", { name: /create and schedule/i })
+      screen.queryAllByRole("button", { name: /create workflow/i })
     ).toHaveLength(0)
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
   })
@@ -323,7 +317,7 @@ describe("RecipeApprovalCard scheduling", () => {
     )
 
     expect(
-      screen.queryByRole("button", { name: /create and schedule/i })
+      screen.queryByRole("button", { name: /create workflow/i })
     ).not.toBeInTheDocument()
     expect(screen.getByText("Workflow created")).toBeInTheDocument()
     expect(screen.getByText("Dismissed")).toBeInTheDocument()

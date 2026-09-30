@@ -602,10 +602,6 @@ export const RecipeApprovalCard: Component<{
     }
   }
 
-  const createAndRun = async () => {
-    if (await onApply()) runSaved(savedWorkflow()?.recipeId)
-  }
-
   const onDismiss = () => {
     if (state() === "applying" || state() === "applied") return
     setState("cancelled")
@@ -1021,12 +1017,11 @@ export const RecipeApprovalCard: Component<{
                     when={state() === "applying"}
                     fallback={
                       <>
+                        {/* One label whatever the schedule: the card
+                            states when it runs, and the assistant's reply
+                            names this button. */}
                         {isUpdate() ? (
                           <T>Update workflow</T>
-                        ) : scheduleKind() === "once" ? (
-                          <T>Create and schedule once</T>
-                        ) : schedule() ? (
-                          <T>Create and schedule</T>
                         ) : (
                           <T>Create workflow</T>
                         )}
@@ -1037,18 +1032,6 @@ export const RecipeApprovalCard: Component<{
                     {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
                 </Button>
-                {/* Create it and see it work in one click, without leaving
-                    the chat. */}
-                <Show when={!isUpdate()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void createAndRun()}
-                    disabled={state() === "applying" || blocked()}
-                  >
-                    <Play size={14} /> <T>Create & run now</T>
-                  </Button>
-                </Show>
                 <Button
                   size="sm"
                   variant="outline"
