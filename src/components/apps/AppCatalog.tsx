@@ -1802,7 +1802,11 @@ const AccountManagerDialog: Component<{
                 }
                 updating={props.updatingId === connection.id}
                 disconnecting={props.disconnectingId === connection.id}
-                isDefault={choosesDefault() && connection.isDefault === true}
+                isDefault={
+                  choosesDefault() &&
+                  connection.status === "ACTIVE" &&
+                  connection.isDefault === true
+                }
                 canMakeDefault={
                   choosesDefault() &&
                   connection.status === "ACTIVE" &&

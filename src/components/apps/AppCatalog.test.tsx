@@ -481,6 +481,39 @@ describe("AppCatalog", () => {
     }
   })
 
+  it("never badges an inactive account as the default", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], status: "EXPIRED", isDefault: true },
+        {
+          id: "ca_second",
+          status: "ACTIVE",
+          alias: "second",
+          isDefault: false,
+        },
+        {
+          id: "ca_third",
+          status: "ACTIVE",
+          alias: "third",
+          isDefault: false,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(screen.queryByText("Default")).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeInTheDocument()
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
   it("hides default controls when only one account is connected", () => {
     render(() => <AppCatalog />)
     fireEvent.click(screen.getByRole("button", { name: "Manage" }))
