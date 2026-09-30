@@ -1,3 +1,4 @@
+import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 /**
@@ -761,8 +762,10 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
   },
 ]
 
-const resolvedSimulatorFeatures = () =>
-  Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
+const resolvedSimulatorFeatures = () => ({
+  ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...simulatorCodeRouterFeatures(),
+})
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({

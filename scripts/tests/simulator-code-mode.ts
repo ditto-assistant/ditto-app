@@ -52,6 +52,317 @@ async function chooseGrouping(page: Page, choice: string): Promise<void> {
   }
 }
 
+type FollowUpFrame = {
+  t: number
+  ids: string[]
+  copies: Record<string, number>
+  lastTrace: boolean
+  lastTools: number
+  streaming: number
+  dist: number
+}
+
+/**
+ * Follow-ups on a Router code task over the real agent-chat socket
+ * (`?simWs=1`): the composer sends `turn.submit`, the in-page server starts
+ * the continuation's Ditto Router turn (src/simulator/scenarios/agentChat.ts),
+ * which records the harness prompt wrapping what was typed and streams under
+ * its own ids. Sampled after every paint:
+ * - the typed follow-up is on screen once — the recorded turn replaces its
+ *   optimistic bubble (both used to stay until a reload), for a follow-up
+ *   that starts at once and for one queued behind a running turn;
+ * - a finished turn keeps its trace and tool rows through `stream.done`
+ *   (here the queue row's completion refetches at once and can hide a lost
+ *   trace; the scroll-harness scenario router-stream-follows-tail-keeps-trace
+ *   is the check that fails when it is lost);
+ * - a reader at the bottom follows each run from the send on: no lifted
+ *   prompt while the follow-up waits for its run (a continuation job takes
+ *   seconds to reach its first model request — stretched here with
+ *   `__dittoSimRouterStartMs`), and no jump up when the run's turn takes over;
+ * - sending never swaps the message list for its Suspense skeleton (a row's
+ *   actions used to read the refetching graph-access query tracked).
+ */
+async function checkRouterFollowUps(viewport: {
+  width: number
+  height: number
+}) {
+  const context = await browser.newContext({ viewport })
+  const page = await context.newPage()
+  await page.goto(
+    `${BASE}/code?simGitHub=ready&simCodeTasks=1&simCodeRouter=1&simCodeFollowups=1&simWs=1`,
+    { timeout: 300_000 }
+  )
+  await page.waitForFunction(() => !!window.__dittoSimulator, null, {
+    timeout: 300_000,
+  })
+  await page.evaluate(() => window.__dittoSimulator!.openCode())
+  await page.locator('[data-main-surface="code"]').waitFor({ timeout: 60_000 })
+  const composer = page.getByTestId("chat-composer-textarea")
+  await composer.fill("Add a smoke test for the router")
+  await composer.press("Enter")
+  await page.getByTestId("code-task-bar").waitFor({ timeout: 30_000 })
+  const feed = page.locator(".messages-scroll-view")
+  await feed.getByText(/opened a pull request/).waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(800)
+
+  const first = "Now make greet print the line in uppercase"
+  const second = "Then add a docstring to greet"
+  await page.evaluate(
+    (prompts) => {
+      ;(
+        window as unknown as { __dittoSimRouterStartMs: number }
+      ).__dittoSimRouterStartMs = 3_000
+      const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+      const frames: FollowUpFrame[] = []
+      ;(
+        window as unknown as { __followUpFrames: FollowUpFrame[] }
+      ).__followUpFrames = frames
+      // The conversation's <Suspense> swaps `div.messages-list` for its
+      // skeleton and back within one task: count the list's detachments.
+      const listSwaps: string[] = []
+      ;(
+        window as unknown as { __followUpListSwaps: string[] }
+      ).__followUpListSwaps = listSwaps
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations)
+          for (const node of mutation.removedNodes)
+            if (node instanceof HTMLElement)
+              listSwaps.push(`removed ${node.className}`)
+      }).observe(view, { childList: true })
+      const TOOL_ROWS =
+        "[data-testid=trace-activity-row], .rounded-md.border > [aria-expanded]"
+      // Sample after the frame's paint (rAF, then a task), skipping a sample
+      // when the DOM changed after the frame began: a socket frame handled in
+      // between would be measured before the rendering step lays it out.
+      let changedSinceFrame = false
+      new MutationObserver(() => {
+        changedSinceFrame = true
+      }).observe(view, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      })
+      const channel = new MessageChannel()
+      channel.port1.onmessage = () => {
+        if (changedSinceFrame) return
+        const rows = [...view.querySelectorAll<HTMLElement>(".message-pair")]
+        const last = rows[rows.length - 1]
+        const copies: Record<string, number> = {}
+        for (const prompt of prompts) {
+          copies[prompt] = rows.reduce(
+            (count, row) =>
+              count + ((row.textContent ?? "").split(prompt).length - 1),
+            0
+          )
+        }
+        frames.push({
+          t: performance.now(),
+          ids: rows.map((row) => row.getAttribute("data-message-id") ?? ""),
+          copies,
+          lastTrace: !!last?.querySelector(
+            "[data-testid=inference-trace-turn]"
+          ),
+          lastTools: last?.querySelectorAll(TOOL_ROWS).length ?? 0,
+          streaming: view.querySelectorAll('[data-streaming="true"]').length,
+          dist: view.scrollHeight - view.clientHeight - view.scrollTop,
+        })
+      }
+      const loop = () => {
+        if (frames.length > 40_000) return
+        changedSinceFrame = false
+        channel.port2.postMessage(0)
+        requestAnimationFrame(loop)
+      }
+      requestAnimationFrame(loop)
+    },
+    [first, second]
+  )
+
+  // One follow-up that starts at once, and one sent while it runs (queued).
+  await composer.fill(first)
+  await composer.press("Enter")
+  await feed
+    .locator('[data-message-id^="remote-router-stream"]')
+    .waitFor({ timeout: 30_000 })
+  // Mid-run the feed refetches (a chat socket reconnect did it live), which
+  // loads the pair the gateway has recorded for the running turn so far: it
+  // must not show as a second copy of the turn beside the live row.
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '[data-message-id^="remote-router-stream"] [data-testid=trace-activity-row], [data-message-id^="remote-router-stream"] .rounded-md.border > [aria-expanded]'
+      ).length >= 2,
+    null,
+    { timeout: 30_000 }
+  )
+  await page.waitForTimeout(100)
+  await page.evaluate(() => window.__dittoSimulator!.refetchConversations())
+  await composer.fill(second)
+  await composer.press("Enter")
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        '.messages-scroll-view [data-message-id^="router-pair"]'
+      ).length >= 2 &&
+      document.querySelectorAll('.messages-scroll-view [data-streaming="true"]')
+        .length === 0,
+    null,
+    { timeout: 60_000 }
+  )
+  await page.waitForTimeout(2_000)
+  const { frames, listSwaps } = await page.evaluate(() => {
+    const w = window as unknown as {
+      __followUpFrames: FollowUpFrame[]
+      __followUpListSwaps: string[]
+    }
+    return { frames: w.__followUpFrames, listSwaps: w.__followUpListSwaps }
+  })
+  const label = `${viewport.width}x${viewport.height}`
+  assert.deepEqual(
+    listSwaps,
+    [],
+    `[${label}] sending a follow-up swapped the message list for its Suspense skeleton`
+  )
+  for (const prompt of [first, second]) {
+    const repeated = frames.filter((frame) => frame.copies[prompt] > 1)
+    assert.equal(
+      repeated.length,
+      0,
+      `[${label}] "${prompt}" was on screen twice in ${repeated.length} painted frame(s) (ids ${repeated[0]?.ids.join(",")})`
+    )
+    assert.equal(
+      frames[frames.length - 1].copies[prompt],
+      1,
+      `[${label}] "${prompt}" is not on screen exactly once after its run`
+    )
+  }
+  const leftover = frames[frames.length - 1].ids.filter((id) =>
+    id.startsWith("remote-")
+  )
+  assert.deepEqual(leftover, [], `[${label}] optimistic rows left behind`)
+  // A finished run keeps its trace and tool rows through stream.done: the
+  // same last row (or its swap from the live id to the recorded pair id),
+  // once nothing streams, never renders less than the frame before.
+  const dropped = frames.filter((frame, index) => {
+    const previous = frames[index - 1]
+    if (!previous || frame.streaming > 0) return false
+    const lastID = frame.ids[frame.ids.length - 1] ?? ""
+    const previousID = previous.ids[previous.ids.length - 1] ?? ""
+    const sameTurn =
+      lastID === previousID ||
+      (previousID.startsWith("remote-router-stream") &&
+        lastID.startsWith("router-pair") &&
+        frame.ids.length === previous.ids.length)
+    return (
+      sameTurn &&
+      /^(remote-router-stream|router-pair)/.test(lastID) &&
+      previous.lastTrace &&
+      previous.lastTools > 0 &&
+      (!frame.lastTrace || frame.lastTools < previous.lastTools)
+    )
+  })
+  assert.equal(
+    dropped.length,
+    0,
+    `[${label}] a finished run lost its trace or tool rows in ${dropped.length} painted frame(s)`
+  )
+  // A reader who never scrolled follows each run from its send: the waiting
+  // follow-up (its placeholder row) and the run that takes it over.
+  const live = frames.filter((frame) => frame.streaming > 0)
+  assert.ok(
+    frames.some((frame) =>
+      (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-router-stream")
+    ),
+    `[${label}] no live Router turn was painted`
+  )
+  assert.ok(
+    frames.some((frame) =>
+      (frame.ids[frame.ids.length - 1] ?? "").startsWith("remote-msg")
+    ),
+    `[${label}] no waiting follow-up was painted`
+  )
+  const maxDist = Math.max(...live.map((frame) => frame.dist))
+  assert.ok(
+    maxDist <= 40,
+    `[${label}] a reader at the bottom was left ${Math.round(maxDist)}px above a live run`
+  )
+  console.log(
+    `PASS code mode (Router) ${label}: follow-ups replace their bubbles, finished runs keep their trace, the run is followed (frames=${frames.length}, live=${live.length}, maxDist=${Math.round(maxDist)})`
+  )
+
+  // The composer settles once the run is over — a finished follow-up, one
+  // stopped from the composer mid-run, and one stopped before its run
+  // streamed — the way the task bar's Stop does (it used to stay on "Ditto is
+  // typing…" and Stop: no prompt.status ever ends a continuation job).
+  const submit = page.locator(".v2-composer-submit-button")
+  const composerSettled = async (what: string) => {
+    try {
+      await page.waitForFunction(
+        () => {
+          const button = document.querySelector(".v2-composer-submit-button")
+          const field = document.querySelector<HTMLTextAreaElement>(
+            '[data-testid="chat-composer-textarea"]'
+          )
+          return (
+            !!button &&
+            button.getAttribute("aria-label") !== "Stop generation" &&
+            !(field?.placeholder ?? "").includes("typing")
+          )
+        },
+        null,
+        { timeout: 6_000 }
+      )
+    } catch {
+      assert.fail(
+        `[${label}] the composer stayed busy after ${what}: button=${await submit.getAttribute("aria-label")} placeholder=${await composer.getAttribute("placeholder")}`
+      )
+    }
+  }
+  await composerSettled("its follow-ups finished")
+  const stopMidRun = async () => {
+    await composer.fill("Stop this one while it runs")
+    await composer.press("Enter")
+    await feed
+      .locator('[data-message-id^="remote-router-stream"]')
+      .waitFor({ timeout: 30_000 })
+    await page.waitForTimeout(300)
+    await page.getByRole("button", { name: "Stop generation" }).first().click()
+    await composerSettled("a follow-up was stopped mid-run")
+  }
+  await stopMidRun()
+  await page.evaluate(() => {
+    ;(
+      window as unknown as { __dittoSimRouterStartMs: number }
+    ).__dittoSimRouterStartMs = 20_000
+  })
+  await composer.fill("Stop this one before it runs")
+  await composer.press("Enter")
+  await page
+    .getByRole("button", { name: "Stop generation" })
+    .first()
+    .waitFor({ timeout: 10_000 })
+  await page.waitForTimeout(500)
+  await page.getByRole("button", { name: "Stop generation" }).first().click()
+  await composerSettled("a follow-up was stopped before its run streamed")
+  // Nothing was recorded for a follow-up that never ran, so nothing of it may
+  // stay in the thread either: its optimistic bubble goes with the stop.
+  await page.waitForTimeout(1_500)
+  const strays = await feed
+    .locator('.message-pair[data-message-id^="remote-"]')
+    .filter({ hasText: "Stop this one before it runs" })
+    .count()
+  assert.equal(
+    strays,
+    0,
+    `[${label}] the stopped follow-up's optimistic row stayed in the thread`
+  )
+  console.log(
+    `PASS code mode (Router) ${label}: the composer settles after a finished follow-up and after Stop mid-run and before the run streams`
+  )
+  await context.close()
+}
+
 try {
   // Gate: disconnected → Connect; uninstalled → Install; ready → no card.
   const disconnected = await openCode("simGitHub=disconnected&simCodeTasks=1")
@@ -203,6 +514,56 @@ try {
   console.log(
     "PASS code mode: gate, project grouping, organize, open, multi-repo start, pick and rename a project"
   )
+  await page.context().close()
+
+  // Router code tasks (?simCodeRouter=1): a started task IS a chat thread. It
+  // opens on the chat surface — ChatFeed with the recorded run, the chat
+  // composer — framed as Code: the rail's Code panel and the task bar.
+  const routed = await openCode(
+    "simGitHub=ready&simCodeTasks=1&simCodeRouter=1"
+  )
+  const routedComposer = routed.getByTestId("chat-composer-textarea")
+  await routedComposer.fill("Add a smoke test for the router")
+  await routedComposer.press("Enter")
+  await routed.getByTestId("code-task-bar").waitFor({ timeout: 30_000 })
+  await routed
+    .locator(".messages-scroll-view")
+    .getByText("I'll look at the repository layout first.")
+    .waitFor({ timeout: 30_000 })
+  await routed
+    .locator(".messages-scroll-view")
+    .getByText(/opened a pull request/)
+    .waitFor()
+  assert.equal(
+    (await routed.locator('nav[aria-label="Code tasks"]').count()) > 0,
+    true,
+    "the rail keeps the Code panel while the task's thread is open"
+  )
+  // Follow-ups are held until the backend runs them on the task's VM.
+  await routed
+    .getByText("Follow-ups to code tasks are not available yet.")
+    .waitFor()
+  // Chats in the rail leaves the task for the chat directory (the task's
+  // thread belongs to Code: before, the rail stayed on Code). Whether the
+  // thread is listed among chats is covered by v2ChatContacts.test.ts — here
+  // it would sit inside a collapsed Router contact, so a row-text check could
+  // not tell.
+  await routed
+    .locator('nav[aria-label="Primary navigation"]')
+    .getByRole("link", { name: "Chats", exact: true })
+    .first()
+    .click()
+  await routed
+    .locator('nav[aria-label="Code tasks"]')
+    .waitFor({ state: "detached", timeout: 15_000 })
+  assert.equal(await routed.getByTestId("code-task-bar").count(), 0)
+  console.log(
+    "PASS code mode (Router): task opens as its chat thread, framed as Code"
+  )
+  await routed.context().close()
+
+  await checkRouterFollowUps({ width: 1440, height: 900 })
+  await checkRouterFollowUps({ width: 390, height: 844 })
 } finally {
   await browser.close()
 }

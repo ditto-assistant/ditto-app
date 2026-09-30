@@ -51,7 +51,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS, FLAG_GEN_UI } from "@/api/features"
+import {
+  FLAG_CODE_TASK_FOLLOWUPS,
+  FLAG_DOCX_ARTIFACTS,
+  FLAG_GEN_UI,
+} from "@/api/features"
 import {
   type ConversationSurfaceContext,
   TEMPORARY_CHAT_SURFACE_CONTEXT,
@@ -177,6 +181,7 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
+  isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   promptStatusComposerIntent,
@@ -241,6 +246,12 @@ import {
   codeStartViewActive,
 } from "@/components/code/codeModeState"
 import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
+import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
   cancellationWasConfirmed,
   type ComposerRevision,
@@ -936,6 +947,22 @@ export default function SendMessage(props: SendMessageProps) {
   const codeComposerAuth = useAuth()
   const codeComposerActive = (): boolean =>
     codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
+  // A code task's own thread: the chat composer continues the task through
+  // the chat queue (follow-ups, queue, steer), so only the chat-only chrome —
+  // model, memory recall, temporary chat, media doors — steps aside.
+  const codeThreadComposerActive = (): boolean => {
+    const id = activeCodeThreadId()
+    return !!id && id === activeThreadId()
+  }
+  const codeChromeActive = (): boolean =>
+    codeComposerActive() || codeThreadComposerActive()
+  const codeFollowupsEnabled = useFeature(FLAG_CODE_TASK_FOLLOWUPS)
+  // Until the backend runs follow-ups on the task's VM, a message here would
+  // reach the ordinary chat agent instead — so hold it, with the reason.
+  const codeThreadReplyBlockedReason = (): string | null =>
+    codeThreadComposerActive() && !codeFollowupsEnabled()
+      ? t(msg("Follow-ups to code tasks are not available yet."))
+      : null
   // Like the temporary draft: local-only (a new task has no server thread),
   // account-scoped, re-seeded on hydration without overwriting typed text.
   const codeDraft = useComposerDraft({
@@ -1260,6 +1287,7 @@ export default function SendMessage(props: SendMessageProps) {
     startRemoteStream,
     clearRemoteStream,
     finishRemoteStream,
+    settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const {
@@ -2652,9 +2680,11 @@ export default function SendMessage(props: SendMessageProps) {
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
-      : temporaryComposerActive()
-        ? "Temporary message"
-        : "Message Ditto"
+      : codeThreadComposerActive()
+        ? t(msg("Follow up on this task"))
+        : temporaryComposerActive()
+          ? "Temporary message"
+          : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -3175,6 +3205,30 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
+      // A Ditto Code task's follow-up runs as a continuation job, not a
+      // PromptV2 stream, so no prompt.status frame ever unlocks the waiting
+      // state its send set: the composer stayed on "Ditto is typing…" and Stop
+      // after the run finished or was stopped. The turn is over once its
+      // queue row is terminal and nothing of this thread streams, whichever of
+      // the two frames (the row's, the stream's terminal) arrives last.
+      const rowEnded = isTerminalQueueMessage(event)
+      const streamEnded =
+        event.type === "stream.done" || event.type === "stream.error"
+      if (
+        codeThreadComposerActive() &&
+        (rowEnded || streamEnded) &&
+        eventSessionID === activeAgentId() &&
+        !isSessionStreaming(activeAgentId()) &&
+        !isLocalStreamActive() &&
+        (rowEnded || activeRunningMessages().length === 0)
+      ) {
+        setThreadWaiting(activeAgentId(), false)
+        if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
+        if (isWaitingForResponse())
+          setIsWaitingForResponse(isAnyThreadWaiting())
+        return
+      }
+
       const intent = promptStatusComposerIntent(event, {
         selfUid: authUser()?.uid ?? "",
         sessionId: activeThreadId() ?? MAIN_SESSION_ID,
@@ -3251,10 +3305,95 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
+  /**
+   * The code task thread's active run (pending or running), fresh from the
+   * server; the backend runs at most one per thread. When the list cannot be
+   * read, `fallBackToRecorded` returns the recorded run instead — the only
+   * candidate when no queue row could be stopped in its place.
+   */
+  const activeCodeThreadRun = async (
+    uid: string,
+    threadId: string,
+    fallBackToRecorded: boolean
+  ): Promise<string | undefined> => {
+    if (!threadId) return undefined
+    try {
+      const { jobs } = await listAgentJobs(uid, {
+        limit: 50,
+        kg: activeKgID(),
+      })
+      const active = jobs
+        .filter(
+          (job) =>
+            job.threadId === threadId &&
+            (job.status === "pending" || job.status === "running")
+        )
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+      if (!active) return undefined
+      rememberCodeThread(threadId, active.id, active.createdAt)
+      return active.id
+    } catch {
+      return fallBackToRecorded ? codeThreadJobId(threadId) : undefined
+    }
+  }
+
   const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
       requestV2TemporaryChatStop()
       return
+    }
+    // In a code task's thread, Stop stops the task's run: cancelling the job
+    // closes its live turn and settles the follow-up's queue row (the backend
+    // publishes both), exactly like the task bar's Stop. A turn.cancel on top
+    // would race that settle and never be confirmed.
+    //
+    // The run to stop is the one active NOW, asked of the server: the
+    // recorded run (`codeThreadJobId`) is only the newest one this tab has
+    // listed, and a follow-up's continuation job starts after the send, so
+    // until the task list refetches it names the previous, finished run —
+    // and cancelling that is a successful no-op that leaves the new run going.
+    // With no active run the follow-up has not started one yet (its row is
+    // queued, or claimed but not handed to a job): turn.cancel stops the row,
+    // and the dispatcher cancels the job of a row it has already started.
+    if (codeThreadComposerActive()) {
+      const threadId = activeCodeThreadId() ?? ""
+      const uid = authUser()?.uid
+      const queueTurn = () =>
+        activeRunningMessages().length > 0 ||
+        activeQueuedMessages().length > 0 ||
+        activeCommandTurnID() !== ""
+      const jobId = uid
+        ? await activeCodeThreadRun(uid, threadId, !queueTurn())
+        : undefined
+      if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
+        return
+      if (jobId && uid) {
+        try {
+          await cancelAgentJob(uid, jobId)
+          void queryClient.invalidateQueries({
+            queryKey: ["agent-job", jobId, activeKgID(), uid],
+            exact: true,
+          })
+          return
+        } catch (error) {
+          if (!queueTurn()) {
+            notifyError(error, t, {
+              operation: t(msg("Couldn't stop the task")),
+            })
+            return
+          }
+        }
+      } else if (!queueTurn()) {
+        // Nothing is running and nothing is waiting to: whatever still says
+        // busy is stale, so Stop settles the composer rather than doing
+        // nothing.
+        const agentID = activeAgentId()
+        if (!isSessionStreaming(agentID)) {
+          setThreadWaiting(agentID, false)
+          setIsWaitingForResponse(isAnyThreadWaiting())
+        }
+        return
+      }
     }
     if (isArtifactAssistantStreamActive() || stoppingHere()) return
     const scope = composerScopeKey()
@@ -3369,14 +3508,21 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return
         }
-        // The turn was still queued and never ran; finalize its row here.
-        finishRemoteStream(
-          agentID,
-          "",
-          graphID,
-          { turnID },
-          STOPPED_REPLY_MESSAGE
-        )
+        // The turn was still queued and never ran; finalize its row here. A
+        // code task's follow-up that never ran leaves nothing in the thread,
+        // so its bubble goes too rather than outliving a reload.
+        if (codeThreadComposerActive())
+          settleUnstartedRemoteStream(agentID, graphID, turnID, {
+            canceled: true,
+          })
+        else
+          finishRemoteStream(
+            agentID,
+            "",
+            graphID,
+            { turnID },
+            STOPPED_REPLY_MESSAGE
+          )
         setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
@@ -4582,7 +4728,11 @@ export default function SendMessage(props: SendMessageProps) {
       // stays as the next draft. The task has usually opened by now, so this
       // is no longer the start view; clear the new-task draft itself rather
       // than whatever the composer shows.
-      if (codeTaskDraft() === text) {
+      // The new-task draft may hold only part of what was sent (keys typed
+      // while the page was still deciding it was Code landed elsewhere), so
+      // any draft contained in the sent text is the sent draft.
+      const draft = codeTaskDraft()
+      if (!draft || text.includes(draft)) {
         setCodeTaskDraft("")
         codeDraft.discard()
         setComposerMentions([])
@@ -4599,6 +4749,11 @@ export default function SendMessage(props: SendMessageProps) {
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     if (codeComposerActive()) return submitCodeTask()
+    const codeReplyBlocked = codeThreadReplyBlockedReason()
+    if (codeReplyBlocked) {
+      toast.info(codeReplyBlocked)
+      return { status: "blocked", reason: codeReplyBlocked }
+    }
     // On Temporary Chats, submitting sends into the local temporary chat
     // rather than starting a saved turn. The surface owns the turn (see
     // useTemporaryChatTurn); handing the text over keeps this composer's
@@ -6927,7 +7082,10 @@ export default function SendMessage(props: SendMessageProps) {
           }}
         >
           <Show when={stopRequestHere()}>
-            <p class="px-2 py-1 text-sm text-muted-foreground" role="status">
+            <p
+              class="col-span-full px-2 py-1 text-sm text-muted-foreground"
+              role="status"
+            >
               {stopRequestHere()?.state === "requesting"
                 ? t(msg("Requesting stop…"))
                 : stopRequestHere()?.state === "accepted"
@@ -7580,7 +7738,11 @@ export default function SendMessage(props: SendMessageProps) {
                   inside the command band. Surface only an actionable reason
                   (read-only workspace, queue unavailable) instead. */}
               <Show
-                when={composerWriteBlockedReason() || queueUnavailableReason()}
+                when={
+                  composerWriteBlockedReason() ||
+                  queueUnavailableReason() ||
+                  codeThreadReplyBlockedReason()
+                }
               >
                 <div
                   data-testid="composer-workspace-context"
@@ -7596,6 +7758,13 @@ export default function SendMessage(props: SendMessageProps) {
                     )}
                   </Show>
                   <Show when={queueUnavailableReason()}>
+                    {(reason) => (
+                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                        {reason()}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={codeThreadReplyBlockedReason()}>
                     {(reason) => (
                       <span class="min-w-0 max-w-full truncate text-muted-foreground">
                         {reason()}
@@ -7811,9 +7980,11 @@ export default function SendMessage(props: SendMessageProps) {
                       }}
                     >
                       <Show
-                        when={!codeComposerActive()}
+                        when={!codeChromeActive()}
                         fallback={
-                          <V2CodeComposerWorkspace triggerClass="v2-composer-context-chip v2-code-workspace-chip" />
+                          <Show when={codeComposerActive()}>
+                            <V2CodeComposerWorkspace triggerClass="v2-composer-context-chip v2-code-workspace-chip" />
+                          </Show>
                         }
                       >
                         <DropdownMenu
@@ -8180,7 +8351,7 @@ export default function SendMessage(props: SendMessageProps) {
 
                       <Show
                         when={
-                          !codeComposerActive() &&
+                          !codeChromeActive() &&
                           !shouldUseCompactMediaControls() &&
                           hasCamera()
                         }
@@ -8217,7 +8388,7 @@ export default function SendMessage(props: SendMessageProps) {
                           step aside — a code task starts from text and
                           mentions, its model comes from Settings → Ditto Code,
                           and its workspace chip sits on the context deck. */}
-                      <Show when={!codeComposerActive()}>
+                      <Show when={!codeChromeActive()}>
                         {/* Media/action menu. The three media sources come
                             from the shared composer control, so this composer,
                             a connector thread, and the private Ditto rail all
@@ -8412,7 +8583,7 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <Show when={!codeComposerActive()}>
+                      <Show when={!codeChromeActive()}>
                         <div class="v2-composer-memory-slot">
                           <DropdownMenu placement="top-end">
                             <Tooltip>
@@ -8453,7 +8624,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </div>
                       </Show>
 
-                      <Show when={hasAudioInput() && !codeComposerActive()}>
+                      <Show when={hasAudioInput() && !codeChromeActive()}>
                         <Show
                           when={shouldUseCompactMediaControls()}
                           fallback={
@@ -8590,7 +8761,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show when={!codeComposerActive()}>
+                      <Show when={!codeChromeActive()}>
                         <div class="v2-composer-temporary-slot">
                           <Tooltip>
                             <TooltipTrigger
@@ -8672,7 +8843,8 @@ export default function SendMessage(props: SendMessageProps) {
                                   (showSalesPitch() ||
                                     isUploading() ||
                                     isAuthLoading() ||
-                                    !!composerWriteBlockedReason()))
+                                    !!composerWriteBlockedReason() ||
+                                    !!codeThreadReplyBlockedReason()))
                               }
                               aria-label={
                                 showStopInSendSlot()

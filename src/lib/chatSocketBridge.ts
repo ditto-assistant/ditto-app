@@ -351,6 +351,11 @@ const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "canceled",
 ])
 
+/** A queue row's lifecycle frame saying its turn is over, however it ended. */
+export function isTerminalQueueMessage(event: ChatSocketEvent): boolean {
+  return event.type === "message" && TERMINAL_MESSAGE_STATUSES.has(event.status)
+}
+
 /**
  * Extract isStreaming from a prompt.status event. The flag rides in the
  * event's data payload (metadata checked as a fallback); null = not present.

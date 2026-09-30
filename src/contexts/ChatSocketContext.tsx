@@ -83,6 +83,7 @@ import {
   createQueryInvalidationQueue,
   finalizedEventScope,
   isPairFinalizedEvent,
+  isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -94,6 +95,7 @@ import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconc
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
+import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -581,6 +583,26 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamID: event.streamID || undefined,
             turnID: event.turnID || event.messageID || undefined,
           })
+        }
+      } else if (isTerminalQueueMessage(event)) {
+        // Canceled or failed before its turn streamed: no stream terminal
+        // will come for the placeholder its send opened.
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.settleUnstartedRemoteStream(
+            sessionID,
+            event.graphID,
+            event.turnID || event.messageID || undefined,
+            // Only a Ditto Code thread: there a stopped follow-up leaves no
+            // trace in the thread, while a chat thread's Stop keeps its
+            // "Stopped" reply.
+            {
+              canceled:
+                event.status === "canceled" &&
+                (activeCodeThreadId() === sessionID ||
+                  !!codeThreadJobId(sessionID)),
+            }
+          )
         }
       }
 

@@ -505,6 +505,61 @@ describe("Studio sidebar live navigation", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
   })
+  it("keeps Ditto Code tasks, their endpoint and their MCP connection out of Chats", async () => {
+    mocks.rows = () => [
+      session("recent"),
+      session("external:inference-c0de7a5k0001", {
+        type: "external",
+        title: "Add a smoke test",
+        metadata: {
+          provider: "inference",
+          kind: "inference_endpoint",
+          codeTask: { jobId: "job-1" },
+          inference: { slug: "ditto-code", systemKind: "ditto-code" },
+        },
+      }),
+      session("external:inference-a37971895799", {
+        type: "external",
+        title: "inference:ditto-code",
+        metadata: {
+          provider: "inference",
+          source: "inference:ditto-code",
+          inference: { slug: "ditto-code", systemKind: "ditto-code" },
+        },
+      }),
+      session("external:ditto-code-d0639fde", {
+        type: "external",
+        title: "ditto-code",
+        metadata: { source: "ditto-code" },
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+    // The app grouping has no Router group made only of code tasks.
+    expect(screen.queryByRole("region", { name: "Inference" })).toBeNull()
+    await fireEvent.click(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "Expand Ditto chats" }
+      )
+    )
+    const press = async (element: Element) => {
+      await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(element)
+    }
+    await press(screen.getByRole("button", { name: "Chat navigation options" }))
+    await press(
+      await screen.findByRole("menuitem", { name: /Organize sidebar/ })
+    )
+    await press(await screen.findByRole("menuitemradio", { name: "One list" }))
+    const recents = screen.getByRole("region", { name: "Recents" })
+    expect(
+      within(recents).getByRole("button", { name: "recent" })
+    ).toBeVisible()
+    for (const name of [/Add a smoke test/, /ditto-code/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull()
+    }
+  })
   it("shows app groups collapsed by default and expands each independently", async () => {
     mocks.rows = () => [
       session("pinned", { pinned: true }),

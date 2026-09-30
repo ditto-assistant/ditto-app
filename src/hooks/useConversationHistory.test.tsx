@@ -1318,6 +1318,379 @@ describe("remote stream ingestion", () => {
   })
 })
 
+// A Ditto Router turn (a Ditto Code run) as the gateway streams it
+// (backend pkg/services/inference/live.go): one stream whose id is also its
+// turn id, the recording's provenance on stream.start, and the harness
+// prompt, which wraps what the user typed, as the turn's text.
+const routerSourceContext = JSON.stringify({
+  v: 1,
+  kind: "chat",
+  model: "Code Model",
+  api: "openai",
+  sessionId: "code-session-1",
+})
+const routerIdentity = (streamID: string) => ({
+  streamID,
+  turnID: streamID,
+  sourceContext: routerSourceContext,
+})
+const harnessPrompt = (typed: string) =>
+  `You are working in the task's repository.\n\nTASK\n${typed}\n`
+
+describe("Ditto Router turns", () => {
+  it("keeps a finished turn's provenance so it still renders as its trace", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = routerIdentity("router-stream-done")
+
+    get().startRemoteStream("main", harnessPrompt("Run it"), "", identity)
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "call-1", name: "bash", arguments: '{"command":"ls"}' },
+      "",
+      identity
+    )
+    get().addRemoteToolCallCompleted(
+      "main",
+      { id: "call-1", name: "bash" },
+      "",
+      identity
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "README.md" },
+      "",
+      identity
+    )
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    expect(get().streamingAssistant()!.sourceContext).toBe(routerSourceContext)
+
+    get().finishRemoteStream("main", "router-pair-done", "", identity)
+
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingID)
+    ).toEqual(
+      expect.objectContaining({
+        sourceContext: routerSourceContext,
+        output: expect.arrayContaining([
+          expect.objectContaining({ type: "tool_call" }),
+        ]),
+      })
+    )
+  })
+
+  it("replaces the follow-up bubble it answers instead of keeping both", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Make greet print in uppercase"
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-1"
+    )
+    // The composer opens a placeholder for a follow-up that starts at once.
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-1" })
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(bubbleID)
+
+    const identity = routerIdentity("router-stream-1")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+
+    const rowsWithPrompt = () =>
+      get()
+        .messages()
+        .filter((message) =>
+          (message.input ?? []).some((part) => part.content.includes(typed))
+        )
+    expect(rowsWithPrompt().map((message) => message.id)).toEqual([
+      "remote-router-stream-1",
+    ])
+
+    get().finishRemoteStream("main", "router-pair-1", "", identity)
+    await vi.waitFor(() =>
+      expect(rowsWithPrompt().map((message) => message.id)).toEqual([
+        "router-pair-1",
+      ])
+    )
+  })
+
+  it("lets the answered queue row's completion finalize the Router turn", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Follow up" }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", "Follow up", "", {
+      turnID: "queue-turn-2",
+    })
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt("Follow up"), "", identity)
+    get().setRemotePairID("main", "router-pair-2", "", identity)
+
+    // stream.done was lost; the queue row's durable completion arrives.
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-2" })
+
+    expect(get().streamingAssistant()).toBeNull()
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["router-pair-2"])
+    )
+  })
+
+  it("replaces the one queued bubble waiting when its run starts later", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Queued while running" }],
+      "main",
+      "queue-turn-3"
+    )
+
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Queued while running"),
+      "",
+      routerIdentity("router-stream-3")
+    )
+
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(["remote-router-stream-3"])
+  })
+
+  it("keeps ambiguous waiting bubbles until their queue rows complete", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "First queued" }],
+      "main",
+      "queue-turn-a"
+    )
+    get().addCommandMessage(
+      [{ type: "text", content: "Second queued" }],
+      "main",
+      "queue-turn-b"
+    )
+    const identity = routerIdentity("router-stream-a")
+    get().startRemoteStream("main", harnessPrompt("First queued"), "", identity)
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(
+      expect.arrayContaining(["remote-queue-turn-a", "remote-queue-turn-b"])
+    )
+    get().finishRemoteStream("main", "router-pair-a", "", identity)
+
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "router-pair-a",
+          sourceContext: routerSourceContext,
+          input: [{ type: "text", content: harnessPrompt("First queued") }],
+          output: [{ type: "text", content: "Done" }],
+          timestamp: new Date().toISOString(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    get().confirmRemoteStreamCompletion("main", "", { turnID: "queue-turn-a" })
+
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+          .sort()
+      ).toEqual(["remote-queue-turn-b", "router-pair-a"])
+    )
+  })
+
+  it("does not render a live Router turn's partial recorded pair beside it", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const key = ["conversations", "user-1", "", "main"]
+    const pair = (id: string, prompt: string) => ({
+      id,
+      sourceContext: routerSourceContext,
+      input: [{ type: "text" as const, content: harnessPrompt(prompt) }],
+      output: [{ type: "text" as const, content: `${id} output` }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    // An earlier turn with the very same prompt stays: it predates the stream.
+    queryClient.setQueryData(key, {
+      pages: [
+        { items: [pair("router-pair-earlier", "Run it")], nextCursor: "" },
+      ],
+      pageParams: [""],
+    })
+    const identity = routerIdentity("router-stream-live")
+    get().startRemoteStream("main", harnessPrompt("Run it"), "", identity)
+
+    // A refetch mid-run (a socket reconnect) loads the partial recorded pair.
+    queryClient.setQueryData(key, {
+      pages: [
+        {
+          items: [
+            pair("router-pair-live", "Run it"),
+            pair("router-pair-earlier", "Run it"),
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["remote-router-stream-live", "router-pair-earlier"])
+    )
+
+    get().finishRemoteStream("main", "router-pair-live", "", identity)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toEqual(["router-pair-live", "router-pair-earlier"])
+    )
+  })
+
+  it("settles a follow-up's placeholder when its row ends before streaming", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-stopped"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-stopped",
+    })
+    expect(get().isSessionStreaming("main")).toBe(true)
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-stopped")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("drops a stopped follow-up's unanswered bubble with its placeholder", async () => {
+    // Observed on a preview: after Stop before the run streamed, the
+    // follow-up's `remote-*` bubble stayed until a reload, which shows nothing
+    // for a turn that never ran.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Stopped early" }],
+      "main",
+      "queue-turn-canceled"
+    )
+    get().startRemoteStream("main", "Stopped early", "", {
+      turnID: "queue-turn-canceled",
+    })
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).toContain(bubbleID)
+    )
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-canceled", {
+      canceled: true,
+    })
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+      ).not.toContain(bubbleID)
+    )
+  })
+
+  it("keeps a failed follow-up's bubble for its failure to explain", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Failed early" }],
+      "main",
+      "queue-turn-failed"
+    )
+    get().startRemoteStream("main", "Failed early", "", {
+      turnID: "queue-turn-failed",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-failed")
+
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toContain(bubbleID)
+  })
+
+  it("leaves a started stream to its own terminal frame", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    get().startRemoteStream("main", "Started", "", {
+      streamID: "stream-started",
+      turnID: "queue-turn-started",
+    })
+
+    get().settleUnstartedRemoteStream("main", "", "queue-turn-started")
+
+    expect(get().isSessionStreaming("main")).toBe(true)
+    get().clearRemoteStream("main")
+  })
+
+  it("keeps a plain send's bubble when another chat turn takes the thread", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: "Plain send" }],
+      "main",
+      "queue-turn-plain"
+    )
+    get().startRemoteStream("main", "Plain send", "", {
+      turnID: "queue-turn-plain",
+    })
+
+    // Not a Router turn: no inference provenance.
+    get().startRemoteStream("main", "Another turn", "", {
+      streamID: "stream-other",
+      turnID: "turn-other",
+    })
+
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(expect.arrayContaining([bubbleID, "remote-turn-other"]))
+  })
+})
+
 describe("Android moderation reveal", () => {
   it("keeps terminal token usage after text that is still being revealed", () => {
     vi.useFakeTimers()

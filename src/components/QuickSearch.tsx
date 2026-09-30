@@ -50,6 +50,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { withoutDittoCode } from "@/components/v2/dittoCodeFilter"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -288,10 +289,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     // Search cards have their own surface; listing their backing sessions here
     // would duplicate them as agents. Neither the bounded sidebar endpoint nor
     // its search excludes them, so filter both sources.
-    const sourceSessions = (
-      term ? serverThreadSearch.sessions() : sessions()
-    ).filter((session) => !isSearchCardSession(session))
-    const sourceAgents = term ? serverThreadSearch.agents() : []
+    // Ditto Code tasks, and the Ditto Code endpoint's agent, live in Code:
+    // search leaves them out the way the Chats rail does. The loaded thread
+    // list joins the matches so a task's agent is recognised even when none
+    // of its threads matched the term.
+    const matchedSessions = term ? serverThreadSearch.sessions() : sessions()
+    const chats = withoutDittoCode(
+      [...matchedSessions, ...sessions()],
+      term ? serverThreadSearch.agents() : []
+    )
+    const chatIds = new Set(chats.sessions.map((session) => session.id))
+    const sourceSessions = matchedSessions.filter(
+      (session) => chatIds.has(session.id) && !isSearchCardSession(session)
+    )
+    const sourceAgents = chats.agents
     const sessionThreads = sourceSessions.map<QuickSearchThreadResult>(
       (session) => ({
         id: session.id,

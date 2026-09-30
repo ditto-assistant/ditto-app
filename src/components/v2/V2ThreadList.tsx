@@ -16,6 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import { isDittoCodeSession } from "./dittoCodeFilter"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
@@ -159,6 +160,7 @@ export default function V2ThreadList(props: {
       dedupeSessions(source).filter(
         (session) =>
           !isSearchCardSession(session) &&
+          !isDittoCodeSession(session) &&
           (filter() === "all" || isThreadUnread(session))
       ),
       isThreadUnread
