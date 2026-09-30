@@ -1215,6 +1215,11 @@ export default function V2FilePreview(props: {
             aria-haspopup="menu"
             aria-expanded={actionsOpen()}
             aria-controls="v2-preview-actions-drawer"
+            // A mouse press must not pull focus out of the open drawer: that
+            // focus-out would close it and the click would reopen it. Focus
+            // reaching the button is then only keyboard (Shift+Tab), which
+            // closes the drawer.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setActionsOpen((open) => !open)}
           >
             <V2Icon name="more" />
@@ -1245,7 +1250,6 @@ export default function V2FilePreview(props: {
             // outside-pointer handler owns that case.
             const next = event.relatedTarget as Node | null
             if (!next || actionsDrawer?.contains(next)) return
-            if (actionsTrigger?.contains(next)) return
             closeActions()
           }}
         >

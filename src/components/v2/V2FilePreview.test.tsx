@@ -335,6 +335,15 @@ describe("V2FilePreview", () => {
     await fireEvent.focusOut(details, { relatedTarget: document.body })
     expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
 
+    // Shift+Tab back to the button closes it too.
+    await fireEvent.click(trigger)
+    await fireEvent.focusOut(
+      await screen.findByRole("menuitem", { name: "Details" }),
+      { relatedTarget: trigger }
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
     // Choosing an action closes the drawer and returns focus to the button.
     await fireEvent.click(trigger)
     await fireEvent.click(
