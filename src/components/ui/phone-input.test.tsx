@@ -36,5 +36,18 @@ describe("PhoneInput", () => {
     fireEvent.input(input, { target: { value: "+9995145550147" } })
     expect(input.value).toBe("+9995145550147")
     expect(onChange).toHaveBeenLastCalledWith("")
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "GB" },
+    })
+    expect(input.value).toBe("+9995145550147")
+    expect(onChange).toHaveBeenLastCalledWith("")
+
+    fireEvent.input(input, { target: { value: "009995145550147" } })
+    expect(onChange).toHaveBeenLastCalledWith("")
+    fireEvent.change(screen.getByRole("combobox", { name: "Country" }), {
+      target: { value: "CA" },
+    })
+    expect(onChange).toHaveBeenLastCalledWith("")
   })
 })

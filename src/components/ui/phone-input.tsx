@@ -369,6 +369,16 @@ export const PhoneInput: Component<{
             const next = findCountry(e.currentTarget.value)
             if (!next) return
             setCountry(next)
+            // Rejected international input stays rejected when the selector
+            // changes; emit() would otherwise turn it into a national number.
+            const currentNational = national().trim()
+            if (
+              currentNational.startsWith("+") ||
+              currentNational.startsWith("00")
+            ) {
+              props.onChange("")
+              return
+            }
             emit(next, national())
           }}
         >
