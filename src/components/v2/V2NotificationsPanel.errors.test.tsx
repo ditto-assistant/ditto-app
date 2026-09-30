@@ -148,6 +148,10 @@ describe("V2 notification drawer: error entries", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open settings" }))
 
     expect(openSettings).toHaveBeenCalledTimes(1)
+    // The handler gets the error, so it can open the setting for that code.
+    expect(openSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "provider_key_undecryptable" })
+    )
     expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
   })
 
