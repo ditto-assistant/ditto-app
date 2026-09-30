@@ -123,6 +123,35 @@ async function runGenericFlow(
   await shot(page, `${label}-03-handle`)
   await page.getByTestId("onboarding-handle-claim").click()
 
+  // The concept guide comes before anything is connected or created.
+  await waitForStep(page, "guide")
+  await assertNoModal(page, "guide")
+  assert.equal(
+    await page.locator("[data-testid='onboarding-guide-concepts'] li").count(),
+    6,
+    "The guide should name all six building blocks"
+  )
+  const guideOverflow = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-concept], [data-goal]")).some(
+      (el) => el.getBoundingClientRect().right > window.innerWidth + 0.5
+    )
+  )
+  assert(!guideOverflow, "A guide card overflows the viewport")
+  await page.locator('[data-goal="separate"]').click()
+  await page
+    .getByTestId("onboarding-guide-recommendation")
+    .getByText("Make one Space per project")
+    .waitFor()
+  assert.equal(
+    await page
+      .locator('[data-concept="space"]')
+      .getAttribute("data-highlighted"),
+    "true",
+    "Picking a goal did not highlight its building block"
+  )
+  await shot(page, `${label}-03b-guide`)
+  await page.getByTestId("onboarding-guide-continue").click()
+
   await waitForStep(page, "apps")
   await assertNoModal(page, "apps")
   const google = page.locator('[data-onboarding-app="google_workspace"]')
@@ -244,6 +273,7 @@ async function runTemplateFlow(label: string) {
   await page.getByRole("button", { name: "Skip for now" }).click()
   await waitForStep(page, "handle")
   await page.getByRole("button", { name: "Skip for now" }).click()
+  // Template visitors skip the concept guide and go straight to their agent.
   await waitForStep(page, "template")
   await page.getByRole("button", { name: /Create agent/ }).waitFor()
   assert.equal(

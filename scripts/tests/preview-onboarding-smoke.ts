@@ -152,6 +152,15 @@ async function freshAccount() {
   await page.getByTestId("onboarding-role-continue").click()
   await claimHandle(page)
 
+  await waitForStep(page, "guide")
+  await page.locator('[data-goal="separate"]').click()
+  await page
+    .getByTestId("onboarding-guide-recommendation")
+    .getByText("Make one Space per project")
+    .waitFor()
+  await page.screenshot({ path: `${OUT}/free-01b-guide.png` })
+  await page.getByTestId("onboarding-guide-continue").click()
+
   await waitForStep(page, "apps")
   await page.locator('[data-onboarding-app="github"]').waitFor()
   const profileAtApps = await api<Profile>(FRESH, "/api/v5/onboarding/profile")
@@ -179,7 +188,7 @@ async function freshAccount() {
   }
   assert(profile.exists, "no onboarding record was written")
   assert.equal(profile.role, "developer")
-  for (const step of ["terms", "role", "handle"])
+  for (const step of ["terms", "role", "handle", "guide"])
     assert.equal(profile.steps[step], "completed", `step ${step}`)
   assert.equal(profile.steps.apps, "skipped")
   assert.equal(profile.steps.agent, "skipped")
