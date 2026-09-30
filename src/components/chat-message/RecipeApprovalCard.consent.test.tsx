@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   runNow: vi.fn(),
+  runNowAsync: vi.fn(),
   openWorkflowTarget: vi.fn(),
 }))
 
@@ -14,9 +15,14 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
+  useRunRecipeNow: () => ({
+    isPending: false,
+    mutate: mocks.runNow,
+    mutateAsync: mocks.runNowAsync,
+  }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => vi.fn(),
   useRecipeRunDetail: () => ({
@@ -37,6 +43,8 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({ data: undefined }),
+  useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -345,14 +353,12 @@ describe("RecipeApprovalCard after Apply", () => {
     __resetSupersededProposals()
   })
 
-  // "Workflow created" used to be a dead end: the next thing anyone wants is
-  // to see it run — right here in the chat, with the run page one click away.
-  it("offers Run now, which runs it in place, and Open", async () => {
+  // "Workflow created" used to be a dead end, then a snapshot of the proposal.
+  // Once created the card IS the saved workflow: it leads with Open, and runs
+  // in place with the run page one click away.
+  it("becomes the saved workflow, leading with Open, and runs in place", async () => {
     mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
-    mocks.runNow.mockImplementation(
-      (_vars: unknown, opts: { onSuccess: (run: { id: string }) => void }) =>
-        opts.onSuccess({ id: "run-9" })
-    )
+    mocks.runNowAsync.mockResolvedValue({ id: "run-9" })
     render(
       withQuery(() => (
         <RecipeApprovalCard
@@ -363,11 +369,16 @@ describe("RecipeApprovalCard after Apply", () => {
     )
     fireEvent.click(screen.getByRole("button", { name: /Create workflow/ }))
     await screen.findByText("Workflow created")
+    const actions = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(actions[0]).toMatch(/^Open/)
+    expect(screen.queryByRole("button", { name: /Create workflow/ })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
-    expect(mocks.runNow).toHaveBeenCalledWith(
-      { id: "recipe-new", kgId: "" },
-      expect.anything()
+    await vi.waitFor(() =>
+      expect(mocks.runNowAsync).toHaveBeenCalledWith({
+        id: "recipe-new",
+        kgId: "",
+      })
     )
     // No navigation: the result shows on the card.
     expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
@@ -381,7 +392,7 @@ describe("RecipeApprovalCard after Apply", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
     expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
       recipeId: "recipe-new",
-      automationId: undefined,
+      runId: "run-9",
     })
   })
 })

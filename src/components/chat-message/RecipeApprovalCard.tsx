@@ -28,6 +28,7 @@ import {
 import type { InputParam } from "@/api/recipes"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Button } from "@/components/ui/button"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
@@ -695,7 +696,28 @@ export const RecipeApprovalCard: Component<{
     return automationId
   }
 
-  return (
+  // Once applied, the workflow exists: the card stops showing the proposal
+  // and shows the saved workflow instead, read live, so a card scrolled back
+  // to (or reloaded from history) says whether it is active, paused or
+  // deleted, and leads with Open. The proposal's steps are on its page.
+  const appliedCard = createMemo((): WorkflowCardData | null => {
+    if (state() !== "applied") return null
+    const saved = savedWorkflow()
+    if (!saved) return null
+    const s = schedule()
+    return {
+      kind: "workflow_card",
+      recipeId: saved.recipeId,
+      automationId: saved.automationId,
+      name: spec().name,
+      kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+      description: spec().description || undefined,
+      schedule: s?.summary,
+      state: saved.automationId || s ? "active" : "manual",
+    }
+  })
+
+  const proposalView = (
     <Show
       when={!editing()}
       fallback={
@@ -1070,6 +1092,18 @@ export const RecipeApprovalCard: Component<{
           </div>
         </div>
       </div>
+    </Show>
+  )
+
+  return (
+    <Show when={appliedCard()} fallback={proposalView}>
+      {(card) => (
+        <WorkflowCard
+          card={card()}
+          applied={isUpdate() ? "updated" : "created"}
+          runInputs={inputs().length > 0 ? inputValues() : undefined}
+        />
+      )}
     </Show>
   )
 }
