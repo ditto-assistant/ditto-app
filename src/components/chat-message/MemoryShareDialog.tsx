@@ -152,9 +152,12 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
           <DialogDescription>
             <T>
               Anyone who can open this link can read this message and Ditto's
-              reply, and paste it into a Ditto chat to reference it. Only you
-              can open it until you give others access.
+              reply, and paste it into a Ditto chat to reference it.
             </T>
+            <Show when={share()?.visibility === "shared"}>
+              {" "}
+              <T>Only you and people you give access can open it.</T>
+            </Show>
           </DialogDescription>
         </DialogHeader>
 
