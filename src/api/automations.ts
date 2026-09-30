@@ -189,6 +189,8 @@ export const AutomationToolSchema = z.object({
   name: z.string(),
   label: z.string(),
   group: z.string(),
+  // The connected app a "composio" tool belongs to (e.g. "Gmail").
+  toolkit: z.string().optional(),
   description: z.string().optional(),
   parameters: JSONSchemaSchema.optional(),
   returns: z.string().optional(),

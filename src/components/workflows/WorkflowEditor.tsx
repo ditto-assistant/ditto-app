@@ -38,6 +38,7 @@ import {
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import {
+  useAutomationTools,
   useCreateAutomation,
   useDeleteAutomation,
   useUpdateAutomation,
@@ -49,6 +50,7 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
+import { StepSourcesControl } from "./WorkflowSources"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -347,6 +349,11 @@ export const WorkflowEditor: Component<{
         if (i >= 0) Object.assign(s[i], patch)
       })
     )
+
+  const tools = useAutomationTools()
+  // Guarded read: an unguarded tools.data in render scope would suspend the
+  // editor while the catalog loads.
+  const toolCatalog = () => (tools.isSuccess ? (tools.data?.tools ?? []) : [])
 
   const stepFilled = (s: WFStep) =>
     s.type === "agentic" ? s.goal.trim() !== "" : s.script.trim() !== ""
@@ -799,6 +806,18 @@ export const WorkflowEditor: Component<{
                         "What should this step do? e.g. Search my memories from the past week and summarize the themes."
                       )
                     )}
+                  />
+                </Show>
+                {/* Which connected apps this step can read — its tool list is
+                  otherwise invisible here, and a restricted list silently cuts
+                  it off from Calendar or Gmail however they are connected. */}
+                <Show when={toolCatalog().length > 0}>
+                  <StepSourcesControl
+                    allowedTools={step.allowedTools}
+                    catalog={toolCatalog()}
+                    onChange={(allowedTools) =>
+                      setStep(step.id, { allowedTools })
+                    }
                   />
                 </Show>
               </div>

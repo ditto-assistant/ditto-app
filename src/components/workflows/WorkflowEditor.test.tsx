@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   promote: vi.fn(),
   uid: "workflow-user",
+  tools: [] as { name: string; label: string; group: string }[],
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
@@ -37,6 +38,10 @@ vi.mock("@/hooks/useAutomations", () => {
     useCreateAutomation: mutation,
     useUpdateAutomation: mutation,
     useDeleteAutomation: mutation,
+    useAutomationTools: () => ({
+      isSuccess: true,
+      data: { tools: state.tools },
+    }),
   }
 })
 vi.mock("@/components/automations/CronBuilder", () => ({
@@ -53,13 +58,17 @@ vi.mock("@/i18n", () => ({
 
 beforeEach(() => {
   state.uid = "workflow-user"
+  state.tools = []
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
 })
 afterEach(cleanup)
 
-function renderEditor(existing?: { recipeId: string }) {
+function renderEditor(
+  existing?: { recipeId: string },
+  allowedTools?: string[]
+) {
   const closed = vi.fn()
   render(() => {
     const [open, setOpen] = createSignal(true)
@@ -68,7 +77,7 @@ function renderEditor(existing?: { recipeId: string }) {
         <WorkflowEditor
           existing={existing}
           seedName="Research"
-          seedSteps={[{ type: "agentic", goal: "Original goal" }]}
+          seedSteps={[{ type: "agentic", goal: "Original goal", allowedTools }]}
           onDone={() => {
             closed()
             setOpen(false)
@@ -205,5 +214,43 @@ describe("workflow draft exits", () => {
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
     expect(state.promote).not.toHaveBeenCalled()
+  })
+})
+
+describe("step data sources", () => {
+  const catalog = [
+    { name: "search_memories", label: "Search memories", group: "built-in" },
+    { name: "calendar_list_events", label: "List events", group: "google" },
+  ]
+
+  // The reported digest: its step was restricted to built-ins, so Calendar was
+  // connected but unreachable, and nothing on the page said so.
+  it("says a restricted step reads no app and adds one to its tool list", async () => {
+    state.tools = catalog
+    const closed = renderEditor(undefined, ["search_memories"])
+    expect(screen.getByTestId("step-sources-none")).toHaveTextContent(
+      "no connected apps"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Add Google Calendar" }))
+    expect(screen.getByTestId("step-sources")).toHaveTextContent(
+      "Google Calendar"
+    )
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls[0][0].spec.steps[0].allowedTools).toEqual([
+      "search_memories",
+      "calendar_list_events",
+    ])
+  })
+
+  it("says an unrestricted step can read every connected app", () => {
+    state.tools = catalog
+    renderEditor()
+    expect(screen.getByTestId("step-sources")).toHaveTextContent(
+      /Google Calendar.*any connected app/
+    )
+    expect(screen.queryByTestId("step-sources-add")).toBeNull()
   })
 })
