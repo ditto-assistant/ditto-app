@@ -15,6 +15,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({
     isPending: false,
     mutateAsync: mocks.mutateAsync,

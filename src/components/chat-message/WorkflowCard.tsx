@@ -7,6 +7,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
+import { formatCron } from "@/components/automations/cronFormat"
 import { Button } from "@/components/ui/button"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
@@ -39,7 +40,14 @@ export const WorkflowCardSchema = z.object({
 
 export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
 
-export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
+export const WorkflowCard: Component<{
+  card: WorkflowCardData
+  // Set when a proposal card became this card by being applied, so the
+  // heading says what just happened instead of a bare "Workflow".
+  applied?: "created" | "updated"
+  // The input values the proposal card collected, sent with Run now.
+  runInputs?: Record<string, unknown>
+}> = (props) => {
   const recipes = useRecipesList()
   const automations = useAutomationsList()
   const setEnabled = useSetAutomationEnabled()
@@ -53,6 +61,14 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
     const list = recipes.data?.recipes
     return !!list && !list.some((r) => r.id === props.card.recipeId)
   })
+  // The saved workflow as it is now; a rename or a new description since the
+  // card was drawn shows here, the snapshot only until the list has loaded.
+  const saved = createMemo(() =>
+    recipes.data?.recipes.find((r) => r.id === props.card.recipeId)
+  )
+  const name = () => saved()?.name || props.card.name
+  const description = () =>
+    saved() ? saved()!.description : props.card.description
   // The live schedule when the active workspace lists it; otherwise the
   // snapshot the backend drew the card with.
   const schedule = createMemo(() =>
@@ -68,6 +84,17 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
     return props.card.state
   })
   const automationId = () => schedule()?.id ?? props.card.automationId
+  // When it runs, from the live schedule when there is one: an edit made on
+  // the workflow's page since the card was drawn must show here too.
+  const when = createMemo(() => {
+    const live = schedule()
+    if (!live) return props.card.schedule
+    if (live.triggerType === "once")
+      return live.runAt
+        ? new Date(live.runAt).toLocaleString()
+        : props.card.schedule
+    return formatCron(live.cronExpr, live.timezone)
+  })
 
   const onRun = async () => {
     setStarting(true)
@@ -75,6 +102,9 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
       const run = await runNow.mutateAsync({
         id: props.card.recipeId,
         kgId: props.card.kgId,
+        ...(props.runInputs && Object.keys(props.runInputs).length > 0
+          ? { inputs: props.runInputs }
+          : {}),
       })
       setRunId(run.id)
     } catch {
@@ -96,11 +126,25 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wide text-muted-foreground">
-            <Show when={props.card.alreadyExists} fallback={<T>Workflow</T>}>
-              <T>You already have this workflow</T>
+            <Show
+              when={props.applied}
+              fallback={
+                <Show
+                  when={props.card.alreadyExists}
+                  fallback={<T>Workflow</T>}
+                >
+                  <T>You already have this workflow</T>
+                </Show>
+              }
+            >
+              {props.applied === "updated" ? (
+                <T>Workflow updated</T>
+              ) : (
+                <T>Workflow created</T>
+              )}
             </Show>
           </p>
-          <h3 class="font-medium">{props.card.name}</h3>
+          <h3 class="font-medium">{name()}</h3>
 
           <Show
             when={!deleted()}
@@ -112,7 +156,7 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
           >
             <p class="mt-1 text-sm text-muted-foreground">
               <Show when={state() === "active"}>
-                <T>Active</T> · {props.card.schedule}
+                <T>Active</T> · {when()}
               </Show>
               <Show when={state() === "paused"}>
                 <T>Paused</T> · <T>won't run until you resume it</T>
@@ -121,14 +165,30 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
                 <T>Runs when you start it</T>
               </Show>
             </p>
-            <Show when={props.card.description}>
-              <p class="mt-1 text-sm text-muted-foreground">
-                {props.card.description}
-              </p>
+            <Show when={description()}>
+              <p class="mt-1 text-sm text-muted-foreground">{description()}</p>
             </Show>
 
             <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
-              <Button size="sm" onClick={onRun} disabled={starting()}>
+              {/* The workflow exists, so opening it is the next step; running
+                  it from here stays one click away. */}
+              <Button
+                size="sm"
+                onClick={() =>
+                  openWorkflowTarget({
+                    recipeId: props.card.recipeId,
+                    runId: runId() || undefined,
+                  })
+                }
+              >
+                <T>Open</T> <ArrowRight size={14} />
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onRun}
+                disabled={starting()}
+              >
                 <Show
                   when={starting()}
                   fallback={
@@ -139,18 +199,6 @@ export const WorkflowCard: Component<{ card: WorkflowCardData }> = (props) => {
                 >
                   <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
                 </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  openWorkflowTarget({
-                    recipeId: props.card.recipeId,
-                    runId: runId() || undefined,
-                  })
-                }
-              >
-                <T>Open</T> <ArrowRight size={14} />
               </Button>
               <Show when={state() !== "manual" && automationId()}>
                 <Button

@@ -8,6 +8,18 @@ const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   createAutomation: vi.fn(),
   recordDecision: vi.fn(),
+  recipes: undefined as Array<{ id: string; name: string }> | undefined,
+  automations: undefined as
+    | Array<{
+        id: string
+        enabled: boolean
+        executionMode: string
+        recipeId: string
+        triggerType: string
+        cronExpr: string
+        timezone: string
+      }>
+    | undefined,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -15,6 +27,11 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({
+    get data() {
+      return mocks.recipes && { recipes: mocks.recipes }
+    },
+  }),
   useCreateRecipe: () => ({
     isPending: false,
     mutateAsync: mocks.createRecipe,
@@ -26,6 +43,12 @@ vi.mock("@/hooks/useRecipes", () => ({
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({
+    get data() {
+      return mocks.automations && { automations: mocks.automations }
+    },
+  }),
+  useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({
     isPending: false,
@@ -321,6 +344,52 @@ describe("RecipeApprovalCard scheduling", () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText("Workflow created")).toBeInTheDocument()
     expect(screen.getByText("Dismissed")).toBeInTheDocument()
+  })
+
+  // A card scrolled back to, or reloaded from history, is the workflow as it
+  // is NOW: paused since, or deleted since, not the proposal it once was.
+  it("shows the created workflow's current state, not the proposal", () => {
+    const applied = {
+      ...scheduled,
+      status: "applied",
+      appliedRecipeId: "recipe-82",
+      appliedAutomationId: "auto-82",
+    }
+    mocks.recipes = [{ id: "recipe-82", name: "Morning digest" }]
+    mocks.automations = [
+      {
+        id: "auto-82",
+        enabled: false,
+        executionMode: "recipe",
+        recipeId: "recipe-82",
+        triggerType: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "America/New_York",
+      },
+    ]
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={applied} idempotencyKey="call-11" />
+      ))
+    )
+    expect(screen.getByText("Workflow created")).toBeInTheDocument()
+    expect(screen.getByText(/Paused/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Resume/ })).toBeInTheDocument()
+    expect(screen.queryByText("Summarize overnight activity")).toBeNull()
+    view.unmount()
+
+    mocks.recipes = []
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={applied} idempotencyKey="call-12" />
+      ))
+    )
+    expect(
+      screen.getByText("This workflow has been deleted.")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Run now|Open/ })).toBeNull()
+    mocks.recipes = undefined
+    mocks.automations = undefined
   })
 
   it("records a dismissal", () => {

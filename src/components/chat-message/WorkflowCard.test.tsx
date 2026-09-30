@@ -11,8 +11,13 @@ const mocks = vi.hoisted(() => ({
     enabled: boolean
     executionMode: string
     recipeId: string
+    triggerType?: string
+    cronExpr?: string
+    timezone?: string
   }>,
-  recipes: [] as Array<{ id: string }> | undefined,
+  recipes: [] as
+    | Array<{ id: string; name?: string; description?: string }>
+    | undefined,
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
@@ -113,5 +118,47 @@ describe("WorkflowCard", () => {
     renderCard()
     expect(screen.getByText("This workflow has been deleted.")).toBeTruthy()
     expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  // The workflow exists, so the card's first move is to open it.
+  it("leads with Open", () => {
+    renderCard({ alreadyExists: true })
+    const actions = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(actions[0]).toMatch(/^Open/)
+  })
+
+  // The card is the workflow as it is now: a rename or a new schedule made on
+  // its page after the card was drawn shows here, not the snapshot.
+  it("shows the saved workflow's current name and schedule", () => {
+    mocks.recipes = [{ id: "r1", name: "Open promises", description: "" }]
+    mocks.automations = [
+      {
+        ...schedule(true),
+        triggerType: "cron",
+        cronExpr: "30 7 * * 1-5",
+        timezone: "America/Denver",
+      },
+    ]
+    renderCard()
+    expect(screen.getByText("Open promises")).toBeTruthy()
+    expect(screen.queryByText("Pending Promises")).toBeNull()
+    expect(
+      screen.getByText(/Weekdays at 7:30 AM \(America\/Denver\)/)
+    ).toBeTruthy()
+  })
+
+  it("heads an applied proposal with what just happened", () => {
+    const card = WorkflowCardSchema.parse({
+      kind: "workflow_card",
+      recipeId: "r1",
+      name: "Pending Promises",
+      state: "manual",
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowCard card={card} applied="created" />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByText("Workflow created")).toBeTruthy()
   })
 })
