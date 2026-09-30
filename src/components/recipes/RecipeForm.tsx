@@ -211,6 +211,9 @@ interface EdgeForm {
 // value, coerced to the declared type on save.
 interface InputParamForm {
   name: string
+  // The label people see. This editor edits the machine name; it carries the
+  // label through untouched so a save here never drops it.
+  label: string
   type: InputType
   required: boolean
   defaultText: string
@@ -378,6 +381,7 @@ function recipeToForm(r: Recipe): FormState {
     })),
     inputSchema: r.inputSchema.map((p) => ({
       name: p.name,
+      label: p.label ?? "",
       type: p.type,
       required: p.required,
       defaultText:
@@ -406,6 +410,7 @@ function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
 function inputParamToForm(p: InputParam): InputParamForm {
   return {
     name: p.name,
+    label: p.label ?? "",
     type: p.type,
     required: p.required,
     // A string default shows raw (no JSON quotes) so it round-trips through
@@ -494,6 +499,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
     .filter((p) => p.name.trim())
     .map((p) => ({
       name: p.name.trim(),
+      ...(p.label.trim() ? { label: p.label.trim() } : {}),
       type: p.type,
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
@@ -2137,6 +2143,7 @@ export const RecipeForm: Component<{
               ...arr,
               {
                 name: "",
+                label: "",
                 type: "string" as InputType,
                 required: false,
                 defaultText: "",

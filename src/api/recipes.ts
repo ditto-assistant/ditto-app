@@ -136,7 +136,12 @@ export const INPUT_TYPES = [
 export type InputType = (typeof INPUT_TYPES)[number]
 
 export const InputParamSchema = z.object({
+  // The stable machine key: steps read it as `inputs.<name>` and callers pass
+  // values by it. It never changes once the input exists.
   name: z.string(),
+  // What people see ("Repository" for repo_name). Display only; absent on
+  // inputs saved before labels existed.
+  label: z.string().optional(),
   type: z.enum(INPUT_TYPES).default("string"),
   required: z.boolean().default(false),
   default: z.unknown().optional(),

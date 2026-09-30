@@ -5,11 +5,12 @@ import {
   editorInputsToSchema,
   exposeInputs,
   humanizeInputName,
+  inputLabel,
   inputNameFromLabel,
   inputProblems,
   insertToken,
   parseDefault,
-  renameInputRefs,
+  relabelInput,
   stepUsesInput,
   toEditorInput,
   unknownInputRefs,
@@ -42,6 +43,19 @@ describe("input names", () => {
   it("falls back to a free input_N for a label with no usable letters", () => {
     expect(inputNameFromLabel("日付")).toBe("input_1")
     expect(inputNameFromLabel("日付", ["input_1", "input_2"])).toBe("input_3")
+  })
+
+  it("keeps a derived name clear of the names already taken", () => {
+    expect(inputNameFromLabel("Topic", ["topic"])).toBe("topic_2")
+    expect(inputNameFromLabel("Topic", ["topic", "topic_2"])).toBe("topic_3")
+  })
+
+  it("shows a label, or a legacy input's name in plain words", () => {
+    expect(inputLabel({ name: "repo_name", label: "Repository" })).toBe(
+      "Repository"
+    )
+    expect(inputLabel({ name: "repo_name" })).toBe("Repo name")
+    expect(inputLabel({ name: "repo_name", label: "  " })).toBe("Repo name")
   })
 
   it("round-trips a snake_case name through its label", () => {
@@ -120,18 +134,18 @@ describe("editorInputsToSchema", () => {
     expect(editorInputsToSchema([cleared])[0]).not.toHaveProperty("default")
   })
 
-  it("writes a new input with its kind's value", () => {
+  it("writes a new input with its label and its kind's value", () => {
     const fresh = {
       ...blankEditorInput(1),
       label: "Max items",
       name: "max_items",
-      refName: "max_items",
       type: "number" as const,
       defaultText: "5",
     }
     expect(editorInputsToSchema([fresh])).toEqual([
       {
         name: "max_items",
+        label: "Max items",
         type: "number",
         required: false,
         default: 5,
@@ -141,12 +155,74 @@ describe("editorInputsToSchema", () => {
   })
 })
 
+describe("labels and names", () => {
+  it("shows a legacy input's name in plain words and saves it untouched", () => {
+    const legacy = param({ name: "repo_name", required: true })
+    const i = toEditorInput(legacy, 1)
+    expect(i.label).toBe("Repo name")
+    expect(i.nameFixed).toBe(true)
+    // No label is invented for it on save.
+    const [out] = editorInputsToSchema([i])
+    expect(out).toBe(legacy)
+    expect(out).not.toHaveProperty("label")
+  })
+
+  it("gives a legacy input a label only when the person edits it", () => {
+    const legacy = param({ name: "repo_name", description: "Which repo" })
+    const i = toEditorInput(legacy, 1)
+    const renamed = { ...i, ...relabelInput(i, "Repository", [], false) }
+    expect(renamed.name).toBe("repo_name")
+    expect(editorInputsToSchema([renamed])).toEqual([
+      { ...legacy, label: "Repository" },
+    ])
+    // A default edit alone adds no label.
+    const retyped = { ...i, defaultText: "x", defaultEdited: true }
+    expect(editorInputsToSchema([retyped])[0]).not.toHaveProperty("label")
+  })
+
+  it("keeps a saved input's name when its label changes", () => {
+    const saved = param({ name: "topic", label: "Topic" })
+    const i = toEditorInput(saved, 1)
+    expect(i.label).toBe("Topic")
+    const patch = relabelInput(i, "Research subject", [], false)
+    expect(patch).not.toHaveProperty("name")
+    expect(editorInputsToSchema([{ ...i, ...patch }])).toEqual([
+      { ...saved, label: "Research subject" },
+    ])
+  })
+
+  it("lets a new input's name follow its label until it is fixed", () => {
+    let i = blankEditorInput(1)
+    i = { ...i, ...relabelInput(i, "Repo", ["topic"], false) }
+    expect(i.name).toBe("repo")
+    i = { ...i, ...relabelInput(i, "Repository", ["topic"], false) }
+    expect(i.name).toBe("repository")
+    // Clear of the others' names.
+    const clash = relabelInput(blankEditorInput(2), "Topic", ["topic"], false)
+    expect(clash.name).toBe("topic_2")
+    // Once fixed (the person left the field, or the workflow was saved), the
+    // name stays put.
+    i = { ...i, nameFixed: true }
+    i = { ...i, ...relabelInput(i, "GitHub repository", [], false) }
+    expect(i).toMatchObject({ name: "repository", label: "GitHub repository" })
+  })
+
+  it("fixes a new input's name as soon as a step reads it", () => {
+    const i = { ...blankEditorInput(1), label: "Repo", name: "repo" }
+    const patch = relabelInput(i, "Repository", [], true)
+    expect(patch).toEqual({
+      label: "Repository",
+      labelEdited: true,
+      nameFixed: true,
+    })
+  })
+})
+
 describe("inputProblems", () => {
   const input = (label: string, extra = {}) => ({
     ...blankEditorInput(1),
     label,
     name: inputNameFromLabel(label),
-    refName: inputNameFromLabel(label),
     ...extra,
   })
 
@@ -160,6 +236,12 @@ describe("inputProblems", () => {
     ).toEqual([
       { kind: "badDefault", index: 0, label: "Limit", type: "number" },
     ])
+  })
+
+  it("flags two inputs with the same label even when their names differ", () => {
+    expect(
+      inputProblems([input("Topic"), input("topic ", { name: "topic_2" })])
+    ).toEqual([{ kind: "duplicate", index: 1, label: "topic" }])
   })
 
   it("accepts a required input with no usual value (it is asked at run time)", () => {
@@ -216,32 +298,6 @@ describe("how steps reference inputs", () => {
     expect(unknownInputRefs(ai("x", { r: "inputs.repo" }), [])).toEqual([
       "repo",
     ])
-  })
-
-  it("moves every reference along when an input is renamed", () => {
-    expect(
-      renameInputRefs(
-        code(
-          'const t = context.inputs.topic; const u = inputs["topic"]; inputs.topics'
-        ),
-        "topic",
-        "subject"
-      )?.script
-    ).toBe(
-      'const t = context.inputs.subject; const u = inputs["subject"]; inputs.topics'
-    )
-    expect(
-      renameInputRefs(
-        ai("About inputs.topic", { t: "inputs.topic", o: "step1" }),
-        "topic",
-        "subject"
-      )
-    ).toEqual({
-      goal: "About inputs.subject",
-      script: "",
-      inputMapping: { t: "inputs.subject", o: "step1" },
-    })
-    expect(renameInputRefs(ai("No references"), "topic", "subject")).toBeNull()
   })
 
   it("lets a step that picks its inputs see them", () => {

@@ -26,6 +26,7 @@ import {
   TemplateRequirementSchema,
 } from "@/api/workflowTemplates"
 import type { InputParam } from "@/api/recipes"
+import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
@@ -805,7 +806,7 @@ export const RecipeApprovalCard: Component<{
                   {(p) => (
                     <label class="flex flex-col gap-1 text-xs">
                       <span class="font-medium text-foreground">
-                        {humanizeInput(p.name)}
+                        {inputLabel(p)}
                         <Show when={p.required}>
                           <span
                             class="text-destructive"
@@ -1106,12 +1107,6 @@ export const RecipeApprovalCard: Component<{
       )}
     </Show>
   )
-}
-
-/** "spreadsheet_id" → "Spreadsheet id". */
-function humanizeInput(name: string): string {
-  const words = name.replace(/[_-]+/g, " ").trim()
-  return words ? words[0].toUpperCase() + words.slice(1) : name
 }
 
 function inputToText(v: unknown): string {

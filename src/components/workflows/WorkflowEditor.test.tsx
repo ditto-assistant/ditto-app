@@ -368,9 +368,30 @@ describe("things that change each time", () => {
     expect(savedSpec().inputSchema).toEqual([
       {
         name: "max_items",
+        label: "Max items",
         type: "number",
         required: true,
         default: 5,
+        description: "",
+      },
+    ])
+  })
+
+  it("fixes a new input's name once the person leaves the field", async () => {
+    const closed = renderInputs()
+    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    const name = within(section()).getByLabelText("Name")
+    fireEvent.input(name, { target: { value: "Repo" } })
+    fireEvent.blur(name)
+    fireEvent.input(name, { target: { value: "GitHub repository" } })
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual([
+      {
+        name: "repo",
+        label: "GitHub repository",
+        type: "string",
+        required: false,
         description: "",
       },
     ])
@@ -435,7 +456,7 @@ describe("things that change each time", () => {
     expect(within(section()).getByText("Used in Step 1")).toBeVisible()
   })
 
-  it("moves a step's references when the input is renamed", async () => {
+  it("renames an input's label and leaves the name its steps read alone", async () => {
     const closed = renderInputs({
       inputs: [topic],
       goal: "Research inputs.topic",
@@ -444,13 +465,54 @@ describe("things that change each time", () => {
       target: { value: "Subject" },
     })
     expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
-      "Research inputs.subject"
+      "Research inputs.topic"
     )
     expect(screen.getByText("Uses: Subject")).toBeVisible()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
-    expect(savedSpec().inputSchema).toEqual([{ ...topic, name: "subject" }])
-    expect(savedSpec().steps[0].goal).toBe("Research inputs.subject")
+    expect(savedSpec().inputSchema).toEqual([{ ...topic, label: "Subject" }])
+    expect(savedSpec().steps[0].goal).toBe("Research inputs.topic")
+  })
+
+  it("shows a saved label everywhere the editor names an input", () => {
+    renderInputs({
+      inputs: [{ ...topic, name: "repo_name", label: "Repository" }],
+      goals: ["Summarize inputs.repo_name"],
+    })
+    expect(within(section()).getByLabelText("Name")).toHaveValue("Repository")
+    expect(screen.getByText("Uses: Repository")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
+    expect(
+      within(
+        screen.getByRole("group", { name: "Insert an input into step 1" })
+      ).getByRole("button", { name: "Repository" })
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Remove “Repository”" }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Step 1 uses “Repository”."
+    )
+  })
+
+  it("shows a legacy input's name in plain words and saves no label for it", async () => {
+    const legacy: InputParam = {
+      name: "repo_name",
+      type: "string",
+      required: false,
+      description: "",
+    }
+    const closed = renderInputs({
+      inputs: [legacy],
+      goal: "Summarize inputs.repo_name",
+      existing: { recipeId: "r-1" },
+    })
+    expect(within(section()).getByLabelText("Name")).toHaveValue("Repo name")
+    expect(screen.getByText("Uses: Repo name")).toBeVisible()
+    fireEvent.input(screen.getByLabelText("Goal for step 1"), {
+      target: { value: "Summarize inputs.repo_name today" },
+    })
+    submit("Save workflow")
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual([legacy])
   })
 
   it("warns before removing an input steps use, naming them", () => {

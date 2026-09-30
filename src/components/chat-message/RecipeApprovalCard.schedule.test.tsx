@@ -168,6 +168,42 @@ describe("RecipeApprovalCard scheduling", () => {
     expect(screen.queryByText(`${cronExpr} (UTC)`)).not.toBeInTheDocument()
   })
 
+  it("names the proposal's inputs by their labels", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...manual,
+            spec: {
+              ...baseSpec,
+              inputSchema: [
+                {
+                  name: "repo_name",
+                  label: "Repository",
+                  type: "string" as const,
+                  required: true,
+                  description: "",
+                },
+                {
+                  name: "max_items",
+                  type: "number" as const,
+                  required: false,
+                  description: "",
+                },
+              ],
+            },
+          }}
+          idempotencyKey="call-labels"
+        />
+      ))
+    )
+
+    expect(screen.getByText("Repository")).toBeInTheDocument()
+    // Saved before labels existed: the name in plain words.
+    expect(screen.getByText("Max items")).toBeInTheDocument()
+    expect(screen.queryByText(/repo_name|Repo name/)).not.toBeInTheDocument()
+  })
+
   it("says the workflow runs on demand when no schedule was proposed", () => {
     render(
       withQuery(() => (

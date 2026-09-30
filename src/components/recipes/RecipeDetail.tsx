@@ -21,6 +21,7 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { inputLabel } from "@/components/workflows/workflowInputs"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { RecipeForm } from "./RecipeForm"
 import { RecipeIssues } from "./RecipeIssues"
@@ -356,10 +357,11 @@ export const RecipeDetail: Component<{
 
 /**
  * RunInputsForm renders a typed form from the recipe's declared input_schema so a
- * manual run fills the same contract a scheduled/chat trigger does. Values are
- * coerced to the declared type before being sent.
+ * manual run fills the same contract a scheduled/chat trigger does. Each field
+ * shows the input's label; values are keyed by its name and coerced to the
+ * declared type before being sent.
  */
-const RunInputsForm: Component<{
+export const RunInputsForm: Component<{
   params: InputParam[]
   pending: boolean
   onRun: (inputs: Record<string, unknown>) => void
@@ -409,7 +411,7 @@ const RunInputsForm: Component<{
           p.default === undefined &&
           resolved()[p.name] === undefined
       )
-      .map((p) => p.name)
+      .map((p) => inputLabel(p))
   )
 
   const submit = () => {
@@ -427,11 +429,12 @@ const RunInputsForm: Component<{
           {(p) => (
             <label class="flex flex-col gap-1 text-xs">
               <span class="font-medium">
-                {p.name}
-                <span class="ml-1 text-muted-foreground">
-                  ({p.type}
-                  {p.required ? <T>, required</T> : ""})
-                </span>
+                {inputLabel(p)}
+                <Show when={p.required}>
+                  <span class="ml-1 text-muted-foreground">
+                    <T>(required)</T>
+                  </span>
+                </Show>
               </span>
               <Show when={p.description}>
                 <span class="text-muted-foreground">{p.description}</span>
@@ -470,8 +473,8 @@ const RunInputsForm: Component<{
                     }))
                   }
                 >
-                  <option value="false">false</option>
-                  <option value="true">true</option>
+                  <option value="false">{t(msg("No"))}</option>
+                  <option value="true">{t(msg("Yes"))}</option>
                 </select>
               </Show>
             </label>

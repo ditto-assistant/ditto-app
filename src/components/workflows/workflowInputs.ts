@@ -22,18 +22,28 @@ import type { InputParam, InputType } from "@/api/recipes"
  * exposeInputs).
  */
 
+/**
+ * An input has two names. `name` is the machine key steps read
+ * (`inputs.<name>`) and callers pass values by; it is derived once, from the
+ * first label typed, and never changes after that, so renaming an input can
+ * never cut a step or a caller off. `label` is what people see and edit.
+ */
+
 /** One input as the simple editor holds it. */
 export interface EditorInput {
   // Editor-local key for <For>; never persisted.
   id: number
-  // What the person typed as its name. The machine name derives from it.
+  // What people see and edit ("Repository").
   label: string
-  // The persisted name steps read it by (`inputs.<name>`).
+  // The persisted name steps read it by (`inputs.<name>`). Follows the label
+  // only until it is fixed.
   name: string
-  // The name the steps' references currently use. Equal to `name` whenever the
-  // inputs are valid; it lags only while two inputs share a name mid-edit, so
-  // a later rename still moves the right references.
-  refName: string
+  // The name no longer follows the label: the input was loaded, the person
+  // left its name field, a step reads it, or the workflow was saved.
+  nameFixed: boolean
+  // The person changed the label. A loaded input with no label (saved before
+  // labels existed) gains one only then.
+  labelEdited: boolean
   type: InputType
   required: boolean
   // The usual value as the person edits it.
@@ -63,6 +73,14 @@ export function inputKind(type: InputType): InputKind {
   }
 }
 
+/**
+ * What to call an input anywhere the app shows it: its label, or for one saved
+ * before labels existed, its name in plain words ("repo_name" → "Repo name").
+ */
+export function inputLabel(p: Pick<InputParam, "name" | "label">): string {
+  return p.label?.trim() || humanizeInputName(p.name)
+}
+
 /** "spreadsheet_id" → "Spreadsheet id"; "repoUrl" → "Repo url". */
 export function humanizeInputName(name: string): string {
   const words = name
@@ -75,14 +93,16 @@ export function humanizeInputName(name: string): string {
 
 /**
  * The machine name for a label: lowercase words joined by "_", safe to read as
- * `context.inputs.<name>` in code. "" for an empty label; a label with no
- * usable letters ("日付") falls back to the first free `input_N`.
+ * `context.inputs.<name>` in code, and not one of `taken` ("topic_2" when
+ * "topic" is). "" for an empty label; a label with no usable letters ("日付")
+ * falls back to the first free `input_N`.
  */
 export function inputNameFromLabel(
   label: string,
   taken: Iterable<string> = []
 ): string {
   if (!label.trim()) return ""
+  const used = new Set(taken)
   let slug = label
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -90,8 +110,12 @@ export function inputNameFromLabel(
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
   if (/^[0-9]/.test(slug)) slug = `input_${slug}`
-  if (slug) return slug
-  const used = new Set(taken)
+  if (slug) {
+    if (!used.has(slug)) return slug
+    let n = 2
+    while (used.has(`${slug}_${n}`)) n++
+    return `${slug}_${n}`
+  }
   let n = 1
   while (used.has(`input_${n}`)) n++
   return `input_${n}`
@@ -167,9 +191,10 @@ export function parseDefault(
 export function toEditorInput(p: InputParam, id: number): EditorInput {
   return {
     id,
-    label: humanizeInputName(p.name),
+    label: inputLabel(p),
     name: p.name,
-    refName: p.name,
+    nameFixed: true,
+    labelEdited: false,
     type: p.type,
     required: p.required,
     defaultText: defaultToText(p.type, p.default),
@@ -183,7 +208,8 @@ export function blankEditorInput(id: number): EditorInput {
     id,
     label: "",
     name: "",
-    refName: "",
+    nameFixed: false,
+    labelEdited: false,
     type: "string",
     required: false,
     defaultText: "",
@@ -192,8 +218,34 @@ export function blankEditorInput(id: number): EditorInput {
 }
 
 /**
+ * The change a new label makes. The label always changes; the name follows it
+ * only while it is not fixed and nothing reads it yet (`referenced`), and then
+ * it stays clear of the other inputs' names.
+ */
+export function relabelInput(
+  input: EditorInput,
+  label: string,
+  otherNames: Iterable<string>,
+  referenced: boolean
+): Partial<EditorInput> {
+  if (input.nameFixed || referenced)
+    return {
+      label,
+      labelEdited: true,
+      ...(input.name ? { nameFixed: true } : {}),
+    }
+  return {
+    label,
+    labelEdited: true,
+    name: inputNameFromLabel(label, otherNames),
+  }
+}
+
+/**
  * The persisted inputSchema. An input nobody touched is returned exactly as it
- * was loaded; an edited one keeps every field the editor does not own.
+ * was loaded; an edited one keeps every field the editor does not own. A new
+ * input is written with its label; a loaded one's label is written only when
+ * the person edited it.
  */
 export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
   return inputs.map((i) => {
@@ -206,7 +258,8 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
       o.name === i.name &&
       o.type === i.type &&
       o.required === i.required &&
-      !i.defaultEdited
+      !i.defaultEdited &&
+      !i.labelEdited
     )
       return o
     const out: InputParam = {
@@ -214,6 +267,11 @@ export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
       name: i.name,
       type: i.type,
       required: i.required,
+    }
+    if (!o || i.labelEdited) {
+      const label = i.label.trim()
+      if (label) out.label = label
+      else delete out.label
     }
     if (def === undefined) delete out.default
     else out.default = def
@@ -227,15 +285,21 @@ export type InputProblem =
   | { kind: "duplicate"; index: number; label: string }
   | { kind: "badDefault"; index: number; label: string; type: InputType }
 
-/** Every problem stopping these inputs from saving, in order. */
+/**
+ * Every problem stopping these inputs from saving, in order. Two inputs may
+ * not share a label (people could not tell them apart) or a name.
+ */
 export function inputProblems(inputs: EditorInput[]): InputProblem[] {
   const out: InputProblem[] = []
-  const seen = new Set<string>()
+  const seenNames = new Set<string>()
+  const seenLabels = new Set<string>()
   for (const [index, i] of inputs.entries()) {
-    if (!i.label.trim() || !i.name) out.push({ kind: "unnamed", index })
-    else if (seen.has(i.name))
+    const labelKey = i.label.trim().toLocaleLowerCase()
+    if (!labelKey || !i.name) out.push({ kind: "unnamed", index })
+    else if (seenNames.has(i.name) || seenLabels.has(labelKey))
       out.push({ kind: "duplicate", index, label: i.label.trim() })
-    if (i.name) seen.add(i.name)
+    if (i.name) seenNames.add(i.name)
+    if (labelKey) seenLabels.add(labelKey)
     if (!parseDefault(i.type, i.defaultText).ok)
       out.push({
         kind: "badDefault",
@@ -289,7 +353,7 @@ export function stepUsesInput(step: StepRefs, name: string): boolean {
 
 /**
  * Names a step's goal or code reads as `inputs.<name>` that are not among
- * `declared`: a reference left behind by a removed or renamed input.
+ * `declared`: a reference left behind by a removed input.
  */
 export function unknownInputRefs(
   step: StepRefs,
@@ -304,41 +368,6 @@ export function unknownInputRefs(
     if (m && !known.has(m[1])) out.add(m[1])
   }
   return [...out]
-}
-
-/**
- * The step with every reference to input `from` renamed to `to`, or null
- * when it has none. Used when a person renames an input the steps already
- * read, so the rename cannot silently cut them off.
- */
-export function renameInputRefs(
-  step: StepRefs,
-  from: string,
-  to: string
-): Pick<StepRefs, "goal" | "script" | "inputMapping"> | null {
-  if (!from || !to || from === to || !stepUsesInput(step, from)) return null
-  const rewrite = (text: string) =>
-    text
-      .replace(dotRef(from), `$1inputs.${to}`)
-      .replace(bracketRef(from), `$1inputs[$2${to}$2]`)
-  let inputMapping = step.inputMapping
-  if (mappingValues(inputMapping).length) {
-    const next: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(
-      inputMapping as Record<string, unknown>
-    ))
-      next[k] =
-        typeof v === "string" &&
-        (v === `inputs.${from}` || v.startsWith(`inputs.${from}.`))
-          ? `inputs.${to}${v.slice(`inputs.${from}`.length)}`
-          : v
-    inputMapping = next
-  }
-  return {
-    goal: rewrite(step.goal),
-    script: rewrite(step.script),
-    inputMapping,
-  }
 }
 
 /**

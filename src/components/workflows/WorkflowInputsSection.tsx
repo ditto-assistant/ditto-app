@@ -26,8 +26,10 @@ const fieldClass =
 /**
  * "Things that change each time": the workflow's inputs, in plain words. Each
  * one is a name, the kind of value it holds, its usual value, and whether a run
- * needs it. The model and its rules live in workflowInputs.ts; WorkflowEditor
- * owns the state because renaming or inserting an input also touches steps.
+ * needs it. The "Name" is the input's label; the name steps read it by is set
+ * once and never shown here. The model and its rules live in
+ * workflowInputs.ts; WorkflowEditor owns the state because inserting an input
+ * also touches steps.
  */
 export const WorkflowInputsSection: Component<{
   inputs: EditorInput[]
@@ -37,7 +39,10 @@ export const WorkflowInputsSection: Component<{
   // Runs on a schedule, where nobody is there to fill a missing value in.
   scheduled: boolean
   onAdd: () => void
+  // The label changed; the machine name follows it until onLabelDone.
   onLabel: (id: number, label: string) => void
+  // The person left the name field: a new input's machine name is fixed.
+  onLabelDone: (id: number) => void
   onType: (id: number, type: InputType) => void
   onDefault: (id: number, text: string) => void
   onRequired: (id: number, required: boolean) => void
@@ -164,6 +169,7 @@ export const WorkflowInputsSection: Component<{
                           onInput={(e) =>
                             props.onLabel(input.id, e.currentTarget.value)
                           }
+                          onBlur={() => props.onLabelDone(input.id)}
                         />
                         <Show when={duplicate()}>
                           <p id={nameErrorId} class="text-xs text-destructive">

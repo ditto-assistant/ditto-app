@@ -31,11 +31,11 @@ import {
   type EditorInput,
   editorInputsToSchema,
   exposeInputs,
-  inputNameFromLabel,
+  humanizeInputName,
   inputProblems,
   insertToken,
   parseDefault,
-  renameInputRefs,
+  relabelInput,
   stepUsesInput,
   toEditorInput,
   unknownInputRefs,
@@ -330,31 +330,22 @@ export const WorkflowEditor: Component<{
     )
   const removeInput = (id: number) =>
     set("inputs", (list) => list.filter((x) => x.id !== id))
-  // Renaming derives the machine name from the new label and moves every
-  // step's reference along with it, so a rename never cuts a step off. While
-  // the new name clashes with another input (mid-typing), the references stay
-  // where they are; the clash blocks saving until it is resolved.
+  // The Name field edits the label. A new input's machine name follows its
+  // label until the person leaves the field (or a step starts reading it, or
+  // the workflow is saved); from then on it is fixed, so renaming an input
+  // never touches the steps or anything that calls the workflow.
   const renameInput = (id: number, label: string) => {
     const input = f.inputs.find((x) => x.id === id)
     if (!input) return
-    const others = f.inputs.filter((x) => x.id !== id)
-    const name = inputNameFromLabel(
-      label,
-      others.map((o) => o.name)
-    )
-    const clash =
-      !name || others.some((o) => o.name === name || o.refName === name)
-    let refName = input.refName
-    if (!clash && name !== refName) {
-      const shared = others.some((o) => o.refName === refName)
-      if (refName && !shared)
-        for (const step of f.steps) {
-          const patch = renameInputRefs(step, refName, name)
-          if (patch) setStep(step.id, patch)
-        }
-      refName = name
-    }
-    setInput(id, { label, name, refName })
+    const others = f.inputs.filter((x) => x.id !== id).map((o) => o.name)
+    const referenced =
+      !!input.name && f.steps.some((s) => stepUsesInput(s, input.name))
+    setInput(id, relabelInput(input, label, others, referenced))
+  }
+  const fixInputName = (id: number) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (input && input.name && !input.nameFixed)
+      setInput(id, { nameFixed: true })
   }
   const setInputType = (id: number, type: InputType) => {
     const input = f.inputs.find((x) => x.id === id)
@@ -372,18 +363,18 @@ export const WorkflowEditor: Component<{
   const setInputDefault = (id: number, defaultText: string) =>
     setInput(id, { defaultText, defaultEdited: true })
   const inputIssues = createMemo(() => inputProblems(f.inputs))
-  // The step numbers (1-based) reading an input, by the name its references use.
+  // The step numbers (1-based) reading an input.
   const stepsUsing = (input: EditorInput): number[] =>
-    f.steps.flatMap((s, i) => (stepUsesInput(s, input.refName) ? [i + 1] : []))
+    f.steps.flatMap((s, i) => (stepUsesInput(s, input.name) ? [i + 1] : []))
   const namedInputs = () => f.inputs.filter((i) => i.name && i.label.trim())
   const inputLabelsFor = (s: WFStep) =>
     f.inputs
-      .filter((i) => stepUsesInput(s, i.refName))
-      .map((i) => i.label.trim() || i.name)
+      .filter((i) => stepUsesInput(s, i.name))
+      .map((i) => i.label.trim() || humanizeInputName(i.name))
   const missingInputsFor = (s: WFStep) =>
     unknownInputRefs(
       s,
-      f.inputs.flatMap((i) => [i.name, i.refName])
+      f.inputs.map((i) => i.name)
     )
 
   // "Insert an input": the reference the runner actually resolves, at the
@@ -398,7 +389,9 @@ export const WorkflowEditor: Component<{
     const text = isCode ? step.script : step.goal
     const start = field?.selectionStart ?? text.length
     const end = field?.selectionEnd ?? text.length
-    const token = `${isCode ? "context." : ""}inputs.${input.refName}`
+    // A step reads it now, so its name is fixed from here on.
+    fixInputName(input.id)
+    const token = `${isCode ? "context." : ""}inputs.${input.name}`
     const next = insertToken(text, start, end, token)
     setStep(step.id, {
       ...(isCode ? { script: next.text } : { goal: next.text }),
@@ -568,6 +561,8 @@ export const WorkflowEditor: Component<{
       return
     const base = recipeSpec()
     if (!base) return
+    // Saved inputs keep the names they were saved with.
+    for (const i of f.inputs) fixInputName(i.id)
     setSubmitting(true)
     try {
       // 1. The steps always live in a recipe. Reuse the autosaved draft row (or
@@ -827,6 +822,7 @@ export const WorkflowEditor: Component<{
             scheduled={f.runMode !== "manual"}
             onAdd={addInput}
             onLabel={renameInput}
+            onLabelDone={fixInputName}
             onType={setInputType}
             onDefault={setInputDefault}
             onRequired={(id, required) => setInput(id, { required })}
