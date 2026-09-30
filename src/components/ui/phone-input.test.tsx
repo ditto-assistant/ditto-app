@@ -50,4 +50,24 @@ describe("PhoneInput", () => {
     })
     expect(onChange).toHaveBeenLastCalledWith("")
   })
+
+  it("does not double-prefix digit-only international pastes with ten national digits", () => {
+    const onChange = vi.fn()
+    render(() => <PhoneInput onChange={onChange} />)
+    const country = screen.getByRole("combobox", { name: "Country" })
+    const input = screen.getByRole("textbox") as HTMLInputElement
+
+    fireEvent.change(country, { target: { value: "GB" } })
+    fireEvent.input(input, { target: { value: "447911123456" } })
+    expect(input.value).toBe("7911123456")
+    expect(onChange).toHaveBeenLastCalledWith("+447911123456")
+
+    fireEvent.change(country, { target: { value: "IN" } })
+    fireEvent.input(input, { target: { value: "919876543210" } })
+    expect(input.value).toBe("9876543210")
+    expect(onChange).toHaveBeenLastCalledWith("+919876543210")
+
+    fireEvent.input(input, { target: { value: "7911123456" } })
+    expect(onChange).toHaveBeenLastCalledWith("+917911123456")
+  })
 })

@@ -332,12 +332,14 @@ export const PhoneInput: Component<{
       return
     }
     const digits = value.replace(/\D/g, "")
-    // A common paste is 1 + ten NANP digits without a leading "+". The
-    // country selector already contributes +1, so strip the duplicated 1.
-    const nationalValue =
-      country().dial === "1" && digits.length === 11 && digits.startsWith("1")
-        ? digits.slice(1)
-        : value
+    // A common paste includes the selected dial code without a leading "+".
+    // Strip it when exactly ten national digits remain; shorter national
+    // input that happens to begin with the dial code stays intact.
+    const dial = country().dial
+    const nationalDigits = digits.startsWith(dial)
+      ? digits.slice(dial.length)
+      : ""
+    const nationalValue = nationalDigits.length === 10 ? nationalDigits : value
     setNational(nationalValue)
     emit(country(), nationalValue)
   }
