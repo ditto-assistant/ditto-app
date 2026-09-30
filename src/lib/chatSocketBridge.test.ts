@@ -37,6 +37,7 @@ import {
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
   withStoppedNotice,
+  workflowSuggestionFromChatEvent,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -913,6 +914,65 @@ describe("promptStatusThreadWaiting", () => {
     expect(
       promptStatusThreadWaiting(event({ type: "prompt.status" }))
     ).toBeNull()
+  })
+})
+
+describe("workflowSuggestionFromChatEvent", () => {
+  const suggestion = {
+    version: 1,
+    status: "open",
+    stepCount: 14,
+    toolCount: 6,
+    integrations: ["github"],
+    title: "Weekly PR digest",
+    signature: "github__list_pull_requests",
+  }
+  const frame = (extra: Record<string, unknown> = {}) =>
+    event({
+      type: "workflow.suggestion",
+      topic: mainThreadTopic,
+      data: { pairId: "pair-1", suggestion },
+      ...extra,
+    })
+
+  it("reads the pair id and suggestion from the frame's data", () => {
+    expect(workflowSuggestionFromChatEvent(frame(), SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
+  it("keeps a frame that names this viewer as the author", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: SELF }), SELF)
+    ).not.toBeNull()
+  })
+
+  it("drops a frame for another member's turn on a shared thread", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: OWNER }), SELF)
+    ).toBeNull()
+  })
+
+  it("drops other frame types and malformed payloads", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ type: "chat.usage" }), SELF)
+    ).toBeNull()
+    expect(
+      workflowSuggestionFromChatEvent(
+        frame({ data: { pairId: "pair-1", suggestion: { status: "open" } } }),
+        SELF
+      )
+    ).toBeNull()
+  })
+
+  it("is not a stream frame, so it is never suppressed as a local echo", () => {
+    expect(
+      planStreamEvent(frame(), {
+        isLocalEcho: () => true,
+        activeSessionId: MAIN_SESSION_ID,
+      })
+    ).toEqual({ kind: "none" })
   })
 })
 

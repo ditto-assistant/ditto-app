@@ -70,9 +70,12 @@ import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import {
-  isAgentSavedMemoryPair,
-  isClientPlaceholderPairId,
-} from "@/lib/memory-utils"
+  detailsRowSaveSource,
+  saveAsWorkflowSourceFor,
+  workflowSuggestionOffer,
+} from "@/lib/workflowSuggestions"
+import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -2493,18 +2496,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
   const heightFreeze = () => messageHeightFreezes[props.message.id]
 
-  // "Save as workflow" compiles this turn from the server's copy of the
-  // thread, so it needs a saved pair (not a pending placeholder) that the
-  // signed-in person wrote, in a known conversation.
-  const saveAsWorkflow = createMemo(() => {
-    const sessionId = props.sessionId
-    const pairId = props.message.id
-    if (!sessionId || !pairId || isClientPlaceholderPairId(pairId)) return
-    if (!props.actorUID) return
-    if (props.message.authorUID && props.message.authorUID !== props.actorUID)
-      return
-    return { sessionId, pairId }
-  })
+  // "Save as workflow" and the end-of-turn workflow suggestion: only on a
+  // saved turn the signed-in person wrote, in a known conversation.
+  const saveAsWorkflow = createMemo(() =>
+    saveAsWorkflowSourceFor({
+      sessionId: props.sessionId,
+      pairId: props.message.id,
+      actorUID: props.actorUID,
+      authorUID: props.message.authorUID,
+    })
+  )
+  const workflowSuggestion = createMemo(() =>
+    workflowSuggestionOffer(saveAsWorkflow(), props.message.metadata)
+  )
+  const detailsSaveAsWorkflow = () =>
+    detailsRowSaveSource(saveAsWorkflow(), workflowSuggestion())
 
   return (
     <div
@@ -2595,7 +2601,17 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                 kgID={props.kgID}
                 canModerate={props.canModerate}
                 genUIEnabled={props.genUIEnabled}
-                saveAsWorkflow={saveAsWorkflow()}
+                saveAsWorkflow={detailsSaveAsWorkflow()}
+                afterReply={
+                  <Show when={workflowSuggestion()}>
+                    {(offer) => (
+                      <WorkflowSuggestionChip
+                        source={offer().source}
+                        suggestion={offer().suggestion}
+                      />
+                    )}
+                  </Show>
+                }
                 menuProps={{
                   id: props.message.id,
                 }}

@@ -4,6 +4,7 @@ import { formatTimestamp } from "@/lib/time"
 // Import shared types
 import type { ContentV2, Memory } from "@/types/memory"
 import type { StoredContentType } from "@/types/content"
+import { PairMetadataSchema } from "@/api/workflowSuggestions"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
@@ -217,6 +218,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         .optional(),
     })
     .optional(),
+  // Pair metadata (workflowSuggestion, …). Absent or null on older pairs; a
+  // malformed value is dropped rather than failing the whole page.
+  metadata: PairMetadataSchema.optional().catch(undefined),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),

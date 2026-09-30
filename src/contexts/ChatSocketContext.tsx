@@ -88,7 +88,9 @@ import {
   planQueueSnapshot,
   planStreamEvent,
   type QueueSnapshotPatch,
+  workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
+import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -544,6 +546,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           turnID: event.turnID || event.messageID || undefined,
         })
         conversation.invalidateConversation(event.threadID, event.graphID)
+        return
+      }
+
+      // End-of-turn workflow suggestion: pair-keyed, so it applies whether
+      // this device or another one ran the turn.
+      if (event.type === "workflow.suggestion") {
+        const suggestion = workflowSuggestionFromChatEvent(event, uid)
+        if (suggestion) applyWorkflowSuggestion(queryClient, suggestion)
         return
       }
 

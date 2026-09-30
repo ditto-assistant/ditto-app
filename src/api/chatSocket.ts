@@ -8,7 +8,7 @@
  * - Client verbs: subscribe / enqueue / claim / update / status
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
  *   queue.messages.snapshot / message / stream.start / chat.content /
- *   chat.usage /
+ *   chat.usage / workflow.suggestion /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
  *   prompt.status / compaction.status / connector.messages.updated /
  *   connector.threads.updated / sync.required / error
@@ -80,6 +80,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.start",
   "chat.content",
   "chat.usage",
+  "workflow.suggestion",
   "chat.compaction",
   "seed.memories",
   "reasoning.content",

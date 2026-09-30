@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   mergeProps,
   Show,
 } from "solid-js"
@@ -135,6 +136,11 @@ interface ChatMessageProps {
    * workflow" on its Details row when the turn used tools.
    */
   saveAsWorkflow?: SaveAsWorkflowSource
+  /**
+   * Rendered under the reply, inside the row's column (so it follows the
+   * bubble's alignment on every layout): the end-of-turn workflow suggestion.
+   */
+  afterReply?: JSX.Element
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -913,6 +919,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       <Show when={!usesRendererFooter()}>
         <MessageUtility />
       </Show>
+      {props.afterReply}
     </div>
   )
 }
