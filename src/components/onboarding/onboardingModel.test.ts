@@ -15,13 +15,13 @@ const ids = (input: Parameters<typeof buildOnboardingSteps>[0]) =>
   buildOnboardingSteps(input).map((step) => step.id)
 
 describe("buildOnboardingSteps", () => {
-  it("walks a plain signup through terms, role, handle, apps and the close", () => {
+  it("walks a plain signup through terms, role, handle, the guide, apps and the close", () => {
     expect(
       ids({ mode: "full", template: false, codingAgent: false, native: false })
-    ).toEqual(["terms", "role", "handle", "apps", "done"])
+    ).toEqual(["terms", "role", "handle", "guide", "apps", "done"])
   })
 
-  it("swaps the generic apps step for the template's setup", () => {
+  it("swaps the guide and generic apps step for the template's setup", () => {
     expect(
       ids({ mode: "full", template: true, codingAgent: false, native: false })
     ).toEqual(["terms", "role", "handle", "template", "done"])
@@ -34,6 +34,7 @@ describe("buildOnboardingSteps", () => {
       "terms",
       "role",
       "handle",
+      "guide",
       "apps",
       "agent",
       "notifications",

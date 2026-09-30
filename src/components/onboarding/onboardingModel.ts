@@ -14,6 +14,7 @@ export type OnboardingStepID =
   | "terms"
   | "role"
   | "handle"
+  | "guide"
   | "apps"
   | "template"
   | "agent"
@@ -34,6 +35,7 @@ const STEP_META: Record<OnboardingStepID, Omit<OnboardingStepMeta, "id">> = {
   terms: { label: "Terms & privacy", required: true },
   role: { label: "About you", required: false },
   handle: { label: "Your @handle", required: false },
+  guide: { label: "How Ditto works", required: false },
   apps: { label: "Connect apps", required: false },
   template: { label: "Your agent", required: false },
   agent: { label: "Coding agent", required: false },
@@ -54,6 +56,10 @@ export function buildOnboardingSteps(input: {
           "terms",
           "role",
           "handle",
+          // The concept guide sits before anything gets created or connected.
+          // A template visitor already knows the one agent they came for, so
+          // their path stays as short as it was.
+          ...(input.template ? [] : (["guide"] as const)),
           input.template ? "template" : "apps",
           ...(input.codingAgent ? (["agent"] as const) : []),
           ...(input.native ? (["notifications"] as const) : []),

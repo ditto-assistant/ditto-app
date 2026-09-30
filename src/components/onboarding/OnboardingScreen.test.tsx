@@ -143,6 +143,7 @@ vi.mock("./steps/RoleStep", () => ({
   ),
 }))
 vi.mock("./steps/HandleStep", () => stepMock("handle", "onClaimed"))
+vi.mock("./steps/GuideStep", () => stepMock("guide", "onDone"))
 vi.mock("./steps/AppsStep", () => ({
   default: (props: { onContinue: (count: number) => void }) => (
     <div data-testid="step-apps">
@@ -205,7 +206,7 @@ describe("OnboardingScreen", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument()
   })
 
-  it("walks terms → role → handle → apps → finish and records each answer", async () => {
+  it("walks terms → role → handle → guide → apps → finish and records each answer", async () => {
     render(() => <OnboardingScreen />)
     mocks.setTosAccepted(true)
     click("terms-next")
@@ -217,6 +218,10 @@ describe("OnboardingScreen", () => {
       steps: { role: "completed" },
     })
     click("handle-next")
+    click("guide-next")
+    expect(mocks.patch).toHaveBeenCalledWith({
+      steps: { guide: "completed" },
+    })
     click("apps-next")
     expect(mocks.patch).toHaveBeenCalledWith({
       steps: { apps: "completed" },
@@ -238,7 +243,7 @@ describe("OnboardingScreen", () => {
       ...EMPTY_ONBOARDING_PROFILE,
       exists: true,
       role: "developer",
-      steps: { apps: "skipped" },
+      steps: { guide: "completed", apps: "skipped" },
     }
     render(() => <OnboardingScreen />)
     expect(screen.getByTestId("step-agent")).toBeInTheDocument()
@@ -256,6 +261,22 @@ describe("OnboardingScreen", () => {
     expect(screen.getByTestId("step-handle")).toBeInTheDocument()
   })
 
+  it("shows the concept guide once the handle is answered, before apps", () => {
+    mocks.setTosAccepted(true)
+    mocks.handle = "fresh"
+    mocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      role: "sales",
+      steps: { terms: "completed", role: "completed", handle: "completed" },
+    }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-guide")).toBeInTheDocument()
+    click("guide-skip")
+    expect(mocks.patch).toHaveBeenCalledWith({ steps: { guide: "skipped" } })
+    expect(screen.getByTestId("step-apps")).toBeInTheDocument()
+  })
+
   it("replaces the generic apps step with the template's setup", () => {
     mocks.setTosAccepted(true)
     mocks.params = { template: "google-docs-notion" }
@@ -268,6 +289,7 @@ describe("OnboardingScreen", () => {
     render(() => <OnboardingScreen />)
     expect(screen.getByText("You're setting up")).toBeInTheDocument()
     expect(screen.queryByTestId("step-apps")).toBeNull()
+    expect(screen.queryByTestId("step-guide")).toBeNull()
     click("template-setup")
     expect(mocks.patch).toHaveBeenCalledWith({
       steps: { template: "completed" },
