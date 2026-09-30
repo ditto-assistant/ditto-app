@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
   setParams: vi.fn(),
   runAutomation: vi.fn(),
+  editorProps: undefined as Record<string, unknown> | undefined,
 }))
 
 const automation = {
@@ -206,9 +207,10 @@ vi.mock("./WorkflowTemplateGallery", () => ({
   WorkflowTemplateGallery: () => null,
 }))
 vi.mock("./WorkflowEditor", () => ({
-  WorkflowEditor: (props: { seedName?: string }) => (
-    <p>Editor: {props.seedName || "New workflow"}</p>
-  ),
+  WorkflowEditor: (props: { seedName?: string }) => {
+    state.editorProps = props
+    return <p>Editor: {props.seedName || "New workflow"}</p>
+  },
 }))
 
 // Configure (edit) is the row's explicit action; clicking the row itself opens
@@ -319,6 +321,59 @@ describe("workflow edit loading", () => {
       expect(screen.queryByText("Editor: Research workflow")).toBeNull()
     }
   )
+
+  it("hands a linear workflow's inputs and step settings to the simple editor", async () => {
+    state.showRecipes = true
+    const inputSchema = [
+      {
+        name: "topic",
+        type: "string",
+        required: true,
+        default: "AI news",
+        description: "",
+      },
+    ]
+    const condition = {
+      key: "step0",
+      op: "exists",
+      value: "",
+      otherwise: "skip",
+    }
+    state.recipeDetail.mockResolvedValue({
+      ...recipe,
+      description: "Weekly research brief",
+      inputSchema,
+      steps: [
+        {
+          id: "step-1",
+          recipeId: "recipe-edit",
+          position: 0,
+          name: "Research",
+          kind: "agentic",
+          goal: "Research inputs.topic",
+          condition,
+          onError: "continue",
+          timeoutSeconds: 600,
+          createdAt: "2026-09-19",
+          updatedAt: "2026-09-19",
+        },
+      ],
+    })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    expect(state.editorProps).toMatchObject({
+      seedDescription: "Weekly research brief",
+      seedInputSchema: inputSchema,
+      seedSteps: [
+        {
+          backendId: "step-1",
+          kept: { condition, onError: "continue", timeoutSeconds: 600 },
+        },
+      ],
+    })
+    expect(state.editorProps?.seedAdvancedSpec).toBeUndefined()
+  })
 })
 
 afterEach(() => cleanup())

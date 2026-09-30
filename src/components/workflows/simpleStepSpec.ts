@@ -1,4 +1,31 @@
-import type { RecipeWriteSpec } from "@/api/recipes"
+import type { RecipeStep, RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
+
+/**
+ * Step settings the simple editor neither shows nor edits, kept as loaded so a
+ * save writes them back unchanged. Without them a save cleared the step's
+ * "only run if" condition, switched "continue on error" back to stop, dropped
+ * its output schema, and reset its limits to the defaults.
+ */
+export type KeptStepSettings = Pick<
+  RecipeStepSpec,
+  | "condition"
+  | "onError"
+  | "outputSchema"
+  | "timeoutSeconds"
+  | "maxToolCalls"
+  | "maxTurns"
+  | "budgetMillicents"
+>
+
+export const keptStepSettings = (s: RecipeStep): KeptStepSettings => ({
+  condition: s.condition,
+  onError: s.onError,
+  outputSchema: s.outputSchema,
+  timeoutSeconds: s.timeoutSeconds,
+  maxToolCalls: s.maxToolCalls,
+  maxTurns: s.maxTurns,
+  budgetMillicents: s.budgetMillicents,
+})
 
 /**
  * A step as the simple workflow editor holds it: the two things it lets the
@@ -16,6 +43,7 @@ export interface SimpleStep {
   model?: string
   outputKey?: string
   inputMapping?: unknown
+  kept?: KeptStepSettings
 }
 
 /**
@@ -30,7 +58,8 @@ export interface SimpleStep {
  * variable later steps read this step's result by (`context.<outputKey>`,
  * inputMapping, condition keys, fanout sourceKey), so they silently read
  * `undefined` or, after a reorder, another step's output; without
- * `inputMapping` a step lost the names it reads earlier results by.
+ * `inputMapping` a step lost the names it reads earlier results by; without
+ * `kept` it lost its condition, error handling, output schema and limits.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -46,6 +75,7 @@ export function simpleStepsToSpec(
     return `step${n}`
   }
   return steps.map((s, i) => ({
+    ...s.kept,
     id: s.backendId,
     name: s.name ?? `Step ${i + 1}`,
     kind: s.type,
@@ -55,7 +85,7 @@ export function simpleStepsToSpec(
     // step's own; only a genuinely new step gets a positional default.
     outputKey: s.outputKey || defaultKey(i),
     inputMapping: s.inputMapping ?? undefined,
-    onError: "stop" as const,
+    onError: s.kept?.onError ?? "stop",
     autoApproveTools: s.autoApproveTools,
     allowedTools: s.allowedTools,
     // "" is the backend's "use the default model"; omit rather than send it.

@@ -207,3 +207,62 @@ describe("workflow draft exits", () => {
     expect(state.promote).not.toHaveBeenCalled()
   })
 })
+
+describe("saving an existing linear workflow", () => {
+  it("keeps its inputs, description and step settings when saved untouched", async () => {
+    const inputSchema = [
+      {
+        name: "topic",
+        type: "string" as const,
+        required: true,
+        default: "AI news",
+        description: "What to research",
+      },
+    ]
+    const kept = {
+      condition: {
+        key: "step0",
+        op: "exists" as const,
+        value: "",
+        otherwise: "skip" as const,
+      },
+      onError: "continue" as const,
+      timeoutSeconds: 600,
+      maxToolCalls: 10,
+      maxTurns: 3,
+      budgetMillicents: 500,
+    }
+    const done = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "recipe-1" }}
+        seedName="Research"
+        seedDescription="Weekly research brief"
+        seedInputSchema={inputSchema}
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Research inputs.topic",
+            backendId: "step-1",
+            outputKey: "brief",
+            kept,
+          },
+        ]}
+        onDone={done}
+      />
+    ))
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
+    expect(state.promote).toHaveBeenCalledTimes(1)
+    const { id, spec } = state.promote.mock.calls[0][0]
+    expect(id).toBe("recipe-1")
+    // The simple editor used to send inputSchema: [], deleting the inputs.
+    expect(spec.inputSchema).toEqual(inputSchema)
+    expect(spec.description).toBe("Weekly research brief")
+    expect(spec.steps).toEqual([
+      expect.objectContaining({ id: "step-1", outputKey: "brief", ...kept }),
+    ])
+  })
+})

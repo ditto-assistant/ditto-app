@@ -19,11 +19,12 @@ import {
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
-import { simpleStepsToSpec } from "./simpleStepSpec"
+import { type KeptStepSettings, simpleStepsToSpec } from "./simpleStepSpec"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  type InputParam,
   type RecipeWriteSpec,
   synthesizeRecipe,
 } from "@/api/recipes"
@@ -66,7 +67,8 @@ interface WFStep {
   // a save quietly moves a step the author pinned to a model back onto the
   // default one; without outputKey a save renames the variable later steps read
   // this step's result by; without inputMapping the step forgets which earlier
-  // results it reads.
+  // results it reads; without kept it loses its "only run if" condition, error
+  // handling, output schema and limits.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
@@ -74,6 +76,7 @@ interface WFStep {
   model?: string
   outputKey?: string
   inputMapping?: unknown
+  kept?: KeptStepSettings
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -129,7 +132,12 @@ export const WorkflowEditor: Component<{
     model?: string
     outputKey?: string
     inputMapping?: unknown
+    kept?: KeptStepSettings
   }[]
+  // The loaded workflow's description and declared inputs. The simple editor
+  // does not edit them, so a save writes them back exactly as loaded.
+  seedDescription?: string
+  seedInputSchema?: InputParam[]
   seedSchedule?: {
     runMode: RunMode
     cronExpr?: string
@@ -165,6 +173,7 @@ export const WorkflowEditor: Component<{
         model: s.model,
         outputKey: s.outputKey,
         inputMapping: s.inputMapping,
+        kept: s.kept,
       }))
     return [blankStep()]
   }
@@ -176,6 +185,10 @@ export const WorkflowEditor: Component<{
     runAt: props.seedSchedule?.runAt ?? "",
     timezone: props.seedSchedule?.timezone || browserTimezone(),
   })
+  // Not shown in the simple editor; carried through a save (see toRecipeSpec).
+  const [inputSchema, setInputSchema] = createSignal<InputParam[]>(
+    props.seedInputSchema ?? []
+  )
 
   const isEdit = () => !!props.existing
   const { user } = useAuth()
@@ -310,7 +323,9 @@ export const WorkflowEditor: Component<{
         goAdvanced(spec)
         return
       }
-      // Linear draft in simple mode → fill the step list right here.
+      // Linear draft in simple mode → fill the step list right here, with the
+      // inputs its steps read.
+      setInputSchema(d.inputSchema)
       set(
         "steps",
         d.steps.map((s) => ({
@@ -355,14 +370,16 @@ export const WorkflowEditor: Component<{
   // later steps read earlier results; the runner threads them automatically.
   const toRecipeSpec = (): RecipeWriteSpec => ({
     name: f.name.trim(),
+    description: props.seedDescription,
     status: "active",
     // Identity and the settings this editor does not expose are carried
     // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
     // strip its pre-authorized tools, reset its pinned model, or rename its
-    // outputKey or drop its inputMapping.
+    // outputKey or drop its inputMapping, condition or limits.
     steps: simpleStepsToSpec(f.steps),
     edges: [],
-    inputSchema: [],
+    // The workflow's declared inputs, as loaded. Sending [] here deleted them.
+    inputSchema: inputSchema(),
   })
 
   // The recipe spec to persist: the graph editor's live spec when advanced (with

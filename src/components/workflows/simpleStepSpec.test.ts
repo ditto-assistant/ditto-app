@@ -83,4 +83,45 @@ describe("simpleStepsToSpec", () => {
     expect(step.goal).toBeUndefined()
     expect(step.name).toBe("Step 1")
   })
+
+  it("keeps a step's condition, error handling and limits", () => {
+    const condition = {
+      key: "step1",
+      op: "equals" as const,
+      value: "yes",
+      otherwise: "skip" as const,
+    }
+    const [step] = simpleStepsToSpec([
+      {
+        type: "agentic",
+        goal: "Send the report",
+        script: "",
+        kept: {
+          condition,
+          onError: "continue",
+          timeoutSeconds: 600,
+          maxToolCalls: 10,
+          maxTurns: 3,
+          budgetMillicents: 500,
+        },
+      },
+    ])
+    // Dropping these on save made the step run unconditionally, stop the
+    // workflow on error, and fall back to the default limits.
+    expect(step).toMatchObject({
+      condition,
+      onError: "continue",
+      timeoutSeconds: 600,
+      maxToolCalls: 10,
+      maxTurns: 3,
+      budgetMillicents: 500,
+    })
+  })
+
+  it("stops on error for a step with no kept settings", () => {
+    const [step] = simpleStepsToSpec([
+      { type: "agentic", goal: "a", script: "" },
+    ])
+    expect(step.onError).toBe("stop")
+  })
 })
