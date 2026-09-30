@@ -763,6 +763,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
      menus portal into their own v2-portal-scope; only this attached drawer
      needs to restore dark roles after inheriting the coral chrome palette. */
   .v2-shell-header .v2-header-memory-drawer {
+    --v2-header-surface: var(--ditto-surface);
     --v2-canvas: var(--ditto-canvas);
     --v2-surface: var(--ditto-surface);
     --v2-raised: var(--ditto-raised);
