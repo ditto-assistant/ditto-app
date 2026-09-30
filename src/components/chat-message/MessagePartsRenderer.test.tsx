@@ -616,6 +616,55 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Thought process")).toBeInTheDocument()
   })
 
+  it("counts a failed call as a tool issue only until a retry of that tool succeeds", () => {
+    const call = (id: string): ContentV2 => ({
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: "search_web", args: `{"query":"ditto"}` },
+    })
+    const result = (id: string, output: unknown): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(output) },
+    })
+    const failed = { error: "invalid schedule" }
+
+    const view = render(() => (
+      <MessagePartsRenderer
+        parts={[
+          call("try-1"),
+          result("try-1", failed),
+          call("try-2"),
+          result("try-2", failed),
+          call("try-3"),
+          result("try-3", { results: [] }),
+          { type: "text", content: "Here it is." },
+        ]}
+        keyPrefix="retried"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: /Details/i })
+    ).not.toHaveTextContent(/tool issues/)
+    view.unmount()
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          call("try-1"),
+          result("try-1", { results: [] }),
+          call("try-2"),
+          result("try-2", failed),
+          { type: "text", content: "That failed." },
+        ]}
+        keyPrefix="unresolved"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByText("Details · 1 tool issues")).toBeInTheDocument()
+  })
+
   it("opens pending activity and reveals arguments as they stream", () => {
     const [streamingArgs, setStreamingArgs] = createSignal(
       new Map([["call-search", `{"query":"dit`]])

@@ -2780,7 +2780,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       let seedMemoryCount = 0
       let toolCallCount = 0
       let toolResultCount = 0
-      let failedCount = 0
+      // A failed call the model retried successfully (a create_workflow the
+      // backend refused, then accepted) is not an issue left for the user, so
+      // failures only count until a later call to the same tool succeeds.
+      const unresolvedFailures = new Map<string, number>()
       let activeTool: ActivityPartItem | undefined
       let latestTool: ActivityPartItem | undefined
       let hasStreamingReasoning = false
@@ -2798,8 +2801,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           if (item.part.toolCall?.name) {
             toolNames.push(item.part.toolCall.name)
           }
-          if (getToolCallStatus(item.part) === "error") {
-            failedCount += 1
+          const toolName = item.part.toolCall?.name ?? ""
+          const status = getToolCallStatus(item.part)
+          if (status === "error") {
+            unresolvedFailures.set(
+              toolName,
+              (unresolvedFailures.get(toolName) ?? 0) + 1
+            )
+          } else if (status === "done") {
+            unresolvedFailures.delete(toolName)
           }
           if (isToolCallStreaming(item.part)) {
             activeTool = item
@@ -2809,6 +2819,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       }
 
+      let failedCount = 0
+      for (const count of unresolvedFailures.values()) failedCount += count
       const isActive = !!activeTool || hasStreamingReasoning
       const actionCount = Math.max(toolCallCount, toolResultCount)
       const actionDetail =
