@@ -104,6 +104,9 @@ export const RecipeApprovalProposalSchema = z.object({
   supersedes: z.string().nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   implications: z.array(z.string()).nullable().optional(),
+  // The tools the steps may call that a run parks for approval, classified by
+  // the backend. Absent on proposals from an older backend.
+  approvalTools: z.array(z.string()).nullable().optional(),
   // Stamped into the stored card when it is applied, so chat history (and the
   // assistant) know which workflow and schedule it created.
   appliedRecipeId: z.string().nullable().optional(),
@@ -489,13 +492,21 @@ export const RecipeApprovalCard: Component<{
   )
   const declinedWhatScriptsNeed = () =>
     !preauthorize() && scriptStepsNeedingIt().length > 0
-  // A scheduled workflow that pre-authorizes nothing will pause on its first
-  // gated call and stay paused between runs. Say so rather than let them find
-  // out from a run that reports "completed" having done nothing.
+  // A scheduled workflow will pause on its first gated call that is not
+  // pre-authorized, and stay paused between runs. Say so rather than let them
+  // find out from a run that reports "completed" having done nothing.
   // A proposal only carries a schedule when it is actually scheduled; a manual
   // workflow has none, and pausing for approval is expected when you are there.
-  const willPauseUnattended = () =>
-    !!schedule() && (proposedAutoApprove().length === 0 || !preauthorize())
+  // The backend names the tools that pause (approvalTools); a proposal from an
+  // older backend lacks the list, so it keeps the old, over-matching warning.
+  const willPauseUnattended = () => {
+    if (!schedule()) return false
+    const gated = props.proposal.approvalTools
+    if (gated == null)
+      return proposedAutoApprove().length === 0 || !preauthorize()
+    const approved = preauthorize() ? new Set(proposedAutoApprove()) : new Set()
+    return gated.some((tool) => !approved.has(tool))
+  }
 
   // The spec actually sent on Apply: the proposal as-is, or with every step's
   // pre-authorization stripped when the user declined it.
@@ -600,10 +611,6 @@ export const RecipeApprovalCard: Component<{
       )
       return false
     }
-  }
-
-  const createAndRun = async () => {
-    if (await onApply()) runSaved(savedWorkflow()?.recipeId)
   }
 
   const onDismiss = () => {
@@ -1021,12 +1028,11 @@ export const RecipeApprovalCard: Component<{
                     when={state() === "applying"}
                     fallback={
                       <>
+                        {/* One label whatever the schedule: the card
+                            states when it runs, and the assistant's reply
+                            names this button. */}
                         {isUpdate() ? (
                           <T>Update workflow</T>
-                        ) : scheduleKind() === "once" ? (
-                          <T>Create and schedule once</T>
-                        ) : schedule() ? (
-                          <T>Create and schedule</T>
                         ) : (
                           <T>Create workflow</T>
                         )}
@@ -1037,18 +1043,6 @@ export const RecipeApprovalCard: Component<{
                     {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
                 </Button>
-                {/* Create it and see it work in one click, without leaving
-                    the chat. */}
-                <Show when={!isUpdate()}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void createAndRun()}
-                    disabled={state() === "applying" || blocked()}
-                  >
-                    <Play size={14} /> <T>Create & run now</T>
-                  </Button>
-                </Show>
                 <Button
                   size="sm"
                   variant="outline"
