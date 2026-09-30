@@ -172,7 +172,6 @@ const isBlank = (v: unknown): boolean =>
   (Array.isArray(v) && v.length === 0) ||
   (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0)
 
-
 /** "actionItems" / "action_items" → "Action items". */
 function keyLabel(key: string): string {
   const words = key
