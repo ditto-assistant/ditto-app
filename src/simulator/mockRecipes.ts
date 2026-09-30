@@ -60,9 +60,14 @@ function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
     )
     return index >= 0 ? steps[index].id : key
   }
+  // The backend stores `source` (create only) as sourceSessionId/sourcePairIds.
+  const { source, ...fields } = spec
   const recipe = RecipeSchema.parse({
     ...existing,
-    ...spec,
+    ...fields,
+    ...(source && !existing
+      ? { sourceSessionId: source.sessionId, sourcePairIds: source.pairIds }
+      : {}),
     id,
     userId,
     enabled: spec.enabled ?? existing?.enabled ?? true,
@@ -104,7 +109,12 @@ export function handleMockRecipes(
   const match = path.match(
     /^\/api\/v2\/users\/([^/]+)\/recipes(?:\/([^/?]+))?(?:\?.*)?$/
   )
-  if (!match || match[2] === "synthesize") return
+  if (
+    !match ||
+    match[2] === "synthesize" ||
+    match[2] === "synthesize-from-thread"
+  )
+    return
   hydrate()
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined

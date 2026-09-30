@@ -35,6 +35,10 @@ import {
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
+  isWorkflowFromChatScenario,
+  WORKFLOW_FROM_CHAT_SESSION_ID,
+} from "./scenarios/workflowFromChat"
+import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
   listSimulatorOverrides,
@@ -1441,5 +1445,23 @@ export function installSimulatorControls(
           observerCount: query.getObserversCount(),
           dataUpdatedAt: query.state.dataUpdatedAt,
         })),
+  }
+
+  // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
+  // active thread once the active graph resolves, so re-open it until it has
+  // stayed open for a second (never over a thread the tester picked).
+  if (isWorkflowFromChatScenario()) {
+    let tries = 0
+    let held = 0
+    const open = () => {
+      if (threads.activeThreadId() === null) {
+        held = 0
+        clearPendingAgentThread()
+        requestMainAgent()
+        threads.setActiveThreadId(WORKFLOW_FROM_CHAT_SESSION_ID)
+      } else held += 1
+      if (held < 4 && ++tries < 40) window.setTimeout(open, 250)
+    }
+    open()
   }
 }
