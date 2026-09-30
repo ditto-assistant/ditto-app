@@ -8472,6 +8472,24 @@ describe("SendMessage", () => {
         expect(mockMemoryShares.ensure).toHaveBeenCalledWith("pair-123")
       })
 
+      it("puts back a pasted ditto://memory link whose share is not a memory", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() =>
+          expect(textarea.value).toBe("ditto://memory/pair-123 ")
+        )
+        expect(toast.warning).toHaveBeenCalledWith(
+          "Couldn't link that memory, so it was pasted as text."
+        )
+      })
+
       // The chip is derived from the text, so a draft restored after a reload
       // (which persists only text) shows it and still sends the reference.
       it("renders and sends a reference present in restored text", async () => {

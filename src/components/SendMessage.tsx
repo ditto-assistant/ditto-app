@@ -6199,10 +6199,19 @@ export default function SendMessage(props: SendMessageProps) {
             queryFn: () => getMemoryShare(shareId),
             staleTime: 60_000,
           })
-          if (share === null && link.kind === "share") {
+          if (share === null) {
+            // Visible, but not a memory: put back what was pasted.
             const token = memoryMentionToken(shareId)
-            const url = resolveShareURL("", shareId)
-            setComposerText(composerText().replaceAll(token, url))
+            const original =
+              link.kind === "share"
+                ? resolveShareURL("", shareId)
+                : `ditto://memory/${link.pairId}`
+            setComposerText(composerText().replaceAll(token, original))
+            if (link.kind === "pair") {
+              toast.warning(
+                t(msg("Couldn't link that memory, so it was pasted as text."))
+              )
+            }
           }
         } catch {
           toast.warning(

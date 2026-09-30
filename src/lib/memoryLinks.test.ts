@@ -64,6 +64,8 @@ describe("memory tokens", () => {
   it("derives unique references from the text itself", () => {
     const text = `@memory:${ID} and @memory:${ID} and @memory:Zz9xYz9K2m, not @memory:${ID}x`
     expect(memoryMentionShareIds(text)).toEqual([ID, "Zz9xYz9K2m"])
+    // Mid-word is not a reference: nothing is sent for it.
+    expect(memoryMentionShareIds(`email@memory:${ID}`)).toEqual([])
     expect(memoryComposerMentions(`see @memory:${ID}`)).toEqual([
       {
         mention: { type: "memory", id: ID, token: `@memory:${ID}` },

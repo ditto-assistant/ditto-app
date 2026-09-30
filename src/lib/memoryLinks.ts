@@ -19,9 +19,13 @@ const shareIdPattern = new RegExp(`^${SHARE_ID}$`)
 
 const MEMORY_MENTION_PREFIX = "@memory:"
 
-/** `@memory:<shareId>` anywhere in text; group 1 is the share id. */
+/**
+ * `@memory:<shareId>` as a word of its own (at the start or after whitespace,
+ * so `email@memory:…` is plain text); group 1 is the share id. What is sent,
+ * the composer chips and history all use this one pattern, so they agree.
+ */
 export const memoryMentionPattern = new RegExp(
-  `@memory:(${SHARE_ID})(?![\\w-])`,
+  `(?<!\\S)@memory:(${SHARE_ID})(?![\\w-])`,
   "g"
 )
 

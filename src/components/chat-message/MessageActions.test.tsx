@@ -889,6 +889,20 @@ describe("memory link actions", () => {
     )
   })
 
+  it("opens the dialog rather than claim a copy when the link has no URL", async () => {
+    memoryLinkMocks.ensure.mockResolvedValueOnce({
+      shareId: "Ab3xYz9K2m",
+      publicUrl: "",
+      visibility: "shared",
+    })
+    render(() => <MessageActions {...baseProps} compactUser kgID="" />)
+    await openMenu()
+    await choose("Copy link")
+
+    expect(await screen.findByTestId("memory-share-dialog")).toBeInTheDocument()
+    expect(copyTextToClipboardMock).not.toHaveBeenCalled()
+  })
+
   it("Share opens the share dialog for this turn", async () => {
     render(() => (
       <MessageActions {...baseProps} isUser={false} compact kgID="" />

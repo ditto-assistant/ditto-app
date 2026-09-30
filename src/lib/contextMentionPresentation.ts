@@ -157,19 +157,26 @@ export const serializedContextMentionPattern = new RegExp(
   "g"
 )
 
+// Fenced blocks (closed or still streaming) and inline code spans are matched
+// first and returned untouched: a mention written inside code is code.
+const markdownCodePattern =
+  "```[\\s\\S]*?(?:```|$)|~~~[\\s\\S]*?(?:~~~|$)|`[^`\\n]*`"
+
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
     new RegExp(
-      `(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionPattern.source})`,
+      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file):([\\w.-]+)|${memoryMentionPattern.source})`,
       "g"
     ),
     (
       match,
+      code: string | undefined,
       repo: string | undefined,
       integrationKind: string,
       slug: string,
       memoryShareId: string | undefined
     ) => {
+      if (code) return code
       const prefix = /^\s/.test(match) ? match[0] : ""
       if (repo) return `${prefix}[${repo}](ditto-context://github_repo/${repo})`
       if (memoryShareId)

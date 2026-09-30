@@ -1,6 +1,9 @@
 import { render, screen } from "@solidjs/testing-library"
 import { describe, expect, it } from "vitest"
-import { ContextMentionText } from "./ContextMentionText"
+import {
+  ContextMentionText,
+  splitSerializedContextMentions,
+} from "./ContextMentionText"
 
 describe("ContextMentionText", () => {
   it("renders serialized queue app mentions with the shared label and icon", () => {
@@ -23,6 +26,16 @@ describe("ContextMentionText", () => {
     expect(
       mention.querySelector('svg rect[fill="#0A66C2"]')
     ).toBeInTheDocument()
+  })
+
+  it("renders a memory token only when it stands as its own word", () => {
+    const segments = splitSerializedContextMentions(
+      "email@memory:Ab3xYz9K2m and @memory:Ab3xYz9K2m"
+    )
+    const mentions = segments.filter((segment) => segment.mention)
+    expect(mentions).toHaveLength(1)
+    expect(mentions[0]?.mention?.kind).toBe("memory")
+    expect(segments[0]?.text).toBe("email@memory:Ab3xYz9K2m and ")
   })
 
   it("renders repository mentions as safe GitHub links", () => {

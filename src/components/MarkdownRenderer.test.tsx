@@ -861,9 +861,19 @@ describe("memory references in history", () => {
   it("leaves memory-like text alone inside code and mid-word", () => {
     const { container } = render(() => (
       <MarkdownRenderer>
-        {"```text\n@memory:Ab3xYz9K2m\n```\n\nemail@memory:Ab3xYz9K2m"}
+        {
+          "```text\n@memory:Ab3xYz9K2m\n```\n\nRun `@memory:Ab3xYz9K2m` or email@memory:Ab3xYz9K2m"
+        }
       </MarkdownRenderer>
     ))
     expect(container.querySelector("[data-memory-share-id]")).toBeNull()
+    // Code shows the token as written, not a rewritten link.
+    const code = [...container.querySelectorAll("code")].map(
+      (node) => node.textContent ?? ""
+    )
+    expect(
+      code.filter((text) => text.includes("@memory:Ab3xYz9K2m"))
+    ).toHaveLength(2)
+    expect(container.textContent).not.toContain("ditto-context://")
   })
 })

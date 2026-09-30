@@ -179,12 +179,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     setLinkPending(true)
     try {
       const share = await ensureConversationMemoryShare(props.pairID)
-      if (await copyTextToClipboard(share.publicUrl)) {
+      // An empty URL would "copy" as a no-op; show the dialog instead.
+      if (share.publicUrl && (await copyTextToClipboard(share.publicUrl))) {
         track("conversation", { action: "copy_link" })
         toast.success(t(msg("Link copied")), {
           description:
             share.visibility === "shared"
-              ? t(msg("Only you can open it until you share it."))
+              ? t(msg("Only you and people you give access can open it."))
               : undefined,
         })
       } else {
