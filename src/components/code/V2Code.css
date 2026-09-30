@@ -199,6 +199,11 @@
   animation: v2-code-repo-sheet-in var(--v2-motion-surface)
     var(--v2-ease-out-expo) both;
 }
+@media (prefers-reduced-motion: reduce) {
+  .v2-code-repo-sheet {
+    animation: none;
+  }
+}
 @keyframes v2-code-repo-sheet-in {
   from {
     opacity: 0;

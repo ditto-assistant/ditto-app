@@ -312,6 +312,15 @@ export function V2CodeWorkspacePicker(props: {
     else setQuery("")
   }
   const close = () => onOpenChange(false)
+  // Crossing the desktop breakpoint swaps popover and drawer; close rather
+  // than let the newly mounted one open without a gesture.
+  let wasDesktop = isDesktop()
+  createEffect(() => {
+    const desktop = isDesktop()
+    if (desktop === wasDesktop) return
+    wasDesktop = desktop
+    close()
+  })
   const triggerContents = () => (
     <>
       <FolderGit2 class="h-4 w-4" aria-hidden="true" />
@@ -492,7 +501,7 @@ export function V2CodeWorkspacePicker(props: {
             })}
             aria-haspopup="dialog"
             aria-expanded={open()}
-            aria-controls="v2-code-repo-sheet"
+            aria-controls={open() ? "v2-code-repo-sheet" : undefined}
             title={t(msg("Where am I working?"))}
             data-testid="code-workspace-picker"
             data-repo-count={props.value.repos.length}
@@ -547,6 +556,7 @@ function V2CodeRepoDrawer(props: {
   onClose: () => void
   children: JSX.Element
 }) {
+  const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLElement | undefined
   const [viewport, setViewport] = createSignal({
@@ -598,7 +608,7 @@ function V2CodeRepoDrawer(props: {
         <button
           type="button"
           class="v2-code-repo-scrim"
-          aria-label="Close repository selector"
+          aria-label={t(msg("Close repository selector"))}
           onClick={props.onClose}
         />
         <section
@@ -631,7 +641,7 @@ function V2CodeRepoDrawer(props: {
             <button
               type="button"
               class="v2-code-repo-sheet-close"
-              aria-label="Close repository selector"
+              aria-label={t(msg("Close repository selector"))}
               onClick={props.onClose}
             >
               <V2Icon name="close" size={18} />
