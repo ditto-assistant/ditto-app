@@ -128,14 +128,133 @@ describe("outputToMarkdown", () => {
     expect(outputToMarkdown(["a", "b"])).toBe("- a\n- b")
   })
 
-  it("fences anything else as JSON", () => {
-    expect(outputToMarkdown({ count: 3 })).toBe(
-      '```json\n{\n  "count": 3\n}\n```'
+  it("fences JSON only when there is nothing to lay out", () => {
+    expect(outputToMarkdown({})).toBe("```json\n{}\n```")
+    expect(outputToMarkdown({ note: null })).toBe(
+      '```json\n{\n  "note": null\n}\n```'
+    )
+  })
+
+  it("lays out loose fields as labelled lines", () => {
+    expect(outputToMarkdown({ count: 3, weekOf: "Sep 28" })).toBe(
+      "**Count:** 3  \n**Week of:** Sep 28"
+    )
+  })
+
+  it("renders a digest as a summary with sections and a checklist", () => {
+    const md = outputToMarkdown({
+      summary: "Two things need you this week.",
+      reminders: [
+        { title: "Renew passport", due: "Oct 3", done: false },
+        { title: "Call the dentist", reason: "Overdue check-up", done: true },
+      ],
+      action_items: ["Reply to Sam", "Book flights"],
+      highlights: [{ name: "Launch", details: "Shipped on Tuesday" }],
+    })
+    expect(md).toBe(
+      [
+        "Two things need you this week.",
+        "",
+        "### Reminders",
+        "",
+        "- [ ] **Renew passport**",
+        "  - **Due:** Oct 3",
+        "- [x] **Call the dentist** — Overdue check-up",
+        "",
+        "### Action items",
+        "",
+        "- [ ] Reply to Sam",
+        "- [ ] Book flights",
+        "",
+        "### Highlights",
+        "",
+        "- **Launch** — Shipped on Tuesday",
+      ].join("\n")
+    )
+    expect(md).not.toContain("```")
+  })
+
+  it("checks off lists named for actions, not look-alikes", () => {
+    expect(
+      outputToMarkdown({
+        suggestedActions: ["Pay rent"],
+        transactions: ["Coffee"],
+      })
+    ).toBe(
+      [
+        "### Suggested actions",
+        "",
+        "- [ ] Pay rent",
+        "",
+        "### Transactions",
+        "",
+        "- Coffee",
+      ].join("\n")
+    )
+  })
+
+  it("leaves suggested next steps to the Next steps list", () => {
+    expect(
+      outputToMarkdown({
+        summary: "Done.",
+        suggestions: [{ title: "Share it", reason: "", prompt: "Share" }],
+      })
+    ).toBe("Done.")
+  })
+
+  it("groups a nested object and caps depth with inline JSON", () => {
+    expect(
+      outputToMarkdown({
+        stats: { sent: 4, byDay: { mon: { a: { b: 1 } } } },
+      })
+    ).toBe(
+      [
+        "### Stats",
+        "",
+        "- **Sent:** 4",
+        "- **By day:**",
+        "  - **Mon:**",
+        '    - **A:** `{"b":1}`',
+      ].join("\n")
+    )
+  })
+
+  it("lists an array of records", () => {
+    expect(
+      outputToMarkdown([
+        { title: "A", url: "https://a.example" },
+        { url: "https://b.example" },
+      ])
+    ).toBe(
+      [
+        "- **A**",
+        "  - **Url:** https://a.example",
+        "- **Url:** https://b.example",
+      ].join("\n")
+    )
+  })
+
+  it("lays out a record with only nested fields once", () => {
+    expect(outputToMarkdown([{ metadata: { a: 1 }, tags: ["x"] }])).toBe(
+      ["- **Metadata:**", "  - **A:** 1", "  - **Tags:**", "    - x"].join("\n")
+    )
+  })
+
+  it("keeps backticks inside inline JSON", () => {
+    expect(
+      outputToMarkdown({ stats: { a: { b: { c: ["run `bun test`"] } } } })
+    ).toContain('`` ["run `bun test`"] ``')
+  })
+
+  it("keeps a multi-line headline on its bullet line", () => {
+    expect(outputToMarkdown([{ title: "A\n# B", note: "x\n\ny" }])).toBe(
+      "- **A # B** — x y"
     )
   })
 
   it("is empty for no output", () => {
     expect(outputToMarkdown(null)).toBe("")
+    expect(outputToMarkdown([])).toBe("")
     expect(outputToMarkdown(undefined)).toBe("")
     expect(outputToMarkdown("   ")).toBe("")
   })
@@ -156,6 +275,14 @@ describe("selectFinalOutput", () => {
       step({ id: "a", output: "answer" }),
       step({ id: "b", kind: "router", output: { branch: "yes" } }),
       step({ id: "c", status: "skipped", output: "stale" }),
+    ]
+    expect(selectFinalOutput(steps)?.id).toBe("a")
+  })
+
+  it("passes over a trailing empty list", () => {
+    const steps = [
+      step({ id: "a", output: { summary: "answer" } }),
+      step({ id: "b", output: [] }),
     ]
     expect(selectFinalOutput(steps)?.id).toBe("a")
   })
