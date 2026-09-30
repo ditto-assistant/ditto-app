@@ -86,6 +86,116 @@ function writeRecipe(userId: string, id: string, spec: RecipeWriteSpec) {
   return recipe
 }
 
+// ---------------------------------------------------------------------------
+// Save-time lint, as the backend's (pkg/services/recipes/scriptlint.go): a
+// script step that calls a tool needing approval without pre-authorizing it
+// fails on every run, so a non-draft write is refused with workflow_invalid.
+// ---------------------------------------------------------------------------
+
+// First-party tools gated by default (pkg/tooltier isGatedBuiltin).
+const GATED_BUILTINS = new Set([
+  "delete_memory",
+  "publish_memory",
+  "unpublish_memory",
+  "set_knowledge_graph_sharing",
+  "execute_agent_job",
+  "execute_agent_workflow",
+  "approve_agent_workflow",
+  "create_image",
+  "edit_image",
+  "read_links",
+])
+const READ_VERBS = new Set([
+  "list",
+  "get",
+  "search",
+  "read",
+  "fetch",
+  "find",
+  "query",
+  "describe",
+  "count",
+  "view",
+  "lookup",
+])
+
+function needsApproval(name: string): boolean {
+  if (GATED_BUILTINS.has(name) || name.startsWith("set_")) return true
+  // A connected app's tool ("slack__send_message"): gated unless it reads.
+  const local = name.includes("__") ? name.split("__").pop()! : ""
+  return !!local && !READ_VERBS.has(local.split("_")[0].toLowerCase())
+}
+
+/** The tools a Code Mode script calls: tools.x(…), tools.app.x(…), tools["x"](…), tools.call("x", …). */
+export function scriptToolCalls(script: string): string[] {
+  const names = new Set<string>()
+  const site =
+    /\b(?:tools|mcp)(?:\.call\(\s*["']([\w.-]+)["']|((?:\.\w+|\[\s*["'][\w.-]+["']\s*\]){1,2})\s*\()/g
+  for (const m of script.matchAll(site)) {
+    if (m[1]) names.add(m[1])
+    else if (m[2])
+      names.add(
+        [...m[2].matchAll(/\.(\w+)|\[\s*["']([\w.-]+)["']/g)]
+          .map((part) => part[1] ?? part[2])
+          .join("__")
+      )
+  }
+  return [...names]
+}
+
+/** The first step the backend would refuse to save, as its 400 message. */
+export function workflowInvalidMessage(
+  spec: RecipeWriteSpec
+): string | undefined {
+  for (const [i, step] of spec.steps.entries()) {
+    if (step.kind !== "script") continue
+    const allowed = step.autoApproveTools ?? []
+    const unauthorized = scriptToolCalls(step.script ?? "").filter(
+      (name) => needsApproval(name) && !allowed.includes(name)
+    )
+    if (unauthorized.length)
+      return (
+        `step ${i + 1} (${step.name.trim() || `Step ${i + 1}`}): this script calls ${unauthorized.join(", ")}, ` +
+        "which needs approval before it runs. A script cannot pause to ask, so the step would fail on every run. " +
+        "List it in the step's autoApproveTools to let it run unattended (the user is asked to agree when they save), " +
+        "or make that call from an agentic step, which can wait for approval."
+      )
+  }
+  return undefined
+}
+
+const WRITES_KEY = "ditto-simulator-recipe-writes"
+
+/** Every recipe create/update body this tab sent, oldest first (test aid). */
+function recordWrite(method: string, id: string | undefined, body: unknown) {
+  try {
+    const writes: unknown[] = JSON.parse(
+      sessionStorage.getItem(WRITES_KEY) || "[]"
+    )
+    writes.push({ method, id: id ?? null, body })
+    sessionStorage.setItem(WRITES_KEY, JSON.stringify(writes.slice(-20)))
+  } catch {
+    // Optional, like the recipe store itself.
+  }
+}
+
+function refuseInvalid(spec: RecipeWriteSpec) {
+  if (spec.status === "draft") return undefined
+  const message = workflowInvalidMessage(spec)
+  if (!message) return undefined
+  return {
+    handled: true as const,
+    status: 400,
+    body: {
+      code: "workflow_invalid",
+      action: "fix_input",
+      status: 400,
+      error: message,
+      message,
+    },
+  }
+}
+
 /** Recipe state shared with src/simulator/routes/agentsRecipes.ts. */
 export function findSimulatorRecipe(id: string) {
   hydrate()
@@ -144,7 +254,11 @@ export function handleMockRecipes(
         ),
       },
     }
+  if (method === "POST" || method === "PATCH" || method === "PUT")
+    recordWrite(method, id, options.body)
   if (!id && method === "POST") {
+    const invalid = refuseInvalid(options.body as RecipeWriteSpec)
+    if (invalid) return invalid
     const newId = `sim-created-recipe-${crypto.randomUUID()}`
     return {
       handled: true,
@@ -156,16 +270,23 @@ export function handleMockRecipes(
   if (!recipe || recipe.userId !== userId)
     return { handled: true, status: 404, body: { error: "Recipe not found" } }
   if (method === "GET") return { handled: true, status: 200, body: recipe }
-  if (method === "PATCH" || method === "PUT")
+  if (method === "PATCH" || method === "PUT") {
+    const invalid = refuseInvalid(options.body as RecipeWriteSpec)
+    if (invalid) return invalid
     return {
       handled: true,
       status: 200,
       body: writeRecipe(userId, recipe.id, options.body as RecipeWriteSpec),
     }
+  }
   if (method === "DELETE") {
     recipes.delete(recipe.id)
     persist()
     return { handled: true, status: 200, body: { deleted: true } }
   }
-  return { handled: true, status: 405, body: { error: "Method not supported" } }
+  return {
+    handled: true,
+    status: 405,
+    body: { error: "Method not supported" },
+  }
 }

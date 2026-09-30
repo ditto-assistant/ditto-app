@@ -22,14 +22,18 @@ import {
   getRecipe,
   listRecipes,
   synthesizeRecipeFromThread,
+  updateRecipe,
 } from "@/api/recipes"
 import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { synthesisToWorkflowDraft } from "@/components/workflows/workflowDraft"
+import { workflowInvalidReason } from "@/lib/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   addSimulatorConversation,
   simulatorConversationsBySession,
 } from "../mockChatState"
 import * as simulatorFetchDittoAPI from "../mockFetchDittoAPI"
+import { scriptToolCalls } from "../mockRecipes"
 import {
   DIGEST_SIGNATURE,
   lastMondayISO,
@@ -58,23 +62,79 @@ describe("workflow-from-chat simulator scenario", () => {
     expect(lastMondayISO(new Date("2026-09-28T12:00:00Z"))).toBe("2026-09-21")
   })
 
-  it("drafts the digest with two inputs, a source and a new tool", async () => {
+  it("drafts the digest: a script that pre-authorizes read_links, labelled inputs, a new tool", async () => {
     const res = await synthesizeRecipeFromThread(uid, {
       sessionId: SESSION,
       anchorPairId: PAIR,
     })
     if (res.err) throw res.err
-    expect(res.ok.steps).toHaveLength(3)
-    expect(res.ok.inputSchema.map((i) => [i.name, i.default])).toEqual([
-      ["repository", "ditto-assistant/backend"],
-      ["since", lastMondayISO()],
+    expect(res.ok.steps.map((s) => s.kind)).toEqual([
+      "script",
+      "agentic",
+      "agentic",
+    ])
+    expect(res.ok.steps[0]?.script).toContain("tools.read_links(")
+    expect(res.ok.steps[0]?.autoApproveTools).toEqual(["read_links"])
+    expect(res.ok.steps[2]?.allowedTools).toEqual(["slack__send_message"])
+    expect(
+      res.ok.inputSchema.map((i) => [i.name, i.label, i.type, i.default])
+    ).toEqual([
+      ["repository", "Repository", "string", "ditto-assistant/backend"],
+      ["days_back", "Days to look back", "number", 7],
     ])
     expect(res.ok.source).toEqual({ sessionId: SESSION, pairIds: [PAIR] })
     expect(res.ok.toolsNotInTrace).toEqual(["slack__send_message"])
-    // Linear, agentic only: the simple editor can hold it.
+    // Linear, script + AI steps: the simple editor can hold it.
     expect(synthesisToWorkflowDraft(res.ok, "New workflow").needsGraph).toBe(
       false
     )
+  })
+
+  it("refuses a script that calls read_links without pre-authorizing it, like the backend", async () => {
+    const res = await synthesizeRecipeFromThread(uid, {
+      sessionId: SESSION,
+      anchorPairId: PAIR,
+    })
+    if (res.err) throw res.err
+    const { spec } = synthesisToWorkflowDraft(res.ok, "New workflow")
+    const withoutConsent = {
+      ...spec,
+      status: "active" as const,
+      steps: spec.steps.map((s, i) =>
+        i === 0 ? { ...s, autoApproveTools: [] } : s
+      ),
+    }
+    const refused = await createRecipe(uid, withoutConsent)
+    expect(getErrorStatus(refused.err)).toBe(400)
+    expect(getErrorCode(refused.err)).toBe("workflow_invalid")
+    const reason = workflowInvalidReason(refused.err)
+    expect(reason).toMatch(
+      /^step 1 \(Collect merged pull requests\): this script calls read_links, which needs approval before it runs/
+    )
+    // A draft autosave is not linted; the consented spec saves.
+    const draft = await createRecipe(uid, {
+      ...withoutConsent,
+      status: "draft",
+    })
+    expect(draft.err).toBeUndefined()
+    const saved = await createRecipe(uid, { ...spec, status: "active" })
+    expect(saved.ok?.steps[0]?.autoApproveTools).toEqual(["read_links"])
+    // So is promoting that draft without the consent.
+    const promoted = await updateRecipe(uid, draft.ok!.id, withoutConsent)
+    expect(getErrorCode(promoted.err)).toBe("workflow_invalid")
+  })
+
+  it("reads the tools a script calls", () => {
+    expect(
+      scriptToolCalls(
+        'await tools.read_links({}); tools.github.create_branch(); mcp["search_web"](); tools.call("slack__send_message", {}); // tools.nope'
+      )
+    ).toEqual([
+      "read_links",
+      "github__create_branch",
+      "search_web",
+      "slack__send_message",
+    ])
   })
 
   it("keeps suggestion answers and only applies allowed transitions", async () => {

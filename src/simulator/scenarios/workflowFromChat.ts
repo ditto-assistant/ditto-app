@@ -10,8 +10,9 @@
  * after the pair id and before the stream finishes, the order the backend uses.
  *
  * The REST side (src/simulator/routes/chatToWorkflow.ts) answers
- * synthesize-from-thread with a 3-step draft with two inputs and one tool the
- * chat never used, records suggestion answers for the tab's session, and
+ * synthesize-from-thread with a 3-step draft (a script that pre-authorizes
+ * read_links, then two AI steps; the last posts to Slack, which the chat never
+ * did) and two labelled inputs, one relative ("Days to look back"), records suggestion answers for the tab's session, and
  * mockRecipes.ts keeps the created workflow (with its source) in the list.
  */
 import type { PromptV2Content } from "@/api/LLM"
@@ -546,21 +547,44 @@ export async function runWorkflowFromChatTurn(
 export const digestWorkflowName = (repository: string) =>
   `Weekly ${repository.split("/").pop() || repository} PR digest`
 
+/** The draft's first step: a script that reads GitHub and the release notes. */
+export const DIGEST_COLLECT_STEP = "Collect merged pull requests"
+
+// Code Mode: the merged pull requests, and the release notes linked from any
+// dependency bump. read_links needs approval, and a script cannot stop to ask,
+// so the draft proposes it in autoApproveTools (the person agrees on Create).
+const COLLECT_SCRIPT = [
+  'const [owner, repo] = inputs.repository.split("/")',
+  "const since = Date.now() - inputs.days_back * 24 * 60 * 60 * 1000",
+  "const { pullRequests } = await tools.github.list_pull_requests({",
+  '  owner, repo, state: "closed", base: "main", perPage: 50,',
+  "})",
+  "const merged = pullRequests.filter(",
+  "  (pr) => pr.merged_at && Date.parse(pr.merged_at) >= since",
+  ")",
+  "const links = merged",
+  '  .filter((pr) => pr.labels.includes("dependencies"))',
+  "  .flatMap((pr) => pr.body?.match(/https:\\/\\/\\S+/g) ?? [])",
+  "const notes = links.length",
+  "  ? await tools.read_links({ urls: links })",
+  "  : { pages: [] }",
+  "return { merged, releaseNotes: notes.pages }",
+].join("\n")
+
 export function digestWorkflowSynthesis(
   sessionId: string,
   pairIds: string[],
-  repository = WORKFLOW_FROM_CHAT_REPOSITORY,
-  since = lastMondayISO()
+  repository = WORKFLOW_FROM_CHAT_REPOSITORY
 ) {
   const step = (
     fields: Partial<Record<string, unknown>> & {
       name: string
       key: string
-      goal: string
       allowedTools: string[]
     }
   ) => ({
     kind: "agentic",
+    goal: "",
     script: "",
     outputKey: fields.key,
     control: null,
@@ -573,28 +597,27 @@ export function digestWorkflowSynthesis(
   return {
     name: digestWorkflowName(repository),
     description:
-      "Lists what was merged into a repository since a date, checks release notes for dependency bumps, and posts a short digest to #eng-updates.",
+      "Lists what was merged into a repository in the last few days, checks release notes for dependency bumps, and posts a short digest to #eng-updates.",
     steps: [
       step({
-        name: "Collect merged pull requests",
+        name: DIGEST_COLLECT_STEP,
         key: "merged",
-        goal: "List the pull requests merged into inputs.repository since inputs.since. For each one note the number, title, author and a one-line summary of what changed.",
-        allowedTools: [
-          "github__list_pull_requests",
-          "github__pull_request_read",
-        ],
+        kind: "script",
+        script: COLLECT_SCRIPT,
+        allowedTools: ["github__list_pull_requests", "read_links"],
+        autoApproveTools: ["read_links"],
       }),
       step({
-        name: "Check dependency release notes",
+        name: "Check what the updates change",
         key: "releaseNotes",
-        goal: "For each merged pull request that bumps a dependency, find the upstream release notes and note anything that affects us: breaking changes, deprecations, security fixes.",
-        allowedTools: ["search_web", "read_links"],
+        goal: "For each dependency bump in the merged pull requests, read its release notes and search the web for anything they leave unclear. Note what affects us: breaking changes, deprecations, security fixes.",
+        allowedTools: ["search_web"],
         inputMapping: { merged: "merged" },
       }),
       step({
         name: "Write and post the digest",
         key: "digest",
-        goal: "Write a short digest grouped into Features, Fixes and Dependencies, under 200 words, and post it to #eng-updates in Slack.",
+        goal: "Write a short digest of what was merged into inputs.repository, grouped into Features, Fixes and Dependencies, under 200 words, and post it to #eng-updates in Slack.",
         allowedTools: ["slack__send_message"],
         inputMapping: { merged: "merged", releaseNotes: "releaseNotes" },
       }),
@@ -603,17 +626,19 @@ export function digestWorkflowSynthesis(
     inputSchema: [
       {
         name: "repository",
+        label: "Repository",
         type: "string",
         required: true,
         default: repository,
         description: "The GitHub repository, as owner/name.",
       },
       {
-        name: "since",
-        type: "string",
+        name: "days_back",
+        label: "Days to look back",
+        type: "number",
         required: true,
-        default: since,
-        description: "Only pull requests merged on or after this date.",
+        default: 7,
+        description: "Include pull requests merged in this many past days.",
       },
     ],
     issues: null,
