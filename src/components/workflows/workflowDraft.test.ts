@@ -77,7 +77,7 @@ describe("synthesisToWorkflowDraft", () => {
     expect(format.outputSchema).toBeUndefined()
   })
 
-  it("opens the graph editor for edges, control nodes, or declared inputs", () => {
+  it("opens the graph editor for edges or control nodes", () => {
     const step = { name: "A", key: "a", kind: "agentic", goal: "Do A" }
     expect(
       synthesisToWorkflowDraft(
@@ -96,18 +96,42 @@ describe("synthesisToWorkflowDraft", () => {
         "New workflow"
       ).needsGraph
     ).toBe(true)
-    // The simple list has no inputs, so "things that change each time" would
-    // be lost there.
-    const withInputs = synthesisToWorkflowDraft(
+  })
+
+  it("keeps a linear draft with inputs in the simple editor, inputs intact", () => {
+    // What "Save as workflow" usually produces: the chat's per-run values
+    // become inputs with the values it used as their defaults.
+    const inputSchema = [
+      {
+        name: "repo",
+        type: "string",
+        required: true,
+        default: "ditto-app",
+        description: "Which repository",
+      },
+      { name: "labels", type: "array", default: ["bug", "p1"] },
+    ]
+    const d = synthesisToWorkflowDraft(
       synthesis({
-        steps: [step],
-        inputSchema: [{ name: "repo", type: "string", default: "ditto-app" }],
+        steps: [
+          {
+            name: "Find",
+            key: "a",
+            kind: "script",
+            script: "return context.inputs.repo",
+            outputKey: "prs",
+          },
+          { name: "Sum up", key: "b", kind: "agentic", goal: "Summarize prs" },
+        ],
+        inputSchema,
       }),
       "New workflow"
     )
-    expect(withInputs.needsGraph).toBe(true)
-    expect(withInputs.spec.inputSchema).toMatchObject([
-      { name: "repo", default: "ditto-app" },
+    expect(d.needsGraph).toBe(false)
+    expect(d.steps).toHaveLength(2)
+    expect(d.spec.inputSchema).toEqual([
+      inputSchema[0],
+      { ...inputSchema[1], required: false, description: "" },
     ])
   })
 

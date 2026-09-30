@@ -13,9 +13,9 @@ import type { SimpleSeedStep } from "./simpleStepSpec"
  */
 export interface WorkflowDraft {
   name: string
-  // Branches, control nodes or declared inputs: only the graph editor can hold
-  // it. The simple step list has no inputs, so a linear draft with inputs
-  // would lose them there.
+  // Branches or control nodes: only the graph editor can hold it. Declared
+  // inputs do not count; the simple editor shows and saves them ("things that
+  // change each time"), and they are in spec.inputSchema either way.
   needsGraph: boolean
   spec: RecipeWriteSpec
   steps: SimpleSeedStep[]
@@ -37,7 +37,6 @@ export function synthesisToWorkflowDraft(
   const name = d.name.trim() || fallbackName
   const needsGraph =
     d.edges.length > 0 ||
-    d.inputSchema.length > 0 ||
     d.steps.some((s) => s.kind !== "agentic" && s.kind !== "script")
   // autoApproveTools is left out on purpose: pre-authorizing a gated tool
   // needs the person's consent, which only the in-chat approval card asks for.

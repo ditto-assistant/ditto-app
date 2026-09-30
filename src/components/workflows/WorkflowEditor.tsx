@@ -5,6 +5,7 @@ import {
   Network,
   Plus,
   Sparkles,
+  TextCursorInput,
   Trash2,
 } from "lucide-solid"
 import {
@@ -25,10 +26,27 @@ import {
   simpleStepsToSpec,
 } from "./simpleStepSpec"
 import { synthesisToWorkflowDraft } from "./workflowDraft"
+import {
+  blankEditorInput,
+  type EditorInput,
+  editorInputsToSchema,
+  exposeInputs,
+  inputNameFromLabel,
+  inputProblems,
+  insertToken,
+  parseDefault,
+  renameInputRefs,
+  stepUsesInput,
+  toEditorInput,
+  unknownInputRefs,
+} from "./workflowInputs"
+import { WorkflowInputsSection } from "./WorkflowInputsSection"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
   updateRecipe as apiUpdateRecipe,
+  type InputParam,
+  type InputType,
   type RecipeSource,
   type RecipeWriteSpec,
   synthesizeRecipe,
@@ -71,6 +89,8 @@ type RunMode = "manual" | "once" | "cron"
 
 interface WFState {
   name: string
+  // "Things that change each time": the workflow's declared inputs.
+  inputs: EditorInput[]
   steps: WFStep[]
   runMode: RunMode
   cronExpr: string
@@ -94,6 +114,10 @@ const blankStep = (): WFStep => ({
   script: "",
 })
 
+let nextInputId = 1
+const toEditorInputs = (params: InputParam[] = []): EditorInput[] =>
+  params.map((p) => toEditorInput(p, nextInputId++))
+
 /**
  * WorkflowEditor is the single page for building a workflow: a name, one or more
  * steps (each an AI goal or a bit of code), an optional schedule, and — for
@@ -110,6 +134,9 @@ export const WorkflowEditor: Component<{
   // advanced editor.
   seedName?: string
   seedSteps?: SimpleSeedStep[]
+  // The workflow's declared inputs, for the simple editor. Saved back exactly
+  // as given unless the person edits them.
+  seedInputs?: InputParam[]
   seedSchedule?: {
     runMode: RunMode
     cronExpr?: string
@@ -149,6 +176,7 @@ export const WorkflowEditor: Component<{
       : [blankStep()]
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
+    inputs: toEditorInputs(props.seedInputs),
     steps: seeded(),
     runMode: props.seedSchedule?.runMode ?? "manual",
     cronExpr: props.seedSchedule?.cronExpr || "0 9 * * *",
@@ -259,7 +287,9 @@ export const WorkflowEditor: Component<{
         goAdvanced(d.spec)
         return
       }
-      // Linear draft in simple mode → fill the step list right here.
+      // Linear draft in simple mode → fill the step list (and the things that
+      // change each time) right here.
+      set("inputs", toEditorInputs(d.spec.inputSchema))
       set("steps", toWFSteps(d.steps))
     } catch {
       setGenError(t(msg("Couldn't draft a workflow — try again.")))
@@ -284,6 +314,104 @@ export const WorkflowEditor: Component<{
       })
     )
 
+  // ---- Things that change each time --------------------------------------
+  const setInput = (id: number, patch: Partial<EditorInput>) =>
+    set(
+      "inputs",
+      produce((list) => {
+        const i = list.findIndex((x) => x.id === id)
+        if (i >= 0) Object.assign(list[i], patch)
+      })
+    )
+  const addInput = () =>
+    set(
+      "inputs",
+      produce((list) => list.push(blankEditorInput(nextInputId++)))
+    )
+  const removeInput = (id: number) =>
+    set("inputs", (list) => list.filter((x) => x.id !== id))
+  // Renaming derives the machine name from the new label and moves every
+  // step's reference along with it, so a rename never cuts a step off. While
+  // the new name clashes with another input (mid-typing), the references stay
+  // where they are; the clash blocks saving until it is resolved.
+  const renameInput = (id: number, label: string) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (!input) return
+    const others = f.inputs.filter((x) => x.id !== id)
+    const name = inputNameFromLabel(
+      label,
+      others.map((o) => o.name)
+    )
+    const clash =
+      !name || others.some((o) => o.name === name || o.refName === name)
+    let refName = input.refName
+    if (!clash && name !== refName) {
+      const shared = others.some((o) => o.refName === refName)
+      if (refName && !shared)
+        for (const step of f.steps) {
+          const patch = renameInputRefs(step, refName, name)
+          if (patch) setStep(step.id, patch)
+        }
+      refName = name
+    }
+    setInput(id, { label, name, refName })
+  }
+  const setInputType = (id: number, type: InputType) => {
+    const input = f.inputs.find((x) => x.id === id)
+    if (!input) return
+    // A different kind reads the usual value afresh. Yes/no has no text to
+    // fix, so a value that is not yes or no starts over rather than hiding
+    // behind the picker.
+    const fits = parseDefault(type, input.defaultText).ok
+    setInput(id, {
+      type,
+      defaultEdited: true,
+      ...(type === "boolean" && !fits ? { defaultText: "" } : {}),
+    })
+  }
+  const setInputDefault = (id: number, defaultText: string) =>
+    setInput(id, { defaultText, defaultEdited: true })
+  const inputIssues = createMemo(() => inputProblems(f.inputs))
+  // The step numbers (1-based) reading an input, by the name its references use.
+  const stepsUsing = (input: EditorInput): number[] =>
+    f.steps.flatMap((s, i) => (stepUsesInput(s, input.refName) ? [i + 1] : []))
+  const namedInputs = () => f.inputs.filter((i) => i.name && i.label.trim())
+  const inputLabelsFor = (s: WFStep) =>
+    f.inputs
+      .filter((i) => stepUsesInput(s, i.refName))
+      .map((i) => i.label.trim() || i.name)
+  const missingInputsFor = (s: WFStep) =>
+    unknownInputRefs(
+      s,
+      f.inputs.flatMap((i) => [i.name, i.refName])
+    )
+
+  // "Insert an input": the reference the runner actually resolves, at the
+  // caret. An AI goal names it (`inputs.topic`, read off the inputs the runner
+  // appends to the goal); code reads it (`context.inputs.topic`). A step that
+  // picks what it reads (inputMapping) also gets `inputs` added to that list.
+  const goalFields = new Map<number, HTMLTextAreaElement>()
+  const [insertOpen, setInsertOpen] = createSignal<number | null>(null)
+  const insertInput = (step: WFStep, input: EditorInput) => {
+    const field = goalFields.get(step.id)
+    const isCode = step.type === "script"
+    const text = isCode ? step.script : step.goal
+    const start = field?.selectionStart ?? text.length
+    const end = field?.selectionEnd ?? text.length
+    const token = `${isCode ? "context." : ""}inputs.${input.refName}`
+    const next = insertToken(text, start, end, token)
+    setStep(step.id, {
+      ...(isCode ? { script: next.text } : { goal: next.text }),
+      inputMapping: exposeInputs(step.inputMapping),
+    })
+    setInsertOpen(null)
+    queueMicrotask(() => {
+      if (!field) return
+      field.focus()
+      field.setSelectionRange(next.caret, next.caret)
+    })
+  }
+
   const stepFilled = (s: WFStep) =>
     s.type === "agentic" ? s.goal.trim() !== "" : s.script.trim() !== ""
 
@@ -298,7 +426,8 @@ export const WorkflowEditor: Component<{
     // outputKey or drop its inputMapping.
     steps: simpleStepsToSpec(f.steps),
     edges: [],
-    inputSchema: [],
+    // Untouched inputs go back exactly as loaded (see editorInputsToSchema).
+    inputSchema: editorInputsToSchema(f.inputs),
   })
 
   // The recipe spec to persist: the graph editor's live spec when advanced (with
@@ -345,6 +474,30 @@ export const WorkflowEditor: Component<{
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (advanced()) return advHandle()?.validationError() ?? null
+    const problem = inputIssues()[0]
+    if (problem?.kind === "unnamed") return t(msg("Give each input a name."))
+    if (problem?.kind === "duplicate")
+      return t(
+        msg(
+          "Two inputs are both called “{{name}}”. Give each one its own name."
+        ),
+        { name: problem.label }
+      )
+    if (problem?.kind === "badDefault")
+      return problem.type === "number"
+        ? t(msg("The usual value for “{{name}}” needs to be a number."), {
+            name: problem.label,
+          })
+        : problem.type === "array"
+          ? t(
+              msg(
+                "The usual value for “{{name}}” needs to be a list, separated by commas."
+              ),
+              { name: problem.label }
+            )
+          : t(msg("The usual value for “{{name}}” doesn't fit its kind."), {
+              name: problem.label,
+            })
     if (!f.steps.every(stepFilled))
       return t(msg("Every step needs a goal or some code."))
     return null
@@ -666,113 +819,217 @@ export const WorkflowEditor: Component<{
 
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
-        <div class="flex flex-col gap-3" classList={{ hidden: advanced() }}>
-          <span class="text-sm font-medium">
-            <T>Steps</T>
-          </span>
-          <For each={f.steps}>
-            {(step, i) => (
-              <div class="rounded-lg border border-border p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    <T>
-                      Step <Var>{i() + 1}</Var>
-                    </T>
-                  </span>
-                  <div class="flex items-center gap-2">
-                    {/* AI goal vs code — a two-way toggle, the only choice a step
+        <div class="flex flex-col gap-5" classList={{ hidden: advanced() }}>
+          <WorkflowInputsSection
+            inputs={f.inputs}
+            problems={inputIssues()}
+            usedBy={stepsUsing}
+            scheduled={f.runMode !== "manual"}
+            onAdd={addInput}
+            onLabel={renameInput}
+            onType={setInputType}
+            onDefault={setInputDefault}
+            onRequired={(id, required) => setInput(id, { required })}
+            onRemove={removeInput}
+          />
+          <div class="flex flex-col gap-3">
+            <span class="text-sm font-medium">
+              <T>Steps</T>
+            </span>
+            <For each={f.steps}>
+              {(step, i) => (
+                <div class="rounded-lg border border-border p-3">
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      <T>
+                        Step <Var>{i() + 1}</Var>
+                      </T>
+                    </span>
+                    <div class="flex items-center gap-2">
+                      {/* AI goal vs code — a two-way toggle, the only choice a step
                     offers. */}
-                    <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
-                      <button
-                        type="button"
-                        class="flex items-center gap-1 px-2 py-1 transition-colors"
-                        classList={{
-                          "bg-primary text-primary-foreground":
-                            step.type === "agentic",
-                          "text-muted-foreground hover:bg-muted/50":
-                            step.type !== "agentic",
-                        }}
-                        onClick={() => setStep(step.id, { type: "agentic" })}
-                      >
-                        <Sparkles size={12} /> <T>AI goal</T>
-                      </button>
-                      <button
-                        type="button"
-                        class="flex items-center gap-1 px-2 py-1 transition-colors"
-                        classList={{
-                          "bg-primary text-primary-foreground":
-                            step.type === "script",
-                          "text-muted-foreground hover:bg-muted/50":
-                            step.type !== "script",
-                        }}
-                        onClick={() => setStep(step.id, { type: "script" })}
-                      >
-                        <Code2 size={12} /> <T>Code</T>
-                      </button>
+                      <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
+                        <button
+                          type="button"
+                          class="flex items-center gap-1 px-2 py-1 transition-colors"
+                          classList={{
+                            "bg-primary text-primary-foreground":
+                              step.type === "agentic",
+                            "text-muted-foreground hover:bg-muted/50":
+                              step.type !== "agentic",
+                          }}
+                          onClick={() => setStep(step.id, { type: "agentic" })}
+                        >
+                          <Sparkles size={12} /> <T>AI goal</T>
+                        </button>
+                        <button
+                          type="button"
+                          class="flex items-center gap-1 px-2 py-1 transition-colors"
+                          classList={{
+                            "bg-primary text-primary-foreground":
+                              step.type === "script",
+                            "text-muted-foreground hover:bg-muted/50":
+                              step.type !== "script",
+                          }}
+                          onClick={() => setStep(step.id, { type: "script" })}
+                        >
+                          <Code2 size={12} /> <T>Code</T>
+                        </button>
+                      </div>
+                      <Show when={f.steps.length > 1}>
+                        <button
+                          type="button"
+                          class="text-muted-foreground hover:text-destructive"
+                          aria-label={t(msg("Remove step {{n}}"), {
+                            n: i() + 1,
+                          })}
+                          onClick={() => removeStep(step.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </Show>
                     </div>
-                    <Show when={f.steps.length > 1}>
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:text-destructive"
-                        aria-label={t(msg("Remove step {{n}}"), { n: i() + 1 })}
-                        onClick={() => removeStep(step.id)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </Show>
                   </div>
-                </div>
-                <Show
-                  when={step.type === "agentic"}
-                  fallback={
+                  <Show
+                    when={step.type === "agentic"}
+                    fallback={
+                      <Textarea
+                        ref={(el: HTMLTextAreaElement) =>
+                          goalFields.set(step.id, el)
+                        }
+                        aria-label={t(msg("Code for step {{n}}"), {
+                          n: i() + 1,
+                        })}
+                        value={step.script}
+                        onInput={(e) =>
+                          setStep(step.id, { script: e.currentTarget.value })
+                        }
+                        rows={4}
+                        class="font-mono text-xs"
+                        placeholder={t(
+                          msg(
+                            'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                          )
+                        )}
+                      />
+                    }
+                  >
                     <Textarea
-                      value={step.script}
-                      onInput={(e) =>
-                        setStep(step.id, { script: e.currentTarget.value })
+                      ref={(el: HTMLTextAreaElement) =>
+                        goalFields.set(step.id, el)
                       }
-                      rows={4}
-                      class="font-mono text-xs"
+                      aria-label={t(msg("Goal for step {{n}}"), { n: i() + 1 })}
+                      value={step.goal}
+                      onInput={(e) =>
+                        setStep(step.id, { goal: e.currentTarget.value })
+                      }
+                      rows={2}
                       placeholder={t(
                         msg(
-                          'Code that calls tools, e.g.\nconst r = tools.search_web({ queries: ["..."] })\nreturn r'
+                          "What should this step do? e.g. Search my memories from the past week and summarize the themes."
                         )
                       )}
                     />
-                  }
-                >
-                  <Textarea
-                    value={step.goal}
-                    onInput={(e) =>
-                      setStep(step.id, { goal: e.currentTarget.value })
+                  </Show>
+                  {/* Which things that change each time this step reads, in
+                    their own names; and a way to add one where the caret is. */}
+                  <Show
+                    when={
+                      inputLabelsFor(step).length ||
+                      missingInputsFor(step).length ||
+                      namedInputs().length
                     }
-                    rows={2}
-                    placeholder={t(
-                      msg(
-                        "What should this step do? e.g. Search my memories from the past week and summarize the themes."
-                      )
-                    )}
-                  />
-                </Show>
-              </div>
-            )}
-          </For>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-              onClick={addStep}
-            >
-              <Plus size={15} /> <T>Add step</T>
-            </button>
-            {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-            <button
-              type="button"
-              class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => goAdvanced()}
-            >
-              <Network size={13} />{" "}
-              <T>Need branches or loops? Open the graph editor</T>
-            </button>
+                  >
+                    <div class="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                      <div class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+                        <Show when={inputLabelsFor(step).length}>
+                          <p class="text-muted-foreground">
+                            {t(msg("Uses: {{inputs}}"), {
+                              inputs: inputLabelsFor(step).join(", "),
+                            })}
+                          </p>
+                        </Show>
+                        <Show when={missingInputsFor(step).length}>
+                          <p class="text-[var(--v2-warning,var(--foreground))]">
+                            {t(
+                              msg(
+                                "Mentions an input that no longer exists: {{names}}"
+                              ),
+                              { names: missingInputsFor(step).join(", ") }
+                            )}
+                          </p>
+                        </Show>
+                      </div>
+                      <Show when={namedInputs().length}>
+                        <button
+                          type="button"
+                          class="flex min-h-11 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                          aria-expanded={insertOpen() === step.id}
+                          aria-controls={`wf-insert-${step.id}`}
+                          onClick={() =>
+                            setInsertOpen((open) =>
+                              open === step.id ? null : step.id
+                            )
+                          }
+                        >
+                          <TextCursorInput size={13} aria-hidden="true" />
+                          <T>Insert an input</T>
+                        </button>
+                      </Show>
+                    </div>
+                  </Show>
+                  <Show when={insertOpen() === step.id && namedInputs().length}>
+                    <div
+                      id={`wf-insert-${step.id}`}
+                      role="group"
+                      aria-label={t(msg("Insert an input into step {{n}}"), {
+                        n: i() + 1,
+                      })}
+                      class="mt-1 flex flex-wrap gap-2"
+                      onKeyDown={(e) => {
+                        if (e.key !== "Escape") return
+                        e.preventDefault()
+                        setInsertOpen(null)
+                        goalFields.get(step.id)?.focus()
+                      }}
+                    >
+                      <For each={namedInputs()}>
+                        {(input, k) => (
+                          <button
+                            type="button"
+                            ref={(el) => {
+                              if (k() === 0) queueMicrotask(() => el.focus())
+                            }}
+                            class="min-h-11 rounded-full border border-border px-3 text-xs hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                            onClick={() => insertInput(step, input)}
+                          >
+                            {input.label.trim()}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                class="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                onClick={addStep}
+              >
+                <Plus size={15} /> <T>Add step</T>
+              </button>
+              {/* Branches/loops/parallel — the same page, inline, no navigation. */}
+              <button
+                type="button"
+                class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
+                onClick={() => goAdvanced()}
+              >
+                <Network size={13} />{" "}
+                <T>Need branches or loops? Open the graph editor</T>
+              </button>
+            </div>
           </div>
         </div>
 

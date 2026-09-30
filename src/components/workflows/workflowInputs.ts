@@ -1,0 +1,380 @@
+import type { InputParam, InputType } from "@/api/recipes"
+
+/**
+ * The simple editor's model of a workflow's inputs ("things that change each
+ * time"), and how its steps read them.
+ *
+ * A declared input is seeded into the run under `inputs.<name>` (backend
+ * pkg/services/recipes/inputs.go, runner.go seedState). A step reads it one of
+ * three ways, and these are the only three this module recognises:
+ *
+ * - a Code step's script: `context.inputs.<name>` (the runner binds the step's
+ *   resolved input as `const context = …`), or `inputs.<name>` after
+ *   `const inputs = context.inputs`;
+ * - an AI step's goal: `inputs.<name>` in the prose. There is no template
+ *   substitution; the runner appends the step's resolved input as a JSON block
+ *   (injectContext), so the model reads `inputs.<name>` off that block, as the
+ *   built-in templates do ("the topic (inputs.topic)");
+ * - an inputMapping value `inputs.<name>` (resolveInputs walks dotted keys).
+ *
+ * A step with an inputMapping sees ONLY the mapped keys, so a goal mentioning
+ * `inputs.<name>` there needs the mapping to expose `inputs` (see
+ * exposeInputs).
+ */
+
+/** One input as the simple editor holds it. */
+export interface EditorInput {
+  // Editor-local key for <For>; never persisted.
+  id: number
+  // What the person typed as its name. The machine name derives from it.
+  label: string
+  // The persisted name steps read it by (`inputs.<name>`).
+  name: string
+  // The name the steps' references currently use. Equal to `name` whenever the
+  // inputs are valid; it lags only while two inputs share a name mid-edit, so
+  // a later rename still moves the right references.
+  refName: string
+  type: InputType
+  required: boolean
+  // The usual value as the person edits it.
+  defaultText: string
+  // Untouched defaults are saved byte-for-byte as loaded, never re-parsed.
+  defaultEdited: boolean
+  // The input as loaded, so a save keeps every field this editor does not
+  // change (and anything a newer backend adds).
+  original?: InputParam
+}
+
+/** The plain control an input's type gets. */
+export type InputKind = "text" | "number" | "yesno" | "list" | "structured"
+
+export function inputKind(type: InputType): InputKind {
+  switch (type) {
+    case "number":
+      return "number"
+    case "boolean":
+      return "yesno"
+    case "array":
+      return "list"
+    case "object":
+      return "structured"
+    default:
+      return "text"
+  }
+}
+
+/** "spreadsheet_id" → "Spreadsheet id"; "repoUrl" → "Repo url". */
+export function humanizeInputName(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_\-.\s]+/g, " ")
+    .trim()
+    .toLowerCase()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
+}
+
+/**
+ * The machine name for a label: lowercase words joined by "_", safe to read as
+ * `context.inputs.<name>` in code. "" for an empty label; a label with no
+ * usable letters ("日付") falls back to the first free `input_N`.
+ */
+export function inputNameFromLabel(
+  label: string,
+  taken: Iterable<string> = []
+): string {
+  if (!label.trim()) return ""
+  let slug = label
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+  if (/^[0-9]/.test(slug)) slug = `input_${slug}`
+  if (slug) return slug
+  const used = new Set(taken)
+  let n = 1
+  while (used.has(`input_${n}`)) n++
+  return `input_${n}`
+}
+
+/** A default as the text its control shows. */
+export function defaultToText(type: InputType, value: unknown): string {
+  if (value === undefined || value === null) return ""
+  if (type === "array" && Array.isArray(value)) {
+    const plain = value.every(
+      (v) =>
+        (typeof v === "string" && !v.includes(",")) ||
+        typeof v === "number" ||
+        typeof v === "boolean"
+    )
+    return plain ? value.map(String).join(", ") : JSON.stringify(value)
+  }
+  if (typeof value === "string") return value
+  if (typeof value === "object") return JSON.stringify(value)
+  return String(value)
+}
+
+/**
+ * A default's text read as its type. `value` is undefined for an empty field
+ * (no usual value); ok is false when the text is not that type.
+ */
+export function parseDefault(
+  type: InputType,
+  text: string
+): { ok: true; value: unknown } | { ok: false } {
+  const s = text.trim()
+  if (!s) return { ok: true, value: undefined }
+  switch (type) {
+    case "number": {
+      const n = Number(s)
+      return Number.isFinite(n) ? { ok: true, value: n } : { ok: false }
+    }
+    case "boolean":
+      if (s === "true") return { ok: true, value: true }
+      if (s === "false") return { ok: true, value: false }
+      return { ok: false }
+    case "array":
+      if (s.startsWith("[")) {
+        try {
+          const v: unknown = JSON.parse(s)
+          return Array.isArray(v) ? { ok: true, value: v } : { ok: false }
+        } catch {
+          return { ok: false }
+        }
+      }
+      return {
+        ok: true,
+        value: s
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      }
+    case "object":
+      try {
+        const v: unknown = JSON.parse(s)
+        return v && typeof v === "object" && !Array.isArray(v)
+          ? { ok: true, value: v }
+          : { ok: false }
+      } catch {
+        return { ok: false }
+      }
+    default:
+      // Text keeps its spaces: a separator or a prefix may be deliberate.
+      return { ok: true, value: text }
+  }
+}
+
+export function toEditorInput(p: InputParam, id: number): EditorInput {
+  return {
+    id,
+    label: humanizeInputName(p.name),
+    name: p.name,
+    refName: p.name,
+    type: p.type,
+    required: p.required,
+    defaultText: defaultToText(p.type, p.default),
+    defaultEdited: false,
+    original: p,
+  }
+}
+
+export function blankEditorInput(id: number): EditorInput {
+  return {
+    id,
+    label: "",
+    name: "",
+    refName: "",
+    type: "string",
+    required: false,
+    defaultText: "",
+    defaultEdited: false,
+  }
+}
+
+/**
+ * The persisted inputSchema. An input nobody touched is returned exactly as it
+ * was loaded; an edited one keeps every field the editor does not own.
+ */
+export function editorInputsToSchema(inputs: EditorInput[]): InputParam[] {
+  return inputs.map((i) => {
+    const o = i.original
+    const parsed = parseDefault(i.type, i.defaultText)
+    const edited = !o || i.defaultEdited
+    const def = edited ? (parsed.ok ? parsed.value : undefined) : o.default
+    if (
+      o &&
+      o.name === i.name &&
+      o.type === i.type &&
+      o.required === i.required &&
+      !i.defaultEdited
+    )
+      return o
+    const out: InputParam = {
+      ...(o ?? { description: "" }),
+      name: i.name,
+      type: i.type,
+      required: i.required,
+    }
+    if (def === undefined) delete out.default
+    else out.default = def
+    return out
+  })
+}
+
+/** What an input problem is, for the editor to word. */
+export type InputProblem =
+  | { kind: "unnamed"; index: number }
+  | { kind: "duplicate"; index: number; label: string }
+  | { kind: "badDefault"; index: number; label: string; type: InputType }
+
+/** Every problem stopping these inputs from saving, in order. */
+export function inputProblems(inputs: EditorInput[]): InputProblem[] {
+  const out: InputProblem[] = []
+  const seen = new Set<string>()
+  for (const [index, i] of inputs.entries()) {
+    if (!i.label.trim() || !i.name) out.push({ kind: "unnamed", index })
+    else if (seen.has(i.name))
+      out.push({ kind: "duplicate", index, label: i.label.trim() })
+    if (i.name) seen.add(i.name)
+    if (!parseDefault(i.type, i.defaultText).ok)
+      out.push({
+        kind: "badDefault",
+        index,
+        label: i.label.trim() || humanizeInputName(i.name),
+        type: i.type,
+      })
+  }
+  return out
+}
+
+// ---- How steps reference inputs --------------------------------------------
+
+/** The parts of a step that can read an input. */
+export interface StepRefs {
+  type: "agentic" | "script"
+  goal: string
+  script: string
+  inputMapping?: unknown
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+// `inputs.<name>` (also inside `context.inputs.<name>`), or `inputs["<name>"]`.
+// Not preceded by an identifier character, so `myinputs.x` is not a reference,
+// and the name must end there, so `inputs.topic` is not `inputs.topics`.
+const dotRef = (name: string) =>
+  new RegExp(`(^|[^\\w$])inputs\\.${escapeRe(name)}(?![\\w$])`, "g")
+const bracketRef = (name: string) =>
+  new RegExp(`(^|[^\\w$])inputs\\[(["'])${escapeRe(name)}\\2\\]`, "g")
+const anyDotRef = /(?:^|[^\w$])inputs\.([A-Za-z_$][\w$]*)/g
+
+const stepText = (s: StepRefs) => (s.type === "agentic" ? s.goal : s.script)
+
+const mappingValues = (m: unknown): string[] =>
+  m && typeof m === "object" && !Array.isArray(m)
+    ? Object.values(m as Record<string, unknown>).filter(
+        (v): v is string => typeof v === "string"
+      )
+    : []
+
+/** Whether this step reads the input called `name`. */
+export function stepUsesInput(step: StepRefs, name: string): boolean {
+  if (!name) return false
+  const text = stepText(step)
+  if (dotRef(name).test(text) || bracketRef(name).test(text)) return true
+  return mappingValues(step.inputMapping).some(
+    (v) => v === `inputs.${name}` || v.startsWith(`inputs.${name}.`)
+  )
+}
+
+/**
+ * Names a step's goal or code reads as `inputs.<name>` that are not among
+ * `declared`: a reference left behind by a removed or renamed input.
+ */
+export function unknownInputRefs(
+  step: StepRefs,
+  declared: Iterable<string>
+): string[] {
+  const known = new Set(declared)
+  const out = new Set<string>()
+  for (const m of stepText(step).matchAll(anyDotRef))
+    if (!known.has(m[1])) out.add(m[1])
+  for (const v of mappingValues(step.inputMapping)) {
+    const m = /^inputs\.([A-Za-z_$][\w$]*)/.exec(v)
+    if (m && !known.has(m[1])) out.add(m[1])
+  }
+  return [...out]
+}
+
+/**
+ * The step with every reference to input `from` renamed to `to`, or null
+ * when it has none. Used when a person renames an input the steps already
+ * read, so the rename cannot silently cut them off.
+ */
+export function renameInputRefs(
+  step: StepRefs,
+  from: string,
+  to: string
+): Pick<StepRefs, "goal" | "script" | "inputMapping"> | null {
+  if (!from || !to || from === to || !stepUsesInput(step, from)) return null
+  const rewrite = (text: string) =>
+    text
+      .replace(dotRef(from), `$1inputs.${to}`)
+      .replace(bracketRef(from), `$1inputs[$2${to}$2]`)
+  let inputMapping = step.inputMapping
+  if (mappingValues(inputMapping).length) {
+    const next: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(
+      inputMapping as Record<string, unknown>
+    ))
+      next[k] =
+        typeof v === "string" &&
+        (v === `inputs.${from}` || v.startsWith(`inputs.${from}.`))
+          ? `inputs.${to}${v.slice(`inputs.${from}`.length)}`
+          : v
+    inputMapping = next
+  }
+  return {
+    goal: rewrite(step.goal),
+    script: rewrite(step.script),
+    inputMapping,
+  }
+}
+
+/**
+ * The inputMapping a step needs to read `inputs.*` in its goal. With no mapping
+ * the step already sees the whole run context; with one, it sees only the
+ * mapped keys, so add `inputs` itself unless something already exposes it.
+ */
+export function exposeInputs(mapping: unknown): unknown {
+  if (!mapping || typeof mapping !== "object" || Array.isArray(mapping))
+    return mapping
+  const m = mapping as Record<string, unknown>
+  if (Object.keys(m).length === 0) return mapping
+  if ("inputs" in m || Object.values(m).includes("inputs")) return mapping
+  return { ...m, inputs: "inputs" }
+}
+
+/**
+ * `token` inserted into `text` over the selection [start, end), with a space
+ * on either side where it would otherwise run into a word. Returns the new
+ * text and where the caret goes (just after the token).
+ */
+export function insertToken(
+  text: string,
+  start: number,
+  end: number,
+  token: string
+): { text: string; caret: number } {
+  const a = Math.max(0, Math.min(start, text.length))
+  const b = Math.max(a, Math.min(end, text.length))
+  const before = text.slice(0, a)
+  const after = text.slice(b)
+  const lead = before && !/\s$/.test(before) ? " " : ""
+  const trail = after && !/^[\s.,;:!?)]/.test(after) ? " " : ""
+  const inserted = `${lead}${token}${trail}`
+  return {
+    text: before + inserted + after,
+    caret: before.length + lead.length + token.length,
+  }
+}

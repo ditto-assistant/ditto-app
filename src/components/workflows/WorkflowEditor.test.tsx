@@ -4,10 +4,12 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal, type JSX, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WorkflowEditor } from "./WorkflowEditor"
+import type { InputParam } from "@/api/recipes"
 import * as home from "@/hooks/useHomeScreen"
 
 const state = vi.hoisted(() => ({
@@ -46,7 +48,8 @@ vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
 vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
-  useT: () => (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? "")),
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
 }))
@@ -278,5 +281,228 @@ describe("a workflow drafted from a chat", () => {
     )
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.promote.mock.calls[0][0].spec.source).toBeUndefined()
+  })
+})
+
+describe("things that change each time", () => {
+  const topic: InputParam = {
+    name: "topic",
+    type: "string",
+    required: false,
+    default: "AI agents",
+    description: "",
+  }
+  function renderInputs(
+    opts: {
+      inputs?: InputParam[]
+      goal?: string
+      goals?: string[]
+      existing?: { recipeId: string }
+    } = {}
+  ) {
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={opts.existing}
+        seedName="Research"
+        seedInputs={opts.inputs}
+        seedSteps={(opts.goals ?? [opts.goal ?? "Original goal"]).map(
+          (goal) => ({ type: "agentic" as const, goal })
+        )}
+        onDone={closed}
+      />
+    ))
+    return closed
+  }
+  const section = () =>
+    screen.getByRole("region", { name: "Things that change each time" })
+  const submit = (name = "Create workflow") =>
+    fireEvent.submit(screen.getByRole("button", { name }).closest("form")!)
+  const savedSpec = () => state.promote.mock.calls[0][0].spec
+
+  it("saves a linear workflow's inputs back exactly as loaded", async () => {
+    // Fields the simple editor does not edit (a description, an object
+    // default, a list item holding a comma) must survive a save untouched.
+    const inputs: InputParam[] = [
+      { ...topic, required: true, description: "What to research" },
+      {
+        name: "channels",
+        type: "array",
+        required: false,
+        default: ["general, all-hands", "eng"],
+        description: "",
+      },
+      {
+        name: "config",
+        type: "object",
+        required: false,
+        default: { depth: 2 },
+        description: "",
+      },
+      { name: "limit", type: "number", required: false, description: "" },
+    ]
+    const closed = renderInputs({ inputs, existing: { recipeId: "r-1" } })
+    editGoal("An edit elsewhere")
+    submit("Save workflow")
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual(inputs)
+  })
+
+  it("adds an input with a name, a kind and a usual value", async () => {
+    const closed = renderInputs()
+    expect(
+      within(section()).getByText(/Add one for anything you'd change/)
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    const s = within(section())
+    fireEvent.input(s.getByLabelText("Name"), {
+      target: { value: "Max items" },
+    })
+    fireEvent.change(s.getByLabelText("Kind"), {
+      target: { value: "number" },
+    })
+    fireEvent.input(s.getByLabelText("Usually"), { target: { value: "5" } })
+    fireEvent.click(s.getByLabelText("Required"))
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual([
+      {
+        name: "max_items",
+        type: "number",
+        required: true,
+        default: 5,
+        description: "",
+      },
+    ])
+  })
+
+  it("explains a usual value that does not fit, and blocks saving", () => {
+    renderInputs({ inputs: [topic] })
+    const s = within(section())
+    fireEvent.change(s.getByLabelText("Kind"), {
+      target: { value: "number" },
+    })
+    expect(s.getByLabelText("Usually")).toHaveAttribute("aria-invalid", "true")
+    expect(
+      screen.getByText("The usual value for “Topic” needs to be a number.")
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toBeDisabled()
+  })
+
+  it("starts a yes-or-no value over when the old one is not yes or no", async () => {
+    const closed = renderInputs({ inputs: [topic] })
+    fireEvent.change(within(section()).getByLabelText("Kind"), {
+      target: { value: "boolean" },
+    })
+    expect(within(section()).getByLabelText("Usually")).toHaveValue("")
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual([
+      { name: "topic", type: "boolean", required: false, description: "" },
+    ])
+  })
+
+  it("flags two inputs with the same name", () => {
+    renderInputs({ inputs: [topic] })
+    fireEvent.click(screen.getByRole("button", { name: "Add an input" }))
+    const names = within(section()).getAllByLabelText("Name")
+    fireEvent.input(names[1], { target: { value: "topic" } })
+    expect(
+      within(section()).getByText("Another input already has this name.")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "Two inputs are both called “topic”. Give each one its own name."
+      )
+    ).toBeVisible()
+  })
+
+  it("inserts an input into a goal and says which inputs the step uses", () => {
+    renderInputs({ inputs: [topic] })
+    expect(screen.queryByText("Uses: Topic")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Insert an input into step 1" })
+      ).getByRole("button", { name: "Topic" })
+    )
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "Original goal inputs.topic"
+    )
+    expect(screen.getByText("Uses: Topic")).toBeVisible()
+    expect(within(section()).getByText("Used in Step 1")).toBeVisible()
+  })
+
+  it("moves a step's references when the input is renamed", async () => {
+    const closed = renderInputs({
+      inputs: [topic],
+      goal: "Research inputs.topic",
+    })
+    fireEvent.input(within(section()).getByLabelText("Name"), {
+      target: { value: "Subject" },
+    })
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "Research inputs.subject"
+    )
+    expect(screen.getByText("Uses: Subject")).toBeVisible()
+    submit()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(savedSpec().inputSchema).toEqual([{ ...topic, name: "subject" }])
+    expect(savedSpec().steps[0].goal).toBe("Research inputs.subject")
+  })
+
+  it("warns before removing an input steps use, naming them", () => {
+    renderInputs({
+      inputs: [topic],
+      goals: ["Research inputs.topic", "Draft", "Post about inputs.topic"],
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent(
+      "Step 1 and Step 3 use “Topic”. If you remove it, those steps get nothing in its place."
+    )
+    // Keeping it is the default: focus lands there.
+    return waitFor(() =>
+      expect(
+        within(alert).getByRole("button", { name: "Keep it" })
+      ).toHaveFocus()
+    ).then(() => {
+      fireEvent.click(within(alert).getByRole("button", { name: "Keep it" }))
+      expect(screen.queryByRole("alert")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+      fireEvent.click(
+        within(screen.getByRole("alert")).getByRole("button", {
+          name: "Remove “Topic”",
+        })
+      )
+      expect(within(section()).queryByLabelText("Name")).toBeNull()
+      expect(
+        screen.getAllByText("Mentions an input that no longer exists: topic")
+      ).toHaveLength(2)
+    })
+  })
+
+  it("removes an unused input without asking", () => {
+    renderInputs({ inputs: [topic] })
+    fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(within(section()).queryByLabelText("Name")).toBeNull()
+  })
+
+  it("warns that a scheduled run cannot ask for a required input", () => {
+    renderInputs({
+      inputs: [{ ...topic, required: true, default: undefined }],
+    })
+    expect(
+      screen.getByText("You'll fill this in each time you start a run.")
+    ).toBeVisible()
+    fireEvent.click(screen.getByLabelText("On a schedule"))
+    expect(
+      screen.getByText(
+        "Scheduled runs can't ask for this, so they'll stop without a usual value."
+      )
+    ).toBeVisible()
   })
 })

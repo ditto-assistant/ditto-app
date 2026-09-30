@@ -210,6 +210,7 @@ vi.mock("./WorkflowEditor", () => ({
   WorkflowEditor: (props: {
     seedName?: string
     seedSteps?: unknown[]
+    seedInputs?: unknown[]
     seedAdvancedSpec?: unknown
     source?: unknown
     toolsNotInTrace?: string[]
@@ -219,6 +220,7 @@ vi.mock("./WorkflowEditor", () => ({
       <pre data-testid="editor-seed">
         {JSON.stringify({
           steps: props.seedSteps?.length ?? 0,
+          inputs: props.seedInputs,
           graph: !!props.seedAdvancedSpec,
           source: props.source,
           toolsNotInTrace: props.toolsNotInTrace,
@@ -312,6 +314,41 @@ describe("workflow edit loading", () => {
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
     expect(state.recipeDetail).toHaveBeenCalledTimes(attempts + 1)
   }, 15000)
+
+  it("opens a linear workflow with inputs in the simple editor, inputs and all", async () => {
+    state.showRecipes = true
+    const inputSchema = [
+      {
+        name: "topic",
+        type: "string",
+        required: true,
+        default: "AI",
+        description: "What to research",
+      },
+    ]
+    state.recipeDetail.mockResolvedValue({
+      ...recipe,
+      inputSchema,
+      steps: [
+        {
+          id: "step-1",
+          recipeId: "recipe-edit",
+          position: 0,
+          name: "Research",
+          kind: "agentic",
+          goal: "Research inputs.topic",
+          createdAt: "2026-09-19",
+          updatedAt: "2026-09-19",
+        },
+      ],
+    })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ steps: 1, inputs: inputSchema, graph: false })
+  })
 
   it.each(["New", "Daily project brief"])(
     "ignores a late recipe after opening %s",
@@ -514,8 +551,17 @@ describe("WorkflowsSurface row actions", () => {
 describe("WorkflowsSurface drafts from chat", () => {
   beforeEach(() => state.setParams.mockReset())
 
+  const inputSchema = [
+    {
+      name: "repo",
+      type: "string" as const,
+      required: false,
+      default: "ditto-app",
+      description: "",
+    },
+  ]
   it.each([
-    [false, { steps: 1, graph: false }],
+    [false, { steps: 1, inputs: inputSchema, graph: false }],
     [true, { steps: 0, graph: true }],
   ])(
     "opens the editor on a Save as workflow draft (graph: %s)",
@@ -530,7 +576,7 @@ describe("WorkflowsSurface drafts from chat", () => {
           draft: {
             name: "Weekly PR digest",
             needsGraph,
-            spec: { name: "Weekly PR digest", steps: [] },
+            spec: { name: "Weekly PR digest", steps: [], inputSchema },
             steps: [{ type: "agentic", goal: "Gather PRs" }],
           },
           source,

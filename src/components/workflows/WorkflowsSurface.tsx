@@ -26,6 +26,7 @@ import type {
   AutomationWriteSpec,
 } from "@/api/automations"
 import {
+  type InputParam,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type RecipeWriteSpec,
@@ -347,6 +348,8 @@ const WorkflowsSurface: Component = () => {
     // Carries each step's identity and the settings the simple editor does not
     // expose, so a save preserves them instead of recreating the step.
     steps?: SimpleSeedStep[]
+    // A simple-editor workflow's declared inputs, saved back as given.
+    inputs?: InputParam[]
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
@@ -494,6 +497,7 @@ const WorkflowsSurface: Component = () => {
         inputMapping: s.inputMapping,
         onError: s.onError,
       })),
+      inputs: r.inputSchema,
       schedule: el.schedule,
       existing: {
         automationId: el.automationId,
@@ -580,7 +584,7 @@ const WorkflowsSurface: Component = () => {
       name: draft.name,
       ...(draft.needsGraph
         ? { advancedSpec: draft.spec }
-        : { steps: draft.steps }),
+        : { steps: draft.steps, inputs: draft.spec.inputSchema }),
       source: pending.source,
       toolsNotInTrace: pending.toolsNotInTrace,
       n: ++seedNonce,
@@ -1106,6 +1110,7 @@ const WorkflowsSurface: Component = () => {
                   <WorkflowEditor
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
+                    seedInputs={editorSeed()?.inputs}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}
