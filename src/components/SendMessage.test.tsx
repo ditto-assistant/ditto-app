@@ -720,6 +720,17 @@ vi.mock("@/components/theme-provider", () => ({
   }),
 }))
 
+const mockMemoryShares = vi.hoisted(() => ({
+  ensure: vi.fn(),
+  get: vi.fn(),
+}))
+
+vi.mock("@/api/memoryShares", () => ({
+  ensureConversationMemoryShare: (pairID: string) =>
+    mockMemoryShares.ensure(pairID),
+  getMemoryShare: (shareId: string) => mockMemoryShares.get(shareId),
+}))
+
 vi.mock("@/api/LLM", () => ({
   prompt: (...args: Parameters<typeof mockPrompt>) => mockPrompt(...args),
   cancelPrompt: () => mockCancelPrompt(),
@@ -8329,6 +8340,151 @@ describe("SendMessage", () => {
   // Clipboard Paste
   // --------------------------------------------------------------------------
   describe("clipboard paste", () => {
+    describe("memory links", () => {
+      const SHARE_ID = "Ab3xYz9K2m"
+      const TOKEN = `@memory:${SHARE_ID}`
+
+      const pasteText = (textarea: HTMLTextAreaElement, text: string) => {
+        const pasteEvent = new Event("paste", {
+          bubbles: true,
+          cancelable: true,
+        })
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          value: {
+            items: [],
+            getData: (type: string) => (type === "text/plain" ? text : ""),
+          },
+        })
+        fireEvent(textarea, pasteEvent)
+        return pasteEvent
+      }
+
+      const typeAndPlaceCaret = (textarea: HTMLTextAreaElement, text: string) => {
+        fireEvent.input(textarea, { target: { value: text } })
+        textarea.setSelectionRange(text.length, text.length)
+      }
+
+      const memoryChip = () =>
+        document.querySelector(
+          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+        )
+
+      beforeEach(() => {
+        mockMemoryShares.ensure.mockReset()
+        mockMemoryShares.get.mockReset()
+        mockMemoryShares.get.mockResolvedValue({
+          shareId: SHARE_ID,
+          title: "Garden plan",
+        })
+      })
+
+      it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "What did we decide in ")
+
+        const event = pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID}`
+        )
+
+        expect(event.defaultPrevented).toBe(true)
+        await waitFor(() =>
+          expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
+        )
+        await waitFor(() => expect(memoryChip()).toHaveTextContent("Garden plan"))
+        expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
+        expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          input: [{ type: "text", content: `What did we decide in ${TOKEN} ` }],
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("removes the whole reference with one Backspace", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "See ")
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+        await waitFor(() => expect(textarea.value).toBe(`See ${TOKEN} `))
+
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        fireEvent.keyDown(textarea, { key: "Backspace" })
+
+        await waitFor(() => expect(textarea.value).toBe("See "))
+        expect(memoryChip()).not.toBeInTheDocument()
+      })
+
+      it("links a pasted ditto://memory link through its share first", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() => expect(textarea.value).toBe(`${TOKEN} `))
+        expect(mockMemoryShares.ensure).toHaveBeenCalledWith("pair-123")
+      })
+
+      // The chip is derived from the text, so a draft restored after a reload
+      // (which persists only text) shows it and still sends the reference.
+      it("renders and sends a reference present in restored text", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() => expect(memoryChip()).toHaveTextContent("Garden plan"))
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("warns about a link the user cannot open and marks the chip unavailable", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          Object.assign(new Error("share not found"), { status: 404 })
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(toast.warning).toHaveBeenCalledWith(
+            "You can't open that memory link, so Ditto won't be able to read it."
+          )
+        )
+        await waitFor(() =>
+          expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
+        )
+        expect(memoryChip()).toHaveTextContent("Unavailable memory")
+      })
+
+      it("leaves ordinary links to the browser", () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const event = pasteText(textarea, "https://example.com/s/Ab3xYz9K2m")
+        expect(event.defaultPrevented).toBe(false)
+      })
+    })
+
     it("handles pasted image from clipboard", () => {
       renderSendMessage()
 

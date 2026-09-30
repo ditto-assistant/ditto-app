@@ -1,6 +1,9 @@
 import { For, Show } from "solid-js"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { msg, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
 import type { JSX } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
 import { SiGithub } from "@/lib/brand-icons"
@@ -25,14 +28,17 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
     const index = match.index ?? 0
     if (index > cursor) segments.push({ text: text.slice(cursor, index) })
     const repo = match[1]
-    const kind = repo
-      ? "github_repo"
-      : match[2] === "file"
-        ? "artifact"
-        : match[2] === "app"
-          ? "app"
-          : "mcp_server"
-    const id = repo || match[3] || ""
+    const memoryShareId = match[4]
+    const kind: ContextMentionKind = memoryShareId
+      ? "memory"
+      : repo
+        ? "github_repo"
+        : match[2] === "file"
+          ? "artifact"
+          : match[2] === "app"
+            ? "app"
+            : "mcp_server"
+    const id = memoryShareId || repo || match[3] || ""
     segments.push({
       text: match[0],
       mention: resolveContextMentionDisplay(kind, id),
@@ -58,6 +64,47 @@ function ArtifactMentionLink(props: {
     >
       {props.children}
     </button>
+  )
+}
+
+/**
+ * A memory reference. Its label is the linked turn's title as the signed-in
+ * user can see it; a link they cannot open (unknown, revoked, not shared with
+ * them) says so rather than pretending to be a reference the model will read.
+ */
+export function MemoryMentionChip(props: { shareId: string }) {
+  const t = useT()
+  const share = useMemoryShare(() => props.shareId)
+  const unavailable = () => share.isError || share.data === null
+  const label = () =>
+    unavailable()
+      ? t(msg("Unavailable memory"))
+      : share.data?.title || t(msg("Memory"))
+  const display = () =>
+    resolveContextMentionDisplay("memory", props.shareId, label())
+  return (
+    <a
+      href={display().href}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-memory-share-id={props.shareId}
+      data-memory-unavailable={unavailable() ? "" : undefined}
+      class={cn(
+        "context-mention context-mention-solid memory-mention inline-flex max-w-full items-center gap-0.5 overflow-hidden rounded-sm align-bottom",
+        unavailable()
+          ? "bg-muted text-muted-foreground line-through"
+          : "bg-primary/15 text-primary"
+      )}
+      title={display().accessibleLabel}
+      aria-label={display().accessibleLabel}
+    >
+      <span
+        class="h-3 w-3 shrink-0 [&>svg]:h-full [&>svg]:w-full"
+        aria-hidden="true"
+        innerHTML={display().iconMarkup}
+      />
+      <span class="truncate">{label()}</span>
+    </a>
   )
 }
 
@@ -134,14 +181,19 @@ export function ContextMentionBadge(props: {
   )
   return (
     <Show
-      when={props.kind === "artifact" && artifactMentionId(props.id)}
-      fallback={badge()}
+      when={props.kind !== "memory"}
+      fallback={<MemoryMentionChip shareId={props.id} />}
     >
-      {(id) => (
-        <ArtifactMentionLink id={id()} label={display().label}>
-          {contents()}
-        </ArtifactMentionLink>
-      )}
+      <Show
+        when={props.kind === "artifact" && artifactMentionId(props.id)}
+        fallback={badge()}
+      >
+        {(id) => (
+          <ArtifactMentionLink id={id()} label={display().label}>
+            {contents()}
+          </ArtifactMentionLink>
+        )}
+      </Show>
     </Show>
   )
 }

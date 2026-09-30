@@ -1,0 +1,158 @@
+import type { ComposerContextMention } from "@/lib/contextMentions"
+import { parseDittoLink } from "@/lib/ditto-links"
+
+/**
+ * Memory links: a chat turn shared as `https://share.heyditto.ai/s/<shareId>`.
+ *
+ * Pasted into a composer, a memory link (or an in-app `ditto://memory/<pairId>`
+ * link, which is first turned into one) becomes the token `@memory:<shareId>`.
+ * The token is the whole reference: it is what the textarea holds, what the
+ * durable draft saves, what the stored prompt keeps, and what the backend
+ * resolves into a quoted reference for the model. Nothing else has to be
+ * persisted for the chip to survive a reload, and history renders the chip
+ * rather than the quoted text.
+ */
+
+// Mirrors the backend's pkg/shareid: 10 characters, no 0/O/1/l/I.
+const SHARE_ID = "[23456789A-HJ-NP-Za-km-z]{10}"
+const shareIdPattern = new RegExp(`^${SHARE_ID}$`)
+
+export const MEMORY_MENTION_PREFIX = "@memory:"
+
+/** `@memory:<shareId>` anywhere in text; group 1 is the share id. */
+export const memoryMentionPattern = new RegExp(
+  `@memory:(${SHARE_ID})(?![\\w-])`,
+  "g"
+)
+
+export const isShareId = (value: string): boolean => shareIdPattern.test(value)
+
+export const memoryMentionToken = (shareId: string): string =>
+  `${MEMORY_MENTION_PREFIX}${shareId}`
+
+// Production, the QA lane and its retired siblings, and every ephemeral
+// preview (pr/be/br) serve shares from `<something>share.heyditto.ai`.
+const shareHostPattern =
+  /^(?:share|staging-share(?:-\d+)?|(?:pr|be|br)-[1-9]\d*-share)\.heyditto\.ai$/
+
+/** The share id of a memory link, or null when `href` is not one. */
+export function parseMemoryShareLink(href: string): string | null {
+  let url: URL
+  try {
+    url = new URL(href.trim())
+  } catch {
+    return null
+  }
+  if (url.protocol !== "https:" || !shareHostPattern.test(url.hostname))
+    return null
+  const match = url.pathname.match(new RegExp(`^/s/(${SHARE_ID})/?$`))
+  return match?.[1] ?? null
+}
+
+export type PastedMemoryLink =
+  | { kind: "share"; shareId: string; start: number; end: number }
+  | { kind: "pair"; pairId: string; start: number; end: number }
+
+const linkCandidatePattern = /(?:https:\/\/|ditto:\/\/)[^\s<>()"'`]+/g
+
+/**
+ * Memory links inside pasted text, in order. Trailing sentence punctuation is
+ * not part of a link, so "see https://share.heyditto.ai/s/<id>." still matches.
+ */
+export function findMemoryLinks(text: string): PastedMemoryLink[] {
+  const links: PastedMemoryLink[] = []
+  for (const match of text.matchAll(linkCandidatePattern)) {
+    const raw = match[0].replace(/[.,;:!?]+$/, "")
+    const start = match.index ?? 0
+    const end = start + raw.length
+    const shareId = parseMemoryShareLink(raw)
+    if (shareId) {
+      links.push({ kind: "share", shareId, start, end })
+      continue
+    }
+    const ditto = parseDittoLink(raw)
+    if (ditto?.kind === "memory")
+      links.push({ kind: "pair", pairId: ditto.id, start, end })
+  }
+  return links
+}
+
+/** Unique share ids referenced by `@memory:` tokens, in order of appearance. */
+export function memoryMentionShareIds(text: string): string[] {
+  const ids: string[] = []
+  for (const match of text.matchAll(memoryMentionPattern)) {
+    const id = match[1] ?? ""
+    if (id && !ids.includes(id)) ids.push(id)
+  }
+  return ids
+}
+
+/**
+ * The composer mentions a memory token contributes. They are derived from the
+ * text, not stored beside it, so a draft restored after a reload shows its
+ * chips and a deleted token takes its reference with it.
+ */
+export function memoryComposerMentions(text: string): ComposerContextMention[] {
+  return memoryMentionShareIds(text).map((shareId) => {
+    const token = memoryMentionToken(shareId)
+    return {
+      mention: { type: "memory", id: shareId, token },
+      displayToken: token,
+    }
+  })
+}
+
+/** Whether a turn in this graph can be linked (personal main graph only). */
+export const canLinkMemoryInGraph = (
+  kgID: string | undefined,
+  uid: string | undefined
+): boolean => !kgID || kgID === "main" || (!!uid && kgID === `user_memories_${uid}`)
+
+const isBoundary = (char: string | undefined) => char === undefined || /\s/.test(char)
+
+/**
+ * The composer after pasting `pasted` over `value[start, end)`, with every
+ * resolved memory link replaced by its token. `shareIds[i]` is the share id
+ * for `links[i]`, or null to keep that link's text as pasted (a
+ * `ditto://memory` link that could not be turned into a share, say).
+ *
+ * Tokens are kept whitespace-separated from their neighbours — history only
+ * renders a chip for a token that starts a word — and a paste that ends in a
+ * token gets a trailing space, as a picked @ mention does, so typing continues
+ * after the chip rather than inside it. The caret lands after the paste.
+ */
+export function pasteMemoryLinks(input: {
+  value: string
+  start: number
+  end: number
+  pasted: string
+  links: readonly PastedMemoryLink[]
+  shareIds: readonly (string | null)[]
+}): { message: string; caret: number } {
+  const { value, start, end, pasted, links, shareIds } = input
+  let rewritten = ""
+  let cursor = 0
+  links.forEach((link, index) => {
+    const shareId = shareIds[index]
+    rewritten += pasted.slice(cursor, link.start)
+    cursor = link.end
+    if (!shareId) {
+      rewritten += pasted.slice(link.start, link.end)
+      return
+    }
+    const before = rewritten.length > 0 ? rewritten.at(-1) : value[start - 1]
+    if (!isBoundary(before)) rewritten += " "
+    rewritten += memoryMentionToken(shareId)
+    if (!isBoundary(pasted[link.end] ?? value[end])) rewritten += " "
+  })
+  rewritten += pasted.slice(cursor)
+  const endsWithToken =
+    links.length > 0 &&
+    !!shareIds[links.length - 1] &&
+    links[links.length - 1]!.end === pasted.length
+  if (endsWithToken && value[end] === undefined) rewritten += " "
+  return {
+    message: value.slice(0, start) + rewritten + value.slice(end),
+    caret: start + rewritten.length,
+  }
+}

@@ -304,6 +304,19 @@ import {
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
 } from "@/lib/contextMentions"
+import {
+  findMemoryLinks,
+  memoryComposerMentions,
+  memoryMentionToken,
+  pasteMemoryLinks,
+  type PastedMemoryLink,
+} from "@/lib/memoryLinks"
+import {
+  ensureConversationMemoryShare,
+  getMemoryShare,
+} from "@/api/memoryShares"
+import { memoryShareQueryKey } from "@/hooks/useMemoryShare"
+import { resolveShareURL } from "@/lib/apiBase"
 import { provideCard } from "@/a2ui/providers/live"
 import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -936,6 +949,10 @@ export default function SendMessage(props: SendMessageProps) {
   const codeComposerAuth = useAuth()
   const codeComposerActive = (): boolean =>
     codeStartViewActive(codeComposerAuth.user()?.uid ?? "", activeGraph().kgID)
+  // Memory links become @memory:<shareId> references only where a chat turn
+  // resolves them; a code task and a temporary chat send plain text.
+  const memoryReferencesEnabled = (): boolean =>
+    !temporaryComposerActive() && !codeComposerActive()
   // Like the temporary draft: local-only (a new task has no server thread),
   // account-scoped, re-seeded on hydration without overwriting typed text.
   const codeDraft = useComposerDraft({
@@ -1917,14 +1934,26 @@ export default function SendMessage(props: SendMessageProps) {
         item.contextMention ? [item.contextMention] : []
       )
     )
+    // Memory references live in the text itself (see lib/memoryLinks), so a
+    // restored draft or an edited queue row carries them without extra state.
+    // Only Chats resolve them; a code task or temporary chat sends plain text.
+    const memory = memoryReferencesEnabled()
+      ? memoryComposerMentions(value).map(({ mention }) => mention)
+      : []
     const seen = new Set<string>()
-    return [...selected, ...raw].filter((mention) => {
+    return [...selected, ...raw, ...memory].filter((mention) => {
       const key = `${mention.type}\0${mention.id}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
   }
+
+  /** Mentions the composer shows as chips, including text-derived memory refs. */
+  const visibleComposerMentions = (value: string) => [
+    ...activeComposerContextMentions(value, composerMentions()),
+    ...(memoryReferencesEnabled() ? memoryComposerMentions(value) : []),
+  ]
 
   const transportMessage = (value: string) =>
     serializeComposerMentions(value, composerMentions())
@@ -5972,7 +6001,7 @@ export default function SendMessage(props: SendMessageProps) {
       const removal = removeComposerMentionBeforeCaret(
         e.currentTarget.value,
         e.currentTarget.selectionStart,
-        composerMentions()
+        visibleComposerMentions(e.currentTarget.value)
       )
       if (removal) {
         e.preventDefault()
@@ -5993,7 +6022,7 @@ export default function SendMessage(props: SendMessageProps) {
       const removal = removeComposerMentionBeforeCaret(
         e.currentTarget.value,
         e.currentTarget.selectionStart,
-        composerMentions()
+        visibleComposerMentions(e.currentTarget.value)
       )
       if (removal) {
         e.preventDefault()
@@ -6100,6 +6129,92 @@ export default function SendMessage(props: SendMessageProps) {
     setMentionOpenedFromMenu(false)
   }
 
+  /**
+   * Replace pasted memory links with `@memory:<shareId>` references, which the
+   * composer shows as chips. A `ditto://memory/<pairId>` link is first turned
+   * into the turn's (owner-only) share; one that cannot be stays as text.
+   */
+  const pasteMemoryReferences = async (
+    textarea: HTMLTextAreaElement,
+    pasted: string,
+    links: PastedMemoryLink[]
+  ) => {
+    const before = composerText()
+    const start = textarea.selectionStart ?? before.length
+    const end = textarea.selectionEnd ?? start
+    const shareIds = await Promise.all(
+      links.map(async (link) => {
+        if (link.kind === "share") return link.shareId
+        try {
+          return (await ensureConversationMemoryShare(link.pairId)).shareId || null
+        } catch (error) {
+          console.error("Failed to create a memory link:", error)
+          return null
+        }
+      })
+    )
+    if (shareIds.includes(null)) {
+      toast.error(
+        t(msg("Couldn't link that memory, so it was pasted as text."))
+      )
+    }
+    // Resolving a ditto:// link awaits the network; if the user kept typing,
+    // paste where the caret is now rather than where it was.
+    const current = composerText()
+    const moved = current !== before
+    const at = moved ? (textarea.selectionStart ?? current.length) : start
+    const result = pasteMemoryLinks({
+      value: current,
+      start: at,
+      end: moved ? (textarea.selectionEnd ?? at) : end,
+      pasted,
+      links,
+      shareIds,
+    })
+    setComposerText(result.message)
+    scheduleMentionTextareaFocus({ force: true, caretPosition: result.caret })
+    track("compose", { action: "attach", context: "memory_link" })
+    void checkPastedMemoryReferences(links, shareIds)
+  }
+
+  /**
+   * Tell the user at paste time about a link Ditto won't be able to read, and
+   * put a link that turns out not to be a memory (a shared document) back as
+   * the plain URL it was.
+   */
+  const checkPastedMemoryReferences = async (
+    links: readonly PastedMemoryLink[],
+    shareIds: readonly (string | null)[]
+  ) => {
+    const uid = authUser()?.uid
+    await Promise.all(
+      links.map(async (link, index) => {
+        const shareId = shareIds[index]
+        if (!shareId) return
+        try {
+          const share = await queryClient.fetchQuery({
+            queryKey: memoryShareQueryKey(uid, shareId),
+            queryFn: () => getMemoryShare(shareId),
+            staleTime: 60_000,
+          })
+          if (share === null && link.kind === "share") {
+            const token = memoryMentionToken(shareId)
+            const url = resolveShareURL("", shareId)
+            setComposerText(composerText().replaceAll(token, url))
+          }
+        } catch {
+          toast.warning(
+            t(
+              msg(
+                "You can't open that memory link, so Ditto won't be able to read it."
+              )
+            )
+          )
+        }
+      })
+    )
+  }
+
   const handlePaste = (event: ClipboardEvent) => {
     const items = event.clipboardData?.items
     if (items) {
@@ -6118,6 +6233,16 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return
         }
+      }
+    }
+
+    if (memoryReferencesEnabled() && event.target instanceof HTMLTextAreaElement) {
+      const pasted = event.clipboardData?.getData("text/plain") ?? ""
+      const links = findMemoryLinks(pasted)
+      if (links.length > 0) {
+        event.preventDefault()
+        void pasteMemoryReferences(event.target, pasted, links)
+        return
       }
     }
 
@@ -7648,10 +7773,7 @@ export default function SendMessage(props: SendMessageProps) {
                 </Suspense>
                 <ComposerMentionOverlay
                   message={composerText()}
-                  mentions={activeComposerContextMentions(
-                    composerText(),
-                    composerMentions()
-                  )}
+                  mentions={visibleComposerMentions(composerText())}
                   scrollTop={composerScrollTop()}
                 />
                 <Textarea
@@ -7680,10 +7802,7 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                   value={composerText()}
                   data-has-composer-mentions={
-                    activeComposerContextMentions(
-                      composerText(),
-                      composerMentions()
-                    ).length > 0
+                    visibleComposerMentions(composerText()).length > 0
                   }
                   aria-autocomplete="list"
                   aria-controls={
