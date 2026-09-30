@@ -117,8 +117,9 @@ describe("workflowApps", () => {
 })
 
 describe("disconnectedApps", () => {
-  // Saved while Google Drive and composio Notion were connected; both have
-  // since gone from the catalog.
+  // Saved while Google Docs and composio Notion were connected; both have
+  // since gone from the catalog. The composio calendar action is missing too,
+  // but Google Calendar is still connected natively.
   const steps = [
     { allowedTools: ["search_memories", "docs_read", "notion__search"] },
     { allowedTools: ["docs_append", "googlecalendar__events_list"] },
@@ -134,11 +135,6 @@ describe("disconnectedApps", () => {
         ["docs_read", "docs_append"],
       ],
       ["Notion", { kind: "composio", toolkit: "notion" }, ["notion__search"]],
-      [
-        "Google Calendar",
-        { kind: "composio", toolkit: "googlecalendar" },
-        ["googlecalendar__events_list"],
-      ],
     ])
   })
 
