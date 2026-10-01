@@ -8,7 +8,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
-import OAuthConsent, { isAccountAgentID } from "./OAuthConsent"
+import OAuthConsent, {
+  isAccountAgentID,
+  usesAgentConnection,
+} from "./OAuthConsent"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -342,6 +345,32 @@ describe("OAuth spending consent UI", () => {
     )
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty(
       "spend_limit_tokens"
+    )
+  })
+  it("treats a Backroom-style identity request as a sign-in, not a connection", async () => {
+    // The exact scope string Backroom sends: offline_access must not turn a
+    // sign-in into an agent connection.
+    mocks.params.scope = "openid email profile org offline_access"
+    render(withQuery(() => <OAuthConsent />))
+    expect(screen.getByText("Signing in as")).toBeVisible()
+    expect(screen.queryByText("Connect agents")).toBeNull()
+    expect(screen.queryByText("Connection name")).toBeNull()
+    expect(screen.getByText("Stay connected while you're away")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
+  })
+  it("classifies scopes into sign-ins and agent connections", () => {
+    expect(usesAgentConnection("openid email profile org offline_access")).toBe(
+      false
+    )
+    expect(usesAgentConnection("openid credits:spend")).toBe(false)
+    // offline_access alone, or nothing, keeps the legacy MCP connection.
+    expect(usesAgentConnection("offline_access")).toBe(true)
+    expect(usesAgentConnection("")).toBe(true)
+    expect(usesAgentConnection("openid mcp:read offline_access")).toBe(true)
+    expect(usesAgentConnection("memory:read memory:write offline_access")).toBe(
+      true
     )
   })
   it("binds the requested resource indicator to the code it mints", async () => {

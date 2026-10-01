@@ -153,9 +153,16 @@ export function isAccountAgentID(agentId: string): boolean {
   return agentId !== MAIN_AGENT_ID && agentId !== NEW_AGENT_ID
 }
 
-/** Identity and spending grants do not write into an agent. Empty scopes retain legacy MCP behavior. */
+/**
+ * Identity and spending grants do not write into an agent. `offline_access`
+ * only asks for a refresh token, so it rides along with either kind without
+ * deciding which one a request is. Empty scopes (or offline_access alone)
+ * retain legacy MCP behavior.
+ */
 export function usesAgentConnection(scope?: string): boolean {
-  const scopes = scope?.trim().split(/\s+/).filter(Boolean) ?? []
+  const scopes = (scope?.trim().split(/\s+/).filter(Boolean) ?? []).filter(
+    (value) => value !== "offline_access"
+  )
   return (
     scopes.length === 0 ||
     scopes.some(
