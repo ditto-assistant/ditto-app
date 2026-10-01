@@ -1,7 +1,7 @@
 import { z } from "zod"
 import {
-  AgentArtifactShareStateSchema,
   type AgentArtifactShareState,
+  AgentArtifactShareStateSchema,
 } from "@/api/artifactShares"
 import { resolveShareURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"

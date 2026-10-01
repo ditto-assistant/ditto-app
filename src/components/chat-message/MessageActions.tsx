@@ -37,6 +37,7 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { ensureConversationMemoryShare } from "@/api/memoryShares"
 import { useAuth } from "@/hooks/useAuth"
 import { notifyError } from "@/lib/errors"
+import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
 import MemoryShareDialog from "./MemoryShareDialog"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
@@ -162,12 +163,17 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
   const [linkPending, setLinkPending] = createSignal(false)
   const { user } = useAuth()
-  // A memory link names one saved turn in the viewer's personal graph; rows
-  // still streaming (optimistic) have no saved pair to link yet.
-  const canLinkMemory = () =>
+  // A memory link names one saved turn in the viewer's personal graph. Rows
+  // still streaming (optimistic) have no saved pair yet, and a finished row can
+  // briefly keep its client placeholder id (`pending-*`/`remote-*`) until the
+  // durable pair id is swapped in; linking either would 404.
+  const linkableRow = () =>
     !!props.pairID &&
     !props.isOptimistic &&
     canLinkMemoryInGraph(props.kgID, user()?.uid)
+  const linkStillSaving = () =>
+    linkableRow() && isClientPlaceholderPairId(props.pairID)
+  const canLinkMemory = () => linkableRow() && !linkStillSaving()
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
   let editFromMenu = false
@@ -653,6 +659,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </span>
             </DropdownMenuItem>
 
+            <Show when={linkStillSaving()}>
+              <DropdownMenuItem class="gap-2" disabled>
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <span>
+                  <T>Still saving…</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
             <Show when={canLinkMemory()}>
               <DropdownMenuItem
                 class="gap-2"

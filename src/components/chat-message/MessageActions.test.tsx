@@ -934,4 +934,23 @@ describe("memory link actions", () => {
       within(pendingMenu).queryByRole("menuitem", { name: "Copy link" })
     ).toBeNull()
   })
+
+  it.each(["pending-1790827774422", "remote-turn-1"])(
+    "says a finished row with placeholder id %s is still saving instead of linking it",
+    async (pairID) => {
+      render(() => (
+        <MessageActions {...baseProps} compactUser pairID={pairID} kgID="" />
+      ))
+      const menu = await openMenu()
+      expect(
+        within(menu).queryByRole("menuitem", { name: "Copy link" })
+      ).toBeNull()
+      expect(within(menu).queryByRole("menuitem", { name: "Share" })).toBeNull()
+      const saving = within(menu).getByRole("menuitem", {
+        name: "Still saving…",
+      })
+      expect(saving).toHaveAttribute("aria-disabled", "true")
+      expect(memoryLinkMocks.ensure).not.toHaveBeenCalled()
+    }
+  )
 })
