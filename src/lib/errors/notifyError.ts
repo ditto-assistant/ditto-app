@@ -104,7 +104,7 @@ export function errorPrimaryAction(
   const handler = errorActionHandler(ue.action)
   const label = ue.action ? errorActionLabel(ue.action, t) : undefined
   if (handler && label && ue.action !== "retry") {
-    return { label, onClick: handler }
+    return { label, onClick: () => handler(ue) }
   }
   if (ue.reportable) {
     return {

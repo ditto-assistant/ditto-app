@@ -1456,7 +1456,25 @@ const getSimulatorShareId = (artifactId: string) =>
 
 const canPublishSimulatorArtifact = (artifact: SimulatorArtifact) =>
   artifact.artifactType === "markdown" ||
+  artifact.artifactType === "memory" ||
   artifact.contentType.startsWith("image/")
+
+// Memory links need a real share id (10 characters of the backend's
+// pkg/shareid alphabet): the composer only turns well-formed links into chips.
+const SIMULATOR_SHARE_ID_ALPHABET =
+  "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+const simulatorMemoryShareId = (pairID: string) => {
+  let hash = 2166136261
+  let id = ""
+  for (let round = 0; id.length < 10; round++) {
+    for (const char of `${pairID}:${round}`) {
+      hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0
+    }
+    id += SIMULATOR_SHARE_ID_ALPHABET[hash % SIMULATOR_SHARE_ID_ALPHABET.length]
+  }
+  return id
+}
 
 const makeUnpublishedSimulatorShare = (
   agentId: string,
@@ -6248,6 +6266,82 @@ const handleSimulatorRequest = (
             linkedAt: "2026-08-01T12:00:00Z",
           },
         ],
+      },
+    }
+  }
+
+  // Memory link for one chat turn: an owner-only share of a memory artifact,
+  // created once and then returned unchanged (see ensureConversationMemoryShare).
+  const conversationShareMatch = path.match(
+    /^\/api\/v5\/users\/[^/]+\/conversations\/([^/?]+)\/share(?:\?|$)/
+  )
+  if (conversationShareMatch && method === "PUT") {
+    const pairID = decodeURIComponent(conversationShareMatch[1])
+    const artifactId = `sim-memory-${pairID}`
+    let artifact = simulatorArtifacts.find((item) => item.id === artifactId)
+    if (!artifact) {
+      artifact = makeArtifact(
+        artifactId,
+        `memories/${pairID}.md`,
+        "Shared message",
+        "**You**\n\nSimulator prompt\n\n**Ditto**\n\nSimulator reply",
+        {
+          artifactType: "memory",
+          fileType: "memory",
+          editable: false,
+          sourcePairID: pairID,
+        }
+      )
+      simulatorArtifacts = [artifact, ...simulatorArtifacts]
+    }
+    const shareKey = getSimulatorShareKey(artifact.agentId, artifact.id)
+    const existing = simulatorArtifactShares.get(shareKey)
+    if (existing?.published && existing.visibility !== "private") {
+      return { handled: true, status: 200, body: existing }
+    }
+    const share = {
+      ...makePublishedSimulatorShare(
+        artifact.agentId,
+        artifact,
+        existing,
+        "shared"
+      ),
+      shareId: existing?.shareId || simulatorMemoryShareId(pairID),
+    }
+    share.publicUrl = `https://share.heyditto.ai/s/${share.shareId}`
+    simulatorArtifactShares.set(shareKey, share)
+    return { handled: true, status: 200, body: share }
+  }
+
+  // Public share read, as the signed-in viewer sees it. Only memory shares are
+  // modelled; a revoked (unpublished) link is a 404 like the backend's.
+  const publicShareMatch = path.match(/^\/api\/v4\/shares\/([^/?]+)$/)
+  if (publicShareMatch && method === "GET") {
+    const shareId = decodeURIComponent(publicShareMatch[1])
+    const share = [...simulatorArtifactShares.values()].find(
+      (item) => item.shareId === shareId && item.published
+    )
+    const artifact =
+      share &&
+      simulatorArtifacts.find(
+        (item) => item.id === share.artifactId && item.agentId === share.agentId
+      )
+    if (!share || !artifact) {
+      return { handled: true, status: 404, body: { error: "share not found" } }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        share_id: share.shareId,
+        title: share.title,
+        content_type: "agent_artifact",
+        artifact: {
+          artifact: {
+            title: artifact.title,
+            artifactType: artifact.artifactType,
+          },
+        },
       },
     }
   }
