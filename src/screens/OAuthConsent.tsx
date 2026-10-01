@@ -160,7 +160,7 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
-        !["openid", "profile", "email", "credits:spend"].includes(value)
+        !["openid", "profile", "email", "org", "credits:spend"].includes(value)
     )
   )
 }
