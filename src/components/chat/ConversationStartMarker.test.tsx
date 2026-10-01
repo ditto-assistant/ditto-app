@@ -61,4 +61,28 @@ describe("ConversationStartMarker", () => {
     fireEvent.click(action)
     expect(onMove).not.toHaveBeenCalled()
   })
+
+  it("says a move is waiting for the reply, and takes it back on a second press", () => {
+    const onMove = vi.fn()
+    render(() => (
+      <ConversationStartMarker at={new Date()} onMove={onMove} queued />
+    ))
+
+    const action = screen.getByRole("button", {
+      name: "Moving when the reply finishes",
+    })
+    // Still pressable: the second press is how the request is withdrawn.
+    expect(action).not.toBeDisabled()
+    expect(action).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(action)
+    expect(onMove).toHaveBeenCalledOnce()
+  })
+
+  it("is an ordinary button when no move is waiting", () => {
+    render(() => <ConversationStartMarker at={new Date()} onMove={() => {}} />)
+
+    expect(
+      screen.getByRole("button", { name: "Move to new chat" })
+    ).not.toHaveAttribute("aria-pressed")
+  })
 })

@@ -101,22 +101,30 @@ export function mergeCachedConversation(
 
 /**
  * Where the open chat's conversation was moved from, when the chat was created
- * by a move: the origin chat's id and, when that chat is among the loaded
- * ones, the name to show for it. Undefined for an ordinary chat.
+ * by a move: the origin chat's id and, when it can be named, the name to show
+ * for it. Undefined for an ordinary chat.
+ *
+ * `main` is the workspace's Main as the rest of the app names it. Main is
+ * called by its agent's name everywhere else (the header, the sidebar, the
+ * "Added to …" notice), not by its thread's stored title, so it is here too.
  */
 export function movedFromOrigin(
   threadId: string | null,
-  sessions: readonly Session[]
+  sessions: readonly Session[],
+  main?: { mainThreadId: string; name: string }
 ): { threadId: string; title?: string } | undefined {
   if (!threadId) return undefined
   const originId = sessions.find((session) => session.id === threadId)?.metadata
     ?.movedFrom?.threadID
   if (!originId) return undefined
+  if (main && originId === main.mainThreadId) {
+    return { threadId: originId, title: main.name }
+  }
   const origin = sessions.find((session) => session.id === originId)
   if (!origin) {
     // The account's own Main has no row of its own in the list.
     return originId === "main"
-      ? { threadId: originId, title: mainAgentDisplayName() }
+      ? { threadId: originId, title: main?.name ?? mainAgentDisplayName() }
       : { threadId: originId }
   }
   const title =

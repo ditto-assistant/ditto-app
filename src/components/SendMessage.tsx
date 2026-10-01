@@ -164,6 +164,12 @@ import {
   type ConversationStart,
 } from "@/lib/conversationStart"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
+import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  conversationMoveScope,
+  queueConversationMove,
+  queuedConversationMove,
+} from "@/lib/queuedConversationMove"
 import { generateThreadTitle } from "@/api/threadTitles"
 import {
   markThreadTitlePending,
@@ -4913,6 +4919,7 @@ export default function SendMessage(props: SendMessageProps) {
       // before any thread is created, so a placed message creates nothing. An
       // explicit New Thread is never placed: the user already chose.
       let homePlacement: "thread" | "main" | null = null
+      let placedChatName = ""
       if (
         pendingAgent?.main &&
         !targetThreadId &&
@@ -4936,6 +4943,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (placement.kind === "thread") {
           homePlacement = "thread"
+          placedChatName = placement.title.trim()
           targetThreadId = placement.threadId
           clearPendingAgentThread()
           queryClient.invalidateQueries({ queryKey: ["sessions"] })
@@ -4945,6 +4953,7 @@ export default function SendMessage(props: SendMessageProps) {
           const mainThread = composerSurfaces.mainDraftMainThread()
           if (mainThread !== undefined) {
             homePlacement = "main"
+            placedChatName = mainAgentDisplayName(pendingAgent.agentName)
             targetThreadId = mainThread
             clearPendingAgentThread()
           }
@@ -4962,6 +4971,48 @@ export default function SendMessage(props: SendMessageProps) {
         | [{ conversationStart: ConversationStart }] = conversationStart
         ? [{ conversationStart }]
         : []
+      // Say where a Home message went, with the way out beside it: one press
+      // moves the conversation into a chat of its own. No dialog; the chat is
+      // created for them. Shown once the message is on screen, so a send that
+      // never started announces nothing.
+      const placedThreadId = targetThreadId
+      let placementAnnounced = false
+      const announceHomePlacement = (): void => {
+        if (!homePlacement || placementAnnounced) return
+        placementAnnounced = true
+        const scope = conversationMoveScope(target.kgID, placedThreadId)
+        toast.info(
+          placedChatName
+            ? t(msg("Added to {{chat}}"), { chat: placedChatName })
+            : t(msg("Added to an existing chat")),
+          {
+            duration: 10_000,
+            action: {
+              label: t(msg("Move to new chat")),
+              onClick: () => {
+                if (authUser()?.uid !== userID || activeKgID() !== target.kgID)
+                  return
+                // The move happens in the chat the message went to. If the
+                // reader has gone elsewhere, take them back to it first.
+                if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
+                  if (placedThreadId)
+                    composerSurfaces.openThread(placedThreadId)
+                  else composerSurfaces.openMainAgent()
+                }
+                queueConversationMove(scope)
+                // The feed carries the request out at once when the reply
+                // has already finished. If it is still held a moment later,
+                // the reply is still being written: say the press was heard.
+                queueMicrotask(() => {
+                  if (queuedConversationMove()?.scope === scope) {
+                    toast.info(t(msg("It will move when the reply finishes")))
+                  }
+                })
+              },
+            },
+          }
+        )
+      }
       if (homePlacement) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
@@ -5280,6 +5331,7 @@ export default function SendMessage(props: SendMessageProps) {
             interactiveClientMessageID,
             ...conversationStartOptions
           )
+          announceHomePlacement()
           // The bubble may keep its optimistic id for a while (or, in the
           // simulator, indefinitely) — the provenance chip must not wait for
           // the pair id to land.
@@ -5368,6 +5420,7 @@ export default function SendMessage(props: SendMessageProps) {
               interactiveClientMessageID,
               ...conversationStartOptions
             )
+            announceHomePlacement()
           }
           addToolResult({
             id: `${providedCard.card.uiId}-call`,
@@ -5431,6 +5484,7 @@ export default function SendMessage(props: SendMessageProps) {
             result.command.turnID,
             ...conversationStartOptions
           )
+          announceHomePlacement()
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)

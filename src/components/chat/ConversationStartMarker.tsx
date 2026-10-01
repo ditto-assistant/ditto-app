@@ -6,12 +6,18 @@ interface ConversationStartMarkerProps {
   /** When the conversation began: the timestamp of the pair it sits above. */
   at: Date
   /**
-   * Move this conversation to a new chat. Omit where it cannot be moved (its
-   * first message is still being sent or answered) and the action is not shown.
+   * Move this conversation to a new chat. Omit where it cannot be moved and
+   * the action is not shown.
    */
   onMove?: () => void
   /** The move is in flight: the action is disabled and says so. */
   moving?: boolean
+  /**
+   * The move was asked for while the reply is still being written and will
+   * happen when it finishes. The action says so, and pressing it again keeps
+   * the conversation here.
+   */
+  queued?: boolean
 }
 
 /** "Tue, Sep 30, 3:14 PM" in the reader's locale; "" for an unusable date. */
@@ -33,7 +39,9 @@ function formatConversationStart(at: Date): string {
  * says so, and says when.
  *
  * Placement is a guess, so the row is also where a wrong guess is undone: its
- * one action moves the conversation below it into a chat of its own.
+ * one action moves the conversation below it into a chat of its own. One press,
+ * no dialog: the chat is created and opened. Pressed while the reply is still
+ * being written, the move waits for the reply and then happens by itself.
  *
  * It does not carry the `message-pair` class: the scroll machinery and the
  * simulator probe treat that class as an anchor row.
@@ -80,13 +88,24 @@ export const ConversationStartMarker: Component<
               onClick={() => onMove()()}
               disabled={props.moving}
               aria-busy={props.moving}
-              title={t(msg("Move this conversation into a chat of its own"))}
+              aria-pressed={props.queued ? true : undefined}
+              title={
+                props.queued
+                  ? t(msg("Press again to keep it in this chat"))
+                  : t(msg("Move this conversation into a chat of its own"))
+              }
               data-testid="conversation-start-move"
               class="order-2 inline-flex min-h-11 shrink-0 basis-full items-center justify-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-60 @md:order-1 @md:min-h-8 @md:basis-auto"
             >
               <CornerUpRight class="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                {props.moving ? <T>Moving</T> : <T>Move to new chat</T>}
+                {props.moving ? (
+                  <T>Moving</T>
+                ) : props.queued ? (
+                  <T>Moving when the reply finishes</T>
+                ) : (
+                  <T>Move to new chat</T>
+                )}
               </span>
             </button>
           )}

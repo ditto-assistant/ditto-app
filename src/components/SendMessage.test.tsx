@@ -1429,6 +1429,10 @@ vi.mock("lucide-solid", () => ({
 // ============================================================================
 
 import { toast } from "sonner-solid"
+import {
+  cancelQueuedConversationMove,
+  queuedConversationMove,
+} from "@/lib/queuedConversationMove"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { STOPPED_REPLY_MESSAGE } from "@/lib/chatSocketBridge"
 import {
@@ -1529,6 +1533,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 
 beforeEach(() => {
   clearPendingAgentThread()
+  cancelQueuedConversationMove()
   setPersonalMainIsEmpty(false)
   agentThreads.kgID = undefined
   agentThreads.ensureSpaceMain.mockReset()
@@ -10383,6 +10388,62 @@ describe("local card submission", () => {
         expect.any(String),
         { conversationStart: "home" }
       )
+    })
+
+    it("says where the message went and offers a new chat in one press, with no dialog", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+
+      sendFromHome("how do I get from the airport to Alfama")
+
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Added to Lisbon trip in May",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Move to new chat" }),
+          })
+        )
+      )
+      const notice = vi
+        .mocked(toast.info)
+        .mock.calls.find(([text]) => text === "Added to Lisbon trip in May")!
+      const action = (
+        notice[1] as unknown as { action: { onClick: () => void } }
+      ).action
+
+      action.onClick()
+
+      // The request is held for the chat the message went to; the feed carries
+      // it out when the reply finishes. Nothing is created or opened here.
+      expect(queuedConversationMove()).toEqual({
+        scope: ":thread-lisbon",
+        pairId: null,
+      })
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      // Still held a moment later, so the reply is still being written: the
+      // press is acknowledged.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "It will move when the reply finishes"
+        )
+      )
+    })
+
+    it("announces nothing for a message that was not placed", async () => {
+      homePlacement.enabled = false
+
+      sendFromHome("start something new")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(toast.info).not.toHaveBeenCalledWith(
+        expect.stringMatching(/^Added to /),
+        expect.anything()
+      )
+      expect(queuedConversationMove()).toBeNull()
     })
 
     it("sends a message that continues nothing into Main, not a new child thread", async () => {

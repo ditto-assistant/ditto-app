@@ -197,6 +197,20 @@ describe("movedFromOrigin", () => {
     ).toEqual({ threadId: "main:space", title: "Main Ditto" })
   })
 
+  it("calls Main what the rest of the app calls it, not by its thread's stored title", () => {
+    const sessions = [
+      session("main-thread", { threadKind: "main", title: "Founder Ops" }),
+      session("weather", movedFrom("main-thread")),
+    ]
+
+    expect(
+      movedFromOrigin("weather", sessions, {
+        mainThreadId: "main-thread",
+        name: "Main Ditto",
+      })
+    ).toEqual({ threadId: "main-thread", title: "Main Ditto" })
+  })
+
   it("still knows it was moved when the origin is not among the loaded chats", () => {
     expect(
       movedFromOrigin("weather", [session("weather", movedFrom("gone"))])

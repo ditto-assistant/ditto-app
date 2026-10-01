@@ -221,6 +221,55 @@ describe("useMoveConversation", () => {
   })
 })
 
+describe("useMoveConversation: moving as the reply finishes", () => {
+  const busy = Object.assign(new Error("busy"), { code: "move_busy" })
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it("waits out a turn the backend has not closed yet", async () => {
+    mocks.move
+      .mockResolvedValueOnce({ err: busy })
+      .mockResolvedValueOnce({ err: busy })
+      .mockResolvedValue({ ok: { thread: newThread, movedPairs: 2 } })
+    const api = mount()
+
+    const pending = api.move("weather-1", "what is the weather tomorrow", {
+      afterReply: true,
+    })
+    await vi.runAllTimersAsync()
+    await pending
+
+    expect(mocks.move).toHaveBeenCalledTimes(3)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("thread-new")
+  })
+
+  it("gives up and says why if the chat stays busy", async () => {
+    mocks.move.mockResolvedValue({ err: busy })
+    const api = mount()
+
+    const pending = api.move("weather-1", "", { afterReply: true })
+    await vi.runAllTimersAsync()
+    await pending
+
+    expect(mocks.move).toHaveBeenCalledTimes(5)
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    expect(api.movingPairId()).toBeNull()
+  })
+
+  it("does not retry a move pressed in a settled chat", async () => {
+    mocks.move.mockResolvedValue({ err: busy })
+    const api = mount()
+
+    await api.move("weather-1", "")
+
+    expect(mocks.move).toHaveBeenCalledOnce()
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+  })
+})
+
 describe("useMoveConversation: moving back", () => {
   const movedKey = ["conversations", "user-1", "", "thread-weather"]
 

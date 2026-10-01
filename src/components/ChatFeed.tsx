@@ -46,6 +46,15 @@ import {
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
 import { movedFromOrigin } from "@/lib/conversationMove"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
+import {
+  cancelQueuedConversationMove,
+  conversationMoveScope,
+  queueConversationMove,
+  queuedConversationMove,
+  queuedMoveReady,
+  queuedMoveTarget,
+} from "@/lib/queuedConversationMove"
 import { useMoveConversation } from "@/hooks/useMoveConversation"
 import {
   type LiveCompaction,
@@ -73,11 +82,7 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
-import {
-  getMemoryText,
-  isAgentSavedMemoryPair,
-  isClientPlaceholderPairId,
-} from "@/lib/memory-utils"
+import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -307,7 +312,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
   // Gen UI's.
   const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
-  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions, sidebarAgents } =
+    useThreads()
   const filesDirectory = useV2FilesDirectory()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
@@ -1074,14 +1080,56 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Moving a conversation that was placed in the wrong chat into one of its
   // own, from the divider above it. Its first message names the new chat.
   const moveConversation = useMoveConversation()
+  const moveScope = () => conversationMoveScope(activeKgID(), activeThreadId())
   const moveConversationFrom = (pairId: string): void => {
     const first = chatDisplayMessages().find((message) => message.id === pairId)
-    void moveConversation.move(pairId, first ? getMemoryText(first).prompt : "")
+    if (queuedMoveReady(first, !!streamingAssistant())) {
+      void moveConversation.move(pairId, getMemoryText(first).prompt)
+      return
+    }
+    // The reply is still being written, so the conversation cannot move yet.
+    // Hold the request and carry it out when the reply finishes; a second
+    // press takes it back.
+    if (queuedConversationMove()?.scope === moveScope()) {
+      cancelQueuedConversationMove()
+    } else {
+      queueConversationMove(moveScope(), pairId)
+    }
   }
+  // The conversation a held request refers to in this chat, if any.
+  const queuedMove = createMemo(() => {
+    const queued = queuedConversationMove()
+    if (!queued || queued.scope !== moveScope()) return undefined
+    return queuedMoveTarget(chatDisplayMessages(), queued.pairId)
+  })
+  createEffect(() => {
+    const target = queuedMove()
+    if (!queuedMoveReady(target, !!streamingAssistant())) return
+    untrack(() => {
+      cancelQueuedConversationMove()
+      void moveConversation.move(target.id, getMemoryText(target).prompt, {
+        afterReply: true,
+      })
+    })
+  })
+  // A held request belongs to the chat it was made in. Leaving that chat drops
+  // it, so nothing moves later behind the reader's back.
+  createEffect(
+    on(moveScope, (scope, previous) => {
+      const queued = queuedConversationMove()
+      if (queued && previous === queued.scope && scope !== queued.scope) {
+        cancelQueuedConversationMove()
+      }
+    })
+  )
   // The way back: a chat created by a move says where it came from, above its
   // first message, and offers to return there.
   const movedFrom = createMemo(() =>
-    movedFromOrigin(activeThreadId(), sessions())
+    movedFromOrigin(
+      activeThreadId(),
+      sessions(),
+      resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+    )
   )
   const collectedAttentionCards = createMemo<{
     cards: V2AttentionCard[]
@@ -1805,6 +1853,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                             conversationHistory.hasUnrevealedPages()
                           }
                           movingConversationPairId={moveConversation.movingPairId()}
+                          queuedConversationPairId={queuedMove()?.id ?? null}
                           onMoveConversation={moveConversationFrom}
                           movedFrom={movedFrom()}
                           movingConversationBack={moveConversation.movingBack()}
@@ -2001,6 +2050,8 @@ interface MessagesListProps {
   hasEarlierMessages: boolean
   /** The conversation being moved to a new chat, by its first pair, if any. */
   movingConversationPairId: string | null
+  /** The conversation that will move when its reply finishes, if any. */
+  queuedConversationPairId: string | null
   /** Move the conversation that starts at this pair to a new chat. */
   onMoveConversation: (pairId: string) => void
   /** Set when this chat was created by a move: where its conversation came from. */
@@ -2343,6 +2394,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         compactions={props.compactions ?? []}
         hasEarlierMessages={props.hasEarlierMessages}
         movingConversationPairId={props.movingConversationPairId}
+        queuedConversationPairId={props.queuedConversationPairId}
         onMoveConversation={props.onMoveConversation}
         onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
@@ -2428,6 +2480,7 @@ interface ServerMessagesProps {
   compactions?: ThreadCompactionEntry[]
   hasEarlierMessages: boolean
   movingConversationPairId: string | null
+  queuedConversationPairId: string | null
   onMoveConversation: (pairId: string) => void
   onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
@@ -2732,16 +2785,12 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
               {(start) => (
                 <ConversationStartMarker
                   at={start().at}
-                  // Not while the conversation's first message is still being
-                  // sent, nor while any reply in this thread is being written:
-                  // the backend refuses both, so the action is not offered.
-                  onMove={
-                    isClientPlaceholderPairId(start().pairId) ||
-                    props.streamingAssistant
-                      ? undefined
-                      : () => props.onMoveConversation(start().pairId)
-                  }
+                  // Offered from the moment the message is sent. While its
+                  // reply is being written the press is held and carried out
+                  // when the reply finishes (see moveConversationFrom).
+                  onMove={() => props.onMoveConversation(start().pairId)}
                   moving={props.movingConversationPairId === start().pairId}
+                  queued={props.queuedConversationPairId === start().pairId}
                 />
               )}
             </Show>

@@ -21,6 +21,7 @@ import {
   splitCachedConversation,
 } from "@/lib/conversationMove"
 import { notifyError } from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 
 /**
@@ -38,6 +39,14 @@ import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
  * A chat created this way remembers where it came from, and `moveBack` undoes
  * the move: everything in it returns to that chat and the emptied chat goes.
  */
+/**
+ * A move carried out the moment a reply finishes can arrive while the backend
+ * still counts that turn as running. It answers `move_busy`; a short wait
+ * clears it, so that one refusal is retried instead of shown.
+ */
+const BUSY_RETRIES = 4
+const BUSY_RETRY_DELAY_MS = 600
+
 export function useMoveConversation() {
   const t = useT()
   const threads = useThreads()
@@ -67,9 +76,14 @@ export function useMoveConversation() {
 
   /**
    * Move the conversation that starts at `pairId`. `firstPrompt` is its first
-   * message, which names the new chat.
+   * message, which names the new chat. `afterReply` marks a move carried out
+   * as its reply finished, which waits out a turn the backend has not closed.
    */
-  const move = async (pairId: string, firstPrompt: string): Promise<void> => {
+  const move = async (
+    pairId: string,
+    firstPrompt: string,
+    options: { afterReply?: boolean } = {}
+  ): Promise<void> => {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined || movingPairId() || movingBack()) return
@@ -88,12 +102,28 @@ export function useMoveConversation() {
 
     setMovingPairId(pairId)
     try {
-      const result = await moveConversationToNewChat(
+      let result = await moveConversationToNewChat(
         agentId,
         sourceThreadId ?? "main",
         pairId,
         kgID
       )
+      for (
+        let attempt = 0;
+        options.afterReply &&
+        attempt < BUSY_RETRIES &&
+        result.err &&
+        getErrorCode(result.err) === "move_busy";
+        attempt++
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_DELAY_MS))
+        result = await moveConversationToNewChat(
+          agentId,
+          sourceThreadId ?? "main",
+          pairId,
+          kgID
+        )
+      }
       if (result.err || !result.ok) {
         notifyError(result.err, t, {
           operation: t(msg("Couldn't move the conversation")),
