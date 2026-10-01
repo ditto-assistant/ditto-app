@@ -35,6 +35,16 @@ vi.mock("@/api/recipes", () => ({
   synthesizeRecipeFromThread: (...args: unknown[]) =>
     state.synthesizeFromThread(...args),
 }))
+// Trying a draft once has its own tests (WorkflowEditor.rehearsal.test.tsx).
+vi.mock("@/hooks/useWorkflowRehearsal", () => ({
+  useWorkflowRehearsal: () => ({
+    phase: () => "idle",
+    result: () => undefined,
+    triedKey: () => null,
+    start: vi.fn(),
+    adopt: vi.fn(),
+  }),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)

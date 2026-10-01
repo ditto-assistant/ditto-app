@@ -76,6 +76,21 @@ export const NodeControlSchema = z.object({
 })
 export type NodeControl = z.infer<typeof NodeControlSchema>
 
+// What a completed run produced: "ok", or "empty" when it found nothing. An
+// unknown value reads as no information rather than rejecting the whole row.
+export const RunOutcomeSchema = z
+  .enum(["ok", "empty"])
+  .nullish()
+  .catch(undefined)
+  .transform((v) => v ?? null)
+export type RunOutcome = "ok" | "empty" | null
+
+/** A completed run that found nothing. */
+export const foundNothing = (run: {
+  status?: string | null
+  outcome?: RunOutcome
+}): boolean => run.status === "completed" && run.outcome === "empty"
+
 export const RecipeStepSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
@@ -181,6 +196,9 @@ export const RecipeSchema = z.object({
   // Absent on older backends, hence nullish.
   lastRunAt: z.string().nullish(),
   lastRunStatus: z.string().nullish(),
+  // Whether the most recent completed run found anything ("empty" when it
+  // finished with nothing to show). Absent on older backends and before a run.
+  lastRunOutcome: RunOutcomeSchema,
   pendingActionsCount: z
     .number()
     .nullish()
@@ -313,6 +331,9 @@ export const RecipeRunSchema = z.object({
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
   errorMessage: z.string().default(""),
+  // Set when a run completes: "empty" means it finished but produced nothing
+  // (its last step was skipped, failed under continue, or returned nothing).
+  outcome: RunOutcomeSchema,
   createdAt: z.string(),
   // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z

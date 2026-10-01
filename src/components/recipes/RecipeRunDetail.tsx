@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  CircleAlert,
   CircleCheck,
   CirclePause,
   CircleSlash,
@@ -32,11 +33,12 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import type {
-  RecipeProposedAction,
-  RecipeRun,
-  RecipeRunEvent,
-  RecipeStepRun,
+import {
+  foundNothing,
+  type RecipeProposedAction,
+  type RecipeRun,
+  type RecipeRunEvent,
+  type RecipeStepRun,
 } from "@/api/recipes"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -70,6 +72,7 @@ import {
   formatDuration,
   hasBranching,
   humanize,
+  outputPreview,
   outputToMarkdown,
   runProgress,
   selectResultStep,
@@ -104,6 +107,9 @@ export const RecipeRunDetail: Component<{
   // a one-step workflow's trigger run dispatches this run as "scheduled" even
   // when the user pressed Run now.
   trigger?: RecipeRun["trigger"]
+  // "Fix it" on a run that finished but found nothing: open the workflow's
+  // editor asking what should change.
+  onFix?: (recipeId: string) => void
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -170,11 +176,14 @@ export const RecipeRunDetail: Component<{
   const savedFiles = createMemo(() =>
     findSavedFiles(steps(), actions(), events())
   )
-  const finalStep = createMemo(() =>
-    status() === "completed"
+  // A run that found nothing has no result to mark, whatever its last step
+  // happened to return.
+  const finalStep = createMemo(() => {
+    const r = run()
+    return r && r.status === "completed" && !foundNothing(r)
       ? selectResultStep(steps(), savedFiles().length > 0)
       : null
-  )
+  })
   const failedStep = createMemo(() =>
     steps().find((s) => s.status === "failed")
   )
@@ -423,8 +432,34 @@ export const RecipeRunDetail: Component<{
               </div>
             </Show>
 
+            {/* Finished with nothing to show: said plainly, with the way to
+                fix it, instead of an empty result. */}
+            <Show when={foundNothing(r())}>
+              <section
+                aria-label={t(msg("Finished, but found nothing"))}
+                data-run-outcome="empty"
+                class="rounded-2xl border border-border bg-card p-4 sm:p-5"
+              >
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    It ran to the end without anything to show. Ditto can change
+                    the workflow so it finds results.
+                  </T>
+                </p>
+                <Show when={props.onFix}>
+                  <Button
+                    size="sm"
+                    class="mt-3"
+                    onClick={() => props.onFix?.(r().recipeId)}
+                  >
+                    <T>Fix it</T>
+                  </Button>
+                </Show>
+              </section>
+            </Show>
+
             {/* The result, first. */}
-            <Show when={r().status === "completed"}>
+            <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">
                 <h3
                   id="run-result-heading"
@@ -733,6 +768,10 @@ const RunStatusLine: Component<{ run: RecipeRun; elapsed: number | null }> = (
           />
           <T>Starting…</T>
         </Match>
+        <Match when={foundNothing(props.run)}>
+          <CircleAlert size={16} class="text-[var(--status-warning)]" />
+          <T>Finished, but found nothing</T>
+        </Match>
         <Match when={props.run.status === "completed"}>
           <CircleCheck size={16} class="text-[var(--status-positive)]" />
           <Show when={dur()} fallback={<T>Completed</T>}>
@@ -938,6 +977,9 @@ const StepRow: Component<{
   const [open, setOpen] = createSignal(false)
   const bodyId = createUniqueId()
   const markdown = createMemo(() => outputToMarkdown(s().output))
+  // One plain line of what the step produced; the data itself waits behind
+  // "Show data" (the run's result is shown above, in full).
+  const preview = createMemo(() => outputPreview(s().output))
   const tools = createMemo(() => stepToolNames(props.events))
   const KindIcon = () => KIND_ICON[s().kind] ?? Sparkles
   const duration = () => {
@@ -953,7 +995,10 @@ const StepRow: Component<{
   }
   // Skipped steps carry the run-only-if explanation, which is readable prose.
   const note = () => (s().status === "skipped" ? s().errorMessage : "")
-  const expandable = () => !!markdown() || !!note()
+  // Only data opens; a skipped step's reason is short enough to read in the
+  // row itself.
+  const expandable = () => !!markdown()
+  const line = () => preview() || note()
   return (
     <li class="border-t border-border first:border-t-0">
       <button
@@ -972,7 +1017,18 @@ const StepRow: Component<{
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm font-medium">{s().name}</span>
-          <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Show when={line() && !open()}>
+            <span
+              class="mt-0.5 block truncate text-xs text-muted-foreground"
+              data-step-preview
+            >
+              {line()}
+            </span>
+          </Show>
+          <span
+            class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+            classList={{ hidden: !!line() && !open() }}
+          >
             {(() => {
               const Icon = KindIcon()
               return <Icon size={12} class="shrink-0" />
@@ -1006,6 +1062,11 @@ const StepRow: Component<{
           </Show>
           {duration()}
           <Show when={expandable()}>
+            <span class="hidden font-medium text-foreground/80 sm:inline">
+              <Show when={open()} fallback={<T>Show data</T>}>
+                <T>Hide data</T>
+              </Show>
+            </span>
             <ChevronDown
               size={16}
               class={cn(
@@ -1018,9 +1079,6 @@ const StepRow: Component<{
       </button>
       <Show when={open()}>
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
-          <Show when={note()}>
-            <p class="mb-2 text-sm text-muted-foreground">{note()}</p>
-          </Show>
           <Show when={markdown()}>
             <div class="max-h-96 overflow-auto rounded-xl border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
               <MarkdownRenderer>{markdown()}</MarkdownRenderer>
@@ -1040,6 +1098,7 @@ const StepTechnical: Component<{
   const t = useT()
   const s = () => props.step
   const [showEvents, setShowEvents] = createSignal(false)
+  const [showRaw, setShowRaw] = createSignal(false)
   return (
     <div class="rounded-lg border border-border p-2.5 text-xs">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1073,9 +1132,21 @@ const StepTechnical: Component<{
         </pre>
       </Show>
       <Show when={s().output != null && typeof s().output !== "string"}>
-        <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-background/60 p-2 font-mono">
-          {JSON.stringify(s().output, null, 2)}
-        </pre>
+        <button
+          type="button"
+          class="mt-1 block text-[11px] font-medium text-foreground/80 hover:underline"
+          aria-expanded={showRaw()}
+          onClick={() => setShowRaw((v) => !v)}
+        >
+          <Show when={showRaw()} fallback={<T>Show raw data</T>}>
+            <T>Hide raw data</T>
+          </Show>
+        </button>
+        <Show when={showRaw()}>
+          <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-background/60 p-2 font-mono">
+            {JSON.stringify(s().output, null, 2)}
+          </pre>
+        </Show>
       </Show>
       <Show when={props.events.length > 0}>
         <button

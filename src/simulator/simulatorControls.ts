@@ -1,4 +1,9 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import {
+  setSimulatorRehearsalScript,
+  setSimulatorRehearsalUnavailable,
+} from "./routes/recipeRehearsals"
+import { setSimulatorRecommendationsUnavailable } from "./routes/chatToWorkflow"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -377,6 +382,17 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * How the next tries of a workflow settle ("repair": falls short and
+       * comes back repaired, "passed", "failed"), cycling; and whether trying
+       * is switched off (the backend's 404 workflow_rehearsal_unavailable).
+       */
+      setRehearsalScript: (
+        outcomes: Array<"repair" | "passed" | "failed">
+      ) => void
+      setRehearsalUnavailable: (off: boolean) => void
+      /** Suggested workflows switched off (404 workflow_recommendations_unavailable). */
+      setRecommendationsUnavailable: (off: boolean) => void
     }
   }
 }
@@ -1433,6 +1449,12 @@ export function installSimulatorControls(
       ])
     },
     emitChatFrame: (frame) => emitSimulatorChatFrame(frame),
+    setRehearsalScript: (outcomes) => setSimulatorRehearsalScript(outcomes),
+    setRehearsalUnavailable: (off) => setSimulatorRehearsalUnavailable(off),
+    setRecommendationsUnavailable: (off) => {
+      setSimulatorRecommendationsUnavailable(off)
+      void queryClient.resetQueries({ queryKey: ["workflow-recommendations"] })
+    },
     queryStates: () =>
       queryClient
         .getQueryCache()

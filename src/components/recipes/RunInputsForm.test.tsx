@@ -58,4 +58,64 @@ describe("RunInputsForm", () => {
       max_items: 5,
     })
   })
+
+  it("starts each field at its usual value and asks only for what has none", () => {
+    const onRun = vi.fn()
+    const withUsual: InputParam[] = [
+      {
+        name: "providers",
+        label: "Providers",
+        type: "array",
+        required: true,
+        default: ["Pinecone", "Weaviate"],
+        description: "",
+      },
+      {
+        name: "days_back",
+        label: "Days to look back",
+        type: "number",
+        required: true,
+        default: 7,
+        description: "",
+      },
+      {
+        name: "channel",
+        label: "Channel",
+        type: "string",
+        required: true,
+        description: "",
+      },
+    ]
+    render(() => (
+      <RunInputsForm
+        params={withUsual}
+        pending={false}
+        onRun={onRun}
+        onCancel={() => {}}
+      />
+    ))
+    const providers = screen.getByLabelText(/Providers/) as HTMLInputElement
+    expect(providers.value).toBe("Pinecone, Weaviate")
+    expect(providers.placeholder).not.toMatch(/default/)
+    expect(
+      (screen.getByLabelText(/Days to look back/) as HTMLInputElement).value
+    ).toBe("7")
+    // No "(required)" anywhere; "(needed)" only beside the one with no value.
+    expect(screen.queryByText("(required)")).toBeNull()
+    expect(screen.getAllByText("(needed)")).toHaveLength(1)
+    expect(screen.getByText("Channel").parentElement?.textContent).toContain(
+      "(needed)"
+    )
+
+    fireEvent.input(screen.getByLabelText(/Channel/), {
+      target: { value: "#eng" },
+    })
+    fireEvent.input(providers, { target: { value: "Pinecone, Qdrant" } })
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }))
+    expect(onRun).toHaveBeenCalledWith({
+      providers: ["Pinecone", "Qdrant"],
+      days_back: 7,
+      channel: "#eng",
+    })
+  })
 })

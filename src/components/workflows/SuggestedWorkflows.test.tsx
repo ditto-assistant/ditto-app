@@ -220,7 +220,7 @@ describe("SuggestedWorkflows", () => {
     expect(state.answer).not.toHaveBeenCalled()
   })
 
-  it("Not interested is recorded as dismissed once Undo has passed", async () => {
+  it("Not interested is recorded as muted (it never comes back) once Undo has passed", async () => {
     state.list = [rec(1), rec(2)]
     renderSection()
     await screen.findByText("Suggestion 1")
@@ -232,7 +232,8 @@ describe("SuggestedWorkflows", () => {
     vi.advanceTimersByTime(UNDO_MS - 100)
     expect(state.answer).not.toHaveBeenCalled()
     vi.advanceTimersByTime(200)
-    expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "dismissed")
+    expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "muted")
+    expect(state.answer).not.toHaveBeenCalledWith("u1", "rec-1", "dismissed")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.getByText("Suggestion 2")).toBeInTheDocument()
   })
@@ -253,7 +254,7 @@ describe("SuggestedWorkflows", () => {
     await screen.findByText("Suggestion 1")
     fireEvent.click(screen.getByRole("button", { name: "Not interested" }))
     setShown(false)
-    expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "dismissed")
+    expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "muted")
   })
 
   it("keeps the suggestion open when drafting fails", async () => {

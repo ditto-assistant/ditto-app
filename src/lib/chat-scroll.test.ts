@@ -5,6 +5,7 @@ import {
   clearGestureBuffer,
   collapseGestureBuffer,
   expandGestureBuffer,
+  holdChatElementInPlace,
   measureRetainedGestureBuffer,
   readChatScrollMetrics,
   rememberChatSurfaceDeparture,
@@ -519,5 +520,81 @@ describe("gesture buffer sizing", () => {
 
     expect(list.style.getPropertyValue("--gesture-buffer")).toBe("0px")
     raf.mockRestore()
+  })
+})
+
+describe("holdChatElementInPlace", () => {
+  // A card above which content grows: the hold scrolls by the same amount so
+  // the card stays where the reader clicked it, until the person scrolls.
+  function setup() {
+    const scroll = { top: 400 }
+    let cardTopInContent = 1000
+    const container = document.createElement("div")
+    container.className = "messages-scroll-view"
+    Object.defineProperty(container, "scrollTop", {
+      get: () => scroll.top,
+      set: (v: number) => {
+        scroll.top = v
+      },
+      configurable: true,
+    })
+    Object.defineProperty(container, "scrollHeight", { value: 5000 })
+    Object.defineProperty(container, "clientHeight", { value: 800 })
+    container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect
+    const card = document.createElement("div")
+    card.getBoundingClientRect = () =>
+      ({ top: cardTopInContent - scroll.top }) as DOMRect
+    container.append(card)
+    document.body.append(container)
+    return {
+      scroll,
+      container,
+      card,
+      grow: (by: number) => {
+        cardTopInContent += by
+      },
+    }
+  }
+  const frame = () =>
+    new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+
+  afterEach(() => {
+    document.body.innerHTML = ""
+  })
+
+  it("keeps the card's place while what's around it changes", async () => {
+    const { scroll, card, grow } = setup()
+    const stop = holdChatElementInPlace(card, 1_000)
+    grow(120)
+    await frame()
+    await frame()
+    expect(scroll.top).toBe(520)
+    expect(card.getBoundingClientRect().top).toBe(600)
+    stop()
+  })
+
+  it("lets go as soon as the person scrolls", async () => {
+    const { scroll, card, container, grow } = setup()
+    holdChatElementInPlace(card, 1_000)
+    container.dispatchEvent(new Event("wheel"))
+    grow(120)
+    await frame()
+    await frame()
+    expect(scroll.top).toBe(400)
+  })
+
+  it("with yieldToScroll, gives way to any other scroll of the feed", async () => {
+    const { scroll, card, grow } = setup()
+    holdChatElementInPlace(card, 1_000, { yieldToScroll: true })
+    grow(50)
+    await frame()
+    await frame()
+    expect(scroll.top).toBe(450)
+    // Jump to latest, or a pin to the bottom: not undone.
+    scroll.top = 4200
+    grow(80)
+    await frame()
+    await frame()
+    expect(scroll.top).toBe(4200)
   })
 })

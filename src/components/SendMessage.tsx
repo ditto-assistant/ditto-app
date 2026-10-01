@@ -168,7 +168,6 @@ import {
   agentArtifactKeys,
   useAgentMentionArtifacts,
 } from "@/hooks/useAgentArtifacts"
-import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -5442,10 +5441,6 @@ export default function SendMessage(props: SendMessageProps) {
           onUsage: (usage) => {
             if (!sameSubmissionAccount()) return
             setTokenUsage(usage)
-          },
-          onWorkflowSuggestion: (event) => {
-            if (!sameSubmissionAccount()) return
-            applyWorkflowSuggestion(queryClient, event)
           },
         })
         if (!sameSubmissionAccount()) return { status: "completed" }

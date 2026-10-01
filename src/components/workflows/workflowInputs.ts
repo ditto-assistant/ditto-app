@@ -371,7 +371,13 @@ export function unknownInputRefs(
 }
 
 /** A stretch of goal text, or an input reference shown as the input's name. */
-export type GoalPiece = { text: string } | { input: string }
+export type GoalPiece = { text: string } | { input: string } | { step: string }
+
+/** An earlier step a goal may read from, by the key its result is saved as. */
+export interface EarlierStep {
+  outputKey?: string
+  name: string
+}
 
 // Any input reference: `inputs.<name>`, `context.inputs.<name>`, or
 // `inputs["<name>"]`, not preceded by an identifier character.
@@ -385,7 +391,51 @@ const anyRef =
  */
 export function goalPieces(
   goal: string,
-  inputs: readonly Pick<InputParam, "name" | "label">[] = []
+  inputs: readonly Pick<InputParam, "name" | "label">[] = [],
+  earlier: readonly EarlierStep[] = []
+): GoalPiece[] {
+  return withStepRefs(inputPieces(goal, inputs), earlier)
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * A reference to an earlier step's result (`gathered.pages`, or
+ * `context.gathered.picks` in code) shown as that step's name. Only a dotted
+ * reference counts: a key like "digest" is also an ordinary word.
+ */
+function withStepRefs(
+  pieces: GoalPiece[],
+  earlier: readonly EarlierStep[]
+): GoalPiece[] {
+  const named = earlier.filter((s) => s.outputKey && s.outputKey !== "inputs")
+  if (!named.length) return pieces
+  const byKey = new Map(named.map((s) => [s.outputKey!, s.name]))
+  const ref = new RegExp(
+    `(^|[^\\w$.])(?:context\\.)?(${named
+      .map((s) => escapeRegExp(s.outputKey!))
+      .join("|")})((?:\\.[A-Za-z_$][\\w$]*)+)`,
+    "g"
+  )
+  return pieces.flatMap((piece): GoalPiece[] => {
+    if (!("text" in piece)) return [piece]
+    const out: GoalPiece[] = []
+    let at = 0
+    for (const m of piece.text.matchAll(ref)) {
+      const start = (m.index ?? 0) + m[1].length
+      if (start > at) out.push({ text: piece.text.slice(at, start) })
+      out.push({ step: byKey.get(m[2]) ?? m[2] })
+      at = (m.index ?? 0) + m[0].length
+    }
+    if (at === 0) return [piece]
+    if (at < piece.text.length) out.push({ text: piece.text.slice(at) })
+    return out
+  })
+}
+
+function inputPieces(
+  goal: string,
+  inputs: readonly Pick<InputParam, "name" | "label">[]
 ): GoalPiece[] {
   const byName = new Map(inputs.map((p) => [p.name, inputLabel(p)]))
   const pieces: GoalPiece[] = []
@@ -407,7 +457,7 @@ export function goalWithInputLabels(
   inputs: readonly Pick<InputParam, "name" | "label">[] = []
 ): string {
   return goalPieces(goal, inputs)
-    .map((p) => ("text" in p ? p.text : p.input))
+    .map((p) => ("text" in p ? p.text : "input" in p ? p.input : p.step))
     .join("")
 }
 

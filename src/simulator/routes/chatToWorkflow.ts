@@ -34,9 +34,28 @@ import {
   isInvestorUpdateChat,
   openSimulatorRecommendations,
 } from "../scenarios/workflowRecommendations"
-import { failure, route, type SimulatorRoute } from "./router"
+import { failure, reply, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
+
+// Suggested workflows switched off for the person: every route answers 404
+// workflow_recommendations_unavailable, which the app hides silently.
+let recommendationsOff = false
+export function setSimulatorRecommendationsUnavailable(off: boolean) {
+  recommendationsOff = off
+}
+const recommendationsUnavailable = () =>
+  recommendationsOff
+    ? reply(
+        {
+          code: "workflow_recommendations_unavailable",
+          error: "Suggested workflows are not available.",
+          message: "Suggested workflows are not available.",
+          status: 404,
+        },
+        404
+      )
+    : undefined
 
 const RECOMMENDATION_ANSWERS: readonly WorkflowRecommendationAnswer[] = [
   "accepted",
@@ -154,14 +173,21 @@ function textSynthesis(sessionId: string, pairIds: string[]) {
 }
 
 export const chatToWorkflowRoutes: SimulatorRoute[] = [
-  route("GET", `${USER}/workflow-recommendations`, () => ({
-    recommendations: openSimulatorRecommendations(),
-  })),
+  route(
+    "GET",
+    `${USER}/workflow-recommendations`,
+    () =>
+      recommendationsUnavailable() ?? {
+        recommendations: openSimulatorRecommendations(),
+      }
+  ),
 
   route(
     "POST",
     `${USER}/workflow-recommendations/:id/status`,
     ({ params, body }) => {
+      const off = recommendationsUnavailable()
+      if (off) return off
       const status = text(body.status) as WorkflowRecommendationAnswer
       if (!RECOMMENDATION_ANSWERS.includes(status))
         return failure(400, "status must be accepted, dismissed or muted")
@@ -174,6 +200,7 @@ export const chatToWorkflowRoutes: SimulatorRoute[] = [
 
   route("POST", `${USER}/workflow-recommendations/:id/draft`, ({ params }) => {
     return (
+      recommendationsUnavailable() ??
       draftSimulatorRecommendation(params.id) ??
       failure(404, "No such workflow recommendation.")
     )

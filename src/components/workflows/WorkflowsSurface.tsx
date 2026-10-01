@@ -58,9 +58,11 @@ import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import {
+  lastRunFoundNothing,
   needsApproval,
   runStateForAutomation,
   runStateForRecipe,
+  type WorkflowRunState,
 } from "./workflowRunState"
 import { attentionFor } from "./workflowAttention"
 import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
@@ -346,6 +348,14 @@ const WorkflowsSurface: Component = () => {
     if (!target) return
     consumeWorkflowTarget()
     closeEditor()
+    if (target.fixRecipeId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      fixWorkflow(target.fixRecipeId)
+      return
+    }
     if (target.recommendationId) {
       setParams(
         { a: undefined, r: undefined, run: undefined },
@@ -402,6 +412,8 @@ const WorkflowsSurface: Component = () => {
     // Opened from a chat: the page is for reviewing that draft, so no
     // template gallery above it.
     fromChat?: boolean
+    // "Fix it": open asking what should change, already filled in.
+    revisePrompt?: string
     existing?: {
       automationId?: string
       recipeId?: string
@@ -457,6 +469,7 @@ const WorkflowsSurface: Component = () => {
     recipeId: string
     name: string
     schedule: EditorSchedule
+    revisePrompt?: string
   } | null>(null)
   const rowKey = (row: WorkflowRow) =>
     row.kind === "automation"
@@ -517,6 +530,7 @@ const WorkflowsSurface: Component = () => {
         name: el.name,
         advancedSpec: recipeToWriteSpec(r),
         schedule: el.schedule,
+        revisePrompt: el.revisePrompt,
         existing: {
           automationId: el.automationId,
           recipeId: el.recipeId,
@@ -544,6 +558,7 @@ const WorkflowsSurface: Component = () => {
       })),
       inputs: r.inputSchema,
       schedule: el.schedule,
+      revisePrompt: el.revisePrompt,
       existing: {
         automationId: el.automationId,
         recipeId: el.recipeId,
@@ -568,7 +583,7 @@ const WorkflowsSurface: Component = () => {
 
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
-  const editWorkflow = (row: WorkflowRow) => {
+  const editWorkflow = (row: WorkflowRow, revisePrompt?: string) => {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
     setEditLoad(null)
@@ -583,6 +598,7 @@ const WorkflowsSurface: Component = () => {
           recipeId: a.recipeId,
           name: a.name,
           schedule: automationSchedule(a),
+          revisePrompt,
         })
       } else {
         setEditorSeed({
@@ -607,9 +623,33 @@ const WorkflowsSurface: Component = () => {
         recipeId: row.recipe.id,
         name: row.recipe.name,
         schedule: { runMode: "manual" },
+        revisePrompt,
       })
     }
   }
+
+  // "Fix it" on a run that found nothing: the workflow's editor, asking what
+  // should change, already filled in. Its row (and so its schedule) is
+  // needed first, so a fix asked for before the list has loaded waits for it.
+  const [pendingFix, setPendingFix] = createSignal<string | null>(null)
+  const fixWorkflow = (recipeId: string) => setPendingFix(recipeId)
+  createEffect(() => {
+    const recipeId = pendingFix()
+    if (!recipeId || listPending()) return
+    setPendingFix(null)
+    const row = rows().find((r) =>
+      r.kind === "automation"
+        ? r.automation.executionMode === "recipe" &&
+          r.automation.recipeId === recipeId
+        : r.recipe.id === recipeId
+    )
+    if (!row) return
+    setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
+    editWorkflow(
+      row,
+      t(msg("The last run found nothing. Make it find results."))
+    )
+  })
   // "View runs" from the editor → the detail view (run history) for that row.
   const viewRunsFor = (existing?: {
     automationId?: string
@@ -825,6 +865,7 @@ const WorkflowsSurface: Component = () => {
                         <RecipeRunDetail
                           runId={selectedRunId() as string}
                           onBack={() => openRun(null)}
+                          onFix={fixWorkflow}
                         />
                       </Show>
                     }
@@ -1179,7 +1220,9 @@ const WorkflowsSurface: Component = () => {
               {/* Single-page workflow editor. The template gallery seeds it;
                   graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
-                <Show when={!editorSeed()?.fromChat}>
+                <Show
+                  when={!editorSeed()?.fromChat && !editorSeed()?.revisePrompt}
+                >
                   <WorkflowTemplateGallery onPick={pickTemplate} />
                 </Show>
                 <div ref={setEditorAnchor} class="scroll-mt-4" />
@@ -1195,6 +1238,7 @@ const WorkflowsSurface: Component = () => {
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}
                     fromChat={editorSeed()?.fromChat}
+                    revisePrompt={editorSeed()?.revisePrompt}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
                     onSaved={afterSave}
@@ -1267,6 +1311,36 @@ function validRunDate(value: string | null): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString()
 }
+
+// "Last run · Completed · date", or, when it finished with nothing to show,
+// "Last run found nothing" with a quiet warning, never "Completed".
+const LastRunLine: Component<{ state: WorkflowRunState }> = (props) => (
+  <div class="workflow-directory-result">
+    <Show
+      when={lastRunFoundNothing(props.state)}
+      fallback={
+        <>
+          <span>
+            <T>Last run</T>
+          </span>
+          <StatusBadge status={props.state.status} />
+        </>
+      }
+    >
+      <span class="inline-flex items-center gap-1" data-run-outcome="empty">
+        <AlertTriangle
+          size={13}
+          class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+          aria-hidden="true"
+        />
+        <T>Last run found nothing</T>
+      </span>
+    </Show>
+    <Show when={validRunDate(props.state.lastRunAt)}>
+      {(date) => <time dateTime={props.state.lastRunAt!}>{date()}</time>}
+    </Show>
+  </div>
+)
 
 const AutomationRow: Component<{
   automation: Automation
@@ -1347,17 +1421,7 @@ const AutomationRow: Component<{
                 </Show>
               </p>
               <Show when={runState().status}>
-                <div class="workflow-directory-result">
-                  <span>
-                    <T>Last run</T>
-                  </span>
-                  <StatusBadge status={runState().status} />
-                  <Show when={validRunDate(runState().lastRunAt)}>
-                    {(date) => (
-                      <time dateTime={runState().lastRunAt!}>{date()}</time>
-                    )}
-                  </Show>
-                </div>
+                <LastRunLine state={runState()} />
               </Show>
               <Show when={props.usage(a())}>
                 <p class="mt-0.5 text-xs text-muted-foreground">
@@ -1487,17 +1551,7 @@ const RecipeRow: Component<{
           )}
         </p>
         <Show when={recipeRunState().status}>
-          <div class="workflow-directory-result">
-            <span>
-              <T>Last run</T>
-            </span>
-            <StatusBadge status={recipeRunState().status} />
-            <Show when={validRunDate(recipeRunState().lastRunAt)}>
-              {(date) => (
-                <time dateTime={recipeRunState().lastRunAt!}>{date()}</time>
-              )}
-            </Show>
-          </div>
+          <LastRunLine state={recipeRunState()} />
         </Show>
       </button>
       <div class="workflow-directory-actions flex shrink-0 gap-1">

@@ -63,6 +63,7 @@ import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
@@ -105,7 +106,22 @@ export const RecipeApprovalProposalSchema = z.object({
   // button instead of stacking cards that each create a separate workflow.
   supersedes: z.string().nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
+  // Older cards (and automation cards) carry plain-language warnings here; a
+  // workflow proposal now names its auto-run tools in `autoApprove` instead,
+  // so this renders only when a card actually sends it.
   implications: z.array(z.string()).nullable().optional(),
+  // Each tool the workflow would run without asking, once, in the app's own
+  // words ("reads web pages") with what kind of thing it does.
+  autoApprove: z
+    .array(
+      z.object({
+        tool: z.string(),
+        label: z.string().default(""),
+        effect: z.string().default(""),
+      })
+    )
+    .nullish()
+    .catch(undefined),
   // The tools the steps may call that a run parks for approval, classified by
   // the backend. Absent on proposals from an older backend.
   approvalTools: z.array(z.string()).nullable().optional(),
@@ -230,9 +246,11 @@ export const RecipeApprovalCard: Component<{
     props.idempotencyKey && user()?.uid
       ? `${user()!.uid}:${props.idempotencyKey}`
       : undefined
-  const mutation = useCreateRecipe()
-  const updateMutation = useUpdateRecipe()
-  const createAutomation = useCreateAutomation()
+  // Quiet: the card itself turns into the live workflow card, so a toast
+  // would only repeat it (and cover the chat's header).
+  const mutation = useCreateRecipe({ quietSuccess: true })
+  const updateMutation = useUpdateRecipe({ quietSuccess: true })
+  const createAutomation = useCreateAutomation({ quietSuccess: true })
   const updateAutomation = useUpdateAutomation()
   const deleteAutomation = useDeleteAutomation()
   // An update proposal replaces a workflow that already exists; a create
@@ -478,6 +496,27 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  // The line under the checkbox: the backend's own words for each tool when it
+  // sends them, the app's otherwise. Reads and saves are routine; only a tool
+  // that reaches outward (sends, changes, deletes, configures) gets the
+  // warning color.
+  const autoApproveLabels = createMemo(() => {
+    const described = new Map(
+      (props.proposal.autoApprove ?? []).map((a) => [a.tool, a] as const)
+    )
+    return [
+      ...new Set(
+        proposedAutoApprove().map(
+          (n) => described.get(n)?.label.trim() || toolAction(n, t)
+        )
+      ),
+    ]
+  })
+  const autoApproveReachesOut = createMemo(() => {
+    const listed = props.proposal.autoApprove
+    if (!listed?.length) return true
+    return listed.some((a) => !["read", "save"].includes(a.effect))
+  })
   // Declining is a real choice for an agentic step, which pauses and waits. A
   // SCRIPT step cannot pause mid-execution, so a gated tool it calls without the
   // permission fails on every run. This warning is advisory and deliberately
@@ -547,9 +586,13 @@ export const RecipeApprovalCard: Component<{
   // it is written into the chat history. `edited` is the spec from the card's
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
+  let cardRoot: HTMLDivElement | undefined
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     if (state() === "applying") return false
     if (state() === "applied") return true
+    // The card changes shape twice (Creating…, then the live workflow card)
+    // and the chat refetches: keep it where the person clicked it.
+    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
     setState("applying")
     try {
       const key = props.idempotencyKey
@@ -904,26 +947,45 @@ export const RecipeApprovalCard: Component<{
                 nothing actionable, while "reads web pages, starts a Ditto Code
                 task" lets them judge it (the raw ids are in the tooltip). */}
             <Show when={proposedAutoApprove().length > 0}>
-              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+              <div
+                data-auto-approve
+                class={
+                  autoApproveReachesOut()
+                    ? "mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5"
+                    : "mt-3 rounded-md border border-border bg-muted/30 p-2.5"
+                }
+              >
                 <label class="flex cursor-pointer items-start gap-2">
                   <input
                     type="checkbox"
-                    class="mt-0.5 size-4 shrink-0 accent-amber-600"
+                    class="mt-0.5 size-4 shrink-0"
+                    classList={{
+                      "accent-amber-600": autoApproveReachesOut(),
+                      "accent-primary": !autoApproveReachesOut(),
+                    }}
                     checked={preauthorize()}
                     disabled={state() !== "pending"}
                     onChange={(e) => setPreauthorize(e.currentTarget.checked)}
                   />
                   <span class="min-w-0">
-                    <span class="block text-sm font-medium text-amber-700 dark:text-amber-300">
+                    <span
+                      class={
+                        autoApproveReachesOut()
+                          ? "block text-sm font-medium text-amber-700 dark:text-amber-300"
+                          : "block text-sm font-medium text-foreground"
+                      }
+                    >
                       <T>Let it run these without asking each time</T>
                     </span>
                     <span
-                      class="mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/90"
+                      class={
+                        autoApproveReachesOut()
+                          ? "mt-0.5 block text-xs text-amber-700/90 dark:text-amber-300/90"
+                          : "mt-0.5 block text-xs text-muted-foreground"
+                      }
                       title={proposedAutoApprove().join(", ")}
                     >
-                      {proposedAutoApprove()
-                        .map((n) => toolAction(n, t))
-                        .join(", ")}
+                      {autoApproveLabels().join(", ")}
                     </span>
                     <span class="mt-1 block text-xs text-muted-foreground">
                       <T>
@@ -974,7 +1036,10 @@ export const RecipeApprovalCard: Component<{
             </Show>
 
             <Show when={implications().length > 0}>
-              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+              <div
+                data-implications
+                class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5"
+              >
                 <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={14} />
                   <T>Runs destructive actions automatically</T>
@@ -1097,15 +1162,17 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <Show when={appliedCard()} fallback={proposalView}>
-      {(card) => (
-        <WorkflowCard
-          card={card()}
-          applied={isUpdate() ? "updated" : "created"}
-          runInputs={inputs().length > 0 ? inputValues() : undefined}
-        />
-      )}
-    </Show>
+    <div ref={(el) => (cardRoot = el)} data-recipe-proposal-card>
+      <Show when={appliedCard()} fallback={proposalView}>
+        {(card) => (
+          <WorkflowCard
+            card={card()}
+            applied={isUpdate() ? "updated" : "created"}
+            runInputs={inputs().length > 0 ? inputValues() : undefined}
+          />
+        )}
+      </Show>
+    </div>
   )
 }
 

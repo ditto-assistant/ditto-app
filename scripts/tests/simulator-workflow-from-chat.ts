@@ -40,9 +40,26 @@
  *   which opens the review; the step's Undo stays on its sentence's line,
  *   the graph editor link is left-aligned; Create saves the workflow.
  *
+ * Trying it once (both widths): the review opens "Trying it once…", the first
+ * try falls short and Ditto repairs the draft ("Ditto fixed it: …", the
+ * changed step marked, Undo fix), "See what happened" lists the steps, what
+ * the try held back is said ("Didn't actually post to Slack while trying."),
+ * a sentence sits above an enabled Create, and Try again passes; switched
+ * off, nothing about trying shows.
+ *
+ * Honest outcomes: "Weekly AI news" lists "Last run found nothing"; its run
+ * page says "Finished, but found nothing" with the step data behind "Show
+ * data" (no raw JSON), its goal names the earlier step as a pill, and Fix it
+ * opens the editor asking what should change; Back to workflow leaves the
+ * run. The run-inputs prompt starts at the usual values. The chat proposal
+ * card names its auto-run tools once, has no warning block, and Create keeps
+ * the card in place with no toast. Suggestions switched off render nothing.
+ * A live turn's chip arrives about 3s after the reply, on the user stream,
+ * without moving the reply.
+ *
  * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
  * SIMULATOR_URL). Screenshots land in WORKFLOW_FROM_CHAT_SHOTS (default
- * .tmp/sim-shots-v3). PLAYWRIGHT_CHROME_PATH runs a local Chrome instead of
+ * .tmp/sim-shots-v4). PLAYWRIGHT_CHROME_PATH runs a local Chrome instead of
  * the Playwright-managed one.
  */
 import { strict as assert } from "node:assert"
@@ -53,7 +70,7 @@ const BASE = (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(
   /\/$/,
   ""
 )
-const OUT = process.env.WORKFLOW_FROM_CHAT_SHOTS ?? ".tmp/sim-shots-v3"
+const OUT = process.env.WORKFLOW_FROM_CHAT_SHOTS ?? ".tmp/sim-shots-v4"
 await mkdir(OUT, { recursive: true })
 
 const SESSION_ID = "sim-workflow-from-chat"
@@ -111,7 +128,35 @@ async function openScenario(viewport: { width: number; height: number }) {
     waitUntil: "domcontentloaded",
   })
   await waitForThread(page)
+  // The review flows below check the draft as drafted: its try passes. The
+  // repair path has its own section (rehearsal()).
+  await simCall(page, "setRehearsalScript", ["passed"])
   return page
+}
+
+type SimExtras = {
+  setRehearsalScript: (outcomes: string[]) => void
+  setRehearsalUnavailable: (off: boolean) => void
+  setRecommendationsUnavailable: (off: boolean) => void
+  openSettingsTab: (tab: string) => void
+  openThread: (id: string | null) => void
+  emitChatFrame: (frame: Record<string, unknown>) => boolean
+}
+async function simCall<K extends keyof SimExtras>(
+  page: Page,
+  name: K,
+  ...args: Parameters<SimExtras[K]>
+) {
+  await page.evaluate(
+    ([n, a]) => {
+      const sim = window.__dittoSimulator as unknown as Record<
+        string,
+        (...x: unknown[]) => unknown
+      >
+      sim[n as string]!(...(a as unknown[]))
+    },
+    [name, args] as const
+  )
 }
 
 async function waitForThread(page: Page) {
@@ -169,8 +214,70 @@ async function sendLiveTurn(page: Page, text: string) {
   )
   const liveId = String(await handle.jsonValue())
   const livePair = pair(page, liveId)
-  await chipIn(livePair).waitFor({ timeout: 30_000 })
+  await assertChipArrivesQuietly(page, liveId)
   return { livePair, liveId }
+}
+
+/**
+ * The suggestion is decided after the turn and comes over the user stream:
+ * the chip lands seconds after the reply finished, under it, and the reply
+ * does not move when it does.
+ */
+async function assertChipArrivesQuietly(page: Page, pairId: string) {
+  const watch = page.evaluate(
+    (id) =>
+      new Promise<{ afterDoneMs: number; moved: number }>((resolve, fail) => {
+        const row = () =>
+          document.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+        const scroller = document.querySelector<HTMLElement>(
+          ".messages-scroll-view"
+        )
+        let doneAt = 0
+        let lastTop = 0
+        const started = performance.now()
+        const tick = () => {
+          const el = row()
+          if (el && scroller) {
+            const top =
+              el.getBoundingClientRect().top -
+              scroller.getBoundingClientRect().top
+            if (!doneAt && !el.hasAttribute("data-streaming"))
+              doneAt = performance.now()
+            if (el.querySelector("[data-workflow-suggestion]")) {
+              // Two frames for layout, then compare with the frame before.
+              const before = lastTop
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  const after =
+                    el.getBoundingClientRect().top -
+                    scroller.getBoundingClientRect().top
+                  resolve({
+                    afterDoneMs: doneAt ? performance.now() - doneAt : -1,
+                    moved: Math.abs(after - before),
+                  })
+                })
+              )
+              return
+            }
+            lastTop = top
+          }
+          if (performance.now() - started > 40_000)
+            return fail(new Error("no chip within 40s"))
+          requestAnimationFrame(tick)
+        }
+        tick()
+      }),
+    pairId
+  )
+  const { afterDoneMs, moved } = await watch
+  assert(
+    afterDoneMs >= 2_000,
+    `The chip arrives after the turn, not in it (${Math.round(afterDoneMs)}ms after done)`
+  )
+  assert(
+    moved < 2,
+    `The reply stays put when the chip lands (moved ${moved}px)`
+  )
 }
 
 /** A step card in the simple editor, by its 1-based position. */
@@ -514,7 +621,11 @@ async function desktop() {
     }
     return sim.emitChatFrame({
       type: "workflow.suggestion",
-      topic: "user:sim-user-001",
+      topic: "userstream:sim-user-001",
+      id: pairId,
+      threadID: "sim-workflow-from-chat",
+      graphID: "",
+      authorUID: "sim-user-001",
       data: {
         pairId,
         suggestion: {
@@ -767,10 +878,332 @@ async function mobile() {
   await page.context().close()
 }
 
+// ---------------------------------------------------------------------------
+// Trying it once, honest outcomes, the proposal card (both widths)
+// ---------------------------------------------------------------------------
+
+const TRIED_SHORT =
+  "It didn't work fully when tried. You can still create it, or change something first."
+const HELD = "Didn't actually post to Slack while trying."
+
+async function openSavedReview(page: Page) {
+  const seeded = pair(page, SEEDED_PAIR)
+  const chip = chipIn(seeded)
+  await chip.waitFor({ timeout: 30_000 })
+  await chip.scrollIntoViewIfNeeded()
+  await chip
+    .getByRole("button", { name: "Save as workflow", exact: true })
+    .click()
+  await page
+    .getByText("From your chat · review and create", { exact: true })
+    .waitFor({ timeout: 20_000 })
+}
+
+async function rehearsal(
+  viewport: { width: number; height: number },
+  tag: string
+) {
+  const label = `try-${tag}`
+  const page = await openScenario(viewport)
+  // The progression end-to-end testing asked for: falls short and comes back
+  // repaired, then passes on Try again.
+  await simCall(page, "setRehearsalScript", ["repair", "passed"])
+  await openSavedReview(page)
+  const status = main(page).locator("[data-rehearsal]").first()
+  await page.getByText("Trying it once…", { exact: true }).waitFor()
+  await shot(page, `${label}-01-trying`)
+  const create = page.getByRole("button", { name: "Create workflow" })
+  assert(await create.isEnabled(), `${label}: Create never waits for the try`)
+
+  // Repaired: the draft changes, the fix is named, the changed step marked.
+  const fix = main(page).locator("[data-rehearsal-fix]")
+  await fix.waitFor({ timeout: 15_000 })
+  assert.match(
+    (await fix.innerText()).replace(/\s+/g, " "),
+    /^Ditto fixed it: Made the first step an AI step, so it reads every release note instead of stopping at the first\. Undo fix$/
+  )
+  assert.equal(await status.getAttribute("data-rehearsal"), "partial")
+  assert.match(
+    await status.innerText(),
+    /Tried it: Found all 5 pull requests, but read only 2 of 4 release notes/
+  )
+  await page.getByText(HELD, { exact: true }).waitFor()
+  const step1 = stepCard(page, 1)
+  await step1
+    .getByText("Find merged pull requests and read their notes")
+    .waitFor()
+  assert.equal(await step1.locator("[data-step-changed]").count(), 1)
+  assert.equal(
+    await stepCard(page, 2).locator("[data-step-changed]").count(),
+    0,
+    `${label}: only the changed step is marked`
+  )
+  assert.equal(
+    await main(page)
+      .getByText(/costMillicents|\$\d|millicent/)
+      .count(),
+    0,
+    `${label}: no cost shown`
+  )
+  await shot(page, `${label}-02-repaired`)
+
+  // What happened, behind one disclosure.
+  await status.getByRole("button", { name: /See what happened/ }).click()
+  await status.getByText(/First try: Found the pull requests/).waitFor()
+  await shot(page, `${label}-03-what-happened`)
+
+  // One sentence above Create, which stays enabled.
+  await create.scrollIntoViewIfNeeded()
+  await page.getByText(TRIED_SHORT, { exact: true }).waitFor()
+  assert(await create.isEnabled(), `${label}: Create stays enabled`)
+  await shot(page, `${label}-04-above-create`)
+
+  // Undo fix restores the draft as drafted.
+  await fix.getByRole("button", { name: "Undo fix" }).click()
+  await step1.getByText("Collect merged pull requests").waitFor()
+  assert.equal(await main(page).locator("[data-step-changed]").count(), 0)
+  // Try again, on request only: passes this time.
+  await status.getByRole("button", { name: "Try again" }).click()
+  await page.getByText("Trying it once…", { exact: true }).waitFor()
+  await main(page)
+    .locator('[data-rehearsal="passed"]')
+    .waitFor({ timeout: 15_000 })
+  assert.match(
+    await main(page).locator('[data-rehearsal="passed"]').innerText(),
+    /Tried it: Found all 5 merged pull requests and their release notes/
+  )
+  assert.equal(await page.getByText(TRIED_SHORT).count(), 0)
+  await page
+    .getByRole("button", { name: "Cancel" })
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: "start" }))
+  await shot(page, `${label}-05-passed`)
+  await page.context().close()
+
+  // Switched off: nothing about trying.
+  const off = await openScenario(viewport)
+  await simCall(off, "setRehearsalUnavailable", true)
+  await openSavedReview(off)
+  await off.waitForTimeout(800)
+  assert.equal(
+    await main(off).locator("[data-rehearsal]").count(),
+    0,
+    `${label}: trying switched off shows nothing`
+  )
+  await off.context().close()
+}
+
+async function outcomes(
+  viewport: { width: number; height: number },
+  tag: string
+) {
+  const label = `outcome-${tag}`
+  const page = await openScenario(viewport)
+  await simCall(page, "openSettingsTab", "workflows")
+  const row = page
+    .locator("#main-content .workflow-directory-row", {
+      hasText: "Weekly AI news",
+    })
+    .first()
+  await row.waitFor({ timeout: 20_000 })
+  await row.getByText("Last run found nothing", { exact: true }).waitFor()
+  assert.equal(await row.getByText(/Completed/).count(), 0)
+  await row.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-01-list-row`)
+
+  // Its page: the second step's goal names the first step, not `news.results`.
+  await row.getByRole("button", { name: /Weekly AI news/ }).click()
+  const token = main(page).locator("[data-step-token]").first()
+  await token.waitFor({ timeout: 10_000 })
+  assert.equal(await token.innerText(), "Find this week's AI news")
+  assert.equal(
+    await main(page)
+      .getByText(/news\.results/)
+      .count(),
+    0
+  )
+
+  // Run it: finished, but found nothing; data behind Show data.
+  await main(page).getByRole("button", { name: "Run now" }).first().click()
+  await main(page)
+    .getByText("Finished, but found nothing", { exact: true })
+    .waitFor({ timeout: 20_000 })
+  assert.equal(
+    await main(page)
+      .getByText(/^Completed/)
+      .count(),
+    0
+  )
+  const text = await main(page).innerText()
+  assert(
+    !text.includes('{"reasoning"'),
+    `${label}: no raw JSON on the run page`
+  )
+  await shot(page, `${label}-02-run-page`)
+  const firstStep = main(page).getByRole("button", {
+    name: /Find this week's AI news/,
+  })
+  await firstStep.click()
+  assert.equal(await firstStep.getAttribute("aria-expanded"), "true")
+  assert(!(await main(page).innerText()).includes('{"reasoning"'))
+  await firstStep.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-03-show-data`)
+
+  // Back to workflow leaves the run (the bug: it did nothing).
+  await main(page)
+    .getByRole("button", { name: "Back to workflow", exact: true })
+    .click()
+  await main(page)
+    .getByRole("button", { name: "Back to workflow", exact: true })
+    .waitFor({ state: "detached", timeout: 5_000 })
+  assert(
+    !page.url().includes("run="),
+    `${label}: the run is left (${page.url()})`
+  )
+  await main(page).getByText("Run history").waitFor()
+
+  // Fix it, from the run: the editor asks what should change, filled in.
+  await main(page)
+    .locator("section", {
+      has: page.getByRole("heading", { name: "Run history" }),
+    })
+    .last()
+    .getByRole("button")
+    .first()
+    .click()
+  await main(page)
+    .getByText("Finished, but found nothing", { exact: true })
+    .waitFor({ timeout: 20_000 })
+  await main(page).getByRole("button", { name: "Fix it" }).click()
+  const describe = page.locator("#wf-describe")
+  await describe.waitFor({ timeout: 15_000 })
+  assert.equal(
+    await describe.inputValue(),
+    "The last run found nothing. Make it find results."
+  )
+  await shot(page, `${label}-04-fix-it`)
+  await page.context().close()
+}
+
+async function runInputs(
+  viewport: { width: number; height: number },
+  tag: string
+) {
+  const label = `inputs-${tag}`
+  const page = await openScenario(viewport)
+  await openSavedReview(page)
+  // Started by hand, so Run now asks for its inputs.
+  await page.getByLabel("Only when I start it").check()
+  await page.getByRole("button", { name: "Create workflow" }).click()
+  await page
+    .getByText("From your chat · review and create", { exact: true })
+    .waitFor({ state: "detached", timeout: 20_000 })
+  await main(page).getByRole("button", { name: "Run now" }).first().click()
+  const field = main(page)
+    .getByLabel(/Repository/)
+    .first()
+  await field.waitFor({ timeout: 10_000 })
+  assert.equal(await field.inputValue(), "ditto-assistant/backend")
+  assert.equal(await main(page).getByText("(required)").count(), 0)
+  assert.equal(
+    await main(page)
+      .getByText(/default:/)
+      .count(),
+    0
+  )
+  await field.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-01-prompt`)
+  await page.context().close()
+}
+
+async function proposalCard(
+  viewport: { width: number; height: number },
+  tag: string
+) {
+  const label = `card-${tag}`
+  const page = await openScenario(viewport)
+  await simCall(page, "openThread", "sim-workflow-proposal-long")
+  const card = page
+    .locator(
+      '[data-message-id="sim-workflow-proposal-long-card"] [data-recipe-proposal-card]'
+    )
+    .first()
+  await card.waitFor({ timeout: 20_000 })
+  await card.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  await page.waitForTimeout(500)
+  assert.equal(
+    (
+      await card.locator("[data-auto-approve] span span").nth(1).innerText()
+    ).trim(),
+    "reads web pages",
+    `${label}: each auto-run tool once, in plain words`
+  )
+  assert.equal(await card.locator("[data-implications]").count(), 0)
+  assert.equal(await card.getByText(/destructive/i).count(), 0)
+  await shot(page, `${label}-01-proposal`)
+  const before = await card.evaluate((el) => el.getBoundingClientRect().top)
+  await card.getByRole("button", { name: "Create workflow" }).click()
+  await card
+    .getByRole("button", { name: /Open/ })
+    .first()
+    .waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(2_600)
+  const after = await card.evaluate((el) => el.getBoundingClientRect().top)
+  assert(
+    Math.abs(after - before) < 3,
+    `${label}: the card stays where it was clicked (${before} → ${after})`
+  )
+  assert.equal(
+    await page.locator("[data-sonner-toast]").count(),
+    0,
+    `${label}: no toast over the chat`
+  )
+  await shot(page, `${label}-02-created`)
+  await page.context().close()
+}
+
+async function recommendationsOff() {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  })
+  const page = await context.newPage()
+  pages.push(page)
+  page.on("pageerror", (error) => issues.push(`pageerror: ${error.message}`))
+  await page.goto(`${BASE}/?scenario=workflow-recommendations`, {
+    waitUntil: "domcontentloaded",
+  })
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: 30_000,
+  })
+  await simCall(page, "openSettingsTab", "workflows")
+  await page.getByText("Suggested for you").waitFor({ timeout: 20_000 })
+  await simCall(page, "setRecommendationsUnavailable", true)
+  await page
+    .getByText("Suggested for you")
+    .waitFor({ state: "detached", timeout: 10_000 })
+  assert.equal(await page.locator("[data-sonner-toast]").count(), 0)
+  await context.close()
+}
+
 const pages: Page[] = []
+// WORKFLOW_FROM_CHAT_ONLY=try,card runs just those sections (a local aid).
+const only = process.env.WORKFLOW_FROM_CHAT_ONLY?.split(",").filter(Boolean)
+const section = async (name: string, run: () => Promise<void>) => {
+  if (!only || only.includes(name)) await run()
+}
 try {
-  await desktop()
-  await mobile()
+  await section("review", desktop)
+  await section("review", mobile)
+  for (const [viewport, tag] of [
+    [{ width: 1440, height: 900 }, "desktop"],
+    [{ width: 390, height: 844 }, "mobile"],
+  ] as const) {
+    await section("try", () => rehearsal(viewport, tag))
+    await section("outcome", () => outcomes(viewport, tag))
+    await section("inputs", () => runInputs(viewport, tag))
+    await section("card", () => proposalCard(viewport, tag))
+  }
+  await section("suggestions", recommendationsOff)
 } catch (error) {
   for (const [i, page] of pages.entries())
     if (!page.isClosed())

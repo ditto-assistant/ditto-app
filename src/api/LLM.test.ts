@@ -1062,42 +1062,23 @@ describe("prompt SSE events", () => {
 
   // --- workflow.suggestion ---
 
-  it("invokes onWorkflowSuggestion with the pair's suggestion", async () => {
-    const onWorkflowSuggestion = vi.fn()
-    const suggestion = {
-      version: 1,
-      status: "open",
-      stepCount: 14,
-      toolCount: 6,
-      integrations: ["github", "gmail"],
-      title: "Weekly PR digest",
-      signature: "github__list_pull_requests,gmail_send",
-    }
+  // The suggestion is decided after the turn and arrives on the user stream
+  // (ChatSocketContext); an older backend's SSE copy is ignored.
+  it("ignores a workflow.suggestion event inside the turn", async () => {
+    const onUsage = vi.fn()
     simulateSSE([
       {
         event: "workflow.suggestion",
-        data: JSON.stringify({ data: { pairId: "pair-1", suggestion } }),
+        data: JSON.stringify({
+          data: { pairId: "pair-1", suggestion: { status: "open" } },
+        }),
       },
     ])
 
-    await promptFn({ input: [makeInput()], onWorkflowSuggestion })
-    expect(onWorkflowSuggestion).toHaveBeenCalledWith({
-      pairId: "pair-1",
-      suggestion,
-    })
-  })
-
-  it("ignores a malformed workflow.suggestion", async () => {
-    const onWorkflowSuggestion = vi.fn()
-    simulateSSE([
-      {
-        event: "workflow.suggestion",
-        data: JSON.stringify({ data: { pairId: "pair-1" } }),
-      },
-    ])
-
-    await promptFn({ input: [makeInput()], onWorkflowSuggestion })
-    expect(onWorkflowSuggestion).not.toHaveBeenCalled()
+    await expect(
+      promptFn({ input: [makeInput()], onUsage })
+    ).resolves.not.toThrow()
+    expect(onUsage).not.toHaveBeenCalled()
   })
 
   // --- tool.calls ---

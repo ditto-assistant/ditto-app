@@ -145,7 +145,10 @@ const workflowProposal = {
       {
         name: "Build news search plan",
         kind: "script",
-        script: "return { query: 'morning headlines' }",
+        script:
+          "const pages = await tools.read_links({ urls: ['https://news.example.com'] })\nreturn { query: 'morning headlines', pages }",
+        allowedTools: ["read_links"],
+        autoApproveTools: ["read_links"],
       },
       {
         name: "Draft morning digest",
@@ -166,15 +169,20 @@ const workflowProposal = {
     "1. Build news search plan (script)",
     "2. Draft morning digest (agentic)",
   ],
-  implications: [],
+  // The current contract: each auto-run tool once, in plain words, and no
+  // `implications` (that warning block is for automation cards).
+  autoApprove: [
+    { tool: "read_links", label: "reads web pages", effect: "read" },
+  ],
 }
 
-const workflowProposalParts: ContentV2[] = [
+/** The workflow proposal card's tool call and result, under a call id. */
+export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
   {
     type: "tool_call",
     content: "",
     toolCall: {
-      id: "sim-workflow-proposal-call",
+      id: callId,
       name: "create_workflow",
       args: "{}",
     },
@@ -183,7 +191,7 @@ const workflowProposalParts: ContentV2[] = [
     type: "tool_result",
     content: "",
     toolCallResponse: {
-      id: "sim-workflow-proposal-call",
+      id: callId,
       // MCP-compatible tool results wrap JSON output in typed content blocks.
       // The approval card must survive that transport shape after rehydration.
       output: JSON.stringify({
@@ -192,6 +200,10 @@ const workflowProposalParts: ContentV2[] = [
     },
   },
 ]
+
+const workflowProposalParts = workflowProposalPartsFor(
+  "sim-workflow-proposal-call"
+)
 
 // Every tool call status the unified row can show: MCP success (wrapped
 // {result} envelope), MCP boolean-error envelope ({error:true,message} — the

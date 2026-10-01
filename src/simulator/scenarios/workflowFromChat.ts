@@ -27,7 +27,9 @@ import type { ContentV2, Memory } from "@/types/memory"
 import {
   simulatorConversationsBySession,
   simulatorSessions,
+  workflowProposalPartsFor,
 } from "../mockChatState"
+import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { simulatorScenario } from "../simulatorScenario"
 
 export const WORKFLOW_FROM_CHAT_SCENARIO = "workflow-from-chat"
@@ -419,10 +421,70 @@ export function workflowFromChatHistory(now = new Date()): Memory[] {
   ]
 }
 
+/**
+ * A longer chat whose middle turn is a workflow proposal card (the
+ * `autoApprove` contract): Create must leave the card where it was, with no
+ * toast, while the card turns into the live workflow card.
+ */
+export const WORKFLOW_PROPOSAL_SESSION_ID = "sim-workflow-proposal-long"
+export const WORKFLOW_PROPOSAL_PAIR_ID = "sim-workflow-proposal-long-card"
+
+export function workflowProposalHistory(now = new Date()): Memory[] {
+  const at = (minutesAgo: number) =>
+    new Date(now.getTime() - minutesAgo * 60 * 1000)
+  const filler = (i: number): Memory => ({
+    id: `sim-workflow-proposal-long-${i}`,
+    score: 1,
+    timestamp: at(90 - i * 5),
+    vector_distance: 0.82,
+    depth: 0,
+    input: [text(`Where did we land on headline sources, part ${i + 1}?`)],
+    output: [
+      text(
+        [
+          `Part ${i + 1}: the wire services cover breaking news fastest, and the`,
+          "weekly roundups catch what the wires miss. For a morning digest the",
+          "useful mix is two wires, one tech outlet and one roundup, read in",
+          "that order, with duplicates dropped by headline.",
+        ].join(" ")
+      ),
+    ],
+  })
+  return [
+    ...[0, 1, 2, 3].map(filler),
+    {
+      id: WORKFLOW_PROPOSAL_PAIR_ID,
+      score: 1,
+      timestamp: at(60),
+      vector_distance: 0.82,
+      depth: 0,
+      input: [
+        text(
+          "Make that a workflow: every morning at 8, read those sources and write me the digest."
+        ),
+      ],
+      output: workflowProposalPartsFor("sim-workflow-proposal-long-call"),
+    },
+    filler(4),
+  ]
+}
+
 /** Put the thread first in Maya's account (scenario only). */
 export function seedWorkflowFromChatScenario() {
   if (simulatorConversationsBySession.has(WORKFLOW_FROM_CHAT_SESSION_ID)) return
   hydrate()
+  const at = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
+  simulatorSessions.unshift({
+    ...workflowFromChatSession(),
+    id: WORKFLOW_PROPOSAL_SESSION_ID,
+    title: "Morning news sources",
+    createdAt: at,
+    updatedAt: at,
+  })
+  simulatorConversationsBySession.set(
+    WORKFLOW_PROPOSAL_SESSION_ID,
+    workflowProposalHistory()
+  )
   simulatorSessions.unshift(workflowFromChatSession())
   simulatorConversationsBySession.set(
     WORKFLOW_FROM_CHAT_SESSION_ID,
@@ -453,7 +515,6 @@ export interface WorkflowTurnCallbacks {
   onToolCallCompleted?: (id: string, name: string) => void
   onToolResult?: (result: { id: string; output: string }) => void
   onPairID?: (pairID: string) => void
-  onWorkflowSuggestion?: (event: WorkflowSuggestionEvent) => void
 }
 
 /** Whether a prompt runs the scripted multi-step turn. */
@@ -474,9 +535,45 @@ export interface WorkflowTurnPace {
   chunkMs: number
   argMs: number
   toolMs: number
+  // How long after the turn its suggestion arrives (the judge job's delay).
+  suggestionMs: number
 }
 
-const HUMAN_PACE: WorkflowTurnPace = { chunkMs: 35, argMs: 30, toolMs: 450 }
+const HUMAN_PACE: WorkflowTurnPace = {
+  chunkMs: 35,
+  argMs: 30,
+  toolMs: 450,
+  suggestionMs: 3_000,
+}
+
+/**
+ * The `workflow.suggestion` frame as the backend's judge job publishes it: on
+ * the author's own user stream, with no streamID or seq (the turn is over),
+ * keyed by the pair.
+ */
+export function workflowSuggestionFrame(
+  event: WorkflowSuggestionEvent,
+  sessionId: string,
+  authorUID = SIMULATOR_USER_ID
+): Record<string, unknown> {
+  return {
+    type: "workflow.suggestion",
+    topic: `userstream:${authorUID}`,
+    id: event.pairId,
+    threadID: sessionId,
+    agentID: sessionId,
+    graphID: "",
+    authorUID,
+    data: event,
+  }
+}
+
+/** Publish a frame on the simulator's chat socket (loaded lazily: no cycle). */
+function publishOnUserStream(frame: Record<string, unknown>) {
+  void import("@/api/chatSocket").then(({ emitSimulatorChatFrame }) =>
+    emitSimulatorChatFrame(frame)
+  )
+}
 
 async function streamText(
   value: string,
@@ -491,8 +588,10 @@ async function streamText(
 
 /**
  * A long multi-step turn: tool calls with results, a written digest, the saved
- * pair, then `workflow.suggestion` (unless this kind of task was muted with
- * "Don't suggest this"), then done.
+ * pair, then done. A few seconds later (unless this kind of task was muted
+ * with "Don't suggest this") the suggestion is written onto the pair and
+ * arrives as a `workflow.suggestion` frame on the user stream, as the
+ * backend's judge job sends it after the turn.
  */
 export async function runWorkflowFromChatTurn(
   opts: WorkflowTurnCallbacks,
@@ -503,7 +602,8 @@ export async function runWorkflowFromChatTurn(
     response: string,
     pairId?: string
   ) => Memory,
-  pace: WorkflowTurnPace = HUMAN_PACE
+  pace: WorkflowTurnPace = HUMAN_PACE,
+  publish: (frame: Record<string, unknown>) => void = publishOnUserStream
 ): Promise<string> {
   const repository =
     inputText.match(/\b([\w.-]+\/[\w.-]+)\b/)?.[1] ??
@@ -532,12 +632,15 @@ export async function runWorkflowFromChatTurn(
 
   const memory = addConversation(opts.sessionId, opts.input, summary, pairId)
   memory.output = [text(OPENING), ...callParts(calls), text(summary)]
-  const suggestion = isMuted(DIGEST_SIGNATURE) ? undefined : digestSuggestion()
-  if (suggestion) memory.metadata = { workflowSuggestion: suggestion }
   opts.onPairID?.(memory.id)
-  // After pair.created, before done: the backend's order.
-  await wait(pace.chunkMs)
-  if (suggestion) opts.onWorkflowSuggestion?.({ pairId, suggestion })
+  const sessionId = opts.sessionId || "main"
+  // Decided after the turn: nothing about it rides the turn's own stream.
+  setTimeout(() => {
+    if (isMuted(DIGEST_SIGNATURE)) return
+    const suggestion = digestSuggestion()
+    memory.metadata = { ...memory.metadata, workflowSuggestion: suggestion }
+    publish(workflowSuggestionFrame({ pairId, suggestion }, sessionId))
+  }, pace.suggestionMs)
   return summary
 }
 

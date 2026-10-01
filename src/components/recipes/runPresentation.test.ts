@@ -12,6 +12,7 @@ import {
   formatDuration,
   hasBranching,
   humanize,
+  outputPreview,
   outputToMarkdown,
   runProgress,
   selectFinalOutput,
@@ -477,5 +478,43 @@ describe("findNextSteps", () => {
   })
   it("is empty for a run without suggestions", () => {
     expect(findNextSteps([step("plain text")])).toEqual([])
+  })
+})
+
+describe("JSON text and previews", () => {
+  const raw = JSON.stringify({
+    reasoning: "",
+    results: [
+      { name: "Pinecone", detail: "$70 a month" },
+      { name: "Qdrant", detail: "free tier" },
+    ],
+  })
+
+  it("lays out a step that answered in JSON text, never raw JSON", () => {
+    const md = outputToMarkdown(raw)
+    expect(md).not.toContain('{"')
+    expect(md).toContain("### Results")
+    expect(md).toContain("**Pinecone** — $70 a month")
+    // A blank reasoning field says nothing.
+    expect(md).not.toMatch(/reasoning/i)
+  })
+
+  it("keeps text that only looks like JSON as text", () => {
+    expect(outputToMarkdown("{not json")).toBe("{not json")
+  })
+
+  it("previews output as one short plain line", () => {
+    expect(outputPreview(raw)).toBe(
+      "Results Pinecone — $70 a month Qdrant — free tier"
+    )
+    expect(
+      outputPreview(
+        "## Digest\n\n- **Fixes**: three\n- [the notes](https://x) read"
+      )
+    ).toBe("Digest Fixes: three the notes read")
+    const long = outputPreview("word ".repeat(80), 40)
+    expect(long.length).toBeLessThanOrEqual(41)
+    expect(long.endsWith("…")).toBe(true)
+    expect(outputPreview(null)).toBe("")
   })
 })

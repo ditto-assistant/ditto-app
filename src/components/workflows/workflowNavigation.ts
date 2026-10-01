@@ -13,6 +13,8 @@ import type { PendingWorkflowDraft } from "./workflowDraft"
  * `draft` opens the editor on a new, unsaved workflow ("Save as workflow" in
  * chat); the other fields are ignored then. `recommendationId` opens the list
  * with that suggested workflow brought into view (the chat home's starter).
+ * `fixRecipeId` opens that workflow's editor asking what should change,
+ * prefilled for a run that found nothing ("Fix it").
  */
 export interface WorkflowTarget {
   recipeId?: string
@@ -20,6 +22,7 @@ export interface WorkflowTarget {
   runId?: string
   draft?: PendingWorkflowDraft
   recommendationId?: string
+  fixRecipeId?: string
 }
 
 // Parked in a signal rather than written to the URL, mirroring requestThread:

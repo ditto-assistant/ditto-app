@@ -2,6 +2,7 @@ import { stepDescription } from "@/components/recipes/stepDescription"
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
+  foundNothing,
   type InputParam,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
@@ -283,6 +284,7 @@ export const RecipeDetail: Component<{
                         <GoalText
                           text={stepDescription(s, t)}
                           inputs={inputParams()}
+                          earlier={(recipe().steps ?? []).slice(0, i())}
                         />
                       </Show>
                     </p>
@@ -340,7 +342,17 @@ export const RecipeDetail: Component<{
                   >
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">
-                        <StatusBadge status={r.status} />
+                        <Show
+                          when={foundNothing(r)}
+                          fallback={<StatusBadge status={r.status} />}
+                        >
+                          <span
+                            class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                            data-run-outcome="empty"
+                          >
+                            <T>Found nothing</T>
+                          </span>
+                        </Show>
                         <span class="truncate text-xs text-muted-foreground">
                           {t(triggerLabel(r.trigger))} ·{" "}
                           {fmtDateTime(r.startedAt || r.createdAt)}
@@ -368,6 +380,20 @@ export const RecipeDetail: Component<{
   )
 }
 
+/** An input the workflow has a usual value for. */
+function hasUsualValue(p: InputParam): boolean {
+  return p.default !== undefined && p.default !== null && p.default !== ""
+}
+
+/** A usual value as the field shows it: plain words, lists as "a, b". */
+function usualText(p: InputParam): string {
+  const v = p.default
+  if (Array.isArray(v) && v.every((x) => typeof x !== "object" || x === null))
+    return v.map(String).join(", ")
+  if (typeof v === "object" && v !== null) return JSON.stringify(v)
+  return String(v)
+}
+
 /**
  * RunInputsForm renders a typed form from the recipe's declared input_schema so a
  * manual run fills the same contract a scheduled/chat trigger does. Each field
@@ -381,17 +407,35 @@ export const RunInputsForm: Component<{
   onCancel: () => void
 }> = (props) => {
   const t = useT()
-  const [values, setValues] = createSignal<Record<string, string>>({})
+  // Each field starts at its usual value, so a run as usual is one click.
+  const [values, setValues] = createSignal<Record<string, string>>(
+    Object.fromEntries(
+      props.params
+        .filter((p) => hasUsualValue(p))
+        .map((p) => [p.name, usualText(p)])
+    )
+  )
 
   const coerce = (p: InputParam, raw: string): unknown => {
-    if (raw === "" && p.default !== undefined) return p.default
+    if (raw.trim() === "" && hasUsualValue(p)) return p.default
     switch (p.type) {
       case "number":
         return raw === "" ? undefined : Number(raw)
       case "boolean":
         return raw === "true"
-      case "object":
       case "array":
+        // A list of plain words reads as "a, b, c"; JSON still works.
+        if (!raw.trim().startsWith("["))
+          return raw
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean)
+        try {
+          return JSON.parse(raw)
+        } catch {
+          return raw
+        }
+      case "object":
         try {
           return raw ? JSON.parse(raw) : undefined
         } catch {
@@ -443,9 +487,10 @@ export const RunInputsForm: Component<{
             <label class="flex flex-col gap-1 text-xs">
               <span class="font-medium">
                 {inputLabel(p)}
-                <Show when={p.required}>
+                {/* Only an input with nothing to start from asks for one. */}
+                <Show when={p.required && !hasUsualValue(p)}>
                   <span class="ml-1 text-muted-foreground">
-                    <T>(required)</T>
+                    <T>(needed)</T>
                   </span>
                 </Show>
               </span>
@@ -458,12 +503,10 @@ export const RunInputsForm: Component<{
                   <input
                     class="rounded border border-border bg-background px-2 py-1"
                     placeholder={
-                      p.default !== undefined
-                        ? t(msg("default: {{value}}"), {
-                            value: JSON.stringify(p.default),
-                          })
-                        : p.type === "object" || p.type === "array"
-                          ? "JSON"
+                      p.type === "object"
+                        ? "JSON"
+                        : p.type === "array"
+                          ? t(msg("Separate with commas"))
                           : ""
                     }
                     value={values()[p.name] ?? ""}

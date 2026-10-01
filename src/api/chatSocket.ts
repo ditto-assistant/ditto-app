@@ -12,7 +12,10 @@
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
  *   prompt.status / compaction.status / connector.messages.updated /
  *   connector.threads.updated / sync.required / error
- * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
+ * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"; the server
+ *   also always keeps "userstream:<uid>" (every turn stream the user may see,
+ *   plus after-turn frames such as workflow.suggestion, which carry no
+ *   streamID/seq and are delivered as they arrive)
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
  *

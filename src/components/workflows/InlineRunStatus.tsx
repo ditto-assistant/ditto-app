@@ -18,6 +18,7 @@ import {
   Loader2,
 } from "@/components/v2/V2AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { foundNothing } from "@/api/recipes"
 import { useRecipeRunDetail } from "@/hooks/useRecipes"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T } from "@/i18n"
@@ -58,6 +59,12 @@ export const InlineRunStatus: Component<{
   })
   const open = () =>
     openWorkflowTarget({ recipeId: props.recipeId, runId: props.runId })
+  // Completed, but with nothing to show: said so, never "Done".
+  const empty = () => {
+    const r = data()
+    return !!r && foundNothing(r)
+  }
+  const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
 
   return (
     <div
@@ -83,8 +90,23 @@ export const InlineRunStatus: Component<{
                   </>
                 }
               >
-                <Check size={14} class="shrink-0 text-primary" />
-                <T>Done</T>
+                <Show
+                  when={empty()}
+                  fallback={
+                    <>
+                      <Check size={14} class="shrink-0 text-primary" />
+                      <T>Done</T>
+                    </>
+                  }
+                >
+                  <AlertTriangle
+                    size={14}
+                    class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+                  />
+                  <span class="truncate" data-run-outcome="empty">
+                    <T>Finished, but found nothing</T>
+                  </span>
+                </Show>
               </Show>
             }
           >
@@ -103,17 +125,24 @@ export const InlineRunStatus: Component<{
             </Show>
           </Show>
         </span>
-        <Button size="sm" variant="ghost" class="h-7 shrink-0" onClick={open}>
-          <Show
-            when={status() === "awaiting_approval"}
-            fallback={<T>Open run</T>}
-          >
-            <T>Review</T>
-          </Show>{" "}
-          <ArrowRight size={14} />
-        </Button>
+        <span class="flex shrink-0 items-center gap-1">
+          <Show when={empty()}>
+            <Button size="sm" variant="outline" class="h-7" onClick={fix}>
+              <T>Fix it</T>
+            </Button>
+          </Show>
+          <Button size="sm" variant="ghost" class="h-7" onClick={open}>
+            <Show
+              when={status() === "awaiting_approval"}
+              fallback={<T>Open run</T>}
+            >
+              <T>Review</T>
+            </Show>{" "}
+            <ArrowRight size={14} />
+          </Button>
+        </span>
       </div>
-      <Show when={!active() && result()}>
+      <Show when={!active() && !empty() && result()}>
         <div class="mt-2 max-h-72 overflow-y-auto text-sm">
           <MarkdownRenderer>{result()}</MarkdownRenderer>
         </div>

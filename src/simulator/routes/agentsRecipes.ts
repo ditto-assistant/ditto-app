@@ -69,8 +69,39 @@ const slug = (value: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "result"
 
+/**
+ * "Weekly AI news" (workflow-from-chat scenario): the real failure end-to-end
+ * testing found. Its first step finds nothing and says so in JSON text, its
+ * second step is skipped by its condition, and the run completes with an
+ * empty outcome: "Finished, but found nothing", never "Done".
+ */
+export const SIM_AI_NEWS_RECIPE_ID = "sim-recipe-ai-news"
+const AI_NEWS_FIRST_OUTPUT = JSON.stringify({
+  reasoning: "",
+  results: [],
+  note: "no AI news found this week",
+  count: 0,
+})
+
 function stepOutput(recipe: Recipe, step: Recipe["steps"][number]) {
+  if (recipe.id === SIM_AI_NEWS_RECIPE_ID) return AI_NEWS_FIRST_OUTPUT
   if (step.kind === "script") return { status: "ok", itemsProcessed: 12 }
+  // A research step answers in JSON text, as real AI steps often do; the run
+  // page lays it out instead of dumping it.
+  if (step.allowedTools.includes("search_web"))
+    return JSON.stringify({
+      reasoning: "",
+      results: [
+        {
+          name: "zod 3.24",
+          detail: "Deprecates z.string().ip(); nothing we call.",
+        },
+        {
+          name: "pgx 5.7",
+          detail: "Fixes a pool leak on cancelled queries; worth taking.",
+        },
+      ],
+    })
   if (step.allowedTools.includes("save_artifact"))
     return `Saved **${recipe.name}** to \`${savedPath(recipe)}\`.`
   return [
@@ -202,6 +233,18 @@ function totals(run: RecipeRun) {
   )
 }
 
+/** "empty" when the step that should have produced the result didn't. */
+function runOutcome(run: RecipeRun): RecipeRun["outcome"] {
+  const last = run.stepRuns.at(-1)
+  if (!last || last.status === "skipped") return "empty"
+  const out = last.output
+  const blank =
+    out == null ||
+    (typeof out === "string" && !out.trim()) ||
+    (Array.isArray(out) && out.length === 0)
+  return blank ? "empty" : "ok"
+}
+
 function syncRecipe(run: RecipeRun) {
   const recipe = findSimulatorRecipe(run.recipeId)
   if (!recipe) return
@@ -209,6 +252,8 @@ function syncRecipe(run: RecipeRun) {
     ...recipe,
     lastRunAt: run.startedAt ?? recipe.lastRunAt,
     lastRunStatus: run.status,
+    lastRunOutcome:
+      run.status === "completed" ? run.outcome : recipe.lastRunOutcome,
     pendingActionsCount: run.actions.filter((a) => a.status === "pending")
       .length,
   })
@@ -253,6 +298,7 @@ function advance(run: RecipeRun) {
     const step = steps[cursor.index]
     if (!step) {
       run.status = "completed"
+      run.outcome = runOutcome(run)
       run.finishedAt = new Date(cursor.stepStartedMs).toISOString()
       run.currentStep = Math.max(0, steps.length - 1)
       pushEvent(run, "run_completed", {})
@@ -323,6 +369,17 @@ function advance(run: RecipeRun) {
       )
       break
     }
+    // Weekly AI news: nothing found, so the write-up is skipped.
+    if (recipe.id === SIM_AI_NEWS_RECIPE_ID && cursor.index > 0) {
+      Object.assign(stepRun, {
+        status: "skipped",
+        errorMessage: "Skipped: there was nothing to write about.",
+        finishedAt,
+      })
+      cursor.index += 1
+      cursor.stepStartedMs = doneAt
+      continue
+    }
     const failure = step.kind === "script" ? scriptFailure(step) : ""
     if (failure) {
       Object.assign(stepRun, {
@@ -362,6 +419,7 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     outputTokens: 0,
     costMillicents: 0,
     errorMessage: "",
+    outcome: null,
     createdAt: at,
     stepRuns: [],
     actions: [],

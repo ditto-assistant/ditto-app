@@ -122,18 +122,36 @@ export const workflowRecommendationsPath = (userId: string) =>
 const recommendationPath = (userId: string, id: string) =>
   `${workflowRecommendationsPath(userId)}/${encodeURIComponent(id)}`
 
-/** The status endpoint's answer is not needed; any body (or none) is fine. */
-const AnyBodySchema = z.unknown()
+/** The backend answers this code when suggestions are switched off. */
+export const RECOMMENDATIONS_UNAVAILABLE_CODE =
+  "workflow_recommendations_unavailable"
 
-/** Record the person's answer to a recommendation. */
+/**
+ * POST …/status answers `{id, status}`. Nothing depends on it, so a body the
+ * app can't read (or none) still counts as recorded.
+ */
+export const RecommendationStatusResponseSchema = z
+  .object({
+    id: text,
+    status: z
+      .enum(WORKFLOW_RECOMMENDATION_STATUSES)
+      .optional()
+      .catch(undefined),
+  })
+  .catch({ id: "", status: undefined })
+
+/**
+ * Record the person's answer to a recommendation. `muted` ("Not interested")
+ * is final: the backend never offers that task again and won't reopen it.
+ */
 export function setWorkflowRecommendationStatus(
   userId: string,
   id: string,
   status: WorkflowRecommendationAnswer
-): Promise<Result<unknown>> {
+): Promise<Result<z.infer<typeof RecommendationStatusResponseSchema>>> {
   return fetchDittoAPI(
     `${recommendationPath(userId, id)}/status`,
-    AnyBodySchema,
+    RecommendationStatusResponseSchema,
     { method: "POST", body: { status } }
   )
 }

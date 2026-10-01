@@ -96,10 +96,11 @@ export function detailsRowSaveSource(
  * The latest known workflow suggestion per chat pair, from the live
  * `workflow.suggestion` event or a status change this device made.
  *
- * The live event lands right after `pair.created`, often before the finished
- * turn is in the conversations cache (a remote turn stays in the streaming
- * store until its feed refetch), so the cache alone can't carry it. Reads fall
- * back to the pair's own `metadata.workflowSuggestion` from history.
+ * The frame arrives a few seconds after the turn, on the user stream, keyed
+ * by pair id, possibly before (or racing) the feed refetch that brings the
+ * finished pair into the conversations cache, so the cache alone can't carry
+ * it. Reads fall back to the pair's own `metadata.workflowSuggestion` from
+ * history.
  */
 const [suggestions, setSuggestions] = createStore<
   Record<string, WorkflowSuggestion>

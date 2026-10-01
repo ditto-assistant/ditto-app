@@ -22,6 +22,7 @@ import {
   on,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -51,6 +52,16 @@ import {
   unknownInputRefs,
 } from "./workflowInputs"
 import { WorkflowInputsSection } from "./WorkflowInputsSection"
+import { RehearsalStatus, type RehearsalView } from "./RehearsalStatus"
+import {
+  changedStepIndexes,
+  defaultInputs,
+  fellShort,
+  missingUsualValues,
+  rehearsalKey,
+  repairedDraft,
+} from "./workflowRehearsal"
+import { useWorkflowRehearsal } from "@/hooks/useWorkflowRehearsal"
 import type { AutomationWriteSpec } from "@/api/automations"
 import {
   createRecipe as apiCreateRecipe,
@@ -204,6 +215,9 @@ export const WorkflowEditor: Component<{
   fromChat?: boolean
   // Open the run history for the workflow being edited.
   onViewRuns?: () => void
+  // Open with "Change something…" already asking for this ("Fix it" on a run
+  // that found nothing).
+  revisePrompt?: string
   onDone: () => void
   // The rows the save wrote, so the caller can open the workflow it just made.
   onSaved?: (saved: { recipeId: string; automationId?: string }) => void
@@ -351,11 +365,11 @@ export const WorkflowEditor: Component<{
   // control flow (branches, bounded loops, parallel, fan-out) when the goal needs
   // it. A branchy result opens the graph editor; a linear one fills the step list.
   // Regenerating while the graph editor is open reloads it in place.
-  const [prompt, setPrompt] = createSignal("")
+  const [prompt, setPrompt] = createSignal(props.revisePrompt ?? "")
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
   // A draft from a chat keeps "describe it" folded into "Change something…".
-  const [reviseOpen, setReviseOpen] = createSignal(false)
+  const [reviseOpen, setReviseOpen] = createSignal(!!props.revisePrompt)
   const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
     props.toolsNotInTrace ?? []
   )
@@ -381,7 +395,10 @@ export const WorkflowEditor: Component<{
             pairIds: chat.pairIds,
             request: desc,
           })
-        : await synthesizeRecipe(uid, desc)
+        : await synthesizeRecipe(
+            uid,
+            isEdit() ? withCurrentWorkflow(desc) : desc
+          )
       if (disposed || leaving() || submitting() || user()?.uid !== editorUserID)
         return
       if (res.err || !res.ok) {
@@ -427,6 +444,19 @@ export const WorkflowEditor: Component<{
     } finally {
       setGenerating(false)
     }
+  }
+
+  // Redrafting a saved workflow describes the change; the drafter needs the
+  // workflow it applies to, or "make it find results" drafts something new.
+  const withCurrentWorkflow = (change: string) => {
+    const steps = f.steps
+      .map((s, i) => {
+        const body =
+          s.type === "script" ? scriptDescription(s.script, t) : s.goal
+        return `${i + 1}. ${s.name?.trim() || `Step ${i + 1}`}: ${body.trim()}`
+      })
+      .join("\n")
+    return `${change}\n\nThe workflow to change, "${f.name.trim()}":\n${steps}`
   }
 
   const addStep = () =>
@@ -731,6 +761,158 @@ export const WorkflowEditor: Component<{
     const stuck = f.steps.findIndex((s) => cantAsk(s).length > 0)
     if (stuck >= 0) return cantAskSentence(f.steps[stuck], stuck + 1, false)
     return null
+  }
+
+  // ---- Trying it once -------------------------------------------------------
+  // A draft from a chat (or a suggestion) is tried once as it opens, with its
+  // usual values; any other workflow only when asked ("Try it once"). Edits
+  // never start a try: "Try again" does. Create never waits for one.
+  const rehearsal = useWorkflowRehearsal()
+  // Ditto's repair of a draft that fell short, applied to the draft with a
+  // way back. `changed` marks the steps it touched.
+  interface AppliedRepair {
+    note: string
+    changed: number[]
+    originalKey: string
+    before: {
+      inputs: EditorInput[]
+      steps: WFStep[]
+      advanced: boolean
+      advSpec: RecipeWriteSpec | null
+    }
+  }
+  const [repair, setRepair] = createSignal<AppliedRepair | null>(null)
+  // After Undo fix, the draft is the one the first try ran.
+  const [undone, setUndone] = createSignal<{
+    key: string
+    summary: string
+    status: string
+  } | null>(null)
+  const currentKey = createMemo(() => {
+    const spec = recipeSpec()
+    return spec ? rehearsalKey(spec) : ""
+  })
+  const canTry = () => !!recipeSpec() && !validationError() && !saving()
+  const tryNow = () => {
+    const spec = recipeSpec()
+    if (!spec || validationError()) return
+    const { source: _source, idempotencyKey: _key, ...body } = spec
+    setRepair(null)
+    setUndone(null)
+    rehearsal.start(
+      {
+        spec: { ...body, status: "active" },
+        inputs: defaultInputs(spec.inputSchema),
+        source: props.source,
+      },
+      rehearsalKey(spec)
+    )
+  }
+  let autoTried = false
+  createEffect(() => {
+    if (autoTried || !fromChat()) return
+    const spec = recipeSpec()
+    if (!spec || validationError()) return
+    autoTried = true
+    // A try would stop on a required value nobody has given yet.
+    if (missingUsualValues(spec.inputSchema).length) return
+    untrack(tryNow)
+  })
+
+  const copySteps = (steps: WFStep[]): WFStep[] =>
+    steps.map((s) => ({ ...s, askFirst: undefined, autoRunBefore: undefined }))
+  createEffect(
+    on(
+      () => rehearsal.result(),
+      (r) => {
+        if (!r?.repairedSpec) return
+        // Only onto the draft that was tried: never over the person's edits.
+        if (rehearsal.triedKey() !== untrack(currentKey)) return
+        const d = repairedDraft(
+          r.repairedSpec,
+          f.name.trim() || t(msg("New workflow"))
+        )
+        if (!d) return
+        const originalKey = untrack(currentKey)
+        const graph = untrack(advanced)
+        const before = {
+          inputs: f.inputs.map((x) => ({ ...x })),
+          steps: copySteps(f.steps),
+          advanced: graph,
+          advSpec: graph ? (advHandle()?.spec() ?? null) : null,
+        }
+        const changed = changedStepIndexes(
+          graph
+            ? (before.advSpec?.steps ?? [])
+            : before.steps.map((s) => ({ ...s, kind: s.type })),
+          d.needsGraph || graph
+            ? d.spec.steps
+            : d.steps.map((s) => ({ ...s, kind: s.type }))
+        )
+        if (d.needsGraph || graph) {
+          const h = advHandle()
+          if (h && graph) h.load(d.spec)
+          else goAdvanced(d.spec)
+        } else {
+          set("inputs", toEditorInputs(d.spec.inputSchema))
+          set("steps", toWFSteps(d.steps))
+        }
+        setRepair({ note: r.repairNote, changed, originalKey, before })
+        // The draft on screen is now the one the second try ran.
+        queueMicrotask(() => rehearsal.adopt(currentKey()))
+      },
+      { defer: true }
+    )
+  )
+  const undoRepair = () => {
+    const applied = repair()
+    if (!applied) return
+    const { before } = applied
+    set("inputs", before.inputs)
+    set("steps", before.steps)
+    if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
+    else setAdvanced(false)
+    const first = rehearsal.result()?.firstTry
+    setRepair(null)
+    setUndone(
+      first
+        ? {
+            key: applied.originalKey,
+            summary: first.summary,
+            status: first.status,
+          }
+        : null
+    )
+    queueMicrotask(() => rehearsal.adopt(applied.originalKey))
+  }
+  const stepChanged = (i: number) => !!repair()?.changed.includes(i)
+
+  // What the status line reports: the try, or after Undo fix its first try.
+  const tryView = createMemo((): RehearsalView | undefined => {
+    const r = rehearsal.result()
+    if (!r) return undefined
+    const back = undone()
+    if (back)
+      return {
+        status:
+          back.status === "passed" ||
+          back.status === "partial" ||
+          back.status === "failed"
+            ? back.status
+            : "partial",
+        summary: back.summary,
+        steps: [],
+      }
+    return { status: r.status, summary: r.summary, steps: r.steps }
+  })
+  const tryStale = () =>
+    !!rehearsal.triedKey() && rehearsal.triedKey() !== currentKey()
+  // A try of this very draft that fell short: said once, above Create.
+  const triedShort = () => {
+    const view = tryView()
+    return (
+      rehearsal.phase() === "done" && !!view && !tryStale() && fellShort(view)
+    )
   }
 
   // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
@@ -1123,6 +1305,14 @@ export const WorkflowEditor: Component<{
               </span>
             </Show>
             <span class="min-w-0 break-words">{title()}</span>
+            <Show when={stepChanged(i())}>
+              <span
+                data-step-changed
+                class="shrink-0 rounded-full border border-border px-1.5 text-xs font-normal text-muted-foreground"
+              >
+                <T>Changed</T>
+              </span>
+            </Show>
           </h5>
           <div class="flex shrink-0 items-center gap-2">
             <Show
@@ -1222,7 +1412,17 @@ export const WorkflowEditor: Component<{
               <p class="whitespace-pre-wrap break-words text-sm">
                 <Show
                   when={step.type === "script"}
-                  fallback={<GoalText text={step.goal} inputs={f.inputs} />}
+                  fallback={
+                    <GoalText
+                      text={step.goal}
+                      inputs={f.inputs}
+                      earlier={f.steps.slice(0, i()).map((e, k) => ({
+                        outputKey: e.outputKey,
+                        name:
+                          e.name?.trim() || t(msg("Step {{n}}"), { n: k + 1 }),
+                      }))}
+                    />
+                  }
                 >
                   {scriptDescription(step.script, t)}
                 </Show>
@@ -1586,6 +1786,26 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
 
+        {/* Trying it once: automatic for a draft from a chat, on request
+          otherwise. One line; Create never waits for it. */}
+        <RehearsalStatus
+          phase={rehearsal.phase()}
+          view={tryView()}
+          held={undone() ? [] : rehearsal.result()?.held}
+          stale={tryStale()}
+          fixNote={repair()?.note || undefined}
+          firstTry={
+            repair() && rehearsal.result()?.firstTry?.summary
+              ? { summary: rehearsal.result()!.firstTry!.summary }
+              : undefined
+          }
+          onUndoFix={undoRepair}
+          canTry={canTry()}
+          // Nothing to try on a blank or unfinished workflow.
+          offerTry={!fromChat() && !validationError()}
+          onTry={tryNow}
+        />
+
         {/* Draft autosave notice (create only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
         <Show when={!isEdit() && !fromChat()}>
@@ -1652,7 +1872,7 @@ export const WorkflowEditor: Component<{
               class="flex items-center gap-1.5 text-sm font-medium"
             >
               <Sparkles size={14} class="text-primary" aria-hidden="true" />
-              {fromChat() ? (
+              {fromChat() || props.revisePrompt ? (
                 <T>What should change?</T>
               ) : isEdit() ? (
                 <T>Describe changes, and Ditto redrafts the steps</T>
@@ -1664,7 +1884,8 @@ export const WorkflowEditor: Component<{
               <Textarea
                 id="wf-describe"
                 ref={(el: HTMLTextAreaElement) => {
-                  if (fromChat()) queueMicrotask(() => el.focus())
+                  if (fromChat() || props.revisePrompt)
+                    queueMicrotask(() => el.focus())
                 }}
                 value={prompt()}
                 onInput={(e) => setPrompt(e.currentTarget.value)}
@@ -1854,6 +2075,15 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
+        <Show when={triedShort()}>
+          <p id="wf-tried-short" class="text-sm text-muted-foreground">
+            <T>
+              It didn't work fully when tried. You can still create it, or
+              change something first.
+            </T>
+          </p>
+        </Show>
+
         <div class="flex items-center gap-2">
           <Button
             type="submit"
@@ -1862,6 +2092,7 @@ export const WorkflowEditor: Component<{
               [
                 autoRunTools().length ? "wf-auto-run" : "",
                 serverError() ? "wf-save-error" : "",
+                triedShort() ? "wf-tried-short" : "",
               ]
                 .filter(Boolean)
                 .join(" ") || undefined

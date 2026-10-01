@@ -966,6 +966,27 @@ describe("workflowSuggestionFromChatEvent", () => {
     ).toBeNull()
   })
 
+  // The judge decides after the turn: the frame comes on the author's user
+  // stream with no streamID or seq, keyed by the pair, maybe for a thread the
+  // viewer isn't looking at, and seconds after the turn's stream.done.
+  it("reads the after-turn frame from the author's user stream", () => {
+    const late = event({
+      type: "workflow.suggestion",
+      topic: `userstream:${SELF}`,
+      id: "pair-1",
+      threadID: "some-other-thread",
+      graphID: "",
+      authorUID: SELF,
+      data: { pairId: "pair-1", suggestion },
+    })
+    expect(late.streamID).toBe("")
+    expect(late.seq).toBe(0)
+    expect(workflowSuggestionFromChatEvent(late, SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
   it("is not a stream frame, so it is never suppressed as a local echo", () => {
     expect(
       planStreamEvent(frame(), {

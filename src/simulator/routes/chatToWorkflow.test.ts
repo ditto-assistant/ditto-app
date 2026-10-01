@@ -167,8 +167,9 @@ describe("workflow-from-chat simulator scenario", () => {
     expect(missing.err).toBeTruthy()
   })
 
-  it("emits the live suggestion after the pair id, unless muted", async () => {
+  it("sends the suggestion after the turn, on the author's user stream, unless muted", async () => {
     const order: string[] = []
+    const frames: Record<string, unknown>[] = []
     const turn = () =>
       runWorkflowFromChatTurn(
         {
@@ -176,16 +177,42 @@ describe("workflow-from-chat simulator scenario", () => {
           input: [{ type: "text", content: "again for acme/widgets" }],
           onToolCallCompleted: (_id, name) => order.push(`tool:${name}`),
           onPairID: () => order.push("pair"),
-          onWorkflowSuggestion: (e) =>
-            order.push(`suggestion:${e.suggestion.status}`),
         },
         "again for acme/widgets",
         addSimulatorConversation,
-        { chunkMs: 0, argMs: 0, toolMs: 0 }
+        { chunkMs: 0, argMs: 0, toolMs: 0, suggestionMs: 20 },
+        (frame) => {
+          order.push("suggestion")
+          frames.push(frame)
+        }
       )
     await turn()
     expect(order.filter((e) => e.startsWith("tool:"))).toHaveLength(6)
-    expect(order.slice(-2)).toEqual(["pair", "suggestion:open"])
+    // The turn is over before anything is suggested.
+    expect(order.at(-1)).toBe("pair")
+    const pairId = simulatorConversationsBySession.get(SESSION)![0]!.id
+    expect(
+      simulatorConversationsBySession.get(SESSION)![0]!.metadata
+        ?.workflowSuggestion
+    ).toBeUndefined()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(order.at(-1)).toBe("suggestion")
+    // No streamID, no seq: the frame belongs to no turn's ordering.
+    expect(frames[0]).toMatchObject({
+      type: "workflow.suggestion",
+      topic: "userstream:sim-user-001",
+      id: pairId,
+      threadID: SESSION,
+      authorUID: "sim-user-001",
+      data: { pairId, suggestion: { status: "open" } },
+    })
+    expect(frames[0]).not.toHaveProperty("streamID")
+    expect(frames[0]).not.toHaveProperty("seq")
+    // Written onto the pair, so a later load shows it too.
+    expect(
+      simulatorConversationsBySession.get(SESSION)![0]!.metadata
+        ?.workflowSuggestion?.status
+    ).toBe("open")
 
     // Its draft uses the repository the turn read.
     const live = simulatorConversationsBySession.get(SESSION)![0]!
@@ -200,6 +227,7 @@ describe("workflow-from-chat simulator scenario", () => {
     await setWorkflowSuggestionStatus(uid, PAIR, "muted")
     order.length = 0
     await turn()
+    await new Promise((resolve) => setTimeout(resolve, 60))
     expect(order.at(-1)).toBe("pair")
     expect(DIGEST_SIGNATURE).toContain("github__list_pull_requests")
   })

@@ -3,9 +3,12 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
 /**
- * End-of-turn "save this as a workflow?" offer the backend records on a chat
- * pair (`metadata.workflowSuggestion`) and announces live as a
- * `workflow.suggestion` event. See backend
+ * "Save this as a workflow?" offer the backend records on a chat pair
+ * (`metadata.workflowSuggestion`). It is decided a few seconds AFTER the turn
+ * (a background judge) and announced as a `workflow.suggestion` frame on the
+ * author's own user stream (`userstream:<uid>`, no streamID or seq); a client
+ * that wasn't connected picks it up from the pair's metadata on the next
+ * load. It never rides the turn's own stream. See backend
  * docs/roadmap/2026-09-conversation-to-workflow.md §4.3.
  */
 export const WORKFLOW_SUGGESTION_STATUSES = [
@@ -48,7 +51,7 @@ export const PairMetadataSchema = z
   .passthrough()
 export type PairMetadata = z.infer<typeof PairMetadataSchema>
 
-/** `workflow.suggestion` payload (SSE `data.data`, WS frame `data`). */
+/** `workflow.suggestion` payload (the user-stream frame's `data`). */
 export const WorkflowSuggestionEventSchema = z.object({
   pairId: z.string().min(1),
   suggestion: WorkflowSuggestionSchema,

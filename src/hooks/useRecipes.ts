@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, untrack } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
@@ -142,7 +142,8 @@ export function usePendingRecipeActions() {
 
 /** A single run with its step runs and parked actions. */
 export function useRecipeRunDetail(runId: () => string | undefined) {
-  return useDittoQuery({
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => ["recipe-run", runId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
     schema: RecipeRunSchema,
@@ -153,6 +154,20 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
       return status === "awaiting_approval" ? 15_000 : 4_000
     },
   })
+  // A run watched to its end changes what the workflows list says about its
+  // last run (Running → Completed, or "found nothing"): refresh the list
+  // then, rather than leaving the row on "Running" until it goes stale.
+  let wasRunning = false
+  createEffect(() => {
+    if (!query.isSuccess) return
+    void query.dataUpdatedAt
+    const status = untrack(() => query.data)?.status
+    const running = !!status && RUNNING_RUN_STATUSES.has(status)
+    if (wasRunning && !running)
+      void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    wasRunning = running
+  })
+  return query
 }
 
 /**

@@ -359,7 +359,12 @@ function structuredToMarkdown(output: unknown): string {
  */
 export function outputToMarkdown(output: unknown): string {
   if (output == null) return ""
-  if (typeof output === "string") return output.trim()
+  if (typeof output === "string") {
+    // A step that answered in JSON text ({"reasoning":"","results":[…]}) is
+    // laid out like any structured result, never shown as raw JSON.
+    const parsed = parseJSONText(output)
+    return parsed === undefined ? output.trim() : outputToMarkdown(parsed)
+  }
   if (typeof output === "number" || typeof output === "boolean")
     return String(output)
   // An empty list is no result, so an earlier step's output leads instead.
@@ -367,6 +372,37 @@ export function outputToMarkdown(output: unknown): string {
   const md = structuredToMarkdown(output)
   if (md) return md
   return "```json\n" + JSON.stringify(output, null, 2) + "\n```"
+}
+
+/** An object or list written as JSON text; undefined for anything else. */
+function parseJSONText(text: string): unknown {
+  const trimmed = text.trim()
+  if (!/^[[{]/.test(trimmed)) return undefined
+  try {
+    const value: unknown = JSON.parse(trimmed)
+    return value && typeof value === "object" ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A step's output in one short line of plain words, for the run page's step
+ * list: the full data waits behind "Show data". Empty when there is none.
+ */
+export function outputPreview(output: unknown, max = 140): string {
+  const plain = outputToMarkdown(output)
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/gm, "")
+    .replace(/[*_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+  if (plain.length <= max) return plain
+  const cut = plain.slice(0, max)
+  const space = cut.lastIndexOf(" ")
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`
 }
 
 const hasOutput = (sr: RecipeStepRun) => outputToMarkdown(sr.output) !== ""

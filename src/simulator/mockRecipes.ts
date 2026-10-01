@@ -1,5 +1,6 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
+import { simulatorScenario } from "./simulatorScenario"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
 const SEEDED_USERS_KEY = `${STORAGE_KEY}-seeded-users`
@@ -223,7 +224,8 @@ export function handleMockRecipes(
   if (
     !match ||
     match[2] === "synthesize" ||
-    match[2] === "synthesize-from-thread"
+    match[2] === "synthesize-from-thread" ||
+    match[2] === "rehearse"
   )
     return
   hydrate()
@@ -249,6 +251,50 @@ export function handleMockRecipes(
       },
       timestamp
     )
+    // workflow-from-chat: the "Weekly AI news" workflow end-to-end testing
+    // caught finishing with nothing (see agentsRecipes SIM_AI_NEWS_RECIPE_ID).
+    if (simulatorScenario() === "workflow-from-chat") {
+      writeRecipe(
+        userId,
+        "sim-recipe-ai-news",
+        {
+          name: "Weekly AI news",
+          description: "Finds the week's AI news and writes a short briefing.",
+          status: "active",
+          steps: [
+            {
+              name: "Find this week's AI news",
+              kind: "script",
+              script:
+                'const r = await tools.search_web({ queries: ["AI news this week"] })\nreturn { results: r.results ?? [], count: (r.results ?? []).length }',
+              allowedTools: ["search_web"],
+              outputKey: "news",
+            },
+            {
+              name: "Write the briefing",
+              kind: "agentic",
+              goal: "Write a five-line briefing from news.results, newest first.",
+              outputKey: "briefing",
+              condition: {
+                key: "news.count",
+                op: "gt",
+                value: "0",
+                otherwise: "skip",
+              },
+            },
+          ],
+        },
+        timestamp
+      )
+      const news = recipes.get("sim-recipe-ai-news")!
+      recipes.set(news.id, {
+        ...news,
+        lastRunAt: "2026-09-28T09:00:00.000Z",
+        lastRunStatus: "completed",
+        lastRunOutcome: "empty",
+      })
+      persist()
+    }
   }
   if (!id && method === "GET")
     return {

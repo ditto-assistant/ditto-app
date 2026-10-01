@@ -30,10 +30,6 @@ import {
   ProblemDetailError,
 } from "@/types/errors"
 import type { ContentSafety } from "@/types/memory"
-import {
-  parseWorkflowSuggestionEvent,
-  type WorkflowSuggestionEvent,
-} from "@/api/workflowSuggestions"
 
 type TextCallback = (text: string) => void
 
@@ -727,8 +723,6 @@ export async function prompt(opts: {
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
-  /** End-of-turn "save this as a workflow?" offer for the saved pair. */
-  onWorkflowSuggestion?: (event: WorkflowSuggestionEvent) => void
   onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
@@ -841,7 +835,8 @@ export async function prompt(opts: {
     }
 
     // "Save as workflow" QA (?scenario=workflow-from-chat): a long multi-step
-    // turn that ends with the workflow.suggestion event.
+    // turn; its workflow suggestion follows a few seconds after it, on the
+    // user stream, as the backend's judge job sends it.
     if (isWorkflowFromChatPrompt(opts.sessionId, inputText)) {
       return runWorkflowFromChatTurn(opts, inputText, addSimulatorConversation)
     }
@@ -1277,13 +1272,6 @@ export async function prompt(opts: {
                 devLog("✅ [LLM] Token usage received", usage)
                 opts.onUsage?.(usage)
               }
-              break
-            }
-
-            case "workflow.suggestion": {
-              // Backend sends: EventContent{Data: {pairId, suggestion}} -> {"data": {...}}
-              const suggestion = parseWorkflowSuggestionEvent(eventData?.data)
-              if (suggestion) opts.onWorkflowSuggestion?.(suggestion)
               break
             }
 

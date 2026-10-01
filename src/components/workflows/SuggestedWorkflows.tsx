@@ -88,11 +88,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   const operation = () => t(msg("Couldn't draft this workflow"))
   const where = () => t(msg("Workflows › Suggested for you"))
 
-  const answer = (
-    uid: string,
-    id: string,
-    status: "accepted" | "dismissed"
-  ) => {
+  const answer = (uid: string, id: string, status: "accepted" | "muted") => {
     recs.forget(id)
     void setWorkflowRecommendationStatus(uid, id, status).then((res) => {
       if (!res.err) return
@@ -137,7 +133,9 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const timers = new Map(hidden())
     timers.delete(id)
     setHidden(timers)
-    answer(uid, id, "dismissed")
+    // "Not interested" promises it won't come back: muted, which the backend
+    // never reopens (dismissed would let it return).
+    answer(uid, id, "muted")
   }
 
   const notInterested = (rec: WorkflowRecommendation) => {
@@ -162,7 +160,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     const uid = user()?.uid
     for (const [id, timer] of hidden()) {
       window.clearTimeout(timer)
-      if (uid) void setWorkflowRecommendationStatus(uid, id, "dismissed")
+      if (uid) void setWorkflowRecommendationStatus(uid, id, "muted")
       recs.forget(id)
     }
   })
