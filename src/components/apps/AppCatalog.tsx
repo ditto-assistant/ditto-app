@@ -710,45 +710,54 @@ export const AppCatalog: Component<{
     currentCatalogData() === undefined && catalog.isError
 
   // `?connect=<app>`: the Router's link for an endpoint that needs this
-  // person's own connection. Search the catalog for it and open its panel; the
-  // person's click on Continue starts the hosted flow, because a popup cannot
-  // open without one. Read once, so a refresh after it is handled cannot
-  // reopen it.
-  let connectRequest = isComposioCallbackPage()
-    ? ""
-    : readComposioConnectParam()
-  const connectSearch = connectRequest.replace(/_/g, " ")
-  if (connectRequest) {
+  // person's own connection. Show the app in the catalog and open its panel;
+  // the person's click on Continue starts the hosted flow, because a popup
+  // cannot open without one. Read once, so a refresh after it is handled
+  // cannot reopen it.
+  //
+  // The app is looked up by slug in a query of its own rather than found in
+  // the search results. Between the debounced search changing and the new
+  // fetch starting, those results still describe the previous search and
+  // report nothing in flight, so "the search came back without it" could not
+  // be told apart from "the search has not started".
+  const [connectRequest, setConnectRequest] = createSignal(
+    isComposioCallbackPage() ? "" : readComposioConnectParam()
+  )
+  const connectSlugs = [
+    ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
+  ]
+  const connectLookup = useComposioApps(() => ({
+    slugs: connectSlugs,
+    limit: connectSlugs.length,
+    enabled: !!connectRequest(),
+  }))
+  if (connectRequest()) {
     if (props.connectionDirectory) setDirectoryView("browse")
-    setSearchInput(connectSearch)
+    setSearchInput(connectRequest().replace(/_/g, " "))
   }
   createEffect(() => {
-    if (!connectRequest) return
-    const requested = connectRequest
-    const app = apps().find((candidate) =>
-      matchesComposioConnectSlug(candidate.slug, requested)
+    const requested = connectRequest()
+    if (!requested) return
+    if (
+      !connectLookup.isError &&
+      (!connectLookup.isSuccess || connectLookup.isPlaceholderData)
     )
-    if (!app) {
-      // The search for it came back without it: leave the results on screen
-      // and stop waiting, rather than opening a panel later for a search the
-      // person has since changed.
-      if (
-        query() === connectSearch &&
-        !catalogPending() &&
-        !catalog.isFetching
-      ) {
-        connectRequest = ""
-        clearComposioConnectParam()
-      }
       return
-    }
-    connectRequest = ""
+    const found = connectLookup.data?.pages
+      .flatMap((page) => page.apps)
+      .find((candidate) =>
+        matchesComposioConnectSlug(candidate.slug, requested)
+      )
+    // Not found, or the lookup failed: the search results stay on screen and
+    // nothing opens later for a search the person may since have changed.
+    setConnectRequest("")
     clearComposioConnectParam()
-    untrack(() =>
-      app.connectionStatus === "connected"
-        ? setManagedAppSlug(app.slug)
-        : reviewConnection(app)
-    )
+    if (!found) return
+    untrack(() => {
+      const app = presentComposioApp(found)
+      if (app.connectionStatus === "connected") setManagedAppSlug(app.slug)
+      else reviewConnection(app)
+    })
   })
 
   const setView = (next: CatalogView) => {

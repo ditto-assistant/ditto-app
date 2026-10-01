@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     | undefined
     | (() => Record<string, unknown>),
   catalogApps: undefined as ComposioApp[] | undefined,
+  lookupApps: undefined as ComposioApp[] | undefined,
   attentionTotal: undefined as number | undefined,
   catalogTotal: undefined as number | undefined,
   issueApps: undefined as ComposioApp[] | undefined,
@@ -121,6 +122,29 @@ const issueApp = (
 
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: (options: () => Record<string, unknown>) => {
+    // A lookup by slug (the ?connect= link) answers from its own list, so a
+    // test can make it disagree with whatever the search results show.
+    if ("slugs" in options())
+      return {
+        get data() {
+          const slugs = (options().slugs as string[] | undefined) ?? []
+          const source = mocks.lookupApps ?? mocks.catalogApps ?? apps
+          return {
+            pages: [
+              {
+                apps: source.filter((app) => slugs.includes(app.slug)),
+                total: 0,
+                categories: [],
+              },
+            ],
+          }
+        },
+        isPending: false,
+        isSuccess: true,
+        isPlaceholderData: false,
+        isError: false,
+        error: null,
+      }
     const auxiliary = "enabled" in options()
     const globalAttention = auxiliary && !("query" in options())
     if (globalAttention) mocks.attentionOptions = options
@@ -230,6 +254,7 @@ describe("AppCatalog", () => {
     mocks.attentionOptions = undefined
     mocks.filteredAttentionOptions = undefined
     mocks.catalogApps = undefined
+    mocks.lookupApps = undefined
     mocks.attentionTotal = undefined
     mocks.catalogTotal = undefined
     mocks.issueApps = undefined
@@ -834,6 +859,26 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("opens a ?connect= app by slug before the search results show it", async () => {
+    // Between the debounced search changing and its fetch starting, the
+    // results still describe the previous search. The panel must not depend
+    // on them: here they never contain Notion, while the slug lookup does.
+    window.history.replaceState({}, "", "/settings/apps?connect=notion")
+    mocks.lookupApps = apps
+    mocks.catalogApps = apps.filter((app) => app.slug !== "notion")
+    render(() => <AppCatalog connectionDirectory />)
+
+    expect(
+      await screen.findByRole(
+        "region",
+        { name: "Review Notion connection" },
+        { timeout: 2000 }
+      )
+    ).toHaveTextContent("What this connection adds")
+    expect(window.location.search).toBe("")
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("stops waiting for a ?connect= app the catalog does not have", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=jira")
     render(() => <AppCatalog connectionDirectory />)
@@ -921,7 +966,9 @@ describe("AppCatalog", () => {
         ]}
       />
     ))
-    const search = screen.getByRole("searchbox", { name: "Search connections" })
+    const search = screen.getByRole("searchbox", {
+      name: "Search connections",
+    })
     search.focus()
     fireEvent.input(search, { target: { value: "telegram" } })
     await waitFor(() =>
@@ -1031,7 +1078,9 @@ describe("AppCatalog", () => {
     expect(
       screen.getByRole("button", { name: "Review Slack connection" })
     ).toBeInTheDocument()
-    const nativeIssue = screen.getByRole("button", { name: "Reconnect GitHub" })
+    const nativeIssue = screen.getByRole("button", {
+      name: "Reconnect GitHub",
+    })
     expect(nativeIssue.closest(".v2-connection-row")).toHaveTextContent(
       "Code access expired"
     )
