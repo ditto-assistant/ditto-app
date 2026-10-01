@@ -1,5 +1,6 @@
-import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/v2/V2AppIcons"
 import { type Component, Show } from "solid-js"
+import { TextAction } from "@/components/workflows/WorkflowActions"
 import { T } from "@/i18n"
 import {
   type SaveAsWorkflowSource,
@@ -20,29 +21,24 @@ export const SaveAsWorkflowButton: Component<SaveAsWorkflowSource> = (
   const { working, save } = useSaveAsWorkflow()
 
   return (
-    <button
-      type="button"
+    <TextAction
       data-save-as-workflow
-      class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default disabled:hover:bg-transparent"
       aria-busy={working()}
       disabled={working()}
       onClick={() =>
         void save({ sessionId: props.sessionId, pairId: props.pairId })
       }
     >
-      <Show
-        when={working()}
-        fallback={<Workflow size={14} aria-hidden="true" />}
-      >
+      <Show when={working()}>
         <Loader2
           size={14}
-          class="animate-spin motion-reduce:animate-none"
+          class="mr-1 animate-spin motion-reduce:animate-none"
           aria-hidden="true"
         />
       </Show>
       <Show when={working()} fallback={<T>Save as workflow</T>}>
-        <T>Drafting your workflow…</T>
+        <T>Drafting…</T>
       </Show>
-    </button>
+    </TextAction>
   )
 }

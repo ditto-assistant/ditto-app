@@ -1,16 +1,9 @@
 import {
-  ArrowLeft,
-  ChevronDown,
-  ChevronRight,
-  Code2,
   Loader2,
   Network,
   Pencil,
-  Plus,
   ShieldCheck,
   Sparkles,
-  TextCursorInput,
-  Trash2,
   X,
 } from "lucide-solid"
 import {
@@ -27,6 +20,7 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
+import { cn } from "@/lib/utils"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
@@ -52,6 +46,24 @@ import {
   unknownInputRefs,
 } from "./workflowInputs"
 import { WorkflowInputsSection } from "./WorkflowInputsSection"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  DeleteAction,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  insetBox,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  sectionStack,
+  TextAction,
+  viewStack,
+  viewTitle,
+} from "./WorkflowActions"
 import { RehearsalStatus, type RehearsalView } from "./RehearsalStatus"
 import {
   changedStepIndexes,
@@ -84,7 +96,6 @@ import {
   toolActionTitle,
   toolActsOutward,
 } from "@/components/recipes/stepDescription"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
@@ -1088,11 +1099,11 @@ export const WorkflowEditor: Component<{
 
   // The "When it runs" controls, shared by the simple and advanced views.
   const scheduleFieldset = () => (
-    <fieldset class="flex flex-col gap-2">
-      <legend class="text-sm font-medium">
+    <fieldset class={sectionStack}>
+      <legend class={cn(sectionHeading, "mb-3")}>
         <T>When it runs</T>
       </legend>
-      <div class="flex flex-wrap gap-3 text-sm">
+      <div class="flex flex-wrap gap-x-4 text-sm">
         <For
           each={
             [
@@ -1103,7 +1114,7 @@ export const WorkflowEditor: Component<{
           }
         >
           {([mode, label]) => (
-            <label class="flex items-center gap-1.5">
+            <label class="flex min-h-11 items-center gap-2 md:min-h-8">
               <input
                 type="radio"
                 name="runmode"
@@ -1117,7 +1128,7 @@ export const WorkflowEditor: Component<{
       </div>
       <Show
         when={scheduleSuggested()}
-        fallback={<p class="text-xs text-muted-foreground">{runSummary()}</p>}
+        fallback={<p class={helperText}>{runSummary()}</p>}
       >
         {(s) => (
           <p class="text-sm" data-suggested-schedule>
@@ -1127,20 +1138,19 @@ export const WorkflowEditor: Component<{
                 {" · "}
               </span>
             </Show>
-            <span class="text-xs text-muted-foreground">
+            <span class="text-muted-foreground">
               <T>Suggested from your chat</T>
             </span>
             <Show when={!cronOpen()}>
               {" "}
-              <button
-                type="button"
-                class={inlineActionClass}
+              <TextAction
+                class="ml-2"
                 aria-expanded="false"
-                aria-label={t(msg("Change when it runs"))}
+                aria-label={t(msg("Edit when it runs"))}
                 onClick={() => setCronOpen(true)}
               >
-                <T>Change</T>
-              </button>
+                <T>Edit</T>
+              </TextAction>
             </Show>
           </p>
         )}
@@ -1178,38 +1188,37 @@ export const WorkflowEditor: Component<{
   const inputsSummary = () => (
     <section
       aria-labelledby="wf-inputs-summary"
-      class="flex flex-col gap-1"
+      class={sectionStack}
       data-inputs-summary
     >
-      <div class="flex items-center justify-between gap-2">
-        <h4 id="wf-inputs-summary" class="text-sm font-medium">
+      {/* Edit sits by the heading it edits, not across the page. */}
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h4 id="wf-inputs-summary" class={sectionHeading}>
           <T>Things that change each time</T>
         </h4>
         <Show when={f.inputs.length}>
-          <button
-            type="button"
-            class="flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+          <TextAction
             aria-expanded="false"
             aria-label={t(msg("Edit the things that change each time"))}
             onClick={() => setInputsOpen(true)}
           >
             <T>Edit</T>
-          </button>
+          </TextAction>
         </Show>
       </div>
       <Show
         when={f.inputs.length}
         fallback={
-          <button
-            type="button"
-            class="flex min-h-11 items-center gap-1.5 self-start rounded-md text-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-            onClick={() => {
-              setInputsOpen(true)
-              addInput()
-            }}
-          >
-            <Plus size={14} aria-hidden="true" /> <T>Add an input</T>
-          </button>
+          <ActionRow>
+            <TextAction
+              onClick={() => {
+                setInputsOpen(true)
+                addInput()
+              }}
+            >
+              <T>Add an input</T>
+            </TextAction>
+          </ActionRow>
         }
       >
         <ul class="flex flex-col gap-1 text-sm" role="list">
@@ -1232,11 +1241,10 @@ export const WorkflowEditor: Component<{
   )
 
   // ---- One step ------------------------------------------------------------
-  const linkClass =
-    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-  // An inline text button with a 44px hit area that doesn't grow the line.
-  const inlineActionClass =
-    "relative min-h-0! min-w-0! font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-sm after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-['']"
+  // One side of the AI goal / Code toggle. In Customize the shell draws a
+  // pressed button as its choice chip, the same as the schedule's day picker.
+  const segmentClass =
+    "min-h-11 rounded-md border border-border px-3 text-sm! transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 md:min-h-8"
   const goalNamesInput = (s: WFStep) =>
     goalPieces(s.goal, f.inputs).some((p) => "input" in p)
   // What a step's body shows: its goal or code to edit, or (reviewing a
@@ -1286,15 +1294,11 @@ export const WorkflowEditor: Component<{
       return current && current.stepId === step.id ? current : null
     }
     return (
-      <section
-        aria-labelledby={titleId}
-        data-step-card={n()}
-        class="rounded-lg border border-border p-3"
-      >
-        <div class="mb-2 flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+      <section aria-labelledby={titleId} data-step-card={n()} class={cardBox}>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h5
             id={titleId}
-            class="flex min-h-8 min-w-0 flex-1 items-baseline gap-2 pt-1.5 text-sm font-medium"
+            class={cn("flex min-w-0 flex-1 items-baseline gap-2", itemTitle)}
           >
             <Show when={named()}>
               <span
@@ -1314,14 +1318,13 @@ export const WorkflowEditor: Component<{
               </span>
             </Show>
           </h5>
-          <div class="flex shrink-0 items-center gap-2">
+          <ActionRow class="shrink-0 gap-x-3">
             <Show
               when={stepEditing(step)}
               fallback={
-                <button
+                <TextAction
                   id={`wf-step-toggle-${step.id}`}
-                  type="button"
-                  class={linkClass}
+                  disclosure={step.type === "script"}
                   aria-expanded="false"
                   aria-controls={bodyId}
                   aria-label={
@@ -1331,79 +1334,72 @@ export const WorkflowEditor: Component<{
                   }
                   onClick={() => openStep(step)}
                 >
-                  <Show
-                    when={step.type === "script"}
-                    fallback={
-                      <>
-                        <Pencil size={13} aria-hidden="true" /> <T>Edit</T>
-                      </>
-                    }
-                  >
-                    <ChevronRight size={14} aria-hidden="true" />{" "}
+                  <Show when={step.type === "script"} fallback={<T>Edit</T>}>
                     <T>Show code</T>
                   </Show>
-                </button>
+                </TextAction>
               }
             >
               <Show when={stepClosable(step)}>
-                <button
+                <TextAction
                   id={`wf-step-toggle-${step.id}`}
-                  type="button"
-                  class={linkClass}
+                  disclosure={step.type === "script"}
+                  open
                   aria-expanded="true"
                   aria-controls={bodyId}
                   onClick={() => closeStep(step)}
                 >
                   <Show when={step.type === "script"} fallback={<T>Done</T>}>
-                    <ChevronDown size={14} aria-hidden="true" />{" "}
                     <T>Hide code</T>
                   </Show>
-                </button>
+                </TextAction>
               </Show>
               {/* AI goal vs code — a two-way toggle, the only choice a step
-                offers. */}
-              <div class="inline-flex overflow-hidden rounded-md border border-border text-xs">
+                offers. The chosen side is marked, not filled: the filled
+                button on this page is Create. */}
+              <div
+                role="group"
+                aria-label={t(msg("How step {{n}} runs"), { n: n() })}
+                class="inline-flex gap-1"
+              >
                 <button
                   type="button"
-                  class="flex items-center gap-1 px-2 py-1 transition-colors"
+                  class={segmentClass}
                   classList={{
-                    "bg-primary text-primary-foreground":
-                      step.type === "agentic",
+                    "bg-muted text-foreground": step.type === "agentic",
                     "text-muted-foreground hover:bg-muted/50":
                       step.type !== "agentic",
                   }}
+                  aria-pressed={step.type === "agentic"}
                   onClick={() => setStep(step.id, { type: "agentic" })}
                 >
-                  <Sparkles size={12} /> <T>AI goal</T>
+                  <T>AI goal</T>
                 </button>
                 <button
                   type="button"
-                  class="flex items-center gap-1 px-2 py-1 transition-colors"
+                  class={segmentClass}
                   classList={{
-                    "bg-primary text-primary-foreground":
-                      step.type === "script",
+                    "bg-muted text-foreground": step.type === "script",
                     "text-muted-foreground hover:bg-muted/50":
                       step.type !== "script",
                   }}
+                  aria-pressed={step.type === "script"}
                   onClick={() => setStep(step.id, { type: "script" })}
                 >
-                  <Code2 size={12} /> <T>Code</T>
+                  <T>Code</T>
                 </button>
               </div>
               <Show when={f.steps.length > 1}>
-                <button
-                  type="button"
-                  class="text-muted-foreground hover:text-destructive"
+                <DeleteAction
                   aria-label={t(msg("Remove step {{n}}"), {
                     n: n(),
                   })}
+                  title={t(msg("Remove step"))}
                   onClick={() => removeStep(step.id)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                />
               </Show>
             </Show>
-          </div>
+          </ActionRow>
         </div>
         <div id={bodyId}>
           <Show
@@ -1475,8 +1471,8 @@ export const WorkflowEditor: Component<{
                 namedInputs().length
               }
             >
-              <div class="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div class="flex min-w-0 flex-1 flex-col gap-1 text-xs">
                   <Show when={inputLabelsFor(step).length}>
                     <p class="text-muted-foreground">
                       {t(msg("Uses: {{inputs}}"), {
@@ -1496,20 +1492,21 @@ export const WorkflowEditor: Component<{
                   </Show>
                 </div>
                 <Show when={namedInputs().length}>
-                  <button
-                    type="button"
-                    class="flex min-h-11 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-                    aria-expanded={insertOpen() === step.id}
-                    aria-controls={`wf-insert-${step.id}`}
-                    onClick={() =>
-                      setInsertOpen((open) =>
-                        open === step.id ? null : step.id
-                      )
-                    }
-                  >
-                    <TextCursorInput size={13} aria-hidden="true" />
-                    <T>Insert an input</T>
-                  </button>
+                  <ActionRow>
+                    <TextAction
+                      disclosure
+                      open={insertOpen() === step.id}
+                      aria-expanded={insertOpen() === step.id}
+                      aria-controls={`wf-insert-${step.id}`}
+                      onClick={() =>
+                        setInsertOpen((open) =>
+                          open === step.id ? null : step.id
+                        )
+                      }
+                    >
+                      <T>Insert an input</T>
+                    </TextAction>
+                  </ActionRow>
                 </Show>
               </div>
             </Show>
@@ -1520,7 +1517,7 @@ export const WorkflowEditor: Component<{
                 aria-label={t(msg("Insert an input into step {{n}}"), {
                   n: n(),
                 })}
-                class="mt-1 flex flex-wrap gap-2"
+                class="mt-2 flex flex-wrap gap-2"
                 onKeyDown={(e) => {
                   if (e.key !== "Escape") return
                   e.preventDefault()
@@ -1535,7 +1532,7 @@ export const WorkflowEditor: Component<{
                       ref={(el) => {
                         if (k() === 0) queueMicrotask(() => el.focus())
                       }}
-                      class="min-h-11 rounded-full border border-border px-3 text-xs hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                      class="min-h-11 rounded-full border border-border px-3 text-sm! hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
                       onClick={() => insertInput(step, input)}
                     >
                       {input.label.trim()}
@@ -1583,13 +1580,12 @@ export const WorkflowEditor: Component<{
         </Show>
         <For each={loudTools()}>
           {(tool) => (
-            <p class="mt-2 text-xs font-medium text-foreground">
+            <p class="mt-2 text-sm font-medium text-foreground">
               {t(msg("{{action}} every time it runs, without asking."), {
                 action: toolActionTitle(tool, t),
               })}{" "}
-              <button
-                type="button"
-                class={inlineActionClass}
+              <TextAction
+                class="ml-1"
                 aria-label={t(msg("Ask before step {{n}} {{action}}"), {
                   n: n(),
                   action: toolAction(tool, t),
@@ -1597,14 +1593,14 @@ export const WorkflowEditor: Component<{
                 onClick={() => askBefore(step, tool)}
               >
                 <T>Ask first</T>
-              </button>
+              </TextAction>
             </p>
           )}
         </For>
         {/* Beyond the chat: what this step also does. */}
         <For each={extraOutward()}>
           {(tool) => (
-            <p class="mt-2 text-xs font-medium text-foreground">
+            <p class="mt-2 text-sm font-medium text-foreground">
               {t(msg("{{action}} every time it runs."), {
                 action: toolActionTitle(tool, t),
               })}
@@ -1629,7 +1625,7 @@ export const WorkflowEditor: Component<{
         >
           <p
             role="status"
-            class="mt-2 text-xs text-[var(--v2-warning,var(--foreground))]"
+            class="mt-2 text-sm text-[var(--v2-warning,var(--foreground))]"
           >
             {step.type === "script"
               ? cantAskSentence(step, n(), true)
@@ -1639,13 +1635,9 @@ export const WorkflowEditor: Component<{
                   ),
                   { actions: toolPhrases(step.askFirst ?? []) }
                 )}{" "}
-            <button
-              type="button"
-              class={inlineActionClass}
-              onClick={() => undoAskBefore(step)}
-            >
+            <TextAction class="ml-1" onClick={() => undoAskBefore(step)}>
               <T>Undo</T>
-            </button>
+            </TextAction>
           </p>
         </Show>
         {/* The backend's refusal, as a question on this step. */}
@@ -1653,7 +1645,10 @@ export const WorkflowEditor: Component<{
           {(current) => (
             <div
               data-needs-ok
-              class="mt-3 flex flex-col gap-2 rounded-md border border-border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between"
+              class={cn(
+                "mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between",
+                insetBox
+              )}
             >
               <p
                 id={`wf-needs-ok-${step.id}`}
@@ -1661,27 +1656,22 @@ export const WorkflowEditor: Component<{
               >
                 {needsOkSentence(n(), current().tools)}
               </p>
-              <div class="flex shrink-0 items-center gap-3">
-                <Button
+              <ActionRow class="shrink-0 gap-x-3">
+                <PrimaryAction
                   id={`wf-allow-${step.id}`}
-                  type="button"
-                  size="sm"
-                  class="min-h-11 md:min-h-8"
                   aria-describedby={`wf-needs-ok-${step.id}`}
                   onClick={() => allow(step, current().tools)}
                 >
                   <T>Allow</T>
-                </Button>
-                <button
-                  type="button"
-                  class="min-h-11 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
+                </PrimaryAction>
+                <TextAction
                   onClick={() =>
                     void copyRefusalDetails(current().error, current().raw)
                   }
                 >
                   <T>Copy details</T>
-                </button>
-              </div>
+                </TextAction>
+              </ActionRow>
             </div>
           )}
         </Show>
@@ -1690,22 +1680,18 @@ export const WorkflowEditor: Component<{
   }
 
   return (
-    <form onSubmit={save} class="flex flex-col gap-5">
+    <form onSubmit={save} class={viewStack}>
       <fieldset disabled={leaving() || submitting()} class="contents">
-        <button
-          type="button"
-          class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
-          onClick={requestClose}
-        >
-          <ArrowLeft size={14} /> <T>Cancel</T>
-        </button>
+        <BackAction onClick={requestClose}>
+          <T>Cancel</T>
+        </BackAction>
 
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <Show
               when={fromChat()}
               fallback={
-                <h3 class="text-lg font-semibold text-pretty">
+                <h3 class={viewTitle}>
                   {isEdit() ? <T>Edit workflow</T> : <T>New workflow</T>}
                 </h3>
               }
@@ -1717,11 +1703,11 @@ export const WorkflowEditor: Component<{
               <Show
                 when={renaming()}
                 fallback={
-                  <h3 class="text-lg font-semibold text-pretty">
+                  <h3 class={viewTitle}>
                     <button
                       id="wf-title-button"
                       type="button"
-                      class="group -mx-1 inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9"
+                      class="group -mx-1 inline-flex min-h-11 items-center gap-2 rounded-md px-1 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
                       aria-describedby="wf-title-hint"
                       onClick={startRename}
                     >
@@ -1744,7 +1730,7 @@ export const WorkflowEditor: Component<{
                   }
                   aria-label={t(msg("Workflow name"))}
                   value={f.name}
-                  class="text-lg font-semibold"
+                  class="text-xl! font-semibold"
                   onInput={(e) => set("name", e.currentTarget.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -1759,7 +1745,7 @@ export const WorkflowEditor: Component<{
                 />
               </Show>
             </Show>
-            <p class="mt-0.5 text-sm text-muted-foreground">
+            <p class="mt-1 text-sm text-muted-foreground">
               {fromChat() ? (
                 <T>From your chat · review and create</T>
               ) : (
@@ -1770,19 +1756,17 @@ export const WorkflowEditor: Component<{
               )}
             </p>
             <Show when={toolsNotInTraceLine()}>
-              <p class="mt-0.5 text-sm text-muted-foreground">
+              <p class="mt-1 text-sm text-muted-foreground">
                 {toolsNotInTraceLine()}
               </p>
             </Show>
           </div>
           <Show when={isEdit() && props.onViewRuns}>
-            <button
-              type="button"
-              class="shrink-0 text-sm text-primary hover:underline"
-              onClick={() => props.onViewRuns?.()}
-            >
-              <T>View runs</T>
-            </button>
+            <ActionRow class="shrink-0">
+              <TextAction onClick={() => props.onViewRuns?.()}>
+                <T>View runs</T>
+              </TextAction>
+            </ActionRow>
           </Show>
         </div>
 
@@ -1809,11 +1793,7 @@ export const WorkflowEditor: Component<{
         {/* Draft autosave notice (create only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
         <Show when={!isEdit() && !fromChat()}>
-          <p
-            class="text-xs text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
+          <p class={helperText} role="status" aria-live="polite">
             {draft.pending() && !draft.lastError() ? (
               <T>Saving draft…</T>
             ) : draft.draftId() && !draft.lastError() ? (
@@ -1827,7 +1807,7 @@ export const WorkflowEditor: Component<{
         <Show when={!isEdit() && draft.lastError()}>
           <div
             role="alert"
-            class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-[var(--v2-danger,var(--destructive))]"
+            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--v2-danger,var(--destructive))]"
           >
             <p>
               <T>
@@ -1835,14 +1815,9 @@ export const WorkflowEditor: Component<{
                 Stay here and retry before leaving.
               </T>
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void saveDraftBeforeLeave()}
-            >
+            <SecondaryAction onClick={() => void saveDraftBeforeLeave()}>
               <T>Retry saving draft</T>
-            </Button>
+            </SecondaryAction>
           </div>
         </Show>
 
@@ -1855,21 +1830,20 @@ export const WorkflowEditor: Component<{
         <Show
           when={!fromChat() || reviseOpen()}
           fallback={
-            <button
-              type="button"
-              class="flex min-h-11 items-center gap-1.5 self-start rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-              aria-expanded="false"
-              onClick={() => setReviseOpen(true)}
-            >
-              <Sparkles size={14} aria-hidden="true" />
-              <T>Change something…</T>
-            </button>
+            <ActionRow>
+              <TextAction
+                aria-expanded="false"
+                onClick={() => setReviseOpen(true)}
+              >
+                <T>Change something…</T>
+              </TextAction>
+            </ActionRow>
           }
         >
-          <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <div class="rounded-xl border border-primary/30 bg-primary/5 p-4">
             <label
               for="wf-describe"
-              class="flex items-center gap-1.5 text-sm font-medium"
+              class={cn("flex items-center gap-1.5", fieldLabel)}
             >
               <Sparkles size={14} class="text-primary" aria-hidden="true" />
               {fromChat() || props.revisePrompt ? (
@@ -1880,7 +1854,7 @@ export const WorkflowEditor: Component<{
                 <T>Describe it, and Ditto drafts the steps</T>
               )}
             </label>
-            <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+            <div class="mt-1 flex flex-col gap-3">
               <Textarea
                 id="wf-describe"
                 ref={(el: HTMLTextAreaElement) => {
@@ -1905,54 +1879,47 @@ export const WorkflowEditor: Component<{
                           )
                         )
                 }
-                class="flex-1"
               />
-              <div class="flex shrink-0 items-start gap-2">
-                <Button
-                  type="button"
+              <ActionRow>
+                <PrimaryAction
                   onClick={generate}
                   disabled={generating() || !prompt().trim()}
                 >
                   <Show
                     when={generating()}
                     fallback={
-                      <>
-                        <Sparkles size={14} />{" "}
-                        {isEdit() || fromChat() ? (
-                          <T>Redraft</T>
-                        ) : (
-                          <T>Generate</T>
-                        )}
-                      </>
+                      isEdit() || fromChat() ? <T>Redraft</T> : <T>Generate</T>
                     }
                   >
-                    <Loader2 size={14} class="animate-spin" /> <T>Drafting…</T>
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                    />{" "}
+                    <T>Drafting…</T>
                   </Show>
-                </Button>
+                </PrimaryAction>
                 <Show when={fromChat()}>
-                  <Button
-                    type="button"
-                    variant="ghost"
+                  <SecondaryAction
                     disabled={generating()}
                     onClick={() => {
                       setReviseOpen(false)
                       setGenError("")
                     }}
                   >
-                    <T>Never mind</T>
-                  </Button>
+                    <T>Cancel</T>
+                  </SecondaryAction>
                 </Show>
-              </div>
+              </ActionRow>
             </div>
             <Show when={genError()}>
-              <p class="mt-1 text-xs text-destructive">{genError()}</p>
+              <p class="mt-2 text-xs text-destructive">{genError()}</p>
             </Show>
           </div>
         </Show>
 
         <Show when={!fromChat()}>
-          <label class="flex flex-col gap-1.5">
-            <span class="text-sm font-medium">
+          <label class={fieldStack}>
+            <span class={fieldLabel}>
               <T>Name</T>
             </span>
             <Input
@@ -1965,7 +1932,7 @@ export const WorkflowEditor: Component<{
 
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
-        <div class="flex flex-col gap-5" classList={{ hidden: advanced() }}>
+        <div class={viewStack} classList={{ hidden: advanced() }}>
           <Show
             when={inputsOpen() || inputIssues().length > 0}
             fallback={inputsSummary()}
@@ -1984,51 +1951,41 @@ export const WorkflowEditor: Component<{
               onRemove={removeInput}
             />
           </Show>
-          <div class="flex flex-col gap-3">
-            <span class="text-sm font-medium">
+          <section aria-labelledby="wf-steps-heading" class={sectionStack}>
+            <h4 id="wf-steps-heading" class={sectionHeading}>
               <T>Steps</T>
-            </span>
+            </h4>
             <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
-            <div class="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <button
-                type="button"
-                class="flex min-h-11 items-center gap-1.5 rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-                onClick={addStep}
-              >
-                <Plus size={15} aria-hidden="true" /> <T>Add step</T>
-              </button>
+            {/* Two rows on a phone, so each link keeps its own 44px. */}
+            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
+              <ActionRow>
+                <TextAction onClick={addStep}>
+                  <T>Add step</T>
+                </TextAction>
+              </ActionRow>
               {/* Branches/loops/parallel — the same page, inline, no navigation. */}
-              <button
-                type="button"
-                class="flex min-h-11 items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
-                onClick={() => goAdvanced()}
-              >
-                <Network size={13} class="shrink-0" aria-hidden="true" />
-                <span>
+              <ActionRow>
+                <TextAction onClick={() => goAdvanced()}>
                   <T>Need branches or loops? Open the graph editor</T>
-                </span>
-              </button>
+                </TextAction>
+              </ActionRow>
             </div>
-          </div>
+          </section>
         </div>
 
         {/* Graph editor: an in-place expansion of this same page. Mounted once
           opened and toggled with the simple list via `hidden` so no work is lost. */}
         <Show when={advEntered()}>
-          <div class="flex flex-col gap-3" classList={{ hidden: !advanced() }}>
+          <div class={sectionStack} classList={{ hidden: !advanced() }}>
             <div class="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                class="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-                onClick={() => setAdvanced(false)}
-              >
-                <ArrowLeft size={14} /> <T>Back to simple steps</T>
-              </button>
-              <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Network size={13} /> <T>Graph editor</T>
+              <BackAction onClick={() => setAdvanced(false)}>
+                <T>Back to simple steps</T>
+              </BackAction>
+              <span class={cn("flex items-center gap-1.5", helperText)}>
+                <Network size={13} aria-hidden="true" /> <T>Graph editor</T>
               </span>
             </div>
-            <div class="rounded-lg border border-border bg-muted/10 p-3">
+            <div class={cardBox}>
               <RecipeForm
                 embedded
                 initialSpec={advSpec() ?? undefined}
@@ -2084,8 +2041,8 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
-        <div class="flex items-center gap-2">
-          <Button
+        <ActionRow>
+          <PrimaryAction
             type="submit"
             disabled={saving() || !!validationError()}
             aria-describedby={
@@ -2105,11 +2062,11 @@ export const WorkflowEditor: Component<{
             ) : (
               <T>Create workflow</T>
             )}
-          </Button>
-          <Button type="button" variant="outline" onClick={requestClose}>
+          </PrimaryAction>
+          <SecondaryAction onClick={requestClose}>
             <T>Cancel</T>
-          </Button>
-        </div>
+          </SecondaryAction>
+        </ActionRow>
       </fieldset>
     </form>
   )

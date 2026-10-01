@@ -435,7 +435,7 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
 
     expect(mocks.recordDecision).toHaveBeenCalledWith("call-11", {
       status: "dismissed",

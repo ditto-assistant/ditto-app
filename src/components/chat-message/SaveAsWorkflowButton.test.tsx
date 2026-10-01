@@ -79,7 +79,7 @@ describe("SaveAsWorkflowButton", () => {
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
     const busy = screen.getByRole("button", {
-      name: "Drafting your workflow…",
+      name: "Drafting…",
     })
     expect(busy).toHaveAttribute("aria-busy", "true")
     expect(busy).toBeDisabled()

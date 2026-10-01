@@ -10291,7 +10291,7 @@ async function main() {
           )
           await message.waitFor({ state: "attached", timeout: 45_000 })
           const dismissButton = message.getByRole("button", {
-            name: /^Dismiss$/i,
+            name: /^Not now$/i,
           })
           await dismissButton.waitFor({ state: "visible", timeout: 45_000 })
           const layout = await dismissButton.evaluate((button) => {
@@ -10319,19 +10319,20 @@ async function main() {
           ) {
             throw new Error("missing workflow review action layout")
           }
+          // The last action stays inside the card, on the same line when it
+          // fits and wrapped when it doesn't.
           const overflowRight =
             layout.dismissButton.right - layout.approvalCard.right
           if (overflowRight > 1) {
             throw new Error(
-              `workflow Dismiss action overflowed its approval card by ${overflowRight.toFixed(1)}px`
+              `workflow Not now action overflowed its approval card by ${overflowRight.toFixed(1)}px`
             )
           }
-          if (
-            viewport.id === "mobile" &&
-            layout.dismissButton.top <= layout.createButton.top + 1
-          ) {
+          const overflowLeft =
+            layout.approvalCard.left - layout.createButton.left
+          if (overflowLeft > 1) {
             throw new Error(
-              "workflow Dismiss action did not wrap onto a new line on mobile"
+              `workflow Create action overflowed its approval card by ${overflowLeft.toFixed(1)}px`
             )
           }
           return layout

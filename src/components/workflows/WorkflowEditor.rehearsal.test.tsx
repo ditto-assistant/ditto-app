@@ -221,7 +221,7 @@ describe("trying a draft from a chat once", () => {
       screen.getByText("Didn't actually post to Slack while trying.")
     ).toBeVisible()
     expect(screen.queryByText("[rehearsal: would send]")).toBeNull()
-    const see = screen.getByRole("button", { name: /See what happened/ })
+    const see = screen.getByRole("button", { name: /Show what happened/ })
     expect(see).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(see)
     expect(screen.getByText("Pinecone: $70 a month")).toBeVisible()

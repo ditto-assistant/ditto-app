@@ -1116,9 +1116,9 @@ describe("the editor opened on a draft from a chat", () => {
     expect(screen.getByLabelText("On a schedule")).toBeChecked()
     expect(screen.getByText("Mondays at 9:00")).toBeVisible()
     expect(screen.getByText("Suggested from your chat")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Change when it runs" }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit when it runs" }))
     expect(
-      screen.queryByRole("button", { name: "Change when it runs" })
+      screen.queryByRole("button", { name: "Edit when it runs" })
     ).toBeNull()
     fireEvent.click(screen.getByLabelText("Only when I start it"))
     expect(screen.queryByText("Suggested from your chat")).toBeNull()

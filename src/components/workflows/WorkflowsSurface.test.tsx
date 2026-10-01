@@ -211,6 +211,7 @@ vi.mock("@/components/ui/button", () => ({
   Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props} />
   ),
+  buttonVariants: () => "",
 }))
 vi.mock("@/i18n", () => ({
   msg: (value: string) => value,
@@ -810,7 +811,7 @@ describe("suggested workflows", () => {
   it("opens a chat a suggestion came from, imported ones included", async () => {
     state.recommendations = [digest]
     renderSurface(client())
-    fireEvent.click(await screen.findByRole("button", { name: /See chats/ }))
+    fireEvent.click(await screen.findByRole("button", { name: /Show chats/ }))
     fireEvent.click(
       screen.getByRole("button", { name: /PR digest \(ChatGPT\)/ })
     )

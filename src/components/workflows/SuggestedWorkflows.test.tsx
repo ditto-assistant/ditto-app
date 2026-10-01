@@ -42,6 +42,7 @@ vi.mock("@/components/ui/button", () => ({
   Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props} />
   ),
+  buttonVariants: () => "",
 }))
 
 const rec = (n: number, extra: Record<string, unknown> = {}) => ({
@@ -184,7 +185,7 @@ describe("SuggestedWorkflows", () => {
     ).toBeVisible()
     expect(screen.getByText("Looks weekly · Mondays")).toBeVisible()
 
-    const seeChats = screen.getByRole("button", { name: "See chats" })
+    const seeChats = screen.getByRole("button", { name: "Show chats" })
     expect(seeChats).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(seeChats)
     const chats = document.getElementById(
@@ -201,17 +202,17 @@ describe("SuggestedWorkflows", () => {
     expect(within(chats).getByText("Digest notes")).toBeVisible()
   })
 
-  it("Not interested leaves a receipt with Undo, and Undo sends nothing", async () => {
+  it("Don't suggest this leaves a receipt with Undo, and Undo sends nothing", async () => {
     state.list = [rec(1), rec(2)]
     renderSection()
     await screen.findByText("Suggestion 1")
     vi.useFakeTimers()
     const first = screen.getByText("Suggestion 1").closest("li") as HTMLElement
     fireEvent.click(
-      within(first).getByRole("button", { name: "Not interested" })
+      within(first).getByRole("button", { name: "Don't suggest this" })
     )
     expect(within(first).getByRole("status")).toHaveTextContent(
-      "Got it. Ditto won't suggest this again."
+      "Won't suggest this again."
     )
     expect(screen.queryByText("Suggestion 1")).not.toBeInTheDocument()
     fireEvent.click(within(first).getByRole("button", { name: "Undo" }))
@@ -220,14 +221,14 @@ describe("SuggestedWorkflows", () => {
     expect(state.answer).not.toHaveBeenCalled()
   })
 
-  it("Not interested is recorded as muted (it never comes back) once Undo has passed", async () => {
+  it("Don't suggest this is recorded as muted (it never comes back) once Undo has passed", async () => {
     state.list = [rec(1), rec(2)]
     renderSection()
     await screen.findByText("Suggestion 1")
     vi.useFakeTimers()
     const first = screen.getByText("Suggestion 1").closest("li") as HTMLElement
     fireEvent.click(
-      within(first).getByRole("button", { name: "Not interested" })
+      within(first).getByRole("button", { name: "Don't suggest this" })
     )
     vi.advanceTimersByTime(UNDO_MS - 100)
     expect(state.answer).not.toHaveBeenCalled()
@@ -238,7 +239,7 @@ describe("SuggestedWorkflows", () => {
     expect(screen.getByText("Suggestion 2")).toBeInTheDocument()
   })
 
-  it("sends a pending Not interested when the page is left", async () => {
+  it("sends a pending Don't suggest this when the page is left", async () => {
     state.list = [rec(1)]
     const [shown, setShown] = createSignal(true)
     const client = new QueryClient({
@@ -252,7 +253,7 @@ describe("SuggestedWorkflows", () => {
       </QueryClientProvider>
     ))
     await screen.findByText("Suggestion 1")
-    fireEvent.click(screen.getByRole("button", { name: "Not interested" }))
+    fireEvent.click(screen.getByRole("button", { name: "Don't suggest this" }))
     setShown(false)
     expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "muted")
   })

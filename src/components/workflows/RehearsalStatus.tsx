@@ -1,11 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  CircleMinus,
-  Loader2,
-  X,
-} from "lucide-solid"
+import { AlertTriangle, Check, CircleMinus, Loader2, X } from "lucide-solid"
 import {
   type Component,
   createSignal,
@@ -18,6 +11,7 @@ import {
 import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { msg, T, useT } from "@/i18n"
+import { ActionRow, TextAction } from "./WorkflowActions"
 import { heldSentence } from "./workflowRehearsal"
 
 /** What the line reports about: the try, or (after Undo fix) its first try. */
@@ -48,9 +42,6 @@ export interface RehearsalStatusProps {
   onTry: () => void
 }
 
-const linkClass =
-  "relative min-h-0! min-w-0! font-medium text-primary underline decoration-[color-mix(in_oklch,currentColor_35%,transparent)] underline-offset-[3px] hover:decoration-current focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-sm after:absolute after:-inset-x-2 after:-inset-y-3.5 after:content-[''] disabled:text-muted-foreground disabled:no-underline"
-
 const warningText = "text-[var(--v2-warning,var(--foreground))]"
 
 /**
@@ -72,14 +63,9 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
     props.view?.summary.trim() ||
     (shortOf() ? t(msg("it didn't work fully")) : t(msg("it worked")))
   const tryAgain = () => (
-    <button
-      type="button"
-      class={linkClass}
-      disabled={!props.canTry}
-      onClick={() => props.onTry()}
-    >
+    <TextAction disabled={!props.canTry} onClick={() => props.onTry()}>
       <T>Try again</T>
-    </button>
+    </TextAction>
   )
 
   return (
@@ -104,7 +90,8 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
           role="status"
           data-rehearsal="error"
         >
-          <T>Couldn't try it this time.</T> {tryAgain()}
+          <T>Couldn't try it this time.</T>{" "}
+          <span class="ml-1">{tryAgain()}</span>
         </p>
       </Match>
       <Match when={props.phase === "done" && props.view}>
@@ -142,13 +129,9 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
               {t(msg("Ditto fixed it: {{note}}"), {
                 note: props.fixNote ?? "",
               })}{" "}
-              <button
-                type="button"
-                class={linkClass}
-                onClick={() => props.onUndoFix?.()}
-              >
+              <TextAction class="ml-1" onClick={() => props.onUndoFix?.()}>
                 <T>Undo fix</T>
-              </button>
+              </TextAction>
             </p>
           </Show>
           <Show when={held()}>
@@ -161,26 +144,22 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
           </Show>
           {/* What to do about it, on a line of its own. */}
           <Show when={canExplain() || props.stale || shortOf()}>
-            <p class="ml-[23px] flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <ActionRow class="ml-[23px] gap-x-4">
               <Show when={canExplain()}>
-                <button
-                  type="button"
-                  class={linkClass}
+                <TextAction
+                  disclosure
+                  open={open()}
                   aria-expanded={open()}
                   aria-controls={detailsId}
                   onClick={() => setOpen(!open())}
                 >
-                  <T>See what happened</T>
-                  <ChevronDown
-                    size={13}
-                    aria-hidden="true"
-                    class="ml-0.5 inline align-[-2px] transition-transform motion-reduce:transition-none"
-                    classList={{ "rotate-180": open() }}
-                  />
-                </button>
+                  <Show when={open()} fallback={<T>Show what happened</T>}>
+                    <T>Hide what happened</T>
+                  </Show>
+                </TextAction>
               </Show>
               <Show when={props.stale || shortOf()}>{tryAgain()}</Show>
-            </p>
+            </ActionRow>
           </Show>
           <Show when={open() && canExplain()}>
             <ol
@@ -205,14 +184,13 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
       </Match>
       <Match when={props.phase === "idle" && props.offerTry}>
         <p class="text-sm text-muted-foreground" data-rehearsal="idle">
-          <button
-            type="button"
-            class={linkClass}
+          <TextAction
+            class="mr-1"
             disabled={!props.canTry}
             onClick={() => props.onTry()}
           >
             <T>Try it once</T>
-          </button>{" "}
+          </TextAction>{" "}
           <span>
             <T>Runs it now without posting or sending anything.</T>
           </span>

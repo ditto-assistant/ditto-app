@@ -9,10 +9,8 @@ import {
   type SavedFile,
   selectResultStep,
 } from "@/components/recipes/runPresentation"
-import { Button } from "@/components/ui/button"
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   FileText,
   Loader2,
@@ -20,8 +18,10 @@ import {
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { foundNothing } from "@/api/recipes"
 import { useRecipeRunDetail } from "@/hooks/useRecipes"
+import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 // Long enough to read the gist in chat; the run page has the rest.
 const PREVIEW_CHARS = 900
@@ -67,11 +67,8 @@ export const InlineRunStatus: Component<{
   const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
 
   return (
-    <div
-      class="mt-3 rounded-md border border-border bg-muted/30 p-2.5"
-      aria-live="polite"
-    >
-      <div class="flex items-center justify-between gap-2">
+    <div class={cn("mt-3", insetBox)} aria-live="polite">
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span class="flex min-w-0 items-center gap-1.5 text-sm">
           <Show
             when={active()}
@@ -125,21 +122,20 @@ export const InlineRunStatus: Component<{
             </Show>
           </Show>
         </span>
-        <span class="flex shrink-0 items-center gap-1">
+        <span class="flex shrink-0 items-center gap-2">
           <Show when={empty()}>
-            <Button size="sm" variant="outline" class="h-7" onClick={fix}>
+            <SecondaryAction onClick={fix}>
               <T>Fix it</T>
-            </Button>
+            </SecondaryAction>
           </Show>
-          <Button size="sm" variant="ghost" class="h-7" onClick={open}>
+          <SecondaryAction onClick={open}>
             <Show
               when={status() === "awaiting_approval"}
               fallback={<T>Open run</T>}
             >
               <T>Review</T>
-            </Show>{" "}
-            <ArrowRight size={14} />
-          </Button>
+            </Show>
+          </SecondaryAction>
         </span>
       </div>
       <Show when={!active() && !empty() && result()}>
@@ -164,12 +160,12 @@ const SavedFileButtons: Component<{ files: SavedFile[] }> = (props) => {
       {(f) => (
         <button
           type="button"
-          class="mt-2 flex w-full items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-sm hover:bg-muted/50"
+          class="mt-2 flex min-h-11 w-full items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-left text-sm! hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8"
           onClick={() => viewArtifact(f.id)}
         >
           <FileText size={14} class="shrink-0 text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate">{f.path.split("/").pop()}</span>
-          <span class="shrink-0 text-xs text-muted-foreground">
+          <span class={cn(textActionLook, "shrink-0")}>
             <T>Open</T>
           </span>
         </button>

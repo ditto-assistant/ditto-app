@@ -22,7 +22,7 @@ const WorkflowsNavCount: Component = () => {
   return (
     <Show when={count() > 0}>
       <span
-        class="settings-nav-count ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-semibold tabular-nums leading-none text-muted-foreground"
+        class="settings-nav-count ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums leading-none text-muted-foreground"
         data-workflows-nav-count
       >
         <span aria-hidden="true">{count()}</span>

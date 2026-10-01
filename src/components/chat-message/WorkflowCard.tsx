@@ -1,15 +1,16 @@
-import {
-  ArrowRight,
-  Loader2,
-  Pause,
-  Play,
-  Workflow,
-} from "@/components/v2/V2AppIcons"
+import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { formatCron } from "@/components/automations/cronFormat"
-import { Button } from "@/components/ui/button"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  ActionRow,
+  cardBox,
+  cardTitle,
+  helperText,
+  PrimaryAction,
+  SecondaryAction,
+} from "@/components/workflows/WorkflowActions"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import {
   useAutomationsList,
@@ -17,6 +18,7 @@ import {
 } from "@/hooks/useAutomations"
 import { useRecipesList, useRunRecipeNow } from "@/hooks/useRecipes"
 import { T } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 /**
  * WorkflowCardSchema mirrors the backend workflowCard
@@ -121,11 +123,11 @@ export const WorkflowCard: Component<{
   }
 
   return (
-    <div class="my-2 rounded-lg border border-border bg-card p-4">
+    <div class={cn("my-2", cardBox)}>
       <div class="flex items-start gap-3">
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
-          <p class="text-xs uppercase tracking-wide text-muted-foreground">
+          <p class={helperText}>
             <Show
               when={props.applied}
               fallback={
@@ -144,7 +146,7 @@ export const WorkflowCard: Component<{
               )}
             </Show>
           </p>
-          <h3 class="font-medium">{name()}</h3>
+          <h3 class={cardTitle}>{name()}</h3>
 
           <Show
             when={!deleted()}
@@ -169,11 +171,10 @@ export const WorkflowCard: Component<{
               <p class="mt-1 text-sm text-muted-foreground">{description()}</p>
             </Show>
 
-            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+            <ActionRow class="mt-3" aria-live="polite">
               {/* The workflow exists, so opening it is the next step; running
                   it from here stays one click away. */}
-              <Button
-                size="sm"
+              <PrimaryAction
                 onClick={() =>
                   openWorkflowTarget({
                     recipeId: props.card.recipeId,
@@ -181,45 +182,29 @@ export const WorkflowCard: Component<{
                   })
                 }
               >
-                <T>Open</T> <ArrowRight size={14} />
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={onRun}
-                disabled={starting()}
-              >
-                <Show
-                  when={starting()}
-                  fallback={
-                    <>
-                      <Play size={14} /> <T>Run now</T>
-                    </>
-                  }
-                >
-                  <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
+                <T>Open</T>
+              </PrimaryAction>
+              <SecondaryAction onClick={onRun} disabled={starting()}>
+                <Show when={starting()} fallback={<T>Run now</T>}>
+                  <Loader2
+                    size={14}
+                    class="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />{" "}
+                  <T>Starting…</T>
                 </Show>
-              </Button>
+              </SecondaryAction>
               <Show when={state() !== "manual" && automationId()}>
-                <Button
-                  size="sm"
-                  variant="outline"
+                <SecondaryAction
                   disabled={setEnabled.isPending}
                   onClick={onToggle}
                 >
-                  <Show
-                    when={state() === "paused"}
-                    fallback={
-                      <>
-                        <Pause size={14} /> <T>Pause</T>
-                      </>
-                    }
-                  >
-                    <Play size={14} /> <T>Resume</T>
+                  <Show when={state() === "paused"} fallback={<T>Pause</T>}>
+                    <T>Resume</T>
                   </Show>
-                </Button>
+                </SecondaryAction>
               </Show>
-            </div>
+            </ActionRow>
 
             <Show when={runId()}>
               {(id) => (

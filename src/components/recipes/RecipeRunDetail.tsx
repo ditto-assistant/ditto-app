@@ -1,9 +1,5 @@
 import {
-  ArrowLeft,
-  Check,
-  CheckCheck,
   ChevronDown,
-  ChevronRight,
   Circle,
   CircleAlert,
   CircleCheck,
@@ -18,7 +14,6 @@ import {
   LoaderCircle,
   Sparkles,
   Workflow,
-  X,
 } from "lucide-solid"
 import {
   Component,
@@ -43,7 +38,6 @@ import {
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "./NextSteps"
-import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
@@ -53,6 +47,21 @@ import {
 } from "@/hooks/useRecipes"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import {
+  ActionRow,
+  BackAction,
+  cardBox,
+  cardTitle,
+  helperText,
+  itemTitle,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  TextAction,
+  textActionLook,
+  viewStack,
+  viewTitle,
+} from "@/components/workflows/WorkflowActions"
 import {
   fmtCost,
   fmtDateTime,
@@ -243,15 +252,11 @@ export const RecipeRunDetail: Component<{
     pending().filter((p) => p.toolName === a.toolName).length
 
   return (
-    <div class="flex flex-col gap-5">
+    <div class={viewStack}>
       <Show when={props.onBack}>
-        <button
-          type="button"
-          class="flex min-h-9 w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          onClick={() => props.onBack?.()}
-        >
-          <ArrowLeft size={14} /> <T>Back to workflow</T>
-        </button>
+        <BackAction onClick={() => props.onBack?.()}>
+          <T>Back to workflow</T>
+        </BackAction>
       </Show>
 
       <Show
@@ -267,25 +272,21 @@ export const RecipeRunDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               <span>
                 <T>Couldn't load this run.</T>
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => detail.refetch()}
-              >
+              <SecondaryAction onClick={() => detail.refetch()}>
                 <T>Retry</T>
-              </Button>
+              </SecondaryAction>
             </div>
           </Show>
         }
       >
         {(r) => (
           <>
-            <header class="flex flex-col gap-1.5">
-              <h2 class="text-xl font-semibold tracking-tight text-foreground">
+            <header class="flex flex-col gap-1">
+              <h2 class={viewTitle}>
                 <Show
                   when={recipeData()?.name}
                   fallback={
@@ -330,11 +331,11 @@ export const RecipeRunDetail: Component<{
             <Show when={pending().length > 0}>
               <section
                 aria-labelledby="run-approval-heading"
-                class="rounded-2xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
+                class="rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
               >
                 <h3
                   id="run-approval-heading"
-                  class="flex items-center gap-2 text-base font-semibold"
+                  class={cn("flex items-center gap-2", cardTitle)}
                 >
                   <CirclePause size={18} class="text-[var(--status-warning)]" />
                   <T>Waiting for your approval</T>
@@ -346,34 +347,31 @@ export const RecipeRunDetail: Component<{
                     this step use that tool without asking again.
                   </T>
                 </p>
-                <div class="mt-3 flex flex-col gap-2">
+                <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
                     {(a) => (
-                      <div class="rounded-xl border border-border bg-background p-3">
-                        <p class="text-sm font-medium" title={a.toolName}>
+                      <div class="rounded-lg border border-border bg-background p-3">
+                        <p class={itemTitle} title={a.toolName}>
                           {toolLabel(a.toolName, t)}
                         </p>
                         <Show when={a.summary}>
-                          <p class="mt-0.5 break-words text-sm text-muted-foreground">
+                          <p class="mt-1 break-words text-sm text-muted-foreground">
                             {a.summary}
                           </p>
                         </Show>
-                        <div class="mt-3 flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
                             onClick={() => act(a, true)}
                             disabled={resolvingId() === a.id}
                           >
-                            <Check size={14} /> <T>Apply</T>
-                          </Button>
+                            <T>Apply</T>
+                          </PrimaryAction>
                           {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
                               Every approval being one-off is why a scheduled
                               workflow asked again on every run and nobody kept
                               answering. */}
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          <SecondaryAction
                             onClick={() => act(a, true, true)}
                             disabled={resolvingId() === a.id}
                             title={t(
@@ -383,7 +381,6 @@ export const RecipeRunDetail: Component<{
                               { tool: toolLabel(a.toolName, t) }
                             )}
                           >
-                            <CheckCheck size={14} />{" "}
                             <Show
                               when={sameTool(a) > 1}
                               fallback={<T>Always allow</T>}
@@ -392,16 +389,14 @@ export const RecipeRunDetail: Component<{
                                 Always allow (<Var>{String(sameTool(a))}</Var>)
                               </T>
                             </Show>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
+                          </SecondaryAction>
+                          <SecondaryAction
                             onClick={() => act(a, false)}
                             disabled={resolvingId() === a.id}
                           >
-                            <X size={14} /> <T>Reject</T>
-                          </Button>
-                        </div>
+                            <T>Reject</T>
+                          </SecondaryAction>
+                        </ActionRow>
                       </div>
                     )}
                   </For>
@@ -426,7 +421,12 @@ export const RecipeRunDetail: Component<{
             </Show>
 
             <Show when={r().status === "awaiting_child"}>
-              <div class="flex items-center gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+              <div
+                class={cn(
+                  "flex items-center gap-2 text-sm text-muted-foreground",
+                  cardBox
+                )}
+              >
                 <Hourglass size={16} />
                 <T>Waiting for a sub-workflow to finish.</T>
               </div>
@@ -438,7 +438,7 @@ export const RecipeRunDetail: Component<{
               <section
                 aria-label={t(msg("Finished, but found nothing"))}
                 data-run-outcome="empty"
-                class="rounded-2xl border border-border bg-card p-4 sm:p-5"
+                class={cardBox}
               >
                 <p class="text-sm text-muted-foreground">
                   <T>
@@ -447,13 +447,11 @@ export const RecipeRunDetail: Component<{
                   </T>
                 </p>
                 <Show when={props.onFix}>
-                  <Button
-                    size="sm"
-                    class="mt-3"
-                    onClick={() => props.onFix?.(r().recipeId)}
-                  >
-                    <T>Fix it</T>
-                  </Button>
+                  <ActionRow class="mt-3">
+                    <PrimaryAction onClick={() => props.onFix?.(r().recipeId)}>
+                      <T>Fix it</T>
+                    </PrimaryAction>
+                  </ActionRow>
                 </Show>
               </section>
             </Show>
@@ -461,17 +459,14 @@ export const RecipeRunDetail: Component<{
             {/* The result, first. */}
             <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">
-                <h3
-                  id="run-result-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
-                >
+                <h3 id="run-result-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Result</T>
                 </h3>
                 <Show when={savedFiles().length > 0}>
                   <SavedFilesList files={savedFiles()} class="mb-2" />
                 </Show>
                 <Show when={finalStep() || savedFiles().length === 0}>
-                  <div class="rounded-2xl border border-border bg-card p-4 sm:p-5">
+                  <div class={cardBox}>
                     <Show
                       when={finalStep()}
                       fallback={
@@ -481,7 +476,7 @@ export const RecipeRunDetail: Component<{
                       }
                     >
                       {(fs) => (
-                        <div class="text-[15px] leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
+                        <div class="text-base leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
                           <MarkdownRenderer>
                             {outputToMarkdown(fs().output)}
                           </MarkdownRenderer>
@@ -496,10 +491,7 @@ export const RecipeRunDetail: Component<{
 
             <Show when={r().status !== "completed" && savedFiles().length > 0}>
               <section aria-labelledby="run-files-heading">
-                <h3
-                  id="run-files-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
-                >
+                <h3 id="run-files-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Saved files</T>
                 </h3>
                 <SavedFilesList files={savedFiles()} />
@@ -509,11 +501,11 @@ export const RecipeRunDetail: Component<{
             <Show when={r().status === "failed"}>
               <section
                 aria-labelledby="run-failure-heading"
-                class="rounded-2xl border border-destructive/40 bg-destructive/5 p-4"
+                class="rounded-xl border border-destructive/40 bg-destructive/5 p-4"
               >
                 <h3
                   id="run-failure-heading"
-                  class="flex items-center gap-2 text-base font-semibold"
+                  class={cn("flex items-center gap-2", cardTitle)}
                 >
                   <CircleX size={18} class="text-destructive" />
                   <Show
@@ -534,16 +526,20 @@ export const RecipeRunDetail: Component<{
                     wrong.
                   </T>
                 </p>
-                <div class="mt-3 flex flex-wrap items-center gap-2">
-                  <Show when={props.onBack}>
-                    <Button size="sm" onClick={() => props.onBack?.()}>
+                <Show when={props.onBack}>
+                  <ActionRow class="mt-3">
+                    <PrimaryAction onClick={() => props.onBack?.()}>
                       <T>Open workflow</T>
-                    </Button>
-                  </Show>
-                </div>
+                    </PrimaryAction>
+                  </ActionRow>
+                </Show>
                 <Show when={failureDetail()}>
-                  <Disclosure label={t(msg("Error details"))} class="mt-3">
-                    <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-2.5 font-mono text-xs text-muted-foreground">
+                  <Disclosure
+                    show={t(msg("Show error details"))}
+                    hide={t(msg("Hide error details"))}
+                    class="mt-3"
+                  >
+                    <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs text-muted-foreground">
                       {failureDetail()}
                     </pre>
                   </Disclosure>
@@ -552,7 +548,12 @@ export const RecipeRunDetail: Component<{
             </Show>
 
             <Show when={r().status === "cancelled"}>
-              <div class="flex items-center gap-2 rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">
+              <div
+                class={cn(
+                  "flex items-center gap-2 text-sm text-muted-foreground",
+                  cardBox
+                )}
+              >
                 <CircleSlash size={16} />
                 <T>This run was cancelled before it finished.</T>
               </div>
@@ -560,10 +561,7 @@ export const RecipeRunDetail: Component<{
 
             {/* Steps: what ran, how long each took, what each produced. */}
             <section aria-labelledby="run-steps-heading">
-              <h3
-                id="run-steps-heading"
-                class="mb-2 text-sm font-medium text-muted-foreground"
-              >
+              <h3 id="run-steps-heading" class={cn(sectionHeading, "mb-3")}>
                 <T>Steps</T>
               </h3>
               <Show
@@ -574,7 +572,7 @@ export const RecipeRunDetail: Component<{
                   </p>
                 }
               >
-                <ol class="flex flex-col overflow-hidden rounded-2xl border border-border bg-card">
+                <ol class="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
                   <For each={steps()}>
                     {(sr) => (
                       <StepRow
@@ -604,10 +602,7 @@ export const RecipeRunDetail: Component<{
                 up. Only for graphs that branch; below the result, compact. */}
             <Show when={canvasNodes().length > 0}>
               <section aria-labelledby="run-flow-heading">
-                <h3
-                  id="run-flow-heading"
-                  class="mb-2 text-sm font-medium text-muted-foreground"
-                >
+                <h3 id="run-flow-heading" class={cn(sectionHeading, "mb-3")}>
                   <T>Flow</T>
                 </h3>
                 <RecipeCanvas
@@ -623,7 +618,8 @@ export const RecipeRunDetail: Component<{
             {/* Everything technical: usage, raw timestamps, per-step activity,
                 the run timeline and resolved actions. */}
             <Disclosure
-              label={t(msg("Details"))}
+              show={t(msg("Show details"))}
+              hide={t(msg("Hide details"))}
               class="border-t border-border pt-3"
             >
               <div class="flex flex-col gap-4">
@@ -674,7 +670,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={steps().length > 0}>
                   <div class="flex flex-col gap-2">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Step usage</T>
                     </h4>
                     <For each={steps()}>
@@ -690,7 +686,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={runLevelEvents().length > 0}>
                   <div class="flex flex-col gap-1.5">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Run timeline</T>
                     </h4>
                     <ul class="flex flex-col gap-1.5">
@@ -703,7 +699,7 @@ export const RecipeRunDetail: Component<{
 
                 <Show when={resolved().length > 0}>
                   <div class="flex flex-col gap-1">
-                    <h4 class="text-xs font-medium text-muted-foreground">
+                    <h4 class={sectionHeading}>
                       <T>Resolved actions</T>
                     </h4>
                     <For each={resolved()}>
@@ -818,10 +814,7 @@ const RunProgressCard: Component<{
       i < props.completed ? "done" : i === props.index - 1 ? "now" : "todo"
     )
   return (
-    <section
-      class="rounded-2xl border border-border bg-card p-4"
-      aria-live="polite"
-    >
+    <section class={cardBox} aria-live="polite">
       <div class="flex items-center gap-3">
         <span class="relative flex size-3 shrink-0" aria-hidden="true">
           <span class="absolute inline-flex size-full rounded-full bg-foreground/40 motion-safe:animate-ping" />
@@ -890,7 +883,10 @@ const SavedFilesList: Component<{
             <li>
               <button
                 type="button"
-                class="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                class={cn(
+                  "flex min-h-12 w-full items-center gap-3 text-left text-sm! transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  cardBox
+                )}
                 onClick={() => viewArtifact(f.id)}
               >
                 <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -908,9 +904,8 @@ const SavedFilesList: Component<{
                     </span>
                   </Show>
                 </span>
-                <span class="flex shrink-0 items-center gap-1 text-sm font-medium text-foreground/80">
+                <span class={cn(textActionLook, "shrink-0")}>
                   <T>Open</T>
-                  <ChevronRight size={14} />
                 </span>
               </button>
             </li>
@@ -1004,7 +999,7 @@ const StepRow: Component<{
       <button
         type="button"
         class={cn(
-          "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left",
+          "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm!",
           expandable() ? "hover:bg-muted/40" : "cursor-default"
         )}
         aria-expanded={expandable() ? open() : undefined}
@@ -1016,17 +1011,17 @@ const StepRow: Component<{
           <span class="sr-only">{t(STEP_STATUS_WORD[s().status])}</span>
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block truncate text-sm font-medium">{s().name}</span>
+          <span class={cn("block truncate", itemTitle)}>{s().name}</span>
           <Show when={line() && !open()}>
             <span
-              class="mt-0.5 block truncate text-xs text-muted-foreground"
+              class={cn("mt-1 block truncate", helperText)}
               data-step-preview
             >
               {line()}
             </span>
           </Show>
           <span
-            class="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+            class={cn("mt-1 flex min-w-0 items-center gap-1.5", helperText)}
             classList={{ hidden: !!line() && !open() }}
           >
             {(() => {
@@ -1046,7 +1041,7 @@ const StepRow: Component<{
         </span>
         <span class="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
           <Show when={props.isResult}>
-            <span class="hidden rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/80 sm:inline">
+            <span class="hidden rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/80 sm:inline">
               <T>Result</T>
             </span>
           </Show>
@@ -1062,25 +1057,29 @@ const StepRow: Component<{
           </Show>
           {duration()}
           <Show when={expandable()}>
-            <span class="hidden font-medium text-foreground/80 sm:inline">
+            {/* The whole row is the button; this is its text-action label. */}
+            <span
+              class={cn(textActionLook, "inline-flex items-center gap-0.5")}
+            >
               <Show when={open()} fallback={<T>Show data</T>}>
                 <T>Hide data</T>
               </Show>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                class={cn(
+                  "transition-transform motion-reduce:transition-none",
+                  open() && "rotate-180"
+                )}
+              />
             </span>
-            <ChevronDown
-              size={16}
-              class={cn(
-                "transition-transform motion-reduce:transition-none",
-                open() && "rotate-180"
-              )}
-            />
           </Show>
         </span>
       </button>
       <Show when={open()}>
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
           <Show when={markdown()}>
-            <div class="max-h-96 overflow-auto rounded-xl border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
+            <div class="max-h-96 overflow-auto rounded-lg border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
               <MarkdownRenderer>{markdown()}</MarkdownRenderer>
             </div>
           </Show>
@@ -1100,7 +1099,7 @@ const StepTechnical: Component<{
   const [showEvents, setShowEvents] = createSignal(false)
   const [showRaw, setShowRaw] = createSignal(false)
   return (
-    <div class="rounded-lg border border-border p-2.5 text-xs">
+    <div class="rounded-lg border border-border p-3 text-xs">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="font-medium text-foreground">{s().name}</span>
         <span class="text-muted-foreground">{t(stepKindLabel(s().kind))}</span>
@@ -1132,41 +1131,45 @@ const StepTechnical: Component<{
         </pre>
       </Show>
       <Show when={s().output != null && typeof s().output !== "string"}>
-        <button
-          type="button"
-          class="mt-1 block text-[11px] font-medium text-foreground/80 hover:underline"
-          aria-expanded={showRaw()}
-          onClick={() => setShowRaw((v) => !v)}
-        >
-          <Show when={showRaw()} fallback={<T>Show raw data</T>}>
-            <T>Hide raw data</T>
-          </Show>
-        </button>
+        <ActionRow>
+          <TextAction
+            disclosure
+            open={showRaw()}
+            aria-expanded={showRaw()}
+            onClick={() => setShowRaw((v) => !v)}
+          >
+            <Show when={showRaw()} fallback={<T>Show raw data</T>}>
+              <T>Hide raw data</T>
+            </Show>
+          </TextAction>
+        </ActionRow>
         <Show when={showRaw()}>
-          <pre class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-background/60 p-2 font-mono">
+          <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background/60 p-3 font-mono">
             {JSON.stringify(s().output, null, 2)}
           </pre>
         </Show>
       </Show>
       <Show when={props.events.length > 0}>
-        <button
-          type="button"
-          class="mt-1 text-[11px] font-medium text-foreground/80 hover:underline"
-          aria-expanded={showEvents()}
-          onClick={() => setShowEvents((v) => !v)}
-        >
-          {showEvents() ? (
-            <T>
-              Hide activity (<Var>{String(props.events.length)}</Var>)
-            </T>
-          ) : (
-            <T>
-              Show activity (<Var>{String(props.events.length)}</Var>)
-            </T>
-          )}
-        </button>
+        <ActionRow>
+          <TextAction
+            disclosure
+            open={showEvents()}
+            aria-expanded={showEvents()}
+            onClick={() => setShowEvents((v) => !v)}
+          >
+            {showEvents() ? (
+              <T>
+                Hide activity (<Var>{String(props.events.length)}</Var>)
+              </T>
+            ) : (
+              <T>
+                Show activity (<Var>{String(props.events.length)}</Var>)
+              </T>
+            )}
+          </TextAction>
+        </ActionRow>
         <Show when={showEvents()}>
-          <ul class="mt-1 flex flex-col gap-1.5 rounded border border-border bg-background/60 p-1.5">
+          <ul class="flex flex-col gap-2 rounded-lg border border-border bg-background/60 p-3">
             <For each={props.events}>{(e) => <RunEventRow event={e} />}</For>
           </ul>
         </Show>
@@ -1212,9 +1215,10 @@ const RunEventRow: Component<{ event: RecipeRunEvent }> = (props) => {
   )
 }
 
-/** A native-feeling disclosure: a full-width toggle and its panel. */
+/** A disclosure: its text action ("Show details") and the panel it opens. */
 const Disclosure: Component<{
-  label: string
+  show: string
+  hide: string
   class?: string
   children: JSX.Element
 }> = (props) => {
@@ -1222,22 +1226,17 @@ const Disclosure: Component<{
   const panelId = createUniqueId()
   return (
     <div class={props.class}>
-      <button
-        type="button"
-        class="flex min-h-9 items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-        aria-expanded={open()}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronDown
-          size={16}
-          class={cn(
-            "transition-transform motion-reduce:transition-none",
-            !open() && "-rotate-90"
-          )}
-        />
-        {props.label}
-      </button>
+      <ActionRow>
+        <TextAction
+          disclosure
+          open={open()}
+          aria-expanded={open()}
+          aria-controls={panelId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open() ? props.hide : props.show}
+        </TextAction>
+      </ActionRow>
       <Show when={open()}>
         <div id={panelId} class="mt-2">
           {props.children}
@@ -1248,7 +1247,7 @@ const Disclosure: Component<{
 }
 
 const Metric: Component<{ label: string; value: string }> = (props) => (
-  <div class="rounded-lg border border-border p-2">
+  <div class="rounded-lg border border-border p-3">
     <div class="text-xs text-muted-foreground">{props.label}</div>
     <div class="font-medium tabular-nums">{props.value}</div>
   </div>

@@ -1,14 +1,10 @@
 import {
   AlertTriangle,
-  ArrowRight,
   CalendarClock,
   Check,
   Loader2,
-  Pencil,
-  Play,
   Repeat,
   Workflow,
-  X,
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
@@ -29,9 +25,20 @@ import type { InputParam } from "@/api/recipes"
 import { inputLabel } from "@/components/workflows/workflowInputs"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  ActionRow,
+  cardBox,
+  cardTitle,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  insetBox,
+  PrimaryAction,
+  SecondaryAction,
+} from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
-import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
 import {
   stepDescription,
@@ -65,6 +72,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 export { RecipeWriteSpecSchema } from "@/api/recipeSpecSchema"
 
@@ -765,7 +773,7 @@ export const RecipeApprovalCard: Component<{
     <Show
       when={!editing()}
       fallback={
-        <div class="my-2 rounded-lg border border-border bg-card p-4">
+        <div class={cn("my-2", cardBox)}>
           <RecipeForm
             initialSpec={spec() as RecipeWriteSpec}
             autosave={false}
@@ -777,11 +785,11 @@ export const RecipeApprovalCard: Component<{
         </div>
       }
     >
-      <div class="my-2 rounded-lg border border-border bg-card p-4">
+      <div class={cn("my-2", cardBox)}>
         <div class="flex items-start gap-3">
           <Workflow size={18} class="mt-0.5 text-muted-foreground" />
           <div class="min-w-0 flex-1">
-            <h3 class="font-medium">{spec().name}</h3>
+            <h3 class={cardTitle}>{spec().name}</h3>
             <Show when={spec().description}>
               <p class="text-sm text-muted-foreground">{spec().description}</p>
             </Show>
@@ -812,7 +820,7 @@ export const RecipeApprovalCard: Component<{
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
             <Show when={missing().length > 0 && state() === "pending"}>
-              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+              <div class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
                 <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
                   <T>Connect to use this workflow</T>
                 </p>
@@ -844,11 +852,11 @@ export const RecipeApprovalCard: Component<{
             {/* Declared inputs are the workflow's callable signature: filled in
                 right here, saved as its defaults, and used by Run now. */}
             <Show when={inputs().length > 0}>
-              <div class="mt-3 grid gap-2 sm:grid-cols-2">
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
                 <For each={inputs()}>
                   {(p) => (
-                    <label class="flex flex-col gap-1 text-xs">
-                      <span class="font-medium text-foreground">
+                    <label class={fieldStack}>
+                      <span class={cn(fieldLabel, "text-foreground")}>
                         {inputLabel(p)}
                         <Show when={p.required}>
                           <span
@@ -860,8 +868,8 @@ export const RecipeApprovalCard: Component<{
                           </span>
                         </Show>
                       </span>
-                      <input
-                        class="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                      <Input
+                        class="min-h-11 md:min-h-9"
                         value={textFor(p)}
                         placeholder={p.description || undefined}
                         disabled={state() === "applying"}
@@ -873,7 +881,7 @@ export const RecipeApprovalCard: Component<{
                         }
                       />
                       <Show when={p.description}>
-                        <span class="text-muted-foreground">
+                        <span class={helperText}>
                           {p.description}
                           <Show when={p.type === "array"}>
                             {" "}
@@ -892,7 +900,7 @@ export const RecipeApprovalCard: Component<{
                 below opens the same graph in the full editor. */}
             <Show when={isGraph()}>
               <div
-                class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/30 p-2"
+                class={cn("mt-3 overflow-x-auto", insetBox)}
                 role="img"
                 aria-label={t(
                   msg(
@@ -916,7 +924,7 @@ export const RecipeApprovalCard: Component<{
             {/* A straight line reads best as a numbered list; a branching flow
                 is already fully drawn above, so it gets no second outline. */}
             <Show when={!isGraph()}>
-              <ol class="mt-2 flex flex-col gap-1.5">
+              <ol class="mt-3 flex flex-col gap-2">
                 <For each={steps()}>
                   {(s, i) => (
                     <li class="flex items-start gap-2 text-sm">
@@ -951,8 +959,8 @@ export const RecipeApprovalCard: Component<{
                 data-auto-approve
                 class={
                   autoApproveReachesOut()
-                    ? "mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5"
-                    : "mt-3 rounded-md border border-border bg-muted/30 p-2.5"
+                    ? "mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+                    : cn("mt-3", insetBox)
                 }
               >
                 <label class="flex cursor-pointer items-start gap-2">
@@ -1000,7 +1008,7 @@ export const RecipeApprovalCard: Component<{
 
             <Show when={declinedWhatScriptsNeed()}>
               <p
-                class="mt-2 flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300"
+                class="mt-3 flex items-start gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300"
                 role="status"
               >
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
@@ -1023,7 +1031,12 @@ export const RecipeApprovalCard: Component<{
             </Show>
 
             <Show when={willPauseUnattended() && !declinedWhatScriptsNeed()}>
-              <div class="mt-3 flex items-start gap-1.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+              <div
+                class={cn(
+                  "mt-3 flex items-start gap-1.5 text-xs text-muted-foreground",
+                  insetBox
+                )}
+              >
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
                 <span>
                   <T>
@@ -1038,7 +1051,7 @@ export const RecipeApprovalCard: Component<{
             <Show when={implications().length > 0}>
               <div
                 data-implications
-                class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5"
+                class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
               >
                 <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={14} />
@@ -1056,7 +1069,7 @@ export const RecipeApprovalCard: Component<{
               </p>
             </Show>
 
-            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+            <ActionRow class="mt-3" aria-live="polite">
               <Show
                 when={
                   state() !== "applied" &&
@@ -1079,36 +1092,30 @@ export const RecipeApprovalCard: Component<{
                         <T>Dismissed</T>
                       )}
                     </span>
-                    {/* The next step: run it now and watch, or open its page. */}
+                    {/* The next step: open its page, or run it now and watch. */}
                     <Show when={state() === "applied" && savedWorkflow()}>
-                      <Button
-                        size="sm"
+                      <PrimaryAction onClick={openSaved}>
+                        <T>Open</T>
+                      </PrimaryAction>
+                      <SecondaryAction
                         onClick={() => runSaved()}
                         disabled={
                           runNow.isPending || missingInputs().length > 0
                         }
                       >
-                        <Show
-                          when={runNow.isPending}
-                          fallback={
-                            <>
-                              <Play size={14} /> <T>Run now</T>
-                            </>
-                          }
-                        >
-                          <Loader2 size={14} class="animate-spin" />{" "}
+                        <Show when={runNow.isPending} fallback={<T>Run now</T>}>
+                          <Loader2
+                            size={14}
+                            class="animate-spin motion-reduce:animate-none"
+                          />{" "}
                           <T>Starting…</T>
                         </Show>
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={openSaved}>
-                        <T>Open</T> <ArrowRight size={14} />
-                      </Button>
+                      </SecondaryAction>
                     </Show>
                   </>
                 }
               >
-                <Button
-                  size="sm"
+                <PrimaryAction
                   onClick={() => void onApply()}
                   disabled={state() === "applying" || blocked()}
                 >
@@ -1127,28 +1134,27 @@ export const RecipeApprovalCard: Component<{
                       </>
                     }
                   >
-                    <Loader2 size={14} class="animate-spin" />{" "}
+                    <Loader2
+                      size={14}
+                      class="animate-spin motion-reduce:animate-none"
+                    />{" "}
                     {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
                   </Show>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
+                </PrimaryAction>
+                <SecondaryAction
                   onClick={() => setEditing(true)}
                   disabled={state() === "applying"}
                 >
-                  <Pencil size={14} /> <T>Edit</T>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
+                  <T>Edit</T>
+                </SecondaryAction>
+                <SecondaryAction
                   onClick={onDismiss}
                   disabled={state() === "applying"}
                 >
-                  <X size={14} /> <T>Dismiss</T>
-                </Button>
+                  <T>Not now</T>
+                </SecondaryAction>
               </Show>
-            </div>
+            </ActionRow>
             <Show when={startedRunId() && savedWorkflow()}>
               <InlineRunStatus
                 recipeId={savedWorkflow()!.recipeId}

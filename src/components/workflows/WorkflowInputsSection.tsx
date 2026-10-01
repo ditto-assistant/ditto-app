@@ -1,4 +1,3 @@
-import { Plus, Trash2 } from "lucide-solid"
 import { Component, createSignal, createUniqueId, For, Show } from "solid-js"
 import {
   type EditorInput,
@@ -7,9 +6,22 @@ import {
   type InputProblem,
 } from "./workflowInputs"
 import type { InputType } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+import {
+  ActionRow,
+  cardBox,
+  DeleteAction,
+  fieldControl,
+  fieldLabel,
+  fieldStack,
+  helperText,
+  SecondaryAction,
+  sectionHeading,
+  sectionStack,
+  TextAction,
+} from "./WorkflowActions"
 
 // The kinds of value the simple editor offers. "Structured data" (an object)
 // is kept intact when a workflow already has one, but is not offered for new
@@ -20,9 +32,6 @@ const KIND_OPTIONS: [InputType, string][] = [
   ["boolean", msg("Yes or no")],
   ["array", msg("List")],
 ]
-
-const fieldClass =
-  "min-h-11 w-full rounded-md border border-input bg-background px-3 text-base md:min-h-9 md:text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:border-ring aria-invalid:border-destructive"
 
 /**
  * "Things that change each time": the workflow's inputs, in plain words. Each
@@ -108,12 +117,12 @@ export const WorkflowInputsSection: Component<{
   }
 
   return (
-    <section aria-labelledby={headingId} class="flex flex-col gap-3">
+    <section aria-labelledby={headingId} class={sectionStack}>
       <div>
-        <h4 id={headingId} class="text-sm font-medium">
+        <h4 id={headingId} class={sectionHeading}>
           <T>Things that change each time</T>
         </h4>
-        <p class="mt-0.5 text-xs text-muted-foreground">
+        <p class={cn("mt-1", helperText)}>
           <Show
             when={props.inputs.length > 0}
             fallback={
@@ -132,7 +141,7 @@ export const WorkflowInputsSection: Component<{
       </div>
 
       <Show when={props.inputs.length > 0}>
-        <ul class="flex flex-col gap-2" role="list">
+        <ul class="flex flex-col gap-3" role="list">
           <For each={props.inputs}>
             {(input, index) => {
               const id = createUniqueId()
@@ -149,14 +158,14 @@ export const WorkflowInputsSection: Component<{
               const badDefault = () => problemFor(index(), "badDefault")
               const noUsual = () => !input.defaultText.trim()
               return (
-                <li class="rounded-lg border border-border p-3">
+                <li class={cardBox}>
                   <fieldset class="flex flex-col gap-3">
                     <legend class="sr-only">
                       {cardTitle(input, index() + 1)}
                     </legend>
                     <div class="grid gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)_minmax(0,3fr)]">
-                      <div class="flex min-w-0 flex-col gap-1">
-                        <label for={nameId} class="text-xs font-medium">
+                      <div class={fieldStack}>
+                        <label for={nameId} class={fieldLabel}>
                           <T>Name</T>
                         </label>
                         <Input
@@ -183,14 +192,14 @@ export const WorkflowInputsSection: Component<{
                         </Show>
                       </div>
 
-                      <div class="flex min-w-0 flex-col gap-1">
-                        <label for={kindId} class="text-xs font-medium">
+                      <div class={fieldStack}>
+                        <label for={kindId} class={fieldLabel}>
                           <T>Kind</T>
                         </label>
                         <select
                           data-slot="input"
                           id={kindId}
-                          class={fieldClass}
+                          class={fieldControl}
                           value={input.type}
                           disabled={kind() === "structured"}
                           onChange={(e) =>
@@ -221,8 +230,8 @@ export const WorkflowInputsSection: Component<{
                         </select>
                       </div>
 
-                      <div class="flex min-w-0 flex-col gap-1">
-                        <label for={usualId} class="text-xs font-medium">
+                      <div class={fieldStack}>
+                        <label for={usualId} class={fieldLabel}>
                           <T>Usually</T>
                         </label>
                         <Show
@@ -269,7 +278,7 @@ export const WorkflowInputsSection: Component<{
                             <select
                               data-slot="input"
                               id={usualId}
-                              class={fieldClass}
+                              class={fieldControl}
                               value={input.defaultText.trim()}
                               aria-invalid={!!badDefault()}
                               onChange={(e) =>
@@ -336,19 +345,13 @@ export const WorkflowInputsSection: Component<{
                             })
                           : t(msg("No step uses this yet."))}
                       </p>
-                      <button
-                        type="button"
-                        class="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9"
+                      <DeleteAction
                         aria-label={t(msg("Remove “{{name}}”"), {
                           name: displayName(input),
                         })}
+                        title={t(msg("Remove input"))}
                         onClick={() => remove(input)}
-                      >
-                        <Trash2 size={15} aria-hidden="true" />
-                        <span class="sm:sr-only">
-                          <T>Remove</T>
-                        </span>
-                      </button>
+                      />
                     </div>
 
                     <Show when={input.required && noUsual()}>
@@ -378,7 +381,7 @@ export const WorkflowInputsSection: Component<{
                     <Show when={confirming() === input.id}>
                       <div
                         role="alert"
-                        class="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+                        class="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
                       >
                         <p>
                           {used().length === 1
@@ -398,23 +401,15 @@ export const WorkflowInputsSection: Component<{
                                 }
                               )}
                         </p>
-                        <div class="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            class="min-h-11 md:min-h-8"
-                            onClick={() => remove(input)}
-                          >
+                        {/* Removing is never a filled button; keeping is
+                            where focus lands. */}
+                        <ActionRow>
+                          <DeleteAction onClick={() => remove(input)}>
                             {t(msg("Remove “{{name}}”"), {
                               name: displayName(input),
                             })}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            class="min-h-11 md:min-h-8"
+                          </DeleteAction>
+                          <SecondaryAction
                             ref={(el: HTMLButtonElement) =>
                               queueMicrotask(() => el.focus())
                             }
@@ -424,8 +419,8 @@ export const WorkflowInputsSection: Component<{
                             }}
                           >
                             <T>Keep it</T>
-                          </Button>
-                        </div>
+                          </SecondaryAction>
+                        </ActionRow>
                       </div>
                     </Show>
                   </fieldset>
@@ -436,14 +431,14 @@ export const WorkflowInputsSection: Component<{
         </ul>
       </Show>
 
-      <button
-        type="button"
-        ref={(el) => (addButton = el)}
-        class="flex min-h-11 items-center gap-1.5 self-start rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9"
-        onClick={add}
-      >
-        <Plus size={15} aria-hidden="true" /> <T>Add an input</T>
-      </button>
+      <ActionRow>
+        <TextAction
+          ref={(el: HTMLButtonElement) => (addButton = el)}
+          onClick={add}
+        >
+          <T>Add an input</T>
+        </TextAction>
+      </ActionRow>
     </section>
   )
 }

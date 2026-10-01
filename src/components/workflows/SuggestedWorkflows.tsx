@@ -1,5 +1,4 @@
 import { Loader2 } from "@/components/v2/V2AppIcons"
-import { ChevronDown } from "lucide-solid"
 import {
   type Accessor,
   type Component,
@@ -18,7 +17,6 @@ import {
   type WorkflowRecommendation,
 } from "@/api/workflowRecommendations"
 import { pendingDraftFromSynthesis } from "@/components/chat-message/useSaveAsWorkflow"
-import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
 import { msg, T, useT } from "@/i18n"
@@ -28,11 +26,18 @@ import {
   evidenceLine,
   shortDate,
 } from "@/lib/workflowRecommendations"
+import {
+  ActionRow,
+  PrimaryAction,
+  SecondaryAction,
+  sectionHeading,
+  TextAction,
+} from "./WorkflowActions"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 
 /** Shown before "Show more". */
 export const SUGGESTIONS_SHOWN = 3
-/** How long "Not interested" can be taken back before it is sent. */
+/** How long "Don't suggest this" can be taken back before it is sent. */
 export const UNDO_MS = 6_000
 /** How long a suggestion opened from the starter prompt stays marked. */
 const MARK_MS = 2_400
@@ -60,7 +65,7 @@ export interface SuggestedWorkflowsProps {
  *
  * Create drafts the workflow from the suggestion and opens the same review
  * editor as "Save as workflow"; the suggestion is marked accepted only once
- * the editor is open. "Not interested" hides it in place with a one-line
+ * the editor is open. "Don't suggest this" hides it in place with a one-line
  * receipt and Undo; the answer is sent when the Undo window closes (or the
  * page is left), so Undo never needs a round trip.
  */
@@ -210,7 +215,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
         class="workflow-suggestions"
         aria-labelledby="workflow-suggestions-title"
       >
-        <h2 id="workflow-suggestions-title" class="workflow-suggestions-title">
+        <h2 id="workflow-suggestions-title" class={sectionHeading}>
           <T>Suggested for you</T>
         </h2>
         <ul class="workflow-suggestions-list">
@@ -231,15 +236,11 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
                   fallback={
                     <p class="workflow-suggestion-receipt" role="status">
                       <span>
-                        <T>Got it. Ditto won't suggest this again.</T>
+                        <T>Won't suggest this again.</T>
                       </span>
-                      <button
-                        type="button"
-                        class="workflow-suggestion-link"
-                        onClick={() => undo(rec.id)}
-                      >
+                      <TextAction onClick={() => undo(rec.id)}>
                         <T>Undo</T>
-                      </button>
+                      </TextAction>
                     </p>
                   }
                 >
@@ -257,16 +258,18 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
           </For>
         </ul>
         <Show when={more() > 0}>
-          <button
-            type="button"
-            class="workflow-suggestion-link workflow-suggestions-more"
-            aria-expanded={expanded()}
-            onClick={() => setExpanded(!expanded())}
-          >
-            <Show when={expanded()} fallback={<T>Show more</T>}>
-              <T>Show fewer</T>
-            </Show>
-          </button>
+          <ActionRow>
+            <TextAction
+              disclosure
+              open={expanded()}
+              aria-expanded={expanded()}
+              onClick={() => setExpanded(!expanded())}
+            >
+              <Show when={expanded()} fallback={<T>Show more</T>}>
+                <T>Show fewer</T>
+              </Show>
+            </TextAction>
+          </ActionRow>
         </Show>
       </section>
     </Show>
@@ -309,21 +312,17 @@ const Suggestion: Component<{
             <span>{rhythm()}</span>
           </Show>
           <Show when={props.rec.occurrences.length > 0}>
-            <button
-              type="button"
-              class="workflow-suggestion-link"
+            <TextAction
+              disclosure
+              open={open()}
               aria-expanded={open()}
               aria-controls={chatsId()}
               onClick={() => setOpen(!open())}
             >
-              <T>See chats</T>
-              <ChevronDown
-                size={13}
-                aria-hidden="true"
-                class="workflow-suggestion-chevron"
-                classList={{ "is-open": open() }}
-              />
-            </button>
+              <Show when={open()} fallback={<T>Show chats</T>}>
+                <T>Hide chats</T>
+              </Show>
+            </TextAction>
           </Show>
         </p>
         <Show when={open()}>
@@ -339,20 +338,9 @@ const Suggestion: Component<{
           </ul>
         </Show>
       </div>
-      <div class="workflow-suggestion-actions">
-        <Button
-          size="sm"
-          variant="ghost"
-          class="workflow-suggestion-dismiss"
-          disabled={props.drafting}
-          onClick={() => props.onNotInterested()}
-        >
-          <T>Not interested</T>
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          class="dark:border-border"
+      {/* Primary first, then the way to decline. */}
+      <ActionRow class="workflow-suggestion-actions">
+        <PrimaryAction
           disabled={props.busy}
           aria-busy={props.drafting}
           onClick={() => props.onCreate()}
@@ -365,8 +353,14 @@ const Suggestion: Component<{
             />
             <T>Drafting…</T>
           </Show>
-        </Button>
-      </div>
+        </PrimaryAction>
+        <SecondaryAction
+          disabled={props.drafting}
+          onClick={() => props.onNotInterested()}
+        >
+          <T>Don't suggest this</T>
+        </SecondaryAction>
+      </ActionRow>
     </div>
   )
 }

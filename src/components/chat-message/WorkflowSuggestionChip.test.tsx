@@ -105,11 +105,12 @@ describe("WorkflowSuggestionChip", () => {
       screen.getByText("Want to do this again later? Save it as a workflow.")
     ).toBeInTheDocument()
     expect(screen.queryByText(/14/)).not.toBeInTheDocument()
-    // Save is the one filled action; the others are quiet text.
+    // Save is the one filled action; the others are quiet (no fill, no
+    // border).
     expect(button(/Save as workflow/)).toHaveClass("bg-primary")
     for (const name of [/Not now/, /Don't suggest this/]) {
       expect(button(name)).not.toHaveClass("bg-primary")
-      expect(button(name)).toHaveClass("text-muted-foreground")
+      expect(button(name)).not.toHaveClass("border")
     }
     // Every action is a 44px target.
     for (const name of [/Save as workflow/, /Not now/, /Don't suggest this/]) {

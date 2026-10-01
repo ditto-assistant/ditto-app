@@ -24,6 +24,13 @@ import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
+import {
+  ActionRow,
+  cardBox,
+  PrimaryAction,
+  SecondaryAction,
+  secondaryActionClass,
+} from "@/components/workflows/WorkflowActions"
 import { SaveAsWorkflowButton } from "./SaveAsWorkflowButton"
 import {
   type SaveAsWorkflowSource,
@@ -34,13 +41,6 @@ interface WorkflowSuggestionChipProps {
   source: SaveAsWorkflowSource
   suggestion: WorkflowSuggestion
 }
-
-const actionClass =
-  "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-default md:min-h-9"
-const quietClass = cn(
-  actionClass,
-  "text-muted-foreground hover:bg-muted/40 hover:text-foreground disabled:opacity-60 disabled:hover:bg-transparent"
-)
 
 /**
  * The end-of-turn offer under a long assistant reply: "Want to do this again
@@ -123,20 +123,17 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
             role="group"
             aria-label={t(msg("Workflow suggestion"))}
             data-workflow-suggestion
-            class="workflow-suggestion-chip mt-1 mb-1.5 flex w-full max-w-[44rem] flex-col gap-1.5 rounded-lg border border-border/70 px-3 pt-2.5 pb-1.5 text-sm text-muted-foreground animate-in fade-in duration-200 ease-out motion-reduce:animate-none"
+            class={cn(
+              cardBox,
+              "workflow-suggestion-chip mt-1 mb-1.5 flex w-full max-w-[44rem] flex-col gap-2 text-sm text-muted-foreground animate-in fade-in duration-200 ease-out motion-reduce:animate-none"
+            )}
           >
             <p class="m-0 text-pretty">
               {t(msg("Want to do this again later? Save it as a workflow."))}
             </p>
-            <div class="flex items-center gap-1">
-              {/* The one primary: filled, but small and quiet in tone. */}
-              <button
-                type="button"
+            <ActionRow>
+              <PrimaryAction
                 data-workflow-suggestion-save
-                class={cn(
-                  actionClass,
-                  "bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-80"
-                )}
                 aria-busy={saveAsWorkflow.working()}
                 disabled={busy()}
                 onClick={() => void save()}
@@ -149,32 +146,29 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                   />
                 )}
                 {saveAsWorkflow.working()
-                  ? t(msg("Drafting your workflow…"))
+                  ? t(msg("Drafting…"))
                   : t(msg("Save as workflow"))}
-              </button>
-              <button
-                type="button"
-                class={cn(quietClass, "px-2")}
+              </PrimaryAction>
+              <SecondaryAction
                 aria-busy={answering() === "dismissed"}
                 disabled={busy()}
                 onClick={() => void answer("dismissed")}
               >
                 {t(msg("Not now"))}
-              </button>
+              </SecondaryAction>
               {/* Wide enough: said outright. On a phone it waits in a small
                   menu so the row stays on one line. */}
-              <button
-                type="button"
-                class={cn(quietClass, "hidden px-2 sm:inline-flex")}
+              <SecondaryAction
+                class="hidden sm:inline-flex"
                 aria-busy={answering() === "muted"}
                 disabled={busy()}
                 onClick={() => void mute()}
               >
                 {t(msg("Don't suggest this"))}
-              </button>
+              </SecondaryAction>
               <DropdownMenu placement="bottom-end">
                 <DropdownMenuTrigger
-                  class={cn(quietClass, "sm:hidden")}
+                  class={cn(secondaryActionClass, "min-w-11 px-0 sm:hidden")}
                   aria-label={t(msg("More options"))}
                   disabled={busy()}
                 >
@@ -186,28 +180,26 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </ActionRow>
           </div>
         </Match>
         {/* Answered: the offer is gone, but saving stays right here under
             the reply (the Details row at its top has no second button). */}
         <Match when={props.suggestion.status !== "open"}>
-          <div
+          <ActionRow
             data-workflow-suggestion-answered
-            class="mt-0.5 mb-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground animate-in fade-in duration-200 ease-out motion-reduce:animate-none"
+            class="mt-0.5 mb-1 gap-x-3 text-sm text-muted-foreground animate-in fade-in duration-200 ease-out motion-reduce:animate-none"
           >
             <Show when={props.suggestion.status === "muted" && mutedHere()}>
               <p data-workflow-suggestion-receipt class="m-0">
                 {t(msg("Won't suggest this again."))}
               </p>
             </Show>
-            <div class="-ml-2">
-              <SaveAsWorkflowButton
-                sessionId={props.source.sessionId}
-                pairId={props.source.pairId}
-              />
-            </div>
-          </div>
+            <SaveAsWorkflowButton
+              sessionId={props.source.sessionId}
+              pairId={props.source.pairId}
+            />
+          </ActionRow>
         </Match>
       </Switch>
     </div>

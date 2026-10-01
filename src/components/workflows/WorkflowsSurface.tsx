@@ -1,14 +1,5 @@
 import { toolActionTitle } from "@/components/recipes/stepDescription"
-import {
-  AlertTriangle,
-  CalendarClock,
-  ChevronRight,
-  Pause,
-  Play,
-  Plus,
-  Settings2,
-  Trash2,
-} from "lucide-solid"
+import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import {
   Component,
@@ -31,7 +22,6 @@ import {
   type Recipe,
   type RecipeWriteSpec,
 } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   useAutomationsList,
@@ -81,6 +71,13 @@ import {
 import type { SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
 import { SuggestedWorkflows } from "./SuggestedWorkflows"
+import {
+  ActionRow,
+  DeleteAction,
+  PrimaryAction,
+  SecondaryAction,
+  viewStack,
+} from "./WorkflowActions"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
@@ -913,7 +910,7 @@ const WorkflowsSurface: Component = () => {
                         </Show>
                       }
                     >
-                      <div class="flex flex-col gap-4">
+                      <div class={viewStack}>
                         <div class="flex items-start justify-between gap-3">
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
@@ -937,18 +934,14 @@ const WorkflowsSurface: Component = () => {
                             </Show>
                           </div>
                           <Show when={!isEmpty()}>
-                            <Button
-                              size="sm"
-                              class="shrink-0"
-                              onClick={openNew}
-                            >
-                              <Plus size={15} /> <T>New workflow</T>
-                            </Button>
+                            <PrimaryAction class="shrink-0" onClick={openNew}>
+                              <T>New workflow</T>
+                            </PrimaryAction>
                           </Show>
                         </div>
 
                         <Show when={(approvalsData()?.actions.length ?? 0) > 0}>
-                          <div class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                          <div class="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
                             <AlertTriangle
                               size={15}
                               class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
@@ -988,7 +981,7 @@ const WorkflowsSurface: Component = () => {
                                     <li>
                                       <button
                                         type="button"
-                                        class="rounded border border-amber-500/40 bg-background/60 px-1.5 py-0.5 text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        class="rounded-md border border-amber-500/40 bg-background/60 px-2 py-0.5 text-xs! text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
                                         title={a.toolName}
                                         disabled={!a.recipeId}
                                         onClick={() =>
@@ -1008,7 +1001,7 @@ const WorkflowsSurface: Component = () => {
                                     (approvalsData()?.actions.length ?? 0) > 6
                                   }
                                 >
-                                  <li class="self-center text-[11px] text-muted-foreground">
+                                  <li class="self-center text-xs text-muted-foreground">
                                     <T>
                                       +
                                       <Var>
@@ -1046,20 +1039,18 @@ const WorkflowsSurface: Component = () => {
                         <Show
                           when={!listError()}
                           fallback={
-                            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                               <span>
                                 <T>Couldn't load workflows.</T>
                               </span>
-                              <Button
-                                size="sm"
-                                variant="outline"
+                              <SecondaryAction
                                 onClick={() => {
                                   automationsQ.refetch()
                                   recipesQ.refetch()
                                 }}
                               >
                                 <T>Retry</T>
-                              </Button>
+                              </SecondaryAction>
                             </div>
                           }
                         >
@@ -1074,7 +1065,7 @@ const WorkflowsSurface: Component = () => {
                             <Show
                               when={rows().length > 0}
                               fallback={
-                                <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
+                                <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-8 text-center">
                                   <CalendarClock class="h-7 w-7 text-muted-foreground" />
                                   <p class="text-sm text-muted-foreground">
                                     <T>
@@ -1084,13 +1075,13 @@ const WorkflowsSurface: Component = () => {
                                       yesterday."
                                     </T>
                                   </p>
-                                  <Button onClick={openNew}>
-                                    <Plus size={15} /> <T>New workflow</T>
-                                  </Button>
+                                  <PrimaryAction onClick={openNew}>
+                                    <T>New workflow</T>
+                                  </PrimaryAction>
                                 </div>
                               }
                             >
-                              <div class="flex flex-col gap-2">
+                              <div class="flex flex-col">
                                 <For each={rows()}>
                                   {(row) => (
                                     <div
@@ -1185,23 +1176,19 @@ const WorkflowsSurface: Component = () => {
                                                 Couldn't open this workflow.
                                               </T>
                                             </span>
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
+                                            <SecondaryAction
                                               onClick={() =>
                                                 void editRecipeQ.refetch()
                                               }
                                             >
                                               <T>Retry opening workflow</T>
-                                            </Button>
+                                            </SecondaryAction>
                                           </Show>
-                                          <Button
-                                            size="sm"
-                                            variant="ghost"
+                                          <SecondaryAction
                                             onClick={() => setEditLoad(null)}
                                           >
                                             <T>Cancel opening</T>
-                                          </Button>
+                                          </SecondaryAction>
                                         </div>
                                       </Show>
                                     </div>
@@ -1219,13 +1206,14 @@ const WorkflowsSurface: Component = () => {
             >
               {/* Single-page workflow editor. The template gallery seeds it;
                   graph templates open its inline graph editor. */}
-              <div class="flex flex-col gap-4">
+              <div class={viewStack}>
                 <Show
                   when={!editorSeed()?.fromChat && !editorSeed()?.revisePrompt}
                 >
                   <WorkflowTemplateGallery onPick={pickTemplate} />
                 </Show>
-                <div ref={setEditorAnchor} class="scroll-mt-4" />
+                {/* Takes no room of its own between the gallery and the editor. */}
+                <div ref={setEditorAnchor} class="-mb-6 scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
                   <WorkflowEditor
@@ -1261,7 +1249,7 @@ const WorkflowsSurface: Component = () => {
 const StructureChip: Component<{ steps?: number }> = (props) => (
   <Show when={props.steps}>
     {(n) => (
-      <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+      <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
         <Plural n={n()} one="{n} step" other="{n} steps" />
       </span>
     )}
@@ -1273,15 +1261,13 @@ const StructureChip: Component<{ steps?: number }> = (props) => (
 const ConfigureButton: Component<{ onClick: () => void }> = (props) => {
   const t = useT()
   return (
-    <Button
-      size="sm"
-      variant="ghost"
+    <SecondaryAction
       title={t(msg("Configure workflow"))}
       aria-label={t(msg("Configure workflow"))}
       onClick={() => props.onClick()}
     >
-      <Settings2 size={15} /> <T>Configure</T>
-    </Button>
+      <T>Configure</T>
+    </SecondaryAction>
   )
 }
 
@@ -1297,7 +1283,7 @@ const DraftChip: Component = () => (
  * until someone acts, and hundreds sat unnoticed because nothing said so.
  */
 const NeedsApprovalChip: Component<{ count: number }> = (props) => (
-  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
     <Show when={props.count > 0} fallback={<T>Needs you</T>}>
       <T>
         <Var>{String(props.count)}</Var> need you
@@ -1436,22 +1422,18 @@ const AutomationRow: Component<{
           </p>
         </Show>
       </button>
-      <div class="workflow-directory-actions flex shrink-0 gap-1">
+      <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show when={a().status !== "draft"}>
-          <Button
-            size="sm"
-            variant="ghost"
+          <SecondaryAction
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
             onClick={() => props.onRun(a().id)}
           >
-            <Play size={15} /> <T>Run now</T>
-          </Button>
+            <T>Run now</T>
+          </SecondaryAction>
           {/* One-time workflows fire once — pause/resume is meaningless. */}
           <Show when={a().triggerType !== "once"}>
-            <Button
-              size="sm"
-              variant="ghost"
+            <SecondaryAction
               title={
                 a().enabled
                   ? t(msg("Pause workflow"))
@@ -1464,16 +1446,14 @@ const AutomationRow: Component<{
               }
               onClick={() => props.onToggle(a().id, !a().enabled)}
             >
-              <Show when={a().enabled} fallback={<Play size={15} />}>
-                <Pause size={15} />
+              <Show when={a().enabled} fallback={<T>Resume</T>}>
+                <T>Pause</T>
               </Show>
-            </Button>
+            </SecondaryAction>
           </Show>
         </Show>
         <ConfigureButton onClick={props.onConfigure} />
-        <Button
-          size="sm"
-          variant="ghost"
+        <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
             a().status === "draft"
@@ -1488,13 +1468,8 @@ const AutomationRow: Component<{
             if (confirm(t(msg("Delete {{label}}?"), { label })))
               props.onDelete(a().id)
           }}
-        >
-          <Trash2
-            size={15}
-            class="text-[var(--v2-danger,var(--destructive))]"
-          />
-        </Button>
-      </div>
+        />
+      </ActionRow>
     </div>
   )
 }
@@ -1554,11 +1529,9 @@ const RecipeRow: Component<{
           <LastRunLine state={recipeRunState()} />
         </Show>
       </button>
-      <div class="workflow-directory-actions flex shrink-0 gap-1">
+      <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show when={r().status !== "draft"}>
-          <Button
-            size="sm"
-            variant="ghost"
+          <SecondaryAction
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
             onClick={() =>
@@ -1568,13 +1541,11 @@ const RecipeRow: Component<{
               })
             }
           >
-            <Play size={15} /> <T>Run now</T>
-          </Button>
+            <T>Run now</T>
+          </SecondaryAction>
         </Show>
         <ConfigureButton onClick={props.onConfigure} />
-        <Button
-          size="sm"
-          variant="ghost"
+        <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
             r().status === "draft"
@@ -1586,13 +1557,8 @@ const RecipeRow: Component<{
             if (confirm(t(msg("Delete {{label}}?"), { label })))
               props.onDelete(r().id)
           }}
-        >
-          <Trash2
-            size={15}
-            class="text-[var(--v2-danger,var(--destructive))]"
-          />
-        </Button>
-      </div>
+        />
+      </ActionRow>
     </div>
   )
 }

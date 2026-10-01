@@ -22,7 +22,8 @@
  *   behind "Show code", goals with input labels instead of `inputs.x`,
  *   posting to Slack said outright on its step, "When it runs" prefilled
  *   from the chat ("Mondays at 9:00 · Suggested from your chat") and the
- *   consent, with its shield, above Create;
+ *   consent, with its shield, above Create, the page's one filled button;
+ *   every text action (Edit, Show code, Ask first…) the same 14px link;
  * - taking read_links back from the code step says it can't stop to ask and
  *   what it then can't do, with Undo, and Create waits with the same words;
  * - a call the backend refuses (a new create_image call) comes back as
@@ -42,7 +43,7 @@
  *
  * Trying it once (both widths): the review opens "Trying it once…", the first
  * try falls short and Ditto repairs the draft ("Ditto fixed it: …", the
- * changed step marked, Undo fix), "See what happened" lists the steps, what
+ * changed step marked, Undo fix), "Show what happened" lists the steps, what
  * the try held back is said ("Didn't actually post to Slack while trying."),
  * a sentence sits above an enabled Create, and Try again passes; switched
  * off, nothing about trying shows.
@@ -397,13 +398,13 @@ async function assertDraftEditor(
   const suggestedLine = main.locator("[data-suggested-schedule]")
   assert.equal(
     (await suggestedLine.innerText()).replace(/\s+/g, " ").trim(),
-    "Mondays at 9:00 · Suggested from your chat Change"
+    "Mondays at 9:00 · Suggested from your chat Edit"
   )
-  // The picker waits behind Change.
+  // The picker waits behind Edit.
   assert.equal(
     await main.getByRole("combobox").count(),
     0,
-    `${where}: no schedule picker until Change`
+    `${where}: no schedule picker until Edit`
   )
 
   // The consent sits right above Create.
@@ -416,6 +417,33 @@ async function assertDraftEditor(
       .getAttribute("aria-describedby"),
     "wf-auto-run",
     `${where}: Create is described by the consent`
+  )
+  // One button system: Create is the only filled button, and every text
+  // action (Edit, Show code, Ask first, Add step…) is the same 14px link.
+  const actions = await main.locator("button").evaluateAll((els) =>
+    els
+      .filter((el) => (el as HTMLElement).offsetParent !== null)
+      .map((el) => {
+        const style = getComputedStyle(el)
+        return {
+          name: (el.getAttribute("aria-label") || el.textContent || "").trim(),
+          filled: el.classList.contains("bg-primary"),
+          link: style.textDecorationLine.includes("underline"),
+          size: style.fontSize,
+        }
+      })
+  )
+  assert.deepEqual(
+    actions.filter((a) => a.filled).map((a) => a.name),
+    ["Create workflow"],
+    `${where}: one filled button`
+  )
+  const links = actions.filter((a) => a.link)
+  assert(links.length >= 5, `${where}: text actions are underlined links`)
+  assert.deepEqual(
+    [...new Set(links.map((a) => a.size))],
+    ["14px"],
+    `${where}: every text action is 14px (${JSON.stringify(links)})`
   )
   // Every visible control stays inside the viewport.
   const overflow = await page.evaluate(() => {
@@ -948,7 +976,7 @@ async function rehearsal(
   await shot(page, `${label}-02-repaired`)
 
   // What happened, behind one disclosure.
-  await status.getByRole("button", { name: /See what happened/ }).click()
+  await status.getByRole("button", { name: /Show what happened/ }).click()
   await status.getByText(/First try: Found the pull requests/).waitFor()
   await shot(page, `${label}-03-what-happened`)
 
