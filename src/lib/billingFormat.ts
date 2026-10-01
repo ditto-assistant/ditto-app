@@ -1,3 +1,6 @@
+import { msg } from "solid-translate"
+import type { TranslateFn } from "@/i18n"
+
 const INFERENCE_TOKENS_PER_DOLLAR = 1_000_000_000
 const TOKEN_SUFFIXES = [
   { threshold: 1_000_000_000_000_000, suffix: "Q" },
@@ -16,7 +19,7 @@ export function formatDollarBalance(balance?: number) {
   }).format((balance ?? 0) / INFERENCE_TOKENS_PER_DOLLAR)
 }
 
-export function formatTokenBalance(balance?: number) {
+export function formatTokenBalance(balance?: number, t?: TranslateFn) {
   const tokens = balance ?? 0
   const absoluteTokens = Math.abs(tokens)
   const suffix =
@@ -28,7 +31,8 @@ export function formatTokenBalance(balance?: number) {
     maximumFractionDigits: 3,
   }).format(displayValue)
 
-  return `${formatted}${suffix?.suffix ?? ""} tokens`
+  const amount = `${formatted}${suffix?.suffix ?? ""}`
+  return t ? t(msg("{{amount}} credits"), { amount }) : `${amount} credits`
 }
 
 /**

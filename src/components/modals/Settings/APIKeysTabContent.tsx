@@ -510,7 +510,7 @@ const APIKeysTabContent: Component<{
           <T>
             Optional: use your own provider account for matching operations.
             Your provider's rates, quotas, and charges apply; Ditto adds no
-            markup or token charge.
+            markup or credit charge.
           </T>
         )
       }
