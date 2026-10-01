@@ -43,8 +43,8 @@ export const FLAG_REFERRALS = "referrals"
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
 // Gates the Auto model choice: Ditto picks the model for each message. The
-// backend honors an Auto preference whenever one is set; this flag decides who
-// is offered it.
+// backend enforces it too: it refuses to save an Auto preference, and runs a
+// saved one on the fast model, for anyone without the flag.
 export const FLAG_AUTO_MODEL = "auto_model"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
