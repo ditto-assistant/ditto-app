@@ -493,6 +493,61 @@ describe("simulator secrets vault", () => {
     )
     expect(recovered.err).toBeFalsy()
   })
+
+  it("starts empty on request and replaces the recovery kit", async () => {
+    resetSimulatorVault("empty")
+    const empty = await fetchDittoAPI("/api/v5/secrets/keyring", KeyringSchema)
+    expect(empty.ok?.configured).toBe(false)
+    const passphrase = "a long demo passphrase"
+    const setup = await fetchDittoAPI(
+      "/api/v5/secrets/keyring",
+      SetupKeyringResponseSchema,
+      { method: "POST", body: { passphrase } }
+    )
+    expect(setup.ok?.keyring.configured).toBe(true)
+
+    const Kit = z.object({ recoveryCode: z.string(), issuedAt: z.string() })
+    const wrong = await fetchDittoAPI(
+      "/api/v5/secrets/keyring/recovery-kit",
+      Kit,
+      { method: "POST", body: { currentPassphrase: "not the passphrase" } }
+    )
+    expect(wrong.err?.message).toContain("incorrect secrets passphrase")
+
+    const kit = await fetchDittoAPI(
+      "/api/v5/secrets/keyring/recovery-kit",
+      Kit,
+      { method: "POST", body: { currentPassphrase: passphrase } }
+    )
+    expect(kit.ok?.recoveryCode).toMatch(/^ditto_rec_/)
+    expect(kit.ok?.recoveryCode).not.toBe(setup.ok?.recoveryCode)
+
+    // Only the newest kit resets the passphrase.
+    const stale = await fetchDittoAPI(
+      "/api/v5/secrets/keyring/recover",
+      KeyringSchema,
+      {
+        method: "POST",
+        body: {
+          recoveryCode: setup.ok!.recoveryCode,
+          newPassphrase: "another long passphrase",
+        },
+      }
+    )
+    expect(stale.err).toBeTruthy()
+    const fresh = await fetchDittoAPI(
+      "/api/v5/secrets/keyring/recover",
+      KeyringSchema,
+      {
+        method: "POST",
+        body: {
+          recoveryCode: kit.ok!.recoveryCode,
+          newPassphrase: "another long passphrase",
+        },
+      }
+    )
+    expect(fresh.err).toBeFalsy()
+  })
 })
 
 describe("simulator passport", () => {

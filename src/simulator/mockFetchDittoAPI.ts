@@ -78,6 +78,10 @@ import {
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
+import {
+  simulatorVaultAcceptsPassphrase,
+  simulatorVaultConfigured,
+} from "./routes/connectionsSecrets"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -2198,11 +2202,6 @@ const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
 /** Memories converted per poll, so a walk-through takes a few seconds. */
 const SIMULATOR_BACKFILL_STEP = 500
 
-let simulatorVaultConfigured = false
-// The passphrase the simulated vault was created with, so the recovery-kit
-// replacement can refuse a wrong one the way the backend does.
-let simulatorVaultPassphrase = ""
-let simulatorRecoveryKitGeneration = 0
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -2233,7 +2232,7 @@ const simulatorEncryptionBody = (kgId: string) => {
   const st = simulatorEncryptionState(kgId)
   const enrolBlockedReason = st.enrolled
     ? "already_enrolled"
-    : simulatorVaultConfigured
+    : simulatorVaultConfigured()
       ? ""
       : "vault_not_configured"
   return {
@@ -2247,7 +2246,7 @@ const simulatorEncryptionBody = (kgId: string) => {
     exhaustiveRescoreCap: SIMULATOR_EXHAUSTIVE_RESCORE_CAP,
     memoryCount: SIMULATOR_GRAPH_MEMORY_COUNT,
     unencryptedMemories: st.unencryptedMemories,
-    vaultConfigured: simulatorVaultConfigured,
+    vaultConfigured: simulatorVaultConfigured(),
     canEnrol: enrolBlockedReason === "",
     enrolBlockedReason,
     canManage: st.enrolled,
@@ -2281,89 +2280,15 @@ const handleSimulatorRequest = (
   options: FetchDittoAPIOptions
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
-  // --- Secrets vault (only what encryption's vault setup calls) ---
-  if (path === "/api/v5/secrets/keyring") {
-    const keyring = () => ({
-      configured: simulatorVaultConfigured,
-      unattendedAvailable: simulatorVaultConfigured,
-      rotatedAt: null,
-    })
-    if (method === "GET") {
-      return { handled: true, status: 200, body: keyring() }
-    }
-    if (method === "POST") {
-      const { passphrase = "" } = (options.body ?? {}) as {
-        passphrase?: string
-      }
-      if (simulatorVaultConfigured) {
-        return {
-          handled: true,
-          status: 409,
-          body: { status: 409, message: "a secrets vault already exists" },
-        }
-      }
-      if (passphrase.length < 12) {
-        return {
-          handled: true,
-          status: 400,
-          body: { status: 400, message: "passphrase is too short" },
-        }
-      }
-      simulatorVaultConfigured = true
-      simulatorVaultPassphrase = passphrase
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          recoveryCode: "SIMU-LATO-RREC-OVER-YCOD-E000",
-          keyring: keyring(),
-        },
-      }
-    }
-  }
-
-  // Replacing the recovery kit (Settings > Secrets > Recovery kit), so the
-  // recovery-kit browser smoke can drive the whole flow. Each call issues a
-  // new, distinct code, like the backend.
-  if (path === "/api/v5/secrets/keyring/recovery-kit" && method === "POST") {
-    const { currentPassphrase = "" } = (options.body ?? {}) as {
-      currentPassphrase?: string
-    }
-    if (!simulatorVaultConfigured) {
-      return {
-        handled: true,
-        status: 409,
-        body: { status: 409, message: "secrets vault is not set up" },
-      }
-    }
-    if (currentPassphrase !== simulatorVaultPassphrase) {
-      return {
-        handled: true,
-        status: 403,
-        body: {
-          status: 403,
-          message: "incorrect secrets passphrase",
-          code: "bad_passphrase",
-        },
-      }
-    }
-    simulatorRecoveryKitGeneration += 1
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        recoveryCode: `ditto_rec_${String(simulatorRecoveryKitGeneration).padStart(64, "0")}`,
-        issuedAt: new Date().toISOString(),
-      },
-    }
-  }
+  // The secrets vault itself (keyring, recovery kits) is
+  // routes/connectionsSecrets.ts; encryption reads its state from there.
 
   // --- Memory encryption, for any graph ---
   // Matched by PATTERN rather than a literal path: the panel asks about
   // whichever graph is selected, and an unmocked one falls through to a real
   // backend — which is what the simulator-stability harness fails on
   // (ERR_CONNECTION_REFUSED against localhost:4100). Every graph starts
-  // unenrolled with no vault, which is every production user today.
+  // unenrolled, which is every production user today; the vault is seeded.
   const encryptionMatch = path.match(
     /^\/api\/v5\/graphs\/([^/]+)\/encryption(?:\/(subject-text|embeddings|tier))?$/
   )
@@ -2398,14 +2323,14 @@ const handleSimulatorRequest = (
       }
       // Idempotent, like the backend: enrolling twice keeps the first key.
       if (st.enrolled) return ok()
-      if (!simulatorVaultConfigured) {
+      if (!simulatorVaultConfigured()) {
         return simulatorEncryptionProblem(
           400,
           "vault_not_configured",
           "Set up your secrets vault before encrypting memories."
         )
       }
-      if (!body.passphrase) {
+      if (!simulatorVaultAcceptsPassphrase(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           400,
           "bad_passphrase",

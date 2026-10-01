@@ -147,6 +147,12 @@
       "reason": "Only for attachment URLs outside the API origin (signed storage links); API-origin URLs go through fetchWithDittoHeaders."
     },
     {
+      "file": "src/components/modals/Settings/secrets/RecoveryKit.tsx",
+      "kind": "fetch",
+      "target": "image",
+      "reason": "Reads back the recovery-kit QR as a Blob from its local data: URL (generated in the browser by the qrcode library) to save it as a PNG; no network request is made."
+    },
+    {
       "file": "src/contexts/LiveModeContext.tsx",
       "kind": "WebSocket",
       "target": "wsUrl",

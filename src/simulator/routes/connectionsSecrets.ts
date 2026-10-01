@@ -8,7 +8,7 @@
  * returns a value; only the masked `valueHint`, and the fixtures hold nothing
  * that resembles a working credential.
  */
-import { failure, route, type SimulatorRoute } from "./router"
+import { failure, reply, route, type SimulatorRoute } from "./router"
 
 type VaultEntry = {
   scope: string
@@ -262,16 +262,34 @@ const initialVault = (): Vault => ({
   accessLog: seedAccessLog(),
 })
 
+const emptyVault = (): Vault => ({
+  configured: false,
+  passphrase: null,
+  recoveryCode: null,
+  rotatedAt: null,
+  entries: [],
+  grants: [],
+  accessLog: [],
+})
+
 let vault = initialVault()
 let grantCounter = 2
 let recoveryCounter = 0
+let recoveryKitGeneration = 0
 
-/** Test hook: return the vault to its first-load state. */
-export function resetSimulatorVault(): void {
-  vault = initialVault()
+/**
+ * Test hook: return the vault to its first-load state, or to no vault at all
+ * so a browser smoke can walk vault setup and its recovery kit.
+ */
+export function resetSimulatorVault(state: "seeded" | "empty" = "seeded") {
+  vault = state === "empty" ? emptyVault() : initialVault()
   grantCounter = 2
   recoveryCounter = 0
+  recoveryKitGeneration = 0
 }
+
+/** Whether a vault exists; memory encryption needs one before enrolling. */
+export const simulatorVaultConfigured = () => vault.configured
 
 const nowIso = () => new Date().toISOString()
 
@@ -339,6 +357,10 @@ const checkPassphrase = (passphrase: string) => {
   ]
   return failure(403, "incorrect secrets passphrase")
 }
+
+/** Memory-encryption enrol opens the vault with the same passphrase rules. */
+export const simulatorVaultAcceptsPassphrase = (passphrase: string) =>
+  vault.configured && checkPassphrase(passphrase) === null
 
 const checkNewPassphrase = (passphrase: string) =>
   passphrase.length >= MIN_PASSPHRASE_LENGTH
@@ -434,19 +456,35 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault.grants = []
     return keyringView()
   }),
+  // Replacing a lost or leaked recovery kit (Settings > Secrets > Recovery
+  // kit). Each call issues a new, distinct code and retires the previous one,
+  // like the backend; a wrong passphrase is refused with its `code`.
+  route("POST", "/api/v5/secrets/keyring/recovery-kit", ({ body }) => {
+    if (!vault.configured) return noVault()
+    const passphrase = str(body.currentPassphrase)
+    if (!passphrase) return failure(400, "currentPassphrase is required")
+    const refused = checkPassphrase(passphrase)
+    if (refused) {
+      return reply(
+        {
+          status: 403,
+          message: "incorrect secrets passphrase",
+          code: "bad_passphrase",
+        },
+        403
+      )
+    }
+    recoveryKitGeneration += 1
+    const recoveryCode = `ditto_rec_${String(recoveryKitGeneration).padStart(64, "0")}`
+    // The recover route compares upper-cased input with the stored code.
+    vault.recoveryCode = recoveryCode.toUpperCase()
+    return { recoveryCode, issuedAt: nowIso() }
+  }),
   route("DELETE", "/api/v5/secrets/keyring", ({ body }) => {
     if (!vault.configured) return noVault()
     const refused = checkPassphrase(str(body.passphrase))
     if (refused) return refused
-    vault = {
-      configured: false,
-      passphrase: null,
-      recoveryCode: null,
-      rotatedAt: null,
-      entries: [],
-      grants: [],
-      accessLog: [],
-    }
+    vault = emptyVault()
     return { status: "destroyed" }
   }),
 

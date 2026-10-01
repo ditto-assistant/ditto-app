@@ -45,6 +45,7 @@ import {
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { simulatorSidebarRequests } from "./mockChatSidebar"
+import { resetSimulatorVault } from "./routes/connectionsSecrets"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -135,6 +136,12 @@ declare global {
       refreshConnectorProjection: () => void
       /** Refetch both query-backed Settings -> Account data sources. */
       refetchAccount: () => Promise<void>
+      /**
+       * Reset the simulated secrets vault: "seeded" is Maya's first-load
+       * vault, "empty" has no vault so vault setup and its recovery kit can be
+       * walked. Drops cached vault and memory-encryption reads.
+       */
+      resetSecretsVault: (state?: "seeded" | "empty") => Promise<void>
       /**
        * Clear one Settings -> Account query and replay its cached response
        * after a bounded delay, producing a deterministic pending -> success.
@@ -547,6 +554,13 @@ export function installSimulatorControls(
       await Promise.all([
         queryClient.refetchQueries({ queryKey: ["user", SIMULATOR_USER_ID] }),
         queryClient.refetchQueries({ queryKey: ["aiDataConsent"] }),
+      ])
+    },
+    resetSecretsVault: async (state = "seeded") => {
+      resetSimulatorVault(state)
+      await Promise.all([
+        queryClient.resetQueries({ queryKey: ["secrets"] }),
+        queryClient.resetQueries({ queryKey: ["graphEncryption"] }),
       ])
     },
     resetAccountQuery: async (source, delayMs = 0) => {

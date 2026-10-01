@@ -29,6 +29,10 @@ try {
     })
     await page.goto(simulatorURL)
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
+    // The simulator seeds a vault; these flows start from none.
+    await page.evaluate(() =>
+      window.__dittoSimulator!.resetSecretsVault("empty")
+    )
     await page.evaluate(() =>
       window.__dittoSimulator!.openSettingsTab("groups")
     )
@@ -99,6 +103,10 @@ try {
     })
     await page.goto(simulatorURL)
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
+    // The simulator seeds a vault; these flows start from none.
+    await page.evaluate(() =>
+      window.__dittoSimulator!.resetSecretsVault("empty")
+    )
     await page.evaluate(() =>
       window.__dittoSimulator!.openSettingsTab("secrets")
     )
