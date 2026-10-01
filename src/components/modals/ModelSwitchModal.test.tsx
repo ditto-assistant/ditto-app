@@ -299,7 +299,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       expect(screen.queryByTestId("auto-model-control")).toBeNull()
     })
 
-    it("stores the chosen level as the model and leaves thinking effort alone", () => {
+    it("stores the chosen level as the model and clears the replaced model's thinking effort", () => {
       mocks.autoModelOffered = true
       open()
 
@@ -309,12 +309,14 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       )
       fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
 
+      // Auto picks the effort per message; none is left over from before.
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
       })
     })
 
-    it("stays reachable for someone already on Auto, and turning it off restores the default model", () => {
+    it("stays reachable for someone already on Auto, and turning it off restores the default model and effort", () => {
       Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
       open()
 
@@ -326,6 +328,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
 
       expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
       })
     })
   })

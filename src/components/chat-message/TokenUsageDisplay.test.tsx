@@ -265,4 +265,26 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
   })
+
+  it("shows a measured time of zero, and no time when none was measured", () => {
+    const execution = autoExecution("hard")
+    const timed = (durationMs: number | undefined) => ({
+      ...execution,
+      attempts: [{ ...execution.attempts[0]!, durationMs }],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: timed(0) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("0.0 s")
+    unmount()
+
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: timed(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
 })

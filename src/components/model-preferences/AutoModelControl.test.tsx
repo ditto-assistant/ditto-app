@@ -55,6 +55,51 @@ describe("AutoModelControl", () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it("moves between levels with the arrow keys, wrapping, and keeps one tab stop", () => {
+    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
+    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    render(() => <AutoModelControl level={level()} onChange={onChange} />)
+    const radio = (name: string) => screen.getByRole("radio", { name })
+    const tabStops = () =>
+      screen
+        .getAllByRole("radio")
+        .filter((el) => el.getAttribute("tabindex") === "0")
+        .map((el) => el.textContent)
+
+    // Tab reaches only the selected level.
+    expect(tabStops()).toEqual(["Quick"])
+    expect(radio("Balanced")).toHaveAttribute("tabindex", "-1")
+
+    radio("Quick").focus()
+    fireEvent.keyDown(radio("Quick"), { key: "ArrowRight" })
+    expect(onChange).toHaveBeenLastCalledWith("balanced")
+    expect(radio("Balanced")).toHaveFocus()
+    expect(tabStops()).toEqual(["Balanced"])
+
+    fireEvent.keyDown(radio("Balanced"), { key: "ArrowDown" })
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(radio("Thorough")).toHaveFocus()
+
+    // Past the last level it wraps to the first, and back again.
+    fireEvent.keyDown(radio("Thorough"), { key: "ArrowRight" })
+    expect(onChange).toHaveBeenLastCalledWith("quick")
+    expect(radio("Quick")).toHaveFocus()
+
+    fireEvent.keyDown(radio("Quick"), { key: "ArrowUp" })
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(radio("Thorough")).toHaveFocus()
+
+    fireEvent.keyDown(radio("Thorough"), { key: "ArrowLeft" })
+    expect(onChange).toHaveBeenLastCalledWith("balanced")
+    expect(radio("Balanced")).toHaveFocus()
+    expect(tabStops()).toEqual(["Balanced"])
+
+    // Other keys leave the selection alone.
+    onChange.mockClear()
+    fireEvent.keyDown(radio("Balanced"), { key: "a" })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it("turns off from any level", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level="balanced" onChange={onChange} />)

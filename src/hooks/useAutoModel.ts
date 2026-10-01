@@ -24,9 +24,18 @@ export function useAutoModel() {
     // Someone already on Auto always sees the control, flag or no flag: they
     // must be able to change the level or turn it off.
     offered: () => offeredByFlag() || level() !== undefined,
+    // The reasoning effort is set with the model, as picking from the list
+    // does, so none is left over from the model being replaced. Auto chooses
+    // how long to think for each message and takes no effort; turning it off
+    // returns to the default model at its default effort.
     setLevel: (next: AutoLevel | undefined) =>
-      preferences.updatePreferences({
-        mainModel: next ? autoModelId(next) : DEFAULT_PREFERENCES.mainModel,
-      }),
+      preferences.updatePreferences(
+        next
+          ? { mainModel: autoModelId(next), reasoningEffort: "" }
+          : {
+              mainModel: DEFAULT_PREFERENCES.mainModel,
+              reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+            }
+      ),
   }
 }

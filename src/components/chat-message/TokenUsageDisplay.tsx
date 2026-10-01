@@ -208,22 +208,21 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               </section>
             )}
           </Show>
-          <Show when={totalDurationMs()}>
-            {(duration) => (
-              <div
-                class="flex items-baseline justify-between gap-3"
-                data-testid="token-usage-time"
-              >
-                <span>
-                  <T>Time</T>
-                </span>
-                <span class="tabular-nums">
-                  {t(msg("{{seconds}} s"), {
-                    seconds: (duration() / 1000).toFixed(1),
-                  })}
-                </span>
-              </div>
-            )}
+          {/* A measured 0ms is still a time; only a turn with none is hidden. */}
+          <Show when={totalDurationMs() !== undefined}>
+            <div
+              class="flex items-baseline justify-between gap-3"
+              data-testid="token-usage-time"
+            >
+              <span>
+                <T>Time</T>
+              </span>
+              <span class="tabular-nums">
+                {t(msg("{{seconds}} s"), {
+                  seconds: ((totalDurationMs() ?? 0) / 1000).toFixed(1),
+                })}
+              </span>
+            </div>
           </Show>
           <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
           <Show when={execution()?.totalAttempts}>

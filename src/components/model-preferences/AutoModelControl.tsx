@@ -45,6 +45,24 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
     triggerHaptic(VibrationPatterns.Success)
     props.onChange(level)
   }
+  // The levels are one radio group: Tab reaches only the selected level, and
+  // the arrow keys move to the previous or next one, wrapping, and select it
+  // (WAI-ARIA radio group pattern).
+  const radios: HTMLButtonElement[] = []
+  const stepFor = (key: string): number => {
+    if (key === "ArrowRight" || key === "ArrowDown") return 1
+    if (key === "ArrowLeft" || key === "ArrowUp") return -1
+    return 0
+  }
+  const onRadioKeyDown = (event: KeyboardEvent, index: number) => {
+    const step = stepFor(event.key)
+    if (step === 0) return
+    event.preventDefault()
+    const count = AUTO_LEVELS.length
+    const next = (index + step + count) % count
+    radios[next]?.focus()
+    choose(AUTO_LEVELS[next]!)
+  }
   return (
     <div
       class={cn(
@@ -106,14 +124,19 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
               class="grid grid-cols-3 gap-1 rounded-md bg-muted/50 p-1"
             >
               <For each={AUTO_LEVELS}>
-                {(option) => (
+                {(option, index) => (
                   <button
+                    ref={(el) => {
+                      radios[index()] = el
+                    }}
                     type="button"
                     role="radio"
                     aria-checked={level() === option}
+                    tabIndex={level() === option ? 0 : -1}
                     onClick={() => {
                       if (level() !== option) choose(option)
                     }}
+                    onKeyDown={(event) => onRadioKeyDown(event, index())}
                     class={cn(
                       "min-h-9 rounded px-2 text-xs font-medium transition-colors",
                       "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
