@@ -8626,6 +8626,28 @@ describe("SendMessage", () => {
         expect(textarea.value).toContain(TOKEN)
       })
 
+      it("reports one failed check for a paste with several links", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.error).toHaveBeenCalledTimes(1)
+      })
+
       it("hides the raw token under a memory chip", async () => {
         renderSendMessage()
         const textarea = screen.getByTestId(

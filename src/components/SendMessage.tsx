@@ -6196,6 +6196,8 @@ export default function SendMessage(props: SendMessageProps) {
     inserted: readonly (PastedSegment | null)[]
   ) => {
     const uid = authUser()?.uid
+    // One failed check per paste is enough, however many links it held.
+    let reportedLookupFailure = false
     await Promise.all(
       originals.map(async (original, index) => {
         const shareId = shareIds[index]
@@ -6238,7 +6240,8 @@ export default function SendMessage(props: SendMessageProps) {
                 )
               )
             )
-          } else {
+          } else if (!reportedLookupFailure) {
+            reportedLookupFailure = true
             notifyError(error, t, {
               operation: t(msg("Couldn't check that memory link")),
               where: "Chat composer",

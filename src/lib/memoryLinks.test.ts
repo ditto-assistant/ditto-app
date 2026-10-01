@@ -151,6 +151,28 @@ describe("pasteMemoryLinks punctuation", () => {
     }
   )
 
+  it("takes the added space back out when the link is reverted", () => {
+    const link = `https://share.heyditto.ai/s/${ID}`
+    const pasted = `see ${link}.`
+    const result = pasteMemoryLinks({
+      value: "",
+      start: 0,
+      end: 0,
+      pasted,
+      links: findMemoryLinks(pasted),
+      shareIds: [ID],
+    })
+    expect(result.message).toBe(`see @memory:${ID}. `)
+    expect(
+      revertPastedMemoryLink(
+        result.message,
+        result.inserted[0]!,
+        `@memory:${ID}`,
+        link
+      )
+    ).toBe(pasted)
+  })
+
   it("adds no space after the punctuation when text follows the paste", () => {
     const pasted = `https://share.heyditto.ai/s/${ID}.`
     const result = pasteMemoryLinks({

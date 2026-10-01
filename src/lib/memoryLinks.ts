@@ -141,8 +141,12 @@ const isSentencePunctuation = (char: string | undefined) =>
  * was kept as text, so a link that turns out not to be a memory can be put
  * back as it was pasted (see `revertPastedMemoryLink`).
  */
-/** Text a paste inserted for one link, and its offset in the composer. */
-export type PastedSegment = { text: string; at: number }
+/**
+ * Text a paste inserted for one link, and its offset in the composer.
+ * `restore` is what to put back in its place when it differs from the link
+ * as pasted (a trailing punctuation mark the segment absorbed).
+ */
+export type PastedSegment = { text: string; at: number; restore?: string }
 
 export function pasteMemoryLinks(input: {
   value: string
@@ -184,14 +188,22 @@ export function pasteMemoryLinks(input: {
   // chip: add the trailing space after the punctuation, so typing continues
   // as a new word.
   const last = links.length - 1
+  const lastSegment = inserted[last]
   if (
-    last >= 0 &&
-    shareIds[last] &&
+    lastSegment &&
     tail.length > 0 &&
     [...tail].every(isSentencePunctuation) &&
     value[end] === undefined
-  )
+  ) {
     rewritten += " "
+    // The space belongs to the paste: record it, with the punctuation, as
+    // part of the segment so reverting the link takes it back out.
+    inserted[last] = {
+      text: lastSegment.text + tail + " ",
+      at: lastSegment.at,
+      restore: pasted.slice(links[last].start),
+    }
+  }
   return {
     message: value.slice(0, start) + rewritten + value.slice(end),
     caret: start + rewritten.length,
@@ -215,8 +227,10 @@ export function revertPastedMemoryLink(
 ): string {
   for (const needle of [inserted.text, token]) {
     const at = nearestOccurrence(text, needle, inserted.at)
-    if (at !== -1)
-      return text.slice(0, at) + original + text.slice(at + needle.length)
+    if (at === -1) continue
+    const replacement =
+      needle === inserted.text ? (inserted.restore ?? original) : original
+    return text.slice(0, at) + replacement + text.slice(at + needle.length)
   }
   return text
 }
