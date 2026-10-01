@@ -92,8 +92,16 @@ export function oauthClientDisplayName(
   // the client has no registered client_name.
   try {
     const url = new URL(redirectUri ?? "")
-    if (url.protocol === "https:" || url.protocol === "http:") {
-      return url.hostname
+    const host = url.hostname.toLowerCase().replace(/\.$/, "")
+    // A loopback redirect (a native app's local listener) names a port on
+    // this machine, not the app.
+    const loopback =
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host === "[::1]" ||
+      /^127\./.test(host)
+    if ((url.protocol === "https:" || url.protocol === "http:") && !loopback) {
+      return host
     }
   } catch {
     // Not a URL: fall through to the id.
@@ -288,6 +296,12 @@ export default function OAuthConsent() {
   const codeChallengeMethod = () => searchParams.code_challenge_method ?? ""
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
+  // RFC 8707 allows one resource per request here; a repeated parameter
+  // arrives as an array, so forward only the first value.
+  const resource = () => {
+    const value: string | string[] | undefined = searchParams.resource
+    return (Array.isArray(value) ? value[0] : value) || undefined
+  }
   // A request with only identity/spending scopes is a sign-in, not an agent
   // connection: the screen shows exactly what the client asked for and
   // nothing else, so the client decides what its users see by the scopes it
@@ -374,11 +388,14 @@ export default function OAuthConsent() {
         code_challenge_method: codeChallengeMethod(),
         response_type: responseType(),
         scope: scope() || undefined,
-        resource: searchParams.resource || undefined,
+        resource: resource(),
         state: state(),
         nonce: nonce() || undefined,
       },
-      connection(),
+      // A sign-in renews its own tokens: it always takes the longest grant,
+      // whatever the connection form last held, so a scope change while
+      // mounted cannot submit a stale duration.
+      signInOnly() ? { ...connection(), duration: "1mo" } : connection(),
       spendingEnabled(),
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds()
@@ -623,7 +640,12 @@ export default function OAuthConsent() {
                       </For>
                     </ul>
                   </Show>
-                  <Show when={profile() !== null && requestsSpending(scope())}>
+                  <Show
+                    when={
+                      (profile() !== null || signInOnly()) &&
+                      requestsSpending(scope())
+                    }
+                  >
                     <fieldset
                       class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
                       disabled={busy()}

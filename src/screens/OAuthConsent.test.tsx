@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
+import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
   isAccountAgentID,
   oauthClientDisplayName,
@@ -322,9 +323,11 @@ describe("OAuth spending consent UI", () => {
   afterEach(cleanup)
   it("renders a sign-in request as only the permissions it asks for", async () => {
     render(withQuery(() => <OAuthConsent />))
+    // A listed spending permission always comes with its opt-in, off by
+    // default, even for a client with no app profile.
     expect(
-      screen.queryByRole("checkbox", { name: "Spend your Ditto credits" })
-    ).toBeNull()
+      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+    ).not.toBeChecked()
     // A sign-in lists exactly the requested scopes, even for a client with no
     // app profile, and none of the agent-connection controls.
     expect(screen.getByLabelText("Requested permissions")).toBeVisible()
@@ -347,6 +350,21 @@ describe("OAuth spending consent UI", () => {
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty(
       "spend_limit_tokens"
     )
+    expect(
+      mocks.authorize.mock.calls[0][0].authorization_duration_seconds
+    ).toBe(connectionDurationSeconds("1mo"))
+  })
+  it("forwards only the first of repeated resource parameters", async () => {
+    ;(mocks.params as { resource: unknown }).resource = [
+      "https://api.heyditto.ai/admin",
+      "https://api.heyditto.ai/mcp",
+    ]
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0].resource).toBe(
+      "https://api.heyditto.ai/admin"
+    )
   })
   it("treats a Backroom-style identity request as a sign-in, not a connection", async () => {
     // The exact scope string Backroom sends: offline_access must not turn a
@@ -368,6 +386,14 @@ describe("OAuth spending consent UI", () => {
     ).toBe("backroom.heyditto.ai")
     // A native-app redirect has no meaningful host; keep the id.
     expect(oauthClientDisplayName(id, "cursor://anysphere/callback")).toBe(id)
+    // Nor does a loopback listener.
+    for (const loopback of [
+      "http://127.0.0.1:49152/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(oauthClientDisplayName(id, loopback)).toBe(id)
+    }
     expect(oauthClientDisplayName(id)).toBe(id)
     expect(
       oauthClientDisplayName(
