@@ -9,6 +9,7 @@ import {
   memoryMentionTokenSource,
   parseMemoryShareLink,
   pasteMemoryLinks,
+  revertPastedMemoryLink,
 } from "@/lib/memoryLinks"
 
 const ID = "Ab3xYz9K2m"
@@ -93,7 +94,7 @@ describe("pasteMemoryLinks", () => {
     ).toEqual({
       message: `see @memory:${ID} `,
       caret: 23,
-      inserted: [`@memory:${ID} `],
+      inserted: [{ text: `@memory:${ID} `, at: 4 }],
     })
   })
 
@@ -109,7 +110,7 @@ describe("pasteMemoryLinks", () => {
     })
     expect(result.message).toBe(`a @memory:${ID} b`)
     // What replaced the link, separators included, so it can be put back.
-    expect(result.inserted).toEqual([` @memory:${ID} `])
+    expect(result.inserted).toEqual([{ text: ` @memory:${ID} `, at: 1 }])
   })
 
   it("replaces the selection and keeps an unresolved link as text", () => {
@@ -161,5 +162,64 @@ describe("canLinkMemoryInGraph", () => {
     expect(canLinkMemoryInGraph("user_memories_u1", "u1")).toBe(true)
     expect(canLinkMemoryInGraph("user_memories_u2", "u1")).toBe(false)
     expect(canLinkMemoryInGraph("app_team_u1", "u1")).toBe(false)
+  })
+})
+
+describe("revertPastedMemoryLink", () => {
+  const token = `@memory:${ID}`
+  const link = `https://share.heyditto.ai/s/${ID}`
+
+  it("puts back the pasted occurrence, not an earlier identical one", () => {
+    const text = `${token} and ${token} `
+    expect(
+      revertPastedMemoryLink(
+        text,
+        { text: `${token} `, at: 18 + 5 },
+        token,
+        link
+      )
+    ).toBe(`${token} and ${link}`)
+  })
+
+  it("follows the reference when the text before it was edited", () => {
+    // Pasted at 4, then "Hello " was typed at the start.
+    const text = `Hello see ${token} or ${token} `
+    expect(
+      revertPastedMemoryLink(text, { text: `${token} `, at: 4 }, token, link)
+    ).toBe(`Hello see ${link}or ${token} `)
+  })
+
+  it("falls back to the bare token when its separators were edited", () => {
+    expect(
+      revertPastedMemoryLink(
+        `x ${token}y`,
+        { text: ` ${token} `, at: 1 },
+        token,
+        link
+      )
+    ).toBe(`x ${link}y`)
+  })
+
+  it("restores the pasted text literally, $ sequences included", () => {
+    const original = "ditto://memory/a$&b$'c$$"
+    expect(
+      revertPastedMemoryLink(
+        `${token} `,
+        { text: `${token} `, at: 0 },
+        token,
+        original
+      )
+    ).toBe(original)
+  })
+
+  it("leaves the text alone once the reference is gone", () => {
+    expect(
+      revertPastedMemoryLink(
+        "deleted",
+        { text: `${token} `, at: 0 },
+        token,
+        link
+      )
+    ).toBe("deleted")
   })
 })

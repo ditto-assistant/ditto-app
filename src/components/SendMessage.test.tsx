@@ -915,14 +915,12 @@ type MockRepoMentionPopoverProps = {
   onClose?: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
-  vi.fn(
-    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
-      data: [],
-      isLoading: false,
-      isPending: false,
-      status: "success",
-    })
-  )
+  vi.fn((_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+    data: [],
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  }))
 )
 const mockUseGitHubStatus = vi.hoisted(() =>
   vi.fn(() => ({
@@ -968,15 +966,13 @@ type MockComposioAppsResult = {
   status: "success" | "pending" | "error"
 }
 const mockUseComposioApps = vi.hoisted(() =>
-  vi.fn(
-    (_options?: () => unknown): MockComposioAppsResult => ({
-      data: { pages: [] },
-      dataUpdatedAt: 0,
-      fetchStatus: "idle",
-      isPending: false,
-      status: "success",
-    })
-  )
+  vi.fn((_options?: () => unknown): MockComposioAppsResult => ({
+    data: { pages: [] },
+    dataUpdatedAt: 0,
+    fetchStatus: "idle",
+    isPending: false,
+    status: "success",
+  }))
 )
 const mockRepoMentionPopover = vi.hoisted(() =>
   vi.fn((_: MockRepoMentionPopoverProps) => null)
@@ -8485,6 +8481,23 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(textarea.value).toBe(
             `see (https://share.heyditto.ai/s/${SHARE_ID}) ok`
+          )
+        )
+      })
+
+      it("puts back the pasted link, not an identical reference typed earlier", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, `${TOKEN} and `)
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `${TOKEN} and https://share.heyditto.ai/s/${SHARE_ID}`
           )
         )
       })

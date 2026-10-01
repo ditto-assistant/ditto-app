@@ -309,7 +309,9 @@ import {
   memoryComposerMentions,
   memoryMentionToken,
   type PastedMemoryLink,
+  type PastedSegment,
   pasteMemoryLinks,
+  revertPastedMemoryLink,
 } from "@/lib/memoryLinks"
 import {
   ensureConversationMemoryShare,
@@ -6190,7 +6192,7 @@ export default function SendMessage(props: SendMessageProps) {
   const checkPastedMemoryReferences = async (
     originals: readonly string[],
     shareIds: readonly (string | null)[],
-    inserted: readonly (string | null)[]
+    inserted: readonly (PastedSegment | null)[]
   ) => {
     const uid = authUser()?.uid
     await Promise.all(
@@ -6206,13 +6208,17 @@ export default function SendMessage(props: SendMessageProps) {
           if (share === null) {
             // Visible, but not a memory: put back exactly what was pasted,
             // dropping the separator spaces added around the token.
-            const text = composerText()
             const segment = inserted[index]
-            setComposerText(
-              segment && text.includes(segment)
-                ? text.replace(segment, original)
-                : text.replaceAll(memoryMentionToken(shareId), original)
-            )
+            if (segment) {
+              setComposerText(
+                revertPastedMemoryLink(
+                  composerText(),
+                  segment,
+                  memoryMentionToken(shareId),
+                  original
+                )
+              )
+            }
             if (original.startsWith("ditto://")) {
               toast.warning(
                 t(msg("Couldn't link that memory, so it was pasted as text."))

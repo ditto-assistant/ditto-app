@@ -134,9 +134,13 @@ const isBoundary = (char: string | undefined) =>
  * token gets a trailing space, as a picked @ mention does, so typing continues
  * after the chip rather than inside it. The caret lands after the paste.
  * `inserted[i]` is exactly what replaced `links[i]` (the token and any
- * separator spaces), or null when the link was kept as text, so a link that
- * turns out not to be a memory can be put back as it was pasted.
+ * separator spaces) and where it starts in `message`, or null when the link
+ * was kept as text, so a link that turns out not to be a memory can be put
+ * back as it was pasted (see `revertPastedMemoryLink`).
  */
+/** Text a paste inserted for one link, and its offset in the composer. */
+export type PastedSegment = { text: string; at: number }
+
 export function pasteMemoryLinks(input: {
   value: string
   start: number
@@ -144,9 +148,9 @@ export function pasteMemoryLinks(input: {
   pasted: string
   links: readonly PastedMemoryLink[]
   shareIds: readonly (string | null)[]
-}): { message: string; caret: number; inserted: (string | null)[] } {
+}): { message: string; caret: number; inserted: (PastedSegment | null)[] } {
   const { value, start, end, pasted, links, shareIds } = input
-  const inserted: (string | null)[] = []
+  const inserted: (PastedSegment | null)[] = []
   let rewritten = ""
   let cursor = 0
   links.forEach((link, index) => {
@@ -165,8 +169,8 @@ export function pasteMemoryLinks(input: {
     if (!isBoundary(pasted[link.end] ?? value[end])) segment += " "
     else if (isLast && link.end === pasted.length && value[end] === undefined)
       segment += " "
+    inserted.push({ text: segment, at: start + rewritten.length })
     rewritten += segment
-    inserted.push(segment)
   })
   rewritten += pasted.slice(cursor)
   return {
@@ -174,4 +178,38 @@ export function pasteMemoryLinks(input: {
     caret: start + rewritten.length,
     inserted,
   }
+}
+
+/**
+ * `text` with the reference a paste inserted put back as `original`, the link
+ * as it was pasted. The composer may have been edited while the share was
+ * looked up, and may hold the same reference elsewhere, so this replaces the
+ * occurrence at or nearest the recorded offset rather than the first one —
+ * and falls back to the bare token if the separators around it were edited.
+ * Slicing, not `String.replace`, so `$&` in a URL is kept literally.
+ */
+export function revertPastedMemoryLink(
+  text: string,
+  inserted: PastedSegment,
+  token: string,
+  original: string
+): string {
+  for (const needle of [inserted.text, token]) {
+    const at = nearestOccurrence(text, needle, inserted.at)
+    if (at !== -1)
+      return text.slice(0, at) + original + text.slice(at + needle.length)
+  }
+  return text
+}
+
+function nearestOccurrence(text: string, needle: string, near: number) {
+  let best = -1
+  for (
+    let at = text.indexOf(needle);
+    at !== -1;
+    at = text.indexOf(needle, at + 1)
+  ) {
+    if (best === -1 || Math.abs(at - near) < Math.abs(best - near)) best = at
+  }
+  return best
 }
