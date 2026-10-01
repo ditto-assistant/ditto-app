@@ -45,6 +45,7 @@ import {
   createSignal,
   For,
   type JSX,
+  on,
   onCleanup,
   onMount,
   Show,
@@ -87,6 +88,12 @@ import {
 } from "../modals/Settings/SettingsAppShell"
 import ConnectorLogo from "../connectors/ConnectorLogo"
 import { V2DirectorySearch } from "../v2/V2DirectorySearch"
+import {
+  DirectoryCategoryPicker,
+  type DirectoryLayout,
+  DirectoryLayoutToggle,
+  DirectoryPagination,
+} from "./ConnectionDirectoryControls"
 import "../v2/V2StudioDirectories.css"
 import "../v2/V2StudioConnections.css"
 import {
@@ -130,7 +137,34 @@ export type NativeCatalogApp = {
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
+const DIRECTORY_LAYOUT_STORAGE_KEY = "apps:directory-layout"
 const PAGE_SIZE = 50
+/** Rows per directory page; divisible by the 2, 3 and 4 column grids. */
+const DIRECTORY_PAGE_SIZE = 24
+
+const readDirectoryLayouts = (): Record<
+  ConnectionDirectoryView,
+  DirectoryLayout
+> => {
+  const defaults: Record<ConnectionDirectoryView, DirectoryLayout> = {
+    connected: "list",
+    attention: "list",
+    browse: "grid",
+  }
+  if (typeof window === "undefined") return defaults
+  try {
+    const stored = JSON.parse(
+      localStorage.getItem(DIRECTORY_LAYOUT_STORAGE_KEY) ?? "{}"
+    ) as Partial<Record<ConnectionDirectoryView, unknown>>
+    for (const key of Object.keys(defaults) as ConnectionDirectoryView[]) {
+      const value = stored[key]
+      if (value === "grid" || value === "list") defaults[key] = value
+    }
+  } catch {
+    // The preference is optional when storage is unavailable or malformed.
+  }
+  return defaults
+}
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "", label: "All statuses" },
@@ -306,18 +340,34 @@ export const AppCatalog: Component<{
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
-  const view = (): CatalogView =>
-    props.connectionDirectory
-      ? status() === ""
-        ? "cards"
-        : "list"
-      : storedView()
+  const [directoryLayouts, setDirectoryLayouts] = createSignal(
+    readDirectoryLayouts()
+  )
   const directoryView = (): ConnectionDirectoryView =>
     status() === "needs_attention"
       ? "attention"
       : status() === "connected"
         ? "connected"
         : "browse"
+  const layout = (): DirectoryLayout => directoryLayouts()[directoryView()]
+  const setLayout = (next: DirectoryLayout) => {
+    const updated = { ...directoryLayouts(), [directoryView()]: next }
+    setDirectoryLayouts(updated)
+    try {
+      localStorage.setItem(
+        DIRECTORY_LAYOUT_STORAGE_KEY,
+        JSON.stringify(updated)
+      )
+    } catch {
+      // The preference is optional when storage is unavailable.
+    }
+  }
+  const view = (): CatalogView =>
+    props.connectionDirectory
+      ? layout() === "grid"
+        ? "cards"
+        : "list"
+      : storedView()
   const setDirectoryView = (value: ConnectionDirectoryView) => {
     setStatus(
       value === "browse"
@@ -706,6 +756,85 @@ export const AppCatalog: Component<{
   const catalogError = () =>
     currentCatalogData() === undefined && catalog.isError
 
+  // The directory pages through native rows first, then catalog rows, in
+  // fixed-size pages. The server hands out cursor pages of PAGE_SIZE, so a
+  // directory page past the loaded rows pulls the next cursor page on demand.
+  const [page, setPage] = createSignal(0)
+  createEffect(
+    on(
+      () => [requestKey(), directoryView()],
+      () => setPage(0),
+      { defer: true }
+    )
+  )
+  const pageStart = () => page() * DIRECTORY_PAGE_SIZE
+  const pageEnd = () => pageStart() + DIRECTORY_PAGE_SIZE
+  const loadedRows = () => nativeApps().length + apps().length
+  const pagedNativeApps = createMemo(() =>
+    props.connectionDirectory
+      ? nativeApps().slice(pageStart(), pageEnd())
+      : nativeApps()
+  )
+  const pagedApps = createMemo(() => {
+    if (!props.connectionDirectory) return apps()
+    const offset = nativeApps().length
+    return apps().slice(
+      Math.max(0, pageStart() - offset),
+      Math.max(0, pageEnd() - offset)
+    )
+  })
+  const pageRows = () => pagedNativeApps().length + pagedApps().length
+  const pageCount = () =>
+    Math.max(
+      page() + 1,
+      Math.ceil(Math.max(visibleCount(), loadedRows()) / DIRECTORY_PAGE_SIZE)
+    )
+  const canNextPage = () => loadedRows() > pageEnd() || hasNextPage()
+  const waitingForPage = () =>
+    loadedRows() < pageEnd() && hasNextPage() && pageRows() === 0
+  createEffect(() => {
+    if (!props.connectionDirectory) return
+    if (loadedRows() >= pageEnd()) return
+    if (!hasNextPage() || fetchingNextPage()) return
+    loadMore()
+  })
+  // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
+  let resultsTop: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
+  let directoryRoot: HTMLElement | undefined
+  const goToPage = (next: number) => {
+    setPage(Math.max(0, next))
+    queueMicrotask(() =>
+      resultsTop?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })
+    )
+  }
+  const clearFilters = () => {
+    setSearchInput("")
+    setQuery("")
+    setCategory("")
+  }
+  onMount(() => {
+    if (!props.connectionDirectory) return
+    // "/" jumps to search, as in most large catalogs.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
+        return
+      const target = event.target as HTMLElement | null
+      if (
+        target?.closest?.("input, textarea, select, [contenteditable='true']")
+      )
+        return
+      const input = directoryRoot?.querySelector<HTMLInputElement>(
+        "input[type='search']"
+      )
+      if (!input?.isConnected) return
+      event.preventDefault()
+      input.focus()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+  })
+
   const setView = (next: CatalogView) => {
     setViewSignal(next)
     try {
@@ -811,11 +940,21 @@ export const AppCatalog: Component<{
     })
   }
 
+  const viewTabClass = (id: ConnectionDirectoryView) =>
+    cn(
+      "inline-flex min-h-11 min-w-0 items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      directoryView() === id
+        ? "bg-accent text-accent-foreground"
+        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+    )
+
   return (
     <section
+      ref={directoryRoot}
       class="space-y-4 v2-studio-catalog"
       data-directory={props.connectionDirectory ? "true" : undefined}
       data-view={props.connectionDirectory ? directoryView() : view()}
+      data-layout={props.connectionDirectory ? layout() : undefined}
       aria-label={
         props.connectionDirectory ? t(msg("Connection directory")) : undefined
       }
@@ -891,33 +1030,17 @@ export const AppCatalog: Component<{
           role="group"
           aria-label={t(msg("Connection views"))}
         >
-          <For
-            each={
-              [
-                { id: "connected", label: t(msg("Connected")) },
-                { id: "browse", label: t(msg("Browse")) },
-              ] as const
-            }
+          <button
+            type="button"
+            ref={(element) => {
+              connectedViewButton = element
+            }}
+            aria-pressed={directoryView() === "connected"}
+            class={viewTabClass("connected")}
+            onClick={() => setDirectoryView("connected")}
           >
-            {(item) => (
-              <button
-                type="button"
-                ref={(element) => {
-                  if (item.id === "connected") connectedViewButton = element
-                }}
-                aria-pressed={directoryView() === item.id}
-                onClick={() => setDirectoryView(item.id)}
-                class={cn(
-                  "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  directoryView() === item.id
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                )}
-              >
-                {item.label}
-              </button>
-            )}
-          </For>
+            <T>Connected</T>
+          </button>
           <Show when={attentionCount() > 0}>
             <button
               ref={(element) => {
@@ -925,19 +1048,26 @@ export const AppCatalog: Component<{
               }}
               type="button"
               aria-pressed={directoryView() === "attention"}
+              class={viewTabClass("attention")}
+              aria-label={t(msg("Needs attention ({{count}})"), {
+                count: attentionCount(),
+              })}
               onClick={() => setDirectoryView("attention")}
-              class={cn(
-                "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                directoryView() === "attention"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-              )}
             >
-              <T>
-                Needs attention (<Var>{attentionCount()}</Var>)
-              </T>
+              <T>Needs attention</T>
+              <span class="v2-connection-view-badge" aria-hidden="true">
+                {attentionCount()}
+              </span>
             </button>
           </Show>
+          <button
+            type="button"
+            aria-pressed={directoryView() === "browse"}
+            class={viewTabClass("browse")}
+            onClick={() => setDirectoryView("browse")}
+          >
+            <T>Browse</T>
+          </button>
         </div>
       </Show>
 
@@ -957,6 +1087,23 @@ export const AppCatalog: Component<{
           }
           class="min-w-0 flex-1"
         />
+        <Show when={props.connectionDirectory}>
+          <DirectoryCategoryPicker
+            value={category()}
+            options={categoryOptions()}
+            onChange={setCategory}
+          />
+          <Show when={directoryView() === "browse"}>
+            <CatalogFilterMenu
+              label={t(msg("Sort apps"))}
+              value={sort()}
+              options={SORT_OPTIONS}
+              onChange={(value) => setSort(value as ComposioCatalogSort)}
+              class="v2-directory-control v2-directory-sort"
+            />
+          </Show>
+          <DirectoryLayoutToggle value={layout()} onChange={setLayout} />
+        </Show>
         <Show when={!props.connectionDirectory}>
           <Button
             variant={featured() ? "secondary" : "outline"}
@@ -996,25 +1143,6 @@ export const AppCatalog: Component<{
         </Show>
       </div>
 
-      <Show when={props.connectionDirectory}>
-        <div
-          class="v2-connection-category-chips"
-          role="group"
-          aria-label={t(msg("App category"))}
-        >
-          <For each={categoryOptions()}>
-            {(option) => (
-              <button
-                type="button"
-                aria-pressed={category() === option.value}
-                onClick={() => setCategory(option.value)}
-              >
-                {option.value ? option.label : t(msg("All"))}
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
       <Show when={reviewApp()}>
         {(app) => (
           <section
@@ -1091,7 +1219,10 @@ export const AppCatalog: Component<{
           </section>
         )}
       </Show>
-      <div class="text-xs text-muted-foreground">
+      <div
+        ref={resultsTop}
+        class="v2-directory-results-head text-xs text-muted-foreground"
+      >
         <p aria-live="polite" aria-atomic="true">
           <Show
             when={!catalogPending() && !issueStatusPending()}
@@ -1243,6 +1374,17 @@ export const AppCatalog: Component<{
                     <T>Browse connections</T>
                   </Button>
                 </Show>
+                <Show
+                  when={props.connectionDirectory && (query() || category())}
+                >
+                  <Button
+                    class="mt-4 min-h-11"
+                    variant="outline"
+                    onClick={clearFilters}
+                  >
+                    <T>Clear search and filters</T>
+                  </Button>
+                </Show>
               </div>
             }
           >
@@ -1254,7 +1396,13 @@ export const AppCatalog: Component<{
                   : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
               )}
             >
-              <Show when={props.nativePending || issueStatusPending()}>
+              <Show
+                when={
+                  props.nativePending ||
+                  issueStatusPending() ||
+                  waitingForPage()
+                }
+              >
                 <div
                   class="p-4"
                   role="status"
@@ -1263,7 +1411,7 @@ export const AppCatalog: Component<{
                   <Skeleton class="h-14 w-full" />
                 </div>
               </Show>
-              <For each={nativeApps()}>
+              <For each={pagedNativeApps()}>
                 {(app) => (
                   <Show
                     when={props.connectionDirectory}
@@ -1294,18 +1442,20 @@ export const AppCatalog: Component<{
                         </>
                       }
                       action={
-                        <span
-                          class="v2-connection-action-label"
-                          aria-hidden="true"
+                        <Show
+                          when={app.status === "attention" || !app.connected}
                         >
-                          {app.status === "attention"
-                            ? app.attentionCountedInCatalog
-                              ? t(msg("Review connection"))
-                              : t(msg("Reconnect"))
-                            : app.connected
-                              ? t(msg("Manage"))
+                          <span
+                            class="v2-connection-action-label"
+                            aria-hidden="true"
+                          >
+                            {app.status === "attention"
+                              ? app.attentionCountedInCatalog
+                                ? t(msg("Review connection"))
+                                : t(msg("Reconnect"))
                               : t(msg("Set up"))}
-                        </span>
+                          </span>
+                        </Show>
                       }
                       status={
                         app.status ??
@@ -1325,7 +1475,7 @@ export const AppCatalog: Component<{
                   </Show>
                 )}
               </For>
-              <For each={apps()}>
+              <For each={pagedApps()}>
                 {(app) => (
                   <CatalogApp
                     app={app}
@@ -1352,7 +1502,27 @@ export const AppCatalog: Component<{
         </Show>
       </Show>
 
-      <Show when={hasNextPage()}>
+      <Show
+        when={
+          props.connectionDirectory &&
+          (page() > 0 || canNextPage()) &&
+          (pageRows() > 0 || waitingForPage())
+        }
+      >
+        <DirectoryPagination
+          page={page()}
+          pageCount={pageCount()}
+          rangeStart={pageRows() > 0 ? pageStart() + 1 : 0}
+          rangeEnd={pageStart() + pageRows()}
+          total={Math.max(visibleCount(), loadedRows())}
+          canPrevious={page() > 0}
+          canNext={canNextPage()}
+          loadingNext={fetchingNextPage()}
+          onPrevious={() => goToPage(page() - 1)}
+          onNext={() => goToPage(page() + 1)}
+        />
+      </Show>
+      <Show when={!props.connectionDirectory && hasNextPage()}>
         <div class="flex justify-center">
           <Button
             variant="outline"
@@ -1684,13 +1854,13 @@ const CatalogApp: Component<{
         }
         action={
           <Show when={canConnect()}>
-            <span class="v2-connection-action-label" aria-hidden="true">
-              {needsAttention()
-                ? t(msg("Review connection"))
-                : props.app.connections.length > 0
-                  ? t(msg("Manage"))
+            <Show when={needsAttention() || props.app.connections.length === 0}>
+              <span class="v2-connection-action-label" aria-hidden="true">
+                {needsAttention()
+                  ? t(msg("Review connection"))
                   : t(msg("Connect"))}
-            </span>
+              </span>
+            </Show>
           </Show>
         }
         status={settingsAppStatus(props.app.connectionStatus)}

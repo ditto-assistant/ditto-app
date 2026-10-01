@@ -5066,7 +5066,7 @@ const handleSimulatorRequest = (
         )
       : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
-    const filtered = catalog
+    const filtered = [...catalog, ...SIMULATOR_CATALOG_FILLER]
       .map(withSimulatorComposioAliases)
       .filter(
         (app) =>
@@ -5077,19 +5077,29 @@ const handleSimulatorRequest = (
           (!status || app.connectionStatus === status) &&
           (!category || app.categories.includes(category))
       )
+    if (params.get("sort") === "alphabetical")
+      filtered.sort((left, right) => left.name.localeCompare(right.name))
+    // Cursor pages like the real endpoint, so the directory's pagination and
+    // on-demand page loading can be exercised without a backend.
+    const offset = Number(params.get("cursor") ?? 0) || 0
+    const limit = Number(params.get("limit") ?? 50) || 50
+    const page = filtered.slice(offset, offset + limit)
+    const nextOffset = offset + page.length
     return {
       handled: true,
       status: 200,
       body: {
-        apps: filtered,
+        apps: page,
         total: filtered.length,
+        ...(nextOffset < filtered.length
+          ? { nextCursor: String(nextOffset) }
+          : {}),
         categories: [
-          "Communication",
-          "CRM",
-          "Developer tools",
-          "Productivity",
-          "Project management",
-        ],
+          ...new Set([
+            ...catalog.flatMap((app) => app.categories),
+            ...SIMULATOR_CATALOG_CATEGORIES,
+          ]),
+        ].sort((left, right) => left.localeCompare(right)),
       },
     }
   }
@@ -6940,3 +6950,122 @@ function tryParseJSON(text: string): unknown {
     return null
   }
 }
+
+// A large, deterministic catalog tail so the simulator shows the directory at
+// realistic scale (the production catalog is ~1,400 apps in ~90 categories).
+const SIMULATOR_CATALOG_CATEGORIES = [
+  "Accounting",
+  "Ads & conversion",
+  "AI agents",
+  "AI assistants",
+  "AI chatbots",
+  "AI content generation",
+  "AI document extraction",
+  "Analytics",
+  "App builder",
+  "Automation",
+  "Calendar",
+  "Commerce",
+  "Content & files",
+  "Customer support",
+  "Databases",
+  "Design",
+  "Developer tools",
+  "Documents",
+  "Email",
+  "Finance",
+  "Forms & surveys",
+  "HR & recruiting",
+  "Marketing",
+  "Notes",
+  "Payments",
+  "Scheduling",
+  "Security & identity",
+  "Social media",
+  "Spreadsheets",
+  "Video & audio",
+]
+const SIMULATOR_CATALOG_NAMES = [
+  "Airtable",
+  "Asana",
+  "Attio",
+  "Basecamp",
+  "Bitbucket",
+  "Box",
+  "Brevo",
+  "Calendly",
+  "Canva",
+  "ClickUp",
+  "Close",
+  "Coda",
+  "Confluence",
+  "Contentful",
+  "Datadog",
+  "Discourse",
+  "DocuSign",
+  "Dropbox",
+  "Figma",
+  "Freshdesk",
+  "Front",
+  "GitLab",
+  "Gong",
+  "Greenhouse",
+  "Gusto",
+  "Harvest",
+  "Intercom",
+  "Jira",
+  "Klaviyo",
+  "Lemlist",
+  "Loom",
+  "Mailchimp",
+  "Miro",
+  "Mixpanel",
+  "Monday",
+  "Netlify",
+  "Outlook",
+  "PagerDuty",
+  "Pipedrive",
+  "PostHog",
+  "QuickBooks",
+  "Reddit",
+  "Salesforce",
+  "Segment",
+  "Sentry",
+  "Shopify",
+  "Smartsheet",
+  "Stripe",
+  "Supabase",
+  "Todoist",
+  "Trello",
+  "Twilio",
+  "Typeform",
+  "Vercel",
+  "Webflow",
+  "Xero",
+  "YouTube",
+  "Zendesk",
+  "Zoom",
+  "Zoho CRM",
+]
+const SIMULATOR_CATALOG_FILLER = Array.from({ length: 180 }, (_, index) => {
+  const base = SIMULATOR_CATALOG_NAMES[index % SIMULATOR_CATALOG_NAMES.length]
+  const round = Math.floor(index / SIMULATOR_CATALOG_NAMES.length)
+  const name = round === 0 ? base : `${base} ${["Labs", "Cloud"][round - 1]}`
+  const category =
+    SIMULATOR_CATALOG_CATEGORIES[index % SIMULATOR_CATALOG_CATEGORIES.length]
+  return {
+    slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+    name,
+    description: `Work with ${name} records, search its data, and automate routine ${category.toLowerCase()} tasks from Ditto.`,
+    categories: [category],
+    toolCount: 8 + ((index * 7) % 90),
+    triggerCount: index % 4,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "",
+    source: "composio",
+    connections: [],
+    connectionStatus: "available",
+    maxConnections: 10,
+  }
+})
