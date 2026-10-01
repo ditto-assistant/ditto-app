@@ -329,6 +329,39 @@ describe("simulator conversation move", () => {
 
     simulatorConversationsBySession.delete(source.id)
   })
+
+  it("refuses to move another agent's chat, as if it did not exist", () => {
+    const agent = ChatAgentSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents", {
+        method: "POST",
+        body: { name: "Budget agent" },
+      })?.body
+    )
+    const theirs = ChatAgentThreadSchema.parse(
+      handleMockChatAgents(`/api/v5/chat-agents/${agent.id}/threads`, {
+        method: "POST",
+        body: { title: "Lisbon budget" },
+      })?.body
+    )
+    simulatorConversationsBySession.set(theirs.id, [
+      {
+        id: "budget-2",
+        timestamp: new Date(Date.UTC(2026, 8, 30, 12, 10)),
+        metadata: { conversationStart: "home" },
+      },
+      { id: "budget-1", timestamp: new Date(Date.UTC(2026, 8, 30, 12, 0)) },
+    ])
+
+    expect(move(theirs.id, "budget-2")).toMatchObject({
+      status: 404,
+      body: { code: "not_found" },
+    })
+    expect(
+      simulatorConversationsBySession.get(theirs.id)?.map((item) => item.id)
+    ).toEqual(["budget-2", "budget-1"])
+
+    simulatorConversationsBySession.delete(theirs.id)
+  })
 })
 
 describe("simulator conversation move back", () => {
@@ -420,5 +453,60 @@ describe("simulator conversation move back", () => {
 
     simulatorConversationsBySession.delete(source.id)
     simulatorConversationsBySession.delete(moved.thread.id)
+  })
+
+  it("refuses to move back another agent's chat, or into another agent's chat", () => {
+    const agent = ChatAgentSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents", {
+        method: "POST",
+        body: { name: "Budget agent" },
+      })?.body
+    )
+    const theirs = ChatAgentThreadSchema.parse(
+      handleMockChatAgents(`/api/v5/chat-agents/${agent.id}/threads`, {
+        method: "POST",
+        body: { title: "Lisbon budget" },
+      })?.body
+    )
+    simulatorConversationsBySession.set(theirs.id, [
+      pair("budget-2", 10, true),
+      pair("budget-1", 0),
+    ])
+    const theirMove = ConversationMoveResponseSchema.parse(
+      handleMockChatAgents(
+        `/api/v5/chat-agents/${agent.id}/threads/${theirs.id}/move`,
+        { method: "POST", body: { fromPairID: "budget-2" } }
+      )?.body
+    )
+
+    // Main's route cannot move back a chat that belongs to another agent.
+    expect(post(theirMove.thread.id, "move-back")).toMatchObject({
+      status: 404,
+      body: { code: "not_found" },
+    })
+    expect(idsIn(theirMove.thread.id)).toEqual(["budget-2"])
+
+    // Nor can one of Main's chats be sent back into another agent's chat.
+    const mine = ChatAgentThreadSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents/main/threads", {
+        method: "POST",
+        body: { title: "Lisbon trip" },
+      })?.body
+    )
+    const mineRow = simulatorSessions.find((row) => row.id === mine.id)!
+    mineRow.metadata = {
+      ...mineRow.metadata,
+      movedFrom: { threadID: theirs.id },
+    }
+    simulatorConversationsBySession.set(mine.id, [pair("trip-1", 20, true)])
+    expect(post(mine.id, "move-back")).toMatchObject({
+      status: 409,
+      body: { code: "move_origin_gone" },
+    })
+    expect(idsIn(theirs.id)).toEqual(["budget-1"])
+    expect(idsIn(mine.id)).toEqual(["trip-1"])
+
+    for (const id of [theirs.id, theirMove.thread.id, mine.id])
+      simulatorConversationsBySession.delete(id)
   })
 })
