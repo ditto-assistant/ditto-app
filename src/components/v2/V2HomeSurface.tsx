@@ -14,6 +14,9 @@ import {
 } from "@/lib/onboardingLocalState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
+import { useWorkflowStarter } from "@/hooks/useWorkflowRecommendations"
+import { useT } from "@/i18n"
+import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
@@ -96,11 +99,20 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   const onboarding = useOnboardingProfile()
   const compose = useComposeContext()
   const welcomeSuggestions = useWelcomeSuggestions()
-  const starters = createMemo(() =>
-    welcomeSuggestions.isPending
+  const t = useT()
+  // At most one a week: a suggested workflow the person keeps asking for,
+  // in place of the last everyday starter so the row stays three long.
+  const workflowStarter = useWorkflowStarter()
+  const suggestedWorkflow = () =>
+    !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+      ? workflowStarter.recommendation()
+      : undefined
+  const starters = createMemo(() => {
+    const list = welcomeSuggestions.isPending
       ? WELCOME_SUGGESTION_FALLBACKS
       : (welcomeSuggestions.data?.suggestions ?? WELCOME_SUGGESTION_FALLBACKS)
-  )
+    return suggestedWorkflow() ? list.slice(0, 2) : list
+  })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
 
   // Skipping a setup card should never be a one-way door. An account that put
@@ -156,6 +168,18 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
                   </button>
                 )}
               </For>
+              <Show when={suggestedWorkflow()}>
+                {(recommendation) => (
+                  <button
+                    type="button"
+                    data-workflow-starter
+                    onClick={() => workflowStarter.open(recommendation())}
+                  >
+                    <V2Icon name="workflow" size={16} />
+                    <span>{starterLabel(recommendation().title, t)}</span>
+                  </button>
+                )}
+              </Show>
             </div>
           </Show>
           <Show when={canResumeSetup()}>

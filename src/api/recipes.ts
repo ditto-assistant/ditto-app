@@ -768,6 +768,10 @@ export interface SynthesizeFromThreadRequest {
   // Extra instruction, e.g. "and email me the result".
   request?: string
   model?: string
+  // Compile the whole chat rather than a span of turns ("Make a workflow from
+  // this chat"). Works for chats without tool activity, imported ones
+  // included: the backend then drafts from what was asked and answered.
+  wholeChat?: boolean
 }
 
 export function synthesizeRecipeFromThread(
@@ -785,6 +789,7 @@ export function synthesizeRecipeFromThread(
         anchorPairId: req.anchorPairId || undefined,
         request: req.request?.trim() || undefined,
         model: req.model || undefined,
+        wholeChat: req.wholeChat || undefined,
       },
     }
   )

@@ -8,18 +8,41 @@
  *
  * The `workflow-from-chat` scenario's turn gets a realistic 3-step draft with
  * two inputs; any other turn with tool calls gets a plain draft built from the
- * tools it used. Recipe create/get/list stay in mockRecipes.ts.
+ * tools it used, and a chat without tools (or `wholeChat`) a draft written
+ * from what was asked. Recipe create/get/list stay in mockRecipes.ts.
+ *
+ * Suggested workflows (`workflow-recommendations` scenario, §10.4): the list
+ * of open ones, their answers (stateful), and a draft from each.
  */
+import type { WorkflowRecommendationAnswer } from "@/api/workflowRecommendations"
 import type { WorkflowSuggestionStatus } from "@/api/workflowSuggestions"
+import {
+  simulatorConversationsBySession,
+  simulatorSessions,
+} from "../mockChatState"
 import {
   answerSimulatorWorkflowSuggestion,
   digestWorkflowSynthesis,
   findSimulatorPair,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "../scenarios/workflowFromChat"
+import {
+  answerSimulatorRecommendation,
+  draftSimulatorRecommendation,
+  investorUpdateSynthesis,
+  isDigestChat,
+  isInvestorUpdateChat,
+  openSimulatorRecommendations,
+} from "../scenarios/workflowRecommendations"
 import { failure, route, type SimulatorRoute } from "./router"
 
 const USER = "/api/v2/users/:userId"
+
+const RECOMMENDATION_ANSWERS: readonly WorkflowRecommendationAnswer[] = [
+  "accepted",
+  "dismissed",
+  "muted",
+]
 
 const ANSWERS: readonly WorkflowSuggestionStatus[] = [
   "accepted",
@@ -90,26 +113,107 @@ function genericSynthesis(sessionId: string, pairId: string, tools: string[]) {
   }
 }
 
+/** The chat's first request, as the person put it. */
+function firstPrompt(sessionId: string): string {
+  const pair = simulatorConversationsBySession.get(sessionId)?.[0]
+  const part = pair?.input?.find(
+    (c): c is { type: "text"; content: string } =>
+      typeof c === "object" && c !== null && "content" in c
+  )
+  return typeof part?.content === "string" ? part.content : ""
+}
+
+/**
+ * A chat with nothing to replay (no tools, an imported chat): the backend
+ * compiles a draft from what was asked and answered, as a description.
+ */
+function textSynthesis(sessionId: string, pairIds: string[]) {
+  const session = simulatorSessions.find((s) => s.id === sessionId)
+  const prompt = firstPrompt(sessionId)
+  const draft = genericSynthesis(sessionId, pairIds[0] ?? "", [])
+  return {
+    ...draft,
+    name: session?.title ?? "",
+    description: prompt,
+    steps: draft.steps.map((step) => ({
+      ...step,
+      name: session?.title || "Do it again",
+      goal: prompt
+        ? `Do this again with what's new since the last time: ${prompt}`
+        : step.goal,
+    })),
+    source: {
+      sessionId,
+      pairIds: pairIds.length
+        ? pairIds
+        : (simulatorConversationsBySession.get(sessionId) ?? []).map(
+            (p) => p.id
+          ),
+    },
+  }
+}
+
 export const chatToWorkflowRoutes: SimulatorRoute[] = [
+  route("GET", `${USER}/workflow-recommendations`, () => ({
+    recommendations: openSimulatorRecommendations(),
+  })),
+
+  route(
+    "POST",
+    `${USER}/workflow-recommendations/:id/status`,
+    ({ params, body }) => {
+      const status = text(body.status) as WorkflowRecommendationAnswer
+      if (!RECOMMENDATION_ANSWERS.includes(status))
+        return failure(400, "status must be accepted, dismissed or muted")
+      return (
+        answerSimulatorRecommendation(params.id, status) ??
+        failure(404, "No such workflow recommendation.")
+      )
+    }
+  ),
+
+  route("POST", `${USER}/workflow-recommendations/:id/draft`, ({ params }) => {
+    return (
+      draftSimulatorRecommendation(params.id) ??
+      failure(404, "No such workflow recommendation.")
+    )
+  }),
+
   route("POST", `${USER}/recipes/synthesize-from-thread`, ({ body }) => {
     const sessionId = text(body.sessionId)
     if (!sessionId) return failure(400, "sessionId is required")
     const pairIds = Array.isArray(body.pairIds)
       ? body.pairIds.filter((id): id is string => typeof id === "string")
       : []
-    const anchor = text(body.anchorPairId) || pairIds.at(-1) || ""
+    const wholeChat = body.wholeChat === true
+    const turns = simulatorConversationsBySession.get(sessionId) ?? []
+    const anchor =
+      text(body.anchorPairId) ||
+      pairIds.at(-1) ||
+      (wholeChat ? (turns.at(-1)?.id ?? "") : "")
     const found = anchor ? findSimulatorPair(anchor) : undefined
-    const pairs = pairIds.length ? pairIds : [anchor]
+    const pairs = wholeChat
+      ? turns.map((p) => p.id)
+      : pairIds.length
+        ? pairIds
+        : [anchor]
+    if (isDigestChat(sessionId))
+      return digestWorkflowSynthesis(sessionId, pairs)
+    if (isInvestorUpdateChat(sessionId))
+      return investorUpdateSynthesis(sessionId, pairs)
     const repository = repositoryOf(found?.pair.output)
     // The scenario's turns (seeded or live, in any thread) draft the digest.
     if (repository || sessionId === WORKFLOW_FROM_CHAT_SESSION_ID)
       return digestWorkflowSynthesis(sessionId, pairs, repository)
-    const tools = toolNames(found?.pair.output)
-    if (!found || tools.length === 0)
+    // An empty chat has nothing to draft from at all.
+    if (!found && turns.length === 0)
       return failure(
         422,
         "There's nothing in this chat to turn into a workflow yet."
       )
+    const tools = toolNames(found?.pair.output)
+    // No tools to replay (or the whole chat asked for): draft from the text.
+    if (wholeChat || tools.length === 0) return textSynthesis(sessionId, pairs)
     return genericSynthesis(sessionId, anchor, tools)
   }),
 

@@ -219,6 +219,28 @@ describe("synthesizeRecipeFromThread", () => {
   })
 })
 
+describe("synthesizeRecipeFromThread wholeChat", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("asks for the whole chat when making a workflow from a chat", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await synthesizeRecipeFromThread("u", {
+      sessionId: "imported-1",
+      wholeChat: true,
+    })
+    expect(mockFetchDittoAPI.mock.calls[0][2].body).toMatchObject({
+      sessionId: "imported-1",
+      wholeChat: true,
+    })
+  })
+
+  it("leaves wholeChat out for a turn", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await synthesizeRecipeFromThread("u", { sessionId: "s", anchorPairId: "p" })
+    expect(mockFetchDittoAPI.mock.calls[0][2].body.wholeChat).toBeUndefined()
+  })
+})
+
 describe("RecipeThreadSynthesisSchema", () => {
   it("reads the synthesis plus its source, defaulting toolsNotInTrace", () => {
     const parsed = RecipeThreadSynthesisSchema.parse({

@@ -1276,6 +1276,7 @@ function V2StudioRecentChats(props: {
         </button>
         <V2ThreadRowMenu
           session={row.session()}
+          onNavigate={props.onNavigate}
           extraItems={<MoveToSection session={row.session()} />}
           keepFocusOnClose={() => renamingSection() !== null}
         />

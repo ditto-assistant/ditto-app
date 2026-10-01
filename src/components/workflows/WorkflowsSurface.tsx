@@ -78,7 +78,11 @@ import {
 } from "./workflowNavigation"
 import type { SimpleSeedStep } from "./simpleStepSpec"
 import type { PendingWorkflowDraft } from "./workflowDraft"
+import { SuggestedWorkflows } from "./SuggestedWorkflows"
 import { useAuth } from "@/hooks/useAuth"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
+import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
@@ -108,6 +112,23 @@ const WorkflowsSurface: Component = () => {
   const approvalsInbox = usePendingRecipeActions()
   const tools = useAutomationTools()
   const { user: authUser } = useAuth()
+  const surfaces = useSurfaceCoordinator()
+
+  // Opening this page is what clears the nav's quiet suggestion count: every
+  // open suggestion loaded while it is up counts as seen.
+  const recommendations = useWorkflowRecommendations()
+  createEffect(() => {
+    const uid = authUser()?.uid
+    if (!uid || !recommendations.loaded()) return
+    markRecommendationsSeen(
+      uid,
+      recommendations.recommendations().map((r) => r.id)
+    )
+  })
+  // A suggestion the chat home's starter prompt asked to bring into view.
+  const [focusRecommendation, setFocusRecommendation] = createSignal<
+    string | null
+  >(null)
 
   // Query resources are read by effects so background resets cannot register
   // the Settings Suspense boundary. Keep the last successful value while a
@@ -325,6 +346,14 @@ const WorkflowsSurface: Component = () => {
     if (!target) return
     consumeWorkflowTarget()
     closeEditor()
+    if (target.recommendationId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      setFocusRecommendation(target.recommendationId)
+      return
+    }
     if (target.draft) {
       setParams(
         { a: undefined, r: undefined, run: undefined },
@@ -955,6 +984,23 @@ const WorkflowsSurface: Component = () => {
                             </div>
                           </div>
                         </Show>
+
+                        <SuggestedWorkflows
+                          onDraft={(pending) => {
+                            setParams(
+                              { a: undefined, r: undefined, run: undefined },
+                              { replace: true }
+                            )
+                            openDraft(pending)
+                          }}
+                          onOpenChat={(sessionId) =>
+                            runAfterSurfaceLeave(() =>
+                              surfaces.openThread(sessionId)
+                            )
+                          }
+                          focusId={focusRecommendation}
+                          onFocused={() => setFocusRecommendation(null)}
+                        />
 
                         <Show
                           when={!listError()}

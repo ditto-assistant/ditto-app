@@ -23,6 +23,10 @@
  * turn is a long multi-step task with an open "save this as a workflow?"
  * offer, opened on launch (see scenarios/workflowFromChat.ts).
  *
+ * `?scenario=workflow-recommendations` is Maya's account plus two suggested
+ * workflows found across her chats, one of them in imported ChatGPT chats
+ * (see scenarios/workflowRecommendations.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -32,12 +36,14 @@ export type SimulatorScenario =
   | "new-user"
   | "empty"
   | "workflow-from-chat"
+  | "workflow-recommendations"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
   "new-user",
   "empty",
   "workflow-from-chat",
+  "workflow-recommendations",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

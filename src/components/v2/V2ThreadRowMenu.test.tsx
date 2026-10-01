@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   activeThreadId: () => "thread-1",
   setEditingSession: vi.fn(),
   openNewThreadModal: vi.fn(),
+  synthesize: vi.fn(),
+  openWorkflowTarget: vi.fn(),
+  toastLoading: vi.fn(() => "drafting"),
+  toastDismiss: vi.fn(),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -23,7 +27,22 @@ vi.mock("@/hooks/useModal", () => ({
   useModal: () => ({ createOpenHandler: () => mocks.openNewThreadModal }),
 }))
 vi.mock("sonner-solid", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: mocks.toastLoading,
+    dismiss: mocks.toastDismiss,
+  },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "menu-user" }) }),
+}))
+vi.mock("@/api/recipes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/recipes")>()),
+  synthesizeRecipeFromThread: mocks.synthesize,
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.openWorkflowTarget,
 }))
 
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
@@ -83,6 +102,79 @@ describe("V2ThreadRowMenu", () => {
     expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
       pinned: false,
     })
+  })
+
+  // Any chat can become a workflow: the whole chat is drafted (tools or not,
+  // imported or not) and the review editor opens on it, unsaved.
+  it("makes a workflow from the whole chat and opens the review editor", async () => {
+    let finish!: (value: unknown) => void
+    mocks.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const imported = {
+      ...session,
+      id: "imported-1",
+      title: "August investor update draft",
+      metadata: { source: "import:chatgpt:conversation" },
+    }
+    render(() => <V2ThreadRowMenu session={imported} />)
+    await openMenu()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+    )
+
+    expect(mocks.synthesize).toHaveBeenCalledWith("menu-user", {
+      sessionId: "imported-1",
+      wholeChat: true,
+    })
+    // Drafting takes a while; once it does, say so until it is done.
+    await waitFor(
+      () =>
+        expect(mocks.toastLoading).toHaveBeenCalledWith(
+          "Drafting a workflow from this chat…"
+        ),
+      { timeout: 2000 }
+    )
+    finish({
+      ok: {
+        name: "Monthly investor update",
+        description: "",
+        steps: [
+          {
+            name: "Draft the update",
+            key: "draft",
+            kind: "agentic",
+            goal: "Write it",
+            script: "",
+            outputKey: "draft",
+            control: null,
+            allowedTools: [],
+            autoApproveTools: [],
+            onError: "stop",
+            condition: null,
+          },
+        ],
+        edges: [],
+        inputSchema: [],
+        issues: [],
+        model: "",
+        attempts: 1,
+        ok: true,
+        source: { sessionId: "imported-1", pairIds: ["p1", "p2"] },
+        toolsNotInTrace: [],
+        suggestedSchedule: undefined,
+      },
+    })
+    await waitFor(() => expect(mocks.openWorkflowTarget).toHaveBeenCalled())
+    const target = mocks.openWorkflowTarget.mock.calls[0][0]
+    expect(target.draft.draft.name).toBe("Monthly investor update")
+    expect(target.draft.source).toEqual({
+      sessionId: "imported-1",
+      pairIds: ["p1", "p2"],
+    })
+    expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
   })
 
   it("offers Pin for a chat that is not pinned", async () => {

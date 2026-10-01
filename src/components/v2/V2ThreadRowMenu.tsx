@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
@@ -36,7 +37,15 @@ import { track } from "@/lib/analytics"
  * MenuPanelContent and left ThreadSidebarContent unrendered, which took both
  * actions with it: `updateThread(..., { title })` lost every reachable caller,
  * and nothing could set `pinned` even though the sidebar still sorts by it.
+ *
+ * "Make a workflow from this chat" drafts from the whole chat, whatever it
+ * holds (tool work, plain writing, an imported conversation), and opens the
+ * same review editor as a turn's "Save as workflow". Drafting takes a while,
+ * so a quiet status says so until the editor opens.
  */
+/** How long drafting runs before its status is shown. */
+export const DRAFTING_STATUS_DELAY_MS = 600
+
 export default function V2ThreadRowMenu(props: {
   session: Session
   onArchived?: () => void
@@ -44,6 +53,8 @@ export default function V2ThreadRowMenu(props: {
   extraItems?: JSX.Element
   /** True when an extra entry moved focus elsewhere (an inline rename). */
   keepFocusOnClose?: () => boolean
+  /** An action took the person elsewhere (the workflow editor opened). */
+  onNavigate?: () => void
 }) {
   const t = useT()
   const { activeThreadId, setActiveThreadId, updateThread, setEditingSession } =
@@ -51,6 +62,29 @@ export default function V2ThreadRowMenu(props: {
   const modal = useModal()
   const [confirming, setConfirming] = createSignal(false)
   const [archiving, setArchiving] = createSignal(false)
+  const workflow = useSaveAsWorkflow()
+
+  const makeWorkflow = async (): Promise<void> => {
+    if (workflow.working()) return
+    track("threads", { action: "make_workflow", entry: "v2_sidebar" })
+    // Drafting usually takes a while; say so only if it does, so a quick
+    // answer doesn't flash a status on its way to the editor.
+    let status: string | number | undefined
+    const slow = window.setTimeout(() => {
+      status = toast.loading(t(msg("Drafting a workflow from this chat…")))
+    }, DRAFTING_STATUS_DELAY_MS)
+    try {
+      const opened = await workflow.save({
+        sessionId: props.session.id,
+        wholeChat: true,
+      })
+      // The editor is open; a mobile drawer would now hide it.
+      if (opened) props.onNavigate?.()
+    } finally {
+      window.clearTimeout(slow)
+      if (status !== undefined) toast.dismiss(status)
+    }
+  }
 
   // NewThreadModal doubles as the editor when `editingSession` is set — the
   // same pairing the legacy sidebar used before it stopped being rendered.
@@ -154,6 +188,12 @@ export default function V2ThreadRowMenu(props: {
             </Show>
           </DropdownMenuItem>
           {props.extraItems}
+          <DropdownMenuItem
+            disabled={workflow.working()}
+            onClick={() => void makeWorkflow()}
+          >
+            <T>Make a workflow from this chat</T>
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setConfirming(true)}>
             <T>Archive</T>
           </DropdownMenuItem>

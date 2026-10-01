@@ -11,13 +11,15 @@ import type { PendingWorkflowDraft } from "./workflowDraft"
  * WorkflowsSurface.openRecipeRun); `automationId` + `runId` opens a scheduled
  * workflow's run, which follows through to the multi-step run it dispatched.
  * `draft` opens the editor on a new, unsaved workflow ("Save as workflow" in
- * chat); the other fields are ignored then.
+ * chat); the other fields are ignored then. `recommendationId` opens the list
+ * with that suggested workflow brought into view (the chat home's starter).
  */
 export interface WorkflowTarget {
   recipeId?: string
   automationId?: string
   runId?: string
   draft?: PendingWorkflowDraft
+  recommendationId?: string
 }
 
 // Parked in a signal rather than written to the URL, mirroring requestThread:

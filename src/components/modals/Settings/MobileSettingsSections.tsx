@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { ChevronDown } from "lucide-solid"
+import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
 import {
   createContext,
   createEffect,
@@ -275,6 +276,9 @@ export function SettingsSectionSelector(props: {
                         {item()?.icon}
                       </span>
                       <span>{t(item()?.label ?? "")}</span>
+                      <Show when={item()}>
+                        {(found) => <SettingsNavCount tab={found().id} />}
+                      </Show>
                     </button>
                   )
                 }}

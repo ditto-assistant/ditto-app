@@ -1,7 +1,13 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import { toast } from "sonner-solid"
-import { synthesizeRecipeFromThread } from "@/api/recipes"
-import { synthesisToWorkflowDraft } from "@/components/workflows/workflowDraft"
+import {
+  type RecipeThreadSynthesis,
+  synthesizeRecipeFromThread,
+} from "@/api/recipes"
+import {
+  type PendingWorkflowDraft,
+  synthesisToWorkflowDraft,
+} from "@/components/workflows/workflowDraft"
 import {
   openWorkflowTarget,
   type WorkflowTarget,
@@ -13,6 +19,32 @@ import { notifyError } from "@/lib/errors"
 import type { SaveAsWorkflowSource } from "@/lib/workflowSuggestions"
 
 export type { SaveAsWorkflowSource } from "@/lib/workflowSuggestions"
+
+/**
+ * What to draft from: one turn (the Details-row button and the end-of-turn
+ * offer), or the whole chat ("Make a workflow from this chat" in the chat's
+ * menu), which also works for chats without tools and imported chats.
+ */
+export type SaveAsWorkflowRequest =
+  | SaveAsWorkflowSource
+  | { sessionId: string; wholeChat: true }
+
+/**
+ * A compiled draft as the Workflows editor takes it: the same hand-over for
+ * "Save as workflow" and a suggested workflow's Create.
+ */
+export function pendingDraftFromSynthesis(
+  synthesis: RecipeThreadSynthesis,
+  fallbackName: string,
+  fallbackSchedule?: RecipeThreadSynthesis["suggestedSchedule"]
+): PendingWorkflowDraft {
+  return {
+    draft: synthesisToWorkflowDraft(synthesis, fallbackName),
+    source: synthesis.source,
+    toolsNotInTrace: synthesis.toolsNotInTrace,
+    suggestedSchedule: synthesis.suggestedSchedule ?? fallbackSchedule,
+  }
+}
 
 /** How long the "draft is ready" toast stays: long enough to notice later. */
 const READY_TOAST_MS = 12_000
@@ -34,7 +66,7 @@ export interface SaveAsWorkflow {
    * is handed over; false when there is none (failure already shown, signed
    * out, or already working).
    */
-  save: (source: SaveAsWorkflowSource) => Promise<boolean>
+  save: (source: SaveAsWorkflowRequest) => Promise<boolean>
 }
 
 /**
@@ -75,16 +107,18 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
     })
   }
 
-  const save = async (source: SaveAsWorkflowSource): Promise<boolean> => {
+  const save = async (source: SaveAsWorkflowRequest): Promise<boolean> => {
     const uid = user()?.uid
     if (!uid || working()) return false
     const startedOn = currentPlace()
     setWorking(true)
     try {
-      const res = await synthesizeRecipeFromThread(uid, {
-        sessionId: source.sessionId,
-        anchorPairId: source.pairId,
-      })
+      const res = await synthesizeRecipeFromThread(
+        uid,
+        "wholeChat" in source
+          ? { sessionId: source.sessionId, wholeChat: true }
+          : { sessionId: source.sessionId, anchorPairId: source.pairId }
+      )
       // Signed out or switched accounts while drafting: the draft is not theirs.
       if (user()?.uid !== uid) return false
       if (res.err) {
@@ -99,14 +133,7 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
         return false
       }
       handOver(
-        {
-          draft: {
-            draft: synthesisToWorkflowDraft(res.ok, t(msg("New workflow"))),
-            source: res.ok.source,
-            toolsNotInTrace: res.ok.toolsNotInTrace,
-            suggestedSchedule: res.ok.suggestedSchedule,
-          },
-        },
+        { draft: pendingDraftFromSynthesis(res.ok, t(msg("New workflow"))) },
         !disposed && currentPlace() === startedOn
       )
       return true

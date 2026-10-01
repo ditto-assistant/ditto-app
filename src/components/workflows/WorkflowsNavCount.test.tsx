@@ -1,0 +1,81 @@
+/// <reference lib="dom" />
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { Suspense } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
+import { SettingsNavCount } from "./WorkflowsNavCount"
+
+const state = vi.hoisted(() => ({ list: [] as unknown[] }))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "nav-user" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: () => Promise.resolve({ recommendations: state.list }),
+}))
+
+const open = (id: string) => ({
+  id,
+  title: `Suggestion ${id}`,
+  confidence: 0.9,
+  occurrences: [],
+  status: "open",
+})
+
+function renderNav(tab: "workflows" | "models" = "workflows") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <Suspense fallback={<p data-testid="suspended" />}>
+        <button type="button">
+          Workflows
+          <SettingsNavCount tab={tab} />
+        </button>
+      </Suspense>
+    </QueryClientProvider>
+  ))
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+  state.list = []
+})
+afterEach(cleanup)
+
+describe("SettingsNavCount", () => {
+  it("counts new suggestions on Workflows and clears once they are seen", async () => {
+    state.list = [open("a"), open("b")]
+    const { container } = renderNav()
+    expect(screen.queryByTestId("suspended")).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-workflows-nav-count]")
+      ).toHaveTextContent("2")
+    )
+    expect(
+      screen.getByRole("button", { name: /2 suggested workflows/ })
+    ).toBeInTheDocument()
+
+    // Opening the Workflows page marks them seen.
+    markRecommendationsSeen("nav-user", ["a", "b"])
+    await waitFor(() =>
+      expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+    )
+  })
+
+  it("shows nothing when there are no open suggestions", async () => {
+    const { container } = renderNav()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+  })
+
+  it("belongs to the Workflows item only", async () => {
+    state.list = [open("a")]
+    const { container } = renderNav("models")
+    await new Promise((done) => setTimeout(done, 20))
+    expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+  })
+})

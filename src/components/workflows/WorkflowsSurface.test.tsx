@@ -39,6 +39,11 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
   setParams: vi.fn(),
   runAutomation: vi.fn(),
+  recommendations: [] as unknown[],
+  draftRecommendation: vi.fn(),
+  answerRecommendation: vi.fn(),
+  openThread: vi.fn(),
+  events: [] as string[],
 }))
 
 const automation = {
@@ -113,6 +118,7 @@ vi.mock("lucide-solid", () => {
   return {
     AlertTriangle: Icon,
     CalendarClock: Icon,
+    ChevronDown: Icon,
     ChevronRight: Icon,
     Pause: Icon,
     Play: Icon,
@@ -126,6 +132,17 @@ vi.mock("@solidjs/router", () => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: state.openThread }),
+}))
+vi.mock("@/api/workflowRecommendations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/workflowRecommendations")>()),
+  draftWorkflowFromRecommendation: state.draftRecommendation,
+  setWorkflowRecommendationStatus: (...args: unknown[]) => {
+    state.events.push(`status:${String(args[2])}`)
+    return state.answerRecommendation(...args)
+  },
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
@@ -271,6 +288,12 @@ async function waitForSuccess(client: QueryClient, key: readonly unknown[]) {
 }
 
 beforeEach(() => {
+  state.recommendations = []
+  state.events = []
+  state.draftRecommendation.mockReset()
+  state.answerRecommendation.mockReset().mockResolvedValue({ ok: undefined })
+  state.openThread.mockReset()
+  window.localStorage.clear()
   state.automationsPending = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
@@ -290,6 +313,8 @@ beforeEach(() => {
       return state.actionsPending?.promise ?? Promise.resolve(actions)
     if (url === "/api/v2/users/workflow-user/automation-tools")
       return state.toolsPending?.promise ?? Promise.resolve(tools)
+    if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+      return Promise.resolve({ recommendations: state.recommendations })
     return Promise.reject(new Error(`Unexpected request ${url}`))
   })
 })
@@ -638,5 +663,143 @@ describe("WorkflowsSurface drafts from chat", () => {
       timezone: "",
       suggestedNote: "Mondays at 9:00",
     })
+  })
+})
+
+describe("suggested workflows", () => {
+  const digest = {
+    id: "rec-digest",
+    title: "Weekly PR digest",
+    summary: "",
+    why: "Every Monday you ask what merged.",
+    confidence: 0.92,
+    cadence: { kind: "weekly", note: "Mondays" },
+    suggestedSchedule: {
+      runMode: "recurring",
+      cron: "0 9 * * 1",
+      timezone: "",
+      note: "Mondays at 9:00",
+    },
+    occurrences: [
+      {
+        pairId: "p2",
+        sessionId: "chat-2",
+        title: "What merged this week",
+        at: "2026-09-28T09:12:00Z",
+        sourceKind: "chat",
+      },
+      {
+        pairId: "p1",
+        sessionId: "imported-1",
+        title: "PR digest (ChatGPT)",
+        at: "2026-09-21T09:12:00Z",
+        sourceKind: "imported",
+      },
+    ],
+    status: "open",
+  }
+  const client = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+  it("Create opens the review editor on the draft, then records accepted", async () => {
+    state.recommendations = [digest]
+    state.draftRecommendation.mockImplementation(async () => {
+      state.events.push("draft")
+      return {
+        ok: {
+          name: "Weekly backend PR digest",
+          description: "",
+          steps: [
+            {
+              name: "Collect",
+              key: "merged",
+              kind: "agentic",
+              goal: "Collect merged PRs",
+              script: "",
+              outputKey: "merged",
+              control: null,
+              allowedTools: [],
+              autoApproveTools: [],
+              onError: "stop",
+              condition: null,
+            },
+          ],
+          edges: [],
+          inputSchema: [],
+          issues: [],
+          model: "",
+          attempts: 1,
+          ok: true,
+          source: { sessionId: "chat-2", pairIds: ["p2"] },
+          toolsNotInTrace: [],
+          // The draft names no schedule: the suggestion's own is used.
+          suggestedSchedule: undefined,
+        },
+      }
+    })
+    renderSurface(client())
+    expect(
+      await screen.findByRole("heading", { name: "Suggested for you" })
+    ).toBeVisible()
+    // Seeing the page is what clears the nav count.
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          "ditto.workflowRecommendations.seen.workflow-user"
+        ) ?? "[]"
+      )
+    ).toEqual(["rec-digest"])
+
+    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    expect(
+      await screen.findByText("Editor: Weekly backend PR digest")
+    ).toBeVisible()
+    const seed = JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    expect(seed.fromChat).toBe(true)
+    expect(seed.source).toEqual({ sessionId: "chat-2", pairIds: ["p2"] })
+    expect(seed.schedule).toEqual({
+      runMode: "cron",
+      cronExpr: "0 9 * * 1",
+      timezone: "",
+      suggestedNote: "Mondays at 9:00",
+    })
+    // Accepted only once the editor is open.
+    expect(state.events).toEqual(["draft", "status:accepted"])
+    expect(state.answerRecommendation).toHaveBeenCalledWith(
+      "workflow-user",
+      "rec-digest",
+      "accepted"
+    )
+  })
+
+  it("opens a chat a suggestion came from, imported ones included", async () => {
+    state.recommendations = [digest]
+    renderSurface(client())
+    fireEvent.click(await screen.findByRole("button", { name: /See chats/ }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /PR digest \(ChatGPT\)/ })
+    )
+    expect(state.openThread).toHaveBeenCalledWith("imported-1")
+  })
+
+  it("brings the starter prompt's suggestion into view", async () => {
+    const more = [1, 2, 3].map((n) => ({
+      ...digest,
+      id: `rec-${n}`,
+      title: `Suggestion ${n}`,
+    }))
+    state.recommendations = [...more, digest]
+    renderSurface(client())
+    await screen.findByRole("heading", { name: "Suggestion 1" })
+    expect(
+      screen.queryByRole("heading", { name: "Weekly PR digest" })
+    ).not.toBeInTheDocument()
+    openWorkflowTarget({ recommendationId: "rec-digest" })
+    const heading = await screen.findByRole("heading", {
+      name: "Weekly PR digest",
+    })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(heading.closest("li"))
+    )
   })
 })

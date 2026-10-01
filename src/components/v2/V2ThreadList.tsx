@@ -832,6 +832,7 @@ export default function V2ThreadList(props: {
               <V2ThreadRowMenu
                 session={session}
                 onArchived={props.onNavigate}
+                onNavigate={props.onNavigate}
               />
             </div>
           )}
