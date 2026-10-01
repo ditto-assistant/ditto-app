@@ -3946,7 +3946,8 @@ export default function SendMessage(props: SendMessageProps) {
           ((mention as { type?: unknown }).type === "app" ||
             (mention as { type?: unknown }).type === "mcp_server" ||
             (mention as { type?: unknown }).type === "github_repo" ||
-            (mention as { type?: unknown }).type === "artifact") &&
+            (mention as { type?: unknown }).type === "artifact" ||
+            (mention as { type?: unknown }).type === "memory") &&
           typeof (mention as { id?: unknown }).id === "string" &&
           typeof (mention as { token?: unknown }).token === "string"
       )
@@ -6225,14 +6226,19 @@ export default function SendMessage(props: SendMessageProps) {
               )
             }
           }
-        } catch {
-          toast.warning(
-            t(
-              msg(
-                "You can't open that memory link, so Ditto won't be able to read it."
+        } catch (error) {
+          // Only a refusal says the link is out of reach; a network or server
+          // failure says nothing about it, and the chip retries on its own.
+          const status = getErrorStatus(error)
+          if (status === 401 || status === 403 || status === 404) {
+            toast.warning(
+              t(
+                msg(
+                  "You can't open that memory link, so Ditto won't be able to read it."
+                )
               )
             )
-          )
+          }
         }
       })
     )
@@ -7896,18 +7902,12 @@ export default function SendMessage(props: SendMessageProps) {
                   disabled={isUploading()}
                   class={cn(
                     textareaClass(),
-                    activeComposerContextMentions(
-                      composerText(),
-                      composerMentions()
-                    ).length > 0 &&
+                    visibleComposerMentions(composerText()).length > 0 &&
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
                     "background-color":
-                      activeComposerContextMentions(
-                        composerText(),
-                        composerMentions()
-                      ).length > 0
+                      visibleComposerMentions(composerText()).length > 0
                         ? "transparent"
                         : effectiveTheme() === "light"
                           ? "var(--card)"

@@ -858,6 +858,18 @@ describe("memory references in history", () => {
     expect(chip).toHaveTextContent("Unavailable memory")
   })
 
+  it("does not link a memory mention whose id is not a share id", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"[Memory](ditto-context://memory/abc)"}
+      </MarkdownRenderer>
+    ))
+    expect(container.querySelector("a")).toBeNull()
+    expect(
+      container.querySelector(".integration-mention-memory")
+    ).toHaveTextContent("Memory")
+  })
+
   it("leaves memory-like text alone inside code and mid-word", () => {
     const { container } = render(() => (
       <MarkdownRenderer>

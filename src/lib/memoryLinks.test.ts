@@ -132,6 +132,25 @@ describe("pasteMemoryLinks", () => {
   })
 })
 
+describe("pasteMemoryLinks punctuation", () => {
+  it.each([".", ",", "!", "?"])(
+    "keeps a trailing %s attached to the token, which still parses",
+    (mark) => {
+      const pasted = `see https://share.heyditto.ai/s/${ID}${mark}`
+      const result = pasteMemoryLinks({
+        value: "",
+        start: 0,
+        end: 0,
+        pasted,
+        links: findMemoryLinks(pasted),
+        shareIds: [ID],
+      })
+      expect(result.message).toBe(`see @memory:${ID}${mark}`)
+      expect(memoryMentionShareIds(result.message)).toEqual([ID])
+    }
+  )
+})
+
 describe("regex compatibility", () => {
   // WebViews before iOS 16.4 reject lookbehind; the app supports iOS 15, and
   // one unsupported pattern stops the module (and the composer) from loading.

@@ -1424,6 +1424,7 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { STOPPED_REPLY_MESSAGE } from "@/lib/chatSocketBridge"
 import {
   DittoBackendError,
+  DittoHTTPError,
   ErrorPaymentRequired,
   ModerationBlockedError,
 } from "@/types/errors"
@@ -6287,6 +6288,36 @@ describe("SendMessage", () => {
       )
     })
 
+    it("keeps a queued message's memory reference when the row is run", async () => {
+      const token = "@memory:Ab3xYz9K2m"
+      const content = `what did ${token} say?`
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            content,
+            metadata: {
+              input: [{ type: "text", content }],
+              contextMentions: [
+                { type: "memory", id: "Ab3xYz9K2m", token },
+                { type: "unknown_kind", id: "x", token: "@x" },
+              ],
+            },
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [{ type: "memory", id: "Ab3xYz9K2m", token }],
+      })
+    })
+
     it("does not let a local main queued run force an idle visible agent into queue mode", async () => {
       mockChatQueueState = {
         agentID: "main",
@@ -8546,7 +8577,7 @@ describe("SendMessage", () => {
 
       it("warns about a link the user cannot open and marks the chip unavailable", async () => {
         mockMemoryShares.get.mockRejectedValue(
-          Object.assign(new Error("share not found"), { status: 404 })
+          new DittoHTTPError(404, "HTTP 404: share not found")
         )
         mockMemoryShares.query = {
           isSuccess: false,
@@ -8570,6 +8601,37 @@ describe("SendMessage", () => {
           expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
         )
         expect(memoryChip()).toHaveTextContent("Unavailable memory")
+      })
+
+      it("does not call a link unreachable when the lookup itself failed", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.warning).not.toHaveBeenCalled()
+        expect(textarea.value).toContain(TOKEN)
+      })
+
+      it("hides the raw token under a memory chip", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() => expect(memoryChip()).toBeTruthy())
+        expect(textarea).toHaveClass("bg-transparent", "text-transparent")
       })
 
       it("leaves ordinary links to the browser", () => {

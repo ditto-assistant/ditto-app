@@ -1,9 +1,21 @@
 import { render, screen } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   ContextMentionText,
   splitSerializedContextMentions,
 } from "./ContextMentionText"
+
+const memoryShareState = vi.hoisted(() => ({
+  value: {
+    isSuccess: false,
+    isError: false,
+    dataUpdatedAt: 0,
+    data: undefined as { shareId: string; title: string } | null | undefined,
+  },
+}))
+vi.mock("@/hooks/useMemoryShare", () => ({
+  useMemoryShare: () => memoryShareState.value,
+}))
 
 describe("ContextMentionText", () => {
   it("renders serialized queue app mentions with the shared label and icon", () => {
@@ -46,5 +58,35 @@ describe("ContextMentionText", () => {
     expect(
       screen.getByLabelText("GitHub repository: ditto-assistant/ditto-app")
     ).toHaveAttribute("href", "https://github.com/ditto-assistant/ditto-app")
+  })
+
+  it("renders a memory chip without a destination until its share is read", () => {
+    memoryShareState.value = {
+      isSuccess: false,
+      isError: false,
+      dataUpdatedAt: 0,
+      data: undefined,
+    }
+    const pending = render(() => (
+      <ContextMentionText text="see @memory:Ab3xYz9K2m" />
+    ))
+    const chip = pending.container.querySelector("[data-memory-share-id]")
+    expect(chip).not.toHaveAttribute("href")
+    expect(chip).toHaveAttribute("aria-busy", "true")
+    expect(chip).not.toHaveAttribute("data-memory-unavailable")
+    pending.unmount()
+
+    memoryShareState.value = {
+      isSuccess: true,
+      isError: false,
+      dataUpdatedAt: 1,
+      data: { shareId: "Ab3xYz9K2m", title: "Garden plan" },
+    }
+    const ready = render(() => (
+      <ContextMentionText text="see @memory:Ab3xYz9K2m" />
+    ))
+    const link = ready.container.querySelector("[data-memory-share-id]")
+    expect(link?.getAttribute("href")).toContain("/s/Ab3xYz9K2m")
+    expect(link).not.toHaveAttribute("aria-busy")
   })
 })

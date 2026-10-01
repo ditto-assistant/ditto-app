@@ -87,6 +87,9 @@ function MemoryMentionChip(props: { shareId: string }) {
     return untrack(() => share.data)
   }
   const unavailable = () => share.isError || data() === null
+  // Until the share is read the chip is neither a working link nor an
+  // unavailable one: render it without a destination.
+  const resolved = () => share.isSuccess || share.isError
   const label = () =>
     unavailable()
       ? t(msg("Unavailable memory"))
@@ -95,11 +98,12 @@ function MemoryMentionChip(props: { shareId: string }) {
     resolveContextMentionDisplay("memory", props.shareId, label())
   return (
     <a
-      href={display().href}
+      href={resolved() ? display().href : undefined}
       target="_blank"
       rel="noopener noreferrer"
       data-memory-share-id={props.shareId}
       data-memory-unavailable={unavailable() ? "" : undefined}
+      aria-busy={resolved() ? undefined : "true"}
       class={cn(
         "context-mention context-mention-solid memory-mention inline-flex max-w-full items-center gap-0.5 overflow-hidden rounded-sm align-bottom",
         unavailable()

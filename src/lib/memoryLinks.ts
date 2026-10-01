@@ -123,6 +123,9 @@ export const canLinkMemoryInGraph = (
 const isBoundary = (char: string | undefined) =>
   char === undefined || /\s/.test(char)
 
+const isSentencePunctuation = (char: string | undefined) =>
+  char !== undefined && /[.,;:!?]/.test(char)
+
 /**
  * The composer after pasting `pasted` over `value[start, end)`, with every
  * resolved memory link replaced by its token. `shareIds[i]` is the share id
@@ -166,7 +169,10 @@ export function pasteMemoryLinks(input: {
     let segment = isBoundary(before) ? "" : " "
     segment += memoryMentionToken(shareId)
     const isLast = index === links.length - 1
-    if (!isBoundary(pasted[link.end] ?? value[end])) segment += " "
+    const next = pasted[link.end] ?? value[end]
+    // Sentence punctuation stays attached ("see @memory:<id>."): the token
+    // pattern ends at a non-word character, so it still parses.
+    if (!isBoundary(next) && !isSentencePunctuation(next)) segment += " "
     else if (isLast && link.end === pasted.length && value[end] === undefined)
       segment += " "
     inserted.push({ text: segment, at: start + rewritten.length })

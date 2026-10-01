@@ -665,7 +665,11 @@ marked.use({
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
         // A memory reference: MarkdownMemoryMention relabels it with the
         // linked turn's title once the share is read.
-        if (kind === "memory" && isShareId(id) && display.href)
+        // A memory id that is not a share id cannot be a link; render it as
+        // a plain mention rather than letting the generic branch link it.
+        if (kind === "memory" && !isShareId(id))
+          return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
+        if (kind === "memory" && display.href)
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
