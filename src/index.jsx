@@ -12,15 +12,26 @@ if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true") {
 import { render } from "solid-js/web"
 import "./styles/global.css"
 import App from "./App"
+import { getBuildAPIBaseURL } from "./lib/apiBase"
+import { canonicalPreviewAppURL } from "./lib/previewEnvironment"
 import { clearLegacyAppShellPreference } from "./lib/v2Shell"
 
-// One-time housekeeping for anyone still carrying the retired `?shell=` pin.
-clearLegacyAppShellPreference()
+const canonicalPreviewURL = canonicalPreviewAppURL(
+  new URL(window.location.href),
+  getBuildAPIBaseURL()
+)
 
-const root = document.getElementById("root")
+if (canonicalPreviewURL) {
+  window.location.replace(canonicalPreviewURL)
+} else {
+  // One-time housekeeping for anyone still carrying the retired `?shell=` pin.
+  clearLegacyAppShellPreference()
 
-if (!root) {
-  throw new Error("Root element not found")
+  const root = document.getElementById("root")
+
+  if (!root) {
+    throw new Error("Root element not found")
+  }
+
+  render(() => <App />, root)
 }
-
-render(() => <App />, root)

@@ -9,14 +9,17 @@ import {
   Switch,
 } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import type { ChatAgent } from "@/api/chatAgents"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import { V2TelegramAvatar } from "./V2TelegramAvatar"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
   groupConnectorSessions,
@@ -30,6 +33,10 @@ import {
   ungroupedConnectorSessions,
 } from "@/lib/connectorFolders"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  isChatSidebarConnectorProvider,
+  normalizeChatSidebarProvider,
+} from "@/lib/chatSidebarProviders"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
@@ -172,7 +179,7 @@ export default function V2ThreadList(props: {
   // too; neither belongs in the Chat apps total.
   const connectorProviderCounts = () =>
     sidebarCounts()?.providers.filter((row) =>
-      isConnectorProviderCount(row.provider)
+      isChatSidebarConnectorProvider(row.provider)
     )
   const connectorThreadCount = createMemo(
     () =>
@@ -205,7 +212,9 @@ export default function V2ThreadList(props: {
   )
   const folderUnreadCount = (items: Session[]): number =>
     sidebarCounts()?.providers.find(
-      (row) => row.provider === sidebarProvider(items[0]?.metadata?.provider)
+      (row) =>
+        normalizeChatSidebarProvider(row.provider) ===
+        normalizeChatSidebarProvider(items[0]?.metadata?.provider)
     )?.unread ?? items.filter(isThreadUnread).length
   const toggleChatApps = (): void => {
     const next = !chatAppsOpen()
@@ -366,13 +375,17 @@ export default function V2ThreadList(props: {
                   <span class="v2-thread-mark" aria-hidden="true">
                     <Switch fallback={<V2Icon name="chat" />}>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
+                          title={
+                            connectorTitles().get(session.id) || session.title
+                          }
+                          provider={session.metadata?.provider}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
@@ -381,11 +394,11 @@ export default function V2ThreadList(props: {
                     </Switch>
                   </span>
                   <span>
-                    <strong>
-                      {connectorTitles().get(session.id) ||
-                        session.title ||
-                        "Untitled chat"}
-                    </strong>
+                    <V2ThreadTitle
+                      threadId={session.id}
+                      title={connectorTitles().get(session.id) || session.title}
+                      streaming={isThreadStreaming(session.id)}
+                    />
                     <ThreadSubtitle
                       unread={isThreadUnread(session)}
                       streaming={isThreadStreaming(session.id)}
@@ -395,25 +408,13 @@ export default function V2ThreadList(props: {
                 </button>
               )}
             </For>
-            <Show when={serverThreadSearch.hasNextPage()}>
-              <button
-                type="button"
-                class="v2-thread-row"
-                disabled={serverThreadSearch.isFetching()}
-                onClick={() => void serverThreadSearch.fetchNextPage()}
-              >
-                <span class="v2-thread-mark" aria-hidden="true">
-                  <V2Icon name="search" />
-                </span>
-                <span>
-                  <strong>
-                    {serverThreadSearch.isFetching()
-                      ? t(msg("Loading more chats…"))
-                      : t(msg("Load more chats"))}
-                  </strong>
-                </span>
-              </button>
-            </Show>
+            <InfiniteListSentinel
+              class="v2-thread-directory__sentinel"
+              hasMore={() => serverThreadSearch.hasNextPage()}
+              isFetching={() => serverThreadSearch.isFetching()}
+              fetchNext={() => void serverThreadSearch.fetchNextPage()}
+              label="search results"
+            />
           </Show>
         </section>
       </Show>
@@ -454,13 +455,17 @@ export default function V2ThreadList(props: {
                         <V2Glyph />
                       </Match>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
+                          title={
+                            connectorTitles().get(session.id) || session.title
+                          }
+                          provider={session.metadata?.provider}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
@@ -469,13 +474,15 @@ export default function V2ThreadList(props: {
                     </Switch>
                   </span>
                   <span>
-                    <strong>
-                      {session.id === "main"
-                        ? t(msg("Main Ditto"))
-                        : connectorTitles().get(session.id) ||
-                          session.title ||
-                          t(msg("Untitled chat"))}
-                    </strong>
+                    <V2ThreadTitle
+                      threadId={session.id}
+                      title={
+                        session.id === "main"
+                          ? t(msg("Main Ditto"))
+                          : connectorTitles().get(session.id) || session.title
+                      }
+                      streaming={isThreadStreaming(session.id)}
+                    />
                     <ThreadSubtitle
                       unread
                       streaming={isThreadStreaming(session.id)}
@@ -486,16 +493,13 @@ export default function V2ThreadList(props: {
               )}
             </For>
           </Show>
-          <Show when={hasUnreadNextPage()}>
-            <button
-              type="button"
-              class="v2-thread-row"
-              disabled={isFetchingUnreadNextPage()}
-              onClick={() => void fetchNextUnreadPage()}
-            >
-              Load more unread
-            </button>
-          </Show>
+          <InfiniteListSentinel
+            class="v2-thread-directory__sentinel"
+            hasMore={hasUnreadNextPage}
+            isFetching={isFetchingUnreadNextPage}
+            fetchNext={() => void fetchNextUnreadPage()}
+            label="unread chats"
+          />
         </section>
       </Show>
 
@@ -564,8 +568,8 @@ export default function V2ThreadList(props: {
                         <span class="v2-connector-folder-count">
                           {sidebarCounts()?.providers.find(
                             (row) =>
-                              row.provider ===
-                              sidebarProvider(
+                              normalizeChatSidebarProvider(row.provider) ===
+                              normalizeChatSidebarProvider(
                                 folder.sessions[0]?.metadata?.provider
                               )
                           )?.total ?? folder.sessions.length}
@@ -616,17 +620,25 @@ export default function V2ThreadList(props: {
                               row in the folder carries the same mark, so it
                               prefixes "telegram logo" to all twelve names. */}
                                 <span class="v2-thread-mark" aria-hidden="true">
-                                  <ConnectorLogo
+                                  <ConnectorChatAvatar
+                                    threadId={session.metadata?.threadId}
+                                    title={
+                                      connectorTitles().get(session.id) ||
+                                      session.title
+                                    }
+                                    provider={session.metadata?.provider}
                                     logoKey={folder.logoKey}
-                                    size={14}
                                   />
                                 </span>
                                 <span>
-                                  <strong>
-                                    {connectorTitles().get(session.id) ||
-                                      session.title ||
-                                      "Untitled chat"}
-                                  </strong>
+                                  <V2ThreadTitle
+                                    threadId={session.id}
+                                    title={
+                                      connectorTitles().get(session.id) ||
+                                      session.title
+                                    }
+                                    streaming={isThreadStreaming(session.id)}
+                                  />
                                   <ThreadSubtitle
                                     unread={isThreadUnread(session)}
                                     streaming={isThreadStreaming(session.id)}
@@ -658,7 +670,7 @@ export default function V2ThreadList(props: {
         <Show when={externalAgents().length > 0}>
           <section
             class="v2-external-agents"
-            aria-label={t(msg("External agents"))}
+            aria-label={t(msg("Connected agents"))}
           >
             <button
               type="button"
@@ -671,7 +683,7 @@ export default function V2ThreadList(props: {
                 <V2Icon name="plug" />
               </span>
               <span class="v2-external-agents-title">
-                <strong>{t(msg("External agents"))}</strong>
+                <strong>{t(msg("Connected agents"))}</strong>
                 {/* Collapsed, the header carries the section's news: which source
                   spoke last, and when. Expanded, every row says it already. */}
                 <Show when={!externalOpen() && latestExternalAgent()}>
@@ -767,26 +779,6 @@ export default function V2ThreadList(props: {
           </span>
         </button>
 
-        <Show when={hasPinnedNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingPinnedNextPage()}
-            onClick={() => void fetchNextPinnedPage()}
-          >
-            Load more pinned
-          </button>
-        </Show>
-        <Show when={hasNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingNextPage()}
-            onClick={() => void fetchNextPage()}
-          >
-            Load more recent
-          </button>
-        </Show>
         <Show when={isPending()}>
           <div class="v2-thread-state" role="status">
             {t(msg("Loading conversations…"))}
@@ -825,7 +817,11 @@ export default function V2ThreadList(props: {
                   <V2Icon name="chat" />
                 </span>
                 <span>
-                  <strong>{session.title || t(msg("Untitled chat"))}</strong>
+                  <V2ThreadTitle
+                    threadId={session.id}
+                    title={session.title}
+                    streaming={isThreadStreaming(session.id)}
+                  />
                   <ThreadSubtitle
                     unread={isThreadUnread(session)}
                     streaming={isThreadStreaming(session.id)}
@@ -840,6 +836,30 @@ export default function V2ThreadList(props: {
             </div>
           )}
         </For>
+
+        {/* Paging belongs BELOW the rows it appends: above them it reads as a
+            broken chat row, and a phone — whose only chats surface this is —
+            has no sidebar sentinel to fall back on. Recent and pinned are
+            separate lanes with separate cursors; only recent auto-loads while
+            it has pages, since two armed sentinels would both fire on the same
+            scroll to the bottom. Mirrors V2ChatContactsSidebar, minus `quiet`:
+            here the button is the visible way to page a list too short to
+            scroll. */}
+        <InfiniteListSentinel
+          class="v2-thread-directory__sentinel"
+          hasMore={hasNextPage}
+          isFetching={isFetchingNextPage}
+          fetchNext={() => void fetchNextPage()}
+          label="chats"
+        />
+        <InfiniteListSentinel
+          class="v2-thread-directory__sentinel"
+          hasMore={hasPinnedNextPage}
+          isFetching={isFetchingPinnedNextPage}
+          fetchNext={() => void fetchNextPinnedPage()}
+          label="pinned chats"
+          maxAutoPages={hasNextPage() ? 0 : 5}
+        />
       </Show>
     </section>
   )
@@ -900,22 +920,6 @@ function sortSessionsForDirectory(
   )
 }
 
-const CONNECTOR_PROVIDERS = new Set([
-  "telegram",
-  "whatsapp",
-  "slack",
-  "discord",
-  "googlemessages",
-])
-
-function sidebarProvider(provider: string | undefined): string {
-  return (provider ?? "").trim().toLowerCase().replace(/[ _-]/g, "")
-}
-
-function isConnectorProviderCount(provider: string): boolean {
-  return CONNECTOR_PROVIDERS.has(sidebarProvider(provider))
-}
-
 function sortSessionsByRecency(items: Session[]): Session[] {
   return [...items].sort(
     (a, b) => sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
@@ -966,6 +970,30 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
 }
 
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
+
+/**
+ * Telegram chats use a photo or colored initial at the same size. Other
+ * connectors keep their provider mark.
+ */
+function ConnectorChatAvatar(props: {
+  threadId: string | undefined
+  logoKey: string
+  title: string
+  provider: string | undefined
+}) {
+  return (
+    <Show
+      when={props.provider?.toLowerCase() === "telegram"}
+      fallback={<ConnectorLogo logoKey={props.logoKey} size={14} />}
+    >
+      <V2TelegramAvatar
+        threadId={props.threadId}
+        title={props.title}
+        size={34}
+      />
+    </Show>
+  )
+}
 
 function sourceKindFromTitle(title: string): V2SourceKind {
   const normalized = title.trim().toLowerCase()

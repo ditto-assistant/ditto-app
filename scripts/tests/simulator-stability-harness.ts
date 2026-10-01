@@ -9,6 +9,24 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import {
+  agentChatScenarios,
+  closeMobileAppMenu,
+  navigateMobilePrimary,
+  openAgentChatDirectory,
+  openMobileAppMenu,
+  selectChatFilter,
+  selectMobileSettingsSection,
+} from "./simulator-agent-chats"
+import {
+  narrowChatCases,
+  prepareNarrowChatLayout,
+  runNarrowChatLayout,
+} from "./simulator-narrow-chat-layout"
+import {
+  mobileChatNavigationCases,
+  runMobileChatNavigation,
+} from "./simulator-mobile-chat-navigation"
 
 type ScenarioResult = {
   id: string
@@ -50,7 +68,6 @@ type SettingsAppsLayoutSnapshot = {
   settingsSurfaceBottom: number
   appsHeight: number
   appsScrollHeight: number
-  githubConnected: boolean
 }
 
 declare global {
@@ -197,6 +214,12 @@ const simulatorUrlWithSearch = (search: Record<string, string>) => {
   return url.toString()
 }
 
+const oauthConsentSimulatorUrl = (search: Record<string, string>) => {
+  const url = new URL(simulatorUrlWithSearch(search))
+  url.pathname = "/oauth/consent"
+  return url.toString()
+}
+
 async function prepareSimulatorContext(page: Page) {
   await page.addInitScript((dismissedVersion: string) => {
     localStorage.setItem("ditto-simulator-email", "stability@omniaura.ai")
@@ -265,9 +288,15 @@ async function clearPersistedQueryCache(page: Page) {
 // V2 scenarios assert the same #main-content invariant against the new chrome.
 type ShellVariant = "legacy" | "v2"
 
-async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
+async function waitForSimulator(
+  page: Page,
+  shell: ShellVariant = "v2",
+  initialPath?: string
+) {
   await prepareSimulatorContext(page)
-  await page.goto(simulatorUrlWithSearch({ shell }), {
+  const url = new URL(simulatorUrlWithSearch({ shell }))
+  if (initialPath) url.pathname = initialPath
+  await page.goto(url.href, {
     waitUntil: "commit",
     timeout: 20_000,
   })
@@ -315,11 +344,146 @@ async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
   )
 }
 
+async function runOAuthConsentLayout(page: Page) {
+  const common = {
+    oauthConsent: "1",
+    redirect_uri: "https://client.example/callback",
+    state: "simulator-state",
+    code_challenge: "simulator-challenge",
+    code_challenge_method: "S256",
+    response_type: "code",
+    scope:
+      "openid email profile credits:spend memory:read memory:write memory:delete memory:publish offline_access",
+  }
+  await page.goto(
+    oauthConsentSimulatorUrl({
+      ...common,
+      client_id: "https://claude.ai/.well-known/mcp-oauth-client-metadata",
+    }),
+    { waitUntil: "commit", timeout: 20_000 }
+  )
+  await page.getByText("Authorize Application", { exact: true }).waitFor()
+
+  const mcpPermissionLists = await page
+    .getByLabel("Requested permissions")
+    .count()
+  const mcpSpendingControls = await page
+    .getByRole("checkbox", { name: "Spend your Ditto credits" })
+    .count()
+  if (mcpPermissionLists !== 0 || mcpSpendingControls !== 0) {
+    throw new Error(
+      `MCP consent exposed app-only controls: ${JSON.stringify({ mcpPermissionLists, mcpSpendingControls })}`
+    )
+  }
+
+  const scrollRoot = page.getByTestId("oauth-consent-scroll")
+  const before = await scrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+    overflowY: getComputedStyle(element).overflowY,
+  }))
+  if (
+    before.scrollHeight <= before.clientHeight ||
+    before.overflowY !== "auto"
+  ) {
+    throw new Error(
+      `OAuth consent is not vertically scrollable: ${JSON.stringify(before)}`
+    )
+  }
+  await scrollRoot.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  await page.getByRole("button", { name: "Continue" }).scrollIntoViewIfNeeded()
+  const after = await scrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+  }))
+  if (after.scrollTop <= 0) {
+    throw new Error(`OAuth consent did not scroll: ${JSON.stringify(after)}`)
+  }
+  const continueVisible = await page
+    .getByRole("button", { name: "Continue" })
+    .isVisible()
+  if (!continueVisible) throw new Error("Continue action is not reachable")
+
+  await page.setViewportSize({ width: 390, height: 667 })
+  await page.reload({ waitUntil: "commit", timeout: 20_000 })
+  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  const mobileScrollRoot = page.getByTestId("oauth-consent-scroll")
+  const mobileBefore = await mobileScrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+    overflowY: getComputedStyle(element).overflowY,
+  }))
+  if (
+    mobileBefore.scrollHeight <= mobileBefore.clientHeight ||
+    mobileBefore.overflowY !== "auto"
+  ) {
+    throw new Error(
+      `Mobile OAuth consent is not vertically scrollable: ${JSON.stringify(mobileBefore)}`
+    )
+  }
+  await mobileScrollRoot.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  await page.getByRole("button", { name: "Continue" }).scrollIntoViewIfNeeded()
+  const mobileAfter = await mobileScrollRoot.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    scrollTop: element.scrollTop,
+  }))
+  if (mobileAfter.scrollTop <= 0) {
+    throw new Error(
+      `Mobile OAuth consent did not scroll: ${JSON.stringify(mobileAfter)}`
+    )
+  }
+
+  await page.goto(
+    oauthConsentSimulatorUrl({ ...common, client_id: "simulator-app" }),
+    { waitUntil: "commit", timeout: 20_000 }
+  )
+  await page
+    .getByText("Sign in to Simulator App with Ditto", { exact: true })
+    .waitFor()
+  const appPermissionLists = await page
+    .getByLabel("Requested permissions")
+    .count()
+  const appSpendingControls = await page
+    .getByRole("checkbox", { name: "Spend your Ditto credits" })
+    .count()
+  if (appPermissionLists !== 1 || appSpendingControls !== 1) {
+    throw new Error(
+      `Registered app consent lost app controls: ${JSON.stringify({ appPermissionLists, appSpendingControls })}`
+    )
+  }
+
+  return {
+    desktopViewport: { width: 980, height: 480 },
+    mobileViewport: page.viewportSize(),
+    mcpPermissionLists,
+    mcpSpendingControls,
+    before,
+    after,
+    continueVisible,
+    mobileBefore,
+    mobileAfter,
+    appPermissionLists,
+    appSpendingControls,
+  }
+}
+
 async function runMemoryMapLegendCollapse(page: Page, initiallyOpen: boolean) {
   await page.goto(simulatorUrlWithSearch({ snapshot: "memories:map" }), {
     waitUntil: "commit",
     timeout: 20_000,
   })
+  await page
+    .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
+    .first()
+    .click()
   await page.waitForFunction(
     () =>
       !!window.__dittoSimulator &&
@@ -641,13 +805,6 @@ async function settingsAppsLayoutSnapshot(
       settingsSurfaceBottom: settingsRect.bottom,
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
-      // GitHub is a row in the consolidated Apps list rather than its own card
-      // since the Connections tab folded in here; the invariant is the same,
-      // that node must survive a Google toggle.
-      githubConnected:
-        appsContent.querySelector<HTMLButtonElement>(
-          'button[aria-label="Open GitHub"]'
-        )?.isConnected ?? false,
     }
   })
 }
@@ -669,8 +826,7 @@ function assertSettingsAppsLayoutStable(
   if (
     after.chatFeedScrollTop !== 0 ||
     geometryDelta > 2 ||
-    settingsScrollDelta > 2 ||
-    !after.githubConnected
+    settingsScrollDelta > 2
   ) {
     throw new Error(
       `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
@@ -828,9 +984,9 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   await content.waitFor({ state: "visible", timeout: 30_000 })
   const search = content.getByRole("searchbox")
   await search.fill("Gmail")
-  const gmail = content.locator("article").filter({ hasText: "Gmail" })
+  const gmail = content.getByRole("button", { name: "Open Gmail", exact: true })
   await gmail.waitFor()
-  await gmail.getByRole("button", { name: "Manage" }).click()
+  await gmail.click()
   const dialog = page.getByRole("dialog", { name: "Manage Gmail accounts" })
   await dialog.waitFor()
   await dialog.getByRole("button", { name: "Edit label" }).click()
@@ -844,9 +1000,11 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     await document.fonts.ready
     const apps = document.querySelector(".settings-apps-content")!
     const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
-    const gmail = [...apps.querySelectorAll("article")].find((article) =>
-      article.textContent?.includes("Gmail")
-    )!
+    const gmail = apps
+      .querySelector<HTMLButtonElement>(
+        '.v2-settings-row-open[aria-label="Open Gmail"]'
+      )!
+      .closest(".v2-connection-row")!
     const dialog = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ].find((candidate) =>
@@ -1014,49 +1172,37 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
 
 async function runSettingsAccountQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
-  const panel = page.locator(".settings-surface-scroll")
-  try {
-    await panel.waitFor({ state: "visible", timeout: 8_000 })
-  } catch (error) {
-    const diag = await page.evaluate(() => ({
-      url: location.href,
-      surface:
-        document
-          .querySelector("[data-main-surface]")
-          ?.getAttribute("data-main-surface") ?? null,
-      hasMain: !!document.querySelector("#main-content"),
-      scrollEls: document.querySelectorAll(".settings-surface-scroll").length,
-      scrollHidden: [
-        ...document.querySelectorAll(".settings-surface-scroll"),
-      ].map((el) => ({
-        h: Math.round((el as HTMLElement).getBoundingClientRect().height),
-        w: Math.round((el as HTMLElement).getBoundingClientRect().width),
-        display: getComputedStyle(el as HTMLElement).display,
-        visibility: getComputedStyle(el as HTMLElement).visibility,
-      })),
-      settingsPanel: !!document.querySelector("#settings-surface-panel"),
-      bodyClasses: document.body.className.slice(0, 80),
-    }))
-    throw new Error(
-      `settings panel never became visible: ${JSON.stringify(diag)} :: ${String(error).slice(0, 80)}`
-    )
-  }
-  const accountCard = panel.locator("[data-slot='card']").first()
-  await accountCard.getByText("Account", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 30_000,
+  const account = page.locator(
+    '.v2-account-surface[data-main-surface="account"]'
+  )
+  await account.waitFor({ state: "visible", timeout: 30_000 })
+  await account
+    .getByRole("button", { name: "Edit profile", exact: true })
+    .click()
+  const panel = page.locator(
+    '.settings-surface-scroll[data-settings-tab="general"]'
+  )
+  await panel.waitFor({ state: "visible", timeout: 30_000 })
+  const accountCard = panel.getByRole("region", {
+    name: "Public profile",
+    exact: true,
   })
-  await accountCard.getByRole("button", { name: "Edit profile" }).click()
   const firstName = accountCard.getByRole("textbox", { name: "First name" })
+  if (
+    !(await firstName.evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error("Edit profile did not focus the profile form directly")
+  }
   await firstName.fill("Unsaved account draft")
   await firstName.focus()
 
   const before = await panel.evaluate((element) => {
-    const card = element.querySelector("[data-slot='card']")
-    const input = card?.querySelector<HTMLInputElement>(
+    const input = element.querySelector<HTMLInputElement>(
       "input[name='firstName']"
     )
-    if (!card || !input)
+    const card = input?.closest(".v2-settings-group")
+    const main = document.querySelector("#main-content")
+    if (!card || !input || !main)
       throw new Error("Account probe targets are not mounted")
     element.scrollTop = Math.max(
       80,
@@ -1064,7 +1210,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     )
     element.dispatchEvent(new Event("scroll", { bubbles: true }))
     const scrollEvents = [element.scrollTop]
-    const removals = { panel: 0, card: 0, input: 0 }
+    const removals = { main: 0, panel: 0, card: 0, input: 0 }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
       (node.nodeType === Node.ELEMENT_NODE &&
@@ -1072,6 +1218,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.removedNodes) {
+          if (removedTarget(node, main)) removals.main += 1
           if (removedTarget(node, element)) removals.panel += 1
           if (removedTarget(node, card)) removals.card += 1
           if (removedTarget(node, input)) removals.input += 1
@@ -1087,6 +1234,7 @@ async function runSettingsAccountQueryStability(page: Page) {
           observer: MutationObserver
           scrollEvents: number[]
           removals: Record<string, number>
+          main: Element
           panel: Element
           card: Element
           input: Element
@@ -1097,6 +1245,7 @@ async function runSettingsAccountQueryStability(page: Page) {
       observer,
       scrollEvents,
       removals,
+      main,
       panel: element,
       card,
       input,
@@ -1133,6 +1282,7 @@ async function runSettingsAccountQueryStability(page: Page) {
       const probe = (
         window as Window & {
           __dittoAccountProbe?: {
+            main: Element
             panel: Element
             card: Element
             input: Element
@@ -1143,6 +1293,9 @@ async function runSettingsAccountQueryStability(page: Page) {
       ).__dittoAccountProbe!
       return {
         top: element.scrollTop,
+        sameMain:
+          document.querySelector("#main-content") === probe.main &&
+          probe.main.isConnected,
         samePanel: probe.panel === element && probe.panel.isConnected,
         sameCard: probe.card.isConnected,
         sameInput: probe.input.isConnected,
@@ -1158,6 +1311,7 @@ async function runSettingsAccountQueryStability(page: Page) {
   ) => {
     if (
       Math.abs(state.top - before.top) > 2 ||
+      !state.sameMain ||
       !state.samePanel ||
       !state.sameCard ||
       !state.sameInput ||
@@ -1185,6 +1339,25 @@ async function runSettingsAccountQueryStability(page: Page) {
     await page.waitForTimeout(120)
     const pending = await snapshot()
     assertStable(pending, `while ${source} was pending`)
+    const pendingQuery = await page.evaluate(
+      (source) =>
+        window
+          .__dittoSimulator!.queryStates()
+          .find(
+            (state) =>
+              state.queryKey[0] ===
+              (source === "user" ? "user" : "aiDataConsent")
+          ),
+      source
+    )
+    if (
+      pendingQuery?.status !== "pending" ||
+      pendingQuery.fetchStatus !== "fetching"
+    ) {
+      throw new Error(
+        `Account ${source} did not enter delayed pending fetch: ${JSON.stringify(pendingQuery)}`
+      )
+    }
     await page.waitForFunction(
       (source) => {
         const prefix = source === "user" ? "user" : "aiDataConsent"
@@ -1202,7 +1375,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     )
     const settled = await snapshot()
     assertStable(settled, `after ${source} settled`)
-    subcases.push({ source, pending, settled })
+    subcases.push({ source, pendingQuery, pending, settled })
   }
 
   await firstName.evaluate((element) => element.focus({ preventScroll: true }))
@@ -1222,6 +1395,27 @@ async function runSettingsAccountQueryStability(page: Page) {
     ).__dittoAccountProbe
     probe?.dispose()
   })
+  await accountCard.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.waitForFunction(() =>
+    document.activeElement?.matches(".v2-account-edit-profile")
+  )
+  // A microtask focus can be lost when Suspense swaps the overview back in.
+  // Verify it remains focused after that handoff has painted.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  if (
+    !(await account
+      .getByRole("button", { name: "Edit profile", exact: true })
+      .evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error(
+      "Cancel lost Edit profile focus after the overview returned"
+    )
+  }
   return { before, minScrollTop, idle, subcases, refetched }
 }
 
@@ -1454,6 +1648,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   // height. The page element is an ancestor, so it still holds every control
   // this scenario drives — it is just the one that actually scrolls.
   const panel = page.locator(".v2-usage-page")
+  await panel.locator(".v2-usage-provider-disclosure > summary").click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3088,6 +3283,8 @@ async function runRepoMentionFocusStability(page: Page) {
 
   const textarea = page.getByPlaceholder("Message Ditto")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  // A persisted draft from another scenario must not alter this mention.
+  await textarea.fill("")
   await textarea.focus()
   await page.evaluate(() => {
     window.__dittoStabilityProbe!.resetFocusCount()
@@ -3101,6 +3298,17 @@ async function runRepoMentionFocusStability(page: Page) {
   await page.getByText("ditto-app", { exact: true }).waitFor({
     state: "visible",
     timeout: 5_000,
+  })
+  // Task cards mount with the composer even while the repo picker is open.
+  // Refresh their already-read jobs query twice so a warm resource cannot
+  // quietly register the local composer Suspense boundary and detach it later.
+  await page.evaluate(async () => {
+    for (let refresh = 0; refresh < 2; refresh += 1) {
+      await window.__dittoSimulator!.refetchAgentTasks()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+    }
   })
   // Reproduce the delayed focusout that the old one-frame workaround missed:
   // the picker/query has finished opening before the browser drops focus.
@@ -3243,16 +3451,30 @@ async function runNewChatSettingsReturnFocusStability(
 
 /**
  * Search and an active Chat share one always-mounted composer element in V2,
- * but they do not share text state. Narrow Chats home intentionally hides that
- * composer so the directory can own the available height; reopening a thread
- * must reveal the same chat draft and DOM node. Drive the exact 390x844 dock
+ * but they do not share text state. The sole narrow directory lives in the
+ * drawer, preserving the underlying composer; reopening a thread must reveal
+ * the same chat draft and DOM node. Drive the exact 390x844 navigation
  * path from #2384 and keep the shell / DOM identity assertions beside the value
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
  */
 async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
-  const threadId = "sim-long"
+  const threadId = "sim-history-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  // Launch already has a visible composer. Wait for this real fixture's scope
+  // and transcript, not the previous pending draft, before starting the probe.
+  await page.waitForFunction(
+    (id) => {
+      const active = window.__dittoSimulator!.activeChat()
+      return active.threadId === id && active.agentId === id
+    },
+    threadId,
+    { timeout: 30_000 }
+  )
+  await page.locator('[data-message-id="sim-long-40"]').waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.fill("private chat draft")
@@ -3269,7 +3491,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3279,9 +3501,39 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
-    .click()
+  if (await page.locator(".v2-studio-shell").count()) {
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .getByRole("navigation", { name: "Primary navigation", exact: true })
+      .getByRole("link", { name: "Chats", exact: true })
+      .click()
+    await openMobileAppMenu(page)
+    const appMenu = page.getByRole("dialog", {
+      name: "App menu",
+      exact: true,
+    })
+    const expandDittoChats = appMenu.getByRole("button", {
+      name: "Expand Ditto chats",
+      exact: true,
+    })
+    if (await expandDittoChats.count()) await expandDittoChats.click()
+    const owningAgent = appMenu.locator(`[data-chat-agent-id="${threadId}"]`)
+    const expandAgentThreads = owningAgent.getByRole("button", {
+      name: "Expand Launch threads",
+      exact: true,
+    })
+    if (await expandAgentThreads.count()) await expandAgentThreads.click()
+    await owningAgent.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  } else {
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
+      exact: true,
+    })
+    await selectChatFilter(page, contacts, "Recents")
+    await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  }
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -3290,13 +3542,19 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-header-back").click()
-  await page.locator(".v2-home-surface").waitFor({
+  await page.getByRole("button", { name: "Open app menu", exact: true }).click()
+  await page.getByRole("dialog", { name: "App menu", exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
-  await textarea.waitFor({ state: "hidden", timeout: 30_000 })
-  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  if (
+    (await textarea.inputValue()) !== "private chat draft" ||
+    (await page.evaluate(
+      () => window.__dittoSimulator!.activeChat().threadId
+    )) !== threadId
+  )
+    throw new Error("Back-to-owner changed the underlying chat or draft")
+  await closeMobileAppMenu(page)
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredAfterDirectory = await textarea.inputValue()
   if (restoredAfterDirectory !== "private chat draft") {
@@ -3305,7 +3563,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3351,7 +3609,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
- * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
+ * legacy ThreadDrawer with the mixed App menu and `.v2-mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
  * must never remove `#main-content` (that remount is what loses scroll + focus
  * across every surface at once).
@@ -3388,35 +3646,32 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Personalization",
-      section: "Personalization",
+      label: "Appearance",
+      section: "Preferences",
     },
-    { id: "models", label: "Models", section: "Personalization" },
+    { id: "models", label: "Models", section: "Agents & AI" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
   }
 
-  // Navigate real primary destinations from the dock — the surface-navigation
+  // Navigate real primary destinations from the drawer — the surface-navigation
   // path that used to remount .main-layout under ?shell=v2.
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
-    .click()
+  await navigateMobilePrimary(page, "Library")
   await page.locator("[data-main-surface='files']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
 
-  // Narrow Chats home is the scrollable directory and intentionally has no
-  // composer. Return to the main conversation before checking the composer
-  // stability invariant.
+  // Return to Main before checking the composer stability invariant. The
+  // directory now remains in the drawer rather than replacing this surface.
   await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
@@ -3440,45 +3695,74 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps" | "Companies" | "Models" | "Personalization"
-  section: "Account" | "Connections" | "Personalization"
+  label: "Apps & services" | "Companies" | "Models" | "Appearance"
+  section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
-  { id: "models", label: "Models", section: "Personalization" },
-  { id: "apps", label: "Apps", section: "Connections" },
+  { id: "models", label: "Models", section: "Agents & AI" },
+  { id: "apps", label: "Apps & services", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
-  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
-  await profileTrigger.click()
-
-  const sidebar = page.locator(".v2-mobile-sidebar")
-  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-  const settingsEntry = sidebar.locator(
-    "button.v2-mobile-sidebar-settings-entry"
-  )
-  if (await settingsEntry.isVisible()) await settingsEntry.click()
-
-  const group = sidebar.locator(".v2-sidebar-settings-group", {
-    hasText: tab.section,
-  })
-  const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") {
-    await trigger.click()
-  }
-  await group
-    .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
+  const destination =
+    tab.id === "models"
+      ? "Agents & AI"
+      : tab.id === "apps"
+        ? "Connections"
+        : "Settings"
+  const sectionLabel =
+    tab.id === "models"
+      ? "Agents & AI section"
+      : tab.id === "apps"
+        ? "Connections section"
+        : "Settings section"
+  await openMobileAppMenu(page)
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  // Agents & AI and Connections are the two halves of the rail's Customize
+  // entry; the page's switch picks the half.
+  await menu
+    .getByRole(destination === "Settings" ? "button" : "link", {
+      name: destination === "Settings" ? "Settings" : "Customize",
+      exact: true,
+    })
     .click()
-  await page.locator(".v2-sidebar-overlay").waitFor({
+  await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
-  await page
-    .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
-    .waitFor({ state: "visible", timeout: 30_000 })
+  // Customize lands on Agents & AI; its mobile picker also lists the
+  // Connections sections, so both halves are one picker choice away.
+  await selectMobileSettingsSection(
+    page,
+    tab.label,
+    destination === "Settings" ? sectionLabel : "Agents & AI section"
+  )
+  try {
+    await page
+      .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
+      .waitFor({ state: "visible", timeout: 30_000 })
+  } catch (error) {
+    const destination = await page.evaluate(() => ({
+      url: location.href,
+      surface: document
+        .querySelector("[data-main-surface]")
+        ?.getAttribute("data-main-surface"),
+      tabs: [...document.querySelectorAll("[data-settings-tab]")].map(
+        (node) => ({
+          tab: node.getAttribute("data-settings-tab"),
+          visible: !!node.getClientRects().length,
+        })
+      ),
+      picker: document.querySelector("#settings-mobile-section")?.textContent,
+      focus: document.activeElement?.outerHTML.slice(0, 600),
+      body: document.body.innerText.slice(0, 1500),
+    }))
+    throw new Error(
+      `Settings ${tab.id} destination missing: ${JSON.stringify(destination)}; ${String(error)}`
+    )
+  }
   await page.waitForTimeout(500)
 }
 
@@ -3622,9 +3906,13 @@ async function runV2MobileSettingsResponsiveLayout(
         `${tab.label} has controls or content outside the visible panel: ${JSON.stringify(snapshot.clipped.slice(0, 5))}`
       )
     }
-    if (Math.abs(snapshot.surface.width - expectedViewport.width) > 1) {
+    const horizontalGutter = Math.max(
+      snapshot.surface.left,
+      expectedViewport.width - snapshot.surface.right
+    )
+    if (horizontalGutter > 20) {
       throw new Error(
-        `${tab.label} Settings must use the full viewport, got ${snapshot.surface.width.toFixed(1)}px of ${expectedViewport.width}px`
+        `${tab.label} Settings has excessive side gutter (${horizontalGutter.toFixed(1)}px per side): ${JSON.stringify(snapshot.surface)}`
       )
     }
   }
@@ -3650,7 +3938,8 @@ async function runV2MobileSettingsResponsiveLayout(
  * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
  * cache, first-render `.data` reads happen while the solid-query resource
  * behind the `.data` proxy has not yet resolved its first promise, so tracked
- * reads in always-mounted gate positions (useV2Access on the features query)
+ * reads in always-mounted gate positions (historically the removed V2 access
+ * gate on the features query; today useRegionStatus is the remaining gate)
  * register with the Suspense boundary that wraps the entire shell. Any later
  * observer emission on that query — the 30s staleTime timer during real usage
  * (the "#main-content remounted ~20s after a cold boot" report), or the
@@ -3658,8 +3947,9 @@ async function runV2MobileSettingsResponsiveLayout(
  * whose promise is unresolved for one microtask: long enough to flip that
  * boundary to its fallback and back, detaching and re-attaching #main-content
  * and losing scroll + focus everywhere. Guarded at the source by UNTRACKING
- * the gate-level `.data` reads (useV2Access, useRegionStatus); this scenario
- * pins that fix.
+ * gate-level `.data` reads (useRegionStatus); this scenario keeps pinning that
+ * no features refetch can remount the shell, so a future gate that reads the
+ * features query above the shell cannot silently reintroduce the flash.
  */
 async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
   // The harness's waitForSimulator already loaded the app once; give the
@@ -3841,6 +4131,14 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
+  // The sole narrow directory is in the drawer. Open it without changing the
+  // underlying surface; the gestures below drive the real connector UI.
+  const narrow = await page.evaluate(
+    () => !matchMedia("(min-width: 1024px)").matches
+  )
+  if (narrow) {
+    await openAgentChatDirectory(page)
+  }
   const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
   if (!(await thread.isVisible().catch(() => false))) {
     await page.getByText("Telegram", { exact: false }).first().click()
@@ -3866,9 +4164,16 @@ async function runV2ConnectorMessageParity(page: Page) {
   // --- reactions: the fixture thread ships one, and it must toggle.
   const pills = page.getByTestId("message-reactions").first()
   await pills.waitFor({ state: "visible", timeout: 10_000 })
-  const messageRow = pills
-    .locator("xpath=ancestor::*[contains(@class, 'connector-message')]")
-    .first()
+  // A reaction container can disappear when its last pill is removed.
+  // Follow the same message throughout remove/add/replace, not whichever
+  // message happens to have the first remaining reaction container.
+  const messageId = await pills.evaluate((element) =>
+    element.closest(".connector-message")?.getAttribute("data-message-id")
+  )
+  if (!messageId) throw new Error("reaction fixture has no message identity")
+  const messageRow = page.locator(
+    `.connector-message[data-message-id=${JSON.stringify(messageId)}]`
+  )
   const mine = pills.locator("button[aria-pressed=true]").first()
   const mineBefore = await mine.textContent()
   const startReactionTimeline = async () => {
@@ -3926,6 +4231,32 @@ async function runV2ConnectorMessageParity(page: Page) {
   const chooseReaction = async (emoji: string) => {
     await messageRow.hover()
     await messageRow.getByTestId("action-react").click()
+    await messageRow
+      .getByTestId("reaction-picker")
+      .waitFor({ state: "visible" })
+    // Transcript scrolling can land between opening and selecting (incoming
+    // messages, layout settling, or browser scroll-into-view). Force that real
+    // event here: the inline picker must follow its row and remain usable.
+    await messageRow.evaluate(
+      (row) =>
+        new Promise<void>((resolve, reject) => {
+          const scroller = row.closest<HTMLElement>(
+            ".v2-connector-chat-scroll"
+          )!
+          const timeout = window.setTimeout(() => {
+            scroller.removeEventListener("scroll", moved)
+            reject(
+              new Error("Reaction fixture did not produce a transcript scroll")
+            )
+          }, 10_000)
+          const moved = () => {
+            clearTimeout(timeout)
+            resolve()
+          }
+          scroller.addEventListener("scroll", moved, { once: true })
+          scroller.scrollTop += scroller.scrollTop > 0 ? -1 : 1
+        })
+    )
     await messageRow
       .getByTestId("reaction-picker")
       .getByRole("menuitem", { name: `React with ${emoji}`, exact: true })
@@ -4272,22 +4603,172 @@ async function runV2ConnectorTypingIndicators(page: Page) {
 }
 
 /**
+ * Connected-chat phone layout, asserted as geometry rather than as CSS text.
+ *
+ * On touch the react / reply / more bar must take NO room beside a bubble (the
+ * tap menu carries those actions). A channel time joins its author at run start;
+ * a DM time follows the run, neither overlapping its content. Every count is
+ * reported and required, so renamed selectors cannot pass with no coverage.
+ */
+async function assertV2ConnectorTouchLayout(page: Page) {
+  const result = await page.evaluate(() => {
+    const failures: string[] = []
+    const rendered = (element: Element) => {
+      const rect = element.getBoundingClientRect()
+      const style = getComputedStyle(element)
+      return (
+        rect.width > 1 &&
+        rect.height > 1 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden"
+      )
+    }
+    const rows = [...document.querySelectorAll(".connector-message")]
+    let bars = 0
+    let bubbles = 0
+    let own = 0
+    let others = 0
+    let reacted = 0
+    for (const row of rows) {
+      const id = row.getAttribute("data-message-id") ?? "?"
+      const rowRect = row.getBoundingClientRect()
+      const bar = row.querySelector(".v2-connector-message-actions")
+      if (bar) {
+        bars += 1
+        const barRect = bar.getBoundingClientRect()
+        if (barRect.width > 1) {
+          failures.push(`${id}: action bar occupies ${barRect.width}px`)
+        }
+        for (const button of bar.querySelectorAll(
+          ".v2-connector-message-action"
+        )) {
+          const rect = button.getBoundingClientRect()
+          if (rect.width > 2 || rect.height > 2) {
+            failures.push(
+              `${id}: action button is ${rect.width}x${rect.height}`
+            )
+          }
+        }
+      }
+      const column = row.querySelector(".connector-bubble-column")
+      if (!column) {
+        failures.push(`${id}: no bubble column`)
+        continue
+      }
+      // With the bar gone the column is the last thing in the row, so an own
+      // message must reach the row's right edge.
+      const columnRect = column.getBoundingClientRect()
+      if (row.classList.contains("is-own")) {
+        own += 1
+        if (rowRect.right - columnRect.right > 1.5) {
+          failures.push(
+            `${id}: own bubble stops ${rowRect.right - columnRect.right}px short of the row edge`
+          )
+        }
+      } else {
+        others += 1
+      }
+      const bubble = row.querySelector(".connector-bubble")
+      if (!bubble) continue
+      bubbles += 1
+      const bubbleRect = bubble.getBoundingClientRect()
+      if (bubble.querySelector("time")) {
+        failures.push(`${id}: timestamp is still inside its bubble`)
+      }
+      const authorTime =
+        row
+          .closest(".v2-connector-chat")
+          ?.getAttribute("data-conversation-layout") === "channel" &&
+        !row.classList.contains("is-unattributed")
+      const times = column.querySelectorAll(".v2-connector-time")
+      const expectedTimes = authorTime
+        ? Number(!row.classList.contains("is-continuation"))
+        : Number(row.classList.contains("is-run-end"))
+      if (times.length !== expectedTimes) {
+        failures.push(
+          `${id}: expected ${expectedTimes} ${authorTime ? "author" : "run-end"} time, got ${times.length}`
+        )
+      }
+      for (const time of times) {
+        const timeRect = time.getBoundingClientRect()
+        if (!rendered(time) || !time.textContent?.trim()) {
+          failures.push(`${id}: time is not visible`)
+        } else if (
+          (authorTime
+            ? !time.closest(".v2-connector-author-line") ||
+              timeRect.bottom > bubbleRect.top + 1
+            : time.parentElement !== column ||
+              timeRect.top < bubbleRect.bottom - 1) ||
+          timeRect.left < columnRect.left - 1 ||
+          timeRect.right > columnRect.right + 1
+        ) {
+          failures.push(`${id}: time overlaps or escapes its column`)
+        }
+      }
+      // Reactions remain inside the bubble without a timestamp competing for
+      // their last row.
+      const pillRow = row.querySelector(".v2-connector-reactions")
+      if (pillRow) {
+        reacted += 1
+        if (pillRow.parentElement !== bubble) {
+          failures.push(`${id}: reactions are outside the bubble`)
+        }
+        for (const pill of pillRow.querySelectorAll(".v2-connector-reaction")) {
+          const pillRect = pill.getBoundingClientRect()
+          if (
+            pillRect.left < bubbleRect.left - 1 ||
+            pillRect.right > bubbleRect.right + 1 ||
+            pillRect.bottom > bubbleRect.bottom + 1
+          ) {
+            failures.push(`${id}: a reaction pill spills out of its bubble`)
+          }
+        }
+      }
+      for (const stray of column.querySelectorAll(".v2-connector-hover-time")) {
+        if (rendered(stray)) {
+          failures.push(`${id}: hover-only time is visible on mobile`)
+        }
+      }
+    }
+    return { rows: rows.length, bars, bubbles, own, others, reacted, failures }
+  })
+  const counts = `rows=${result.rows} bars=${result.bars} bubbles=${result.bubbles} own=${result.own} others=${result.others} reacted=${result.reacted}`
+  if (
+    result.rows === 0 ||
+    result.bars === 0 ||
+    result.bubbles === 0 ||
+    result.own === 0 ||
+    result.others === 0 ||
+    result.reacted === 0
+  ) {
+    throw new Error(`touch layout probe lacks coverage: ${counts}`)
+  }
+  if (result.failures.length > 0) {
+    throw new Error(
+      `touch layout (${counts}): ${result.failures.slice(0, 8).join("; ")}`
+    )
+  }
+  console.log(`  touch layout ok: ${counts}`)
+}
+
+/**
  * Telegram's touch grammar on a message bubble, driven by a real touchscreen.
  *
  * `page.touchscreen.tap` goes through Chromium's actual input pipeline, so the
  * pointer events under test are the browser's own — dispatching synthetic ones
  * would prove the handler runs, not that a finger can reach it.
  *
- * The three failures this is built to catch, all named in the report that
- * started this work and none of them visible to a unit test:
+ * The browser-level failures this is built to catch:
  *
  * 1. a double tap that leaves the first tap's menu on screen,
  * 2. a double tap that sends TWO reaction requests (one pill either way, so
  *    the DOM cannot tell you — the request count can),
- * 3. a tap gesture that fights scrolling.
+ * 3. a tap gesture that fights scrolling,
+ * 4. reaction layout changes retargeting a compatibility click to an image.
  */
 async function runV2ConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
+  await assertV2ConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("touch gesture scenario has no viewport")
@@ -4313,6 +4794,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
   }
   page.on("request", countNetworkPosts)
 
+  let phase = "open menu"
   try {
     const menu = page.getByTestId("message-menu")
     const sessionID = "external:telegram-sim-1"
@@ -4344,8 +4826,16 @@ async function runV2ConnectorTouchGestures(page: Page) {
      * here as two delivered taps that reached document and no message row.
      * Locator.tap() re-checks actionability and hit-testing at tap time, so it
      * either hits this bubble or fails saying what covered it.
+     *
+     * The TEXT of the bubble, not the bubble box. Reactions render inside the
+     * bubble, so once a message has a pill the centre of a one-line bubble is
+     * the pill row — and a pill owns its own tap. Aimed at the box, the first
+     * tap of "double tap to take it back" toggled the pill directly and the
+     * second became a lone tap that opened the menu (seen in CI, where font
+     * metrics put the centre a few px lower than they do locally).
      */
-    const bubbleOf = (row: Locator) => row.locator(".connector-bubble").first()
+    const bubbleOf = (row: Locator) =>
+      row.locator(".connector-bubble .markdown-content").first()
 
     // A row with no reaction of mine, so the add direction is unambiguous.
     // Pinned by message id straight away: a locator FILTERED on "has no
@@ -4354,6 +4844,10 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const plainRow = page
       .locator(".connector-message")
       .filter({ hasNot: page.locator("[aria-pressed=true]") })
+      // A media tap intentionally opens its viewer, not the bubble menu.
+      // Choose text-only content so any opened viewer is an unintended
+      // compatibility click, not an intentional tap on a media attachment.
+      .filter({ hasNot: page.locator(".v2-connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
     const messageID = await plainRow.getAttribute("data-message-id")
@@ -4377,6 +4871,34 @@ async function runV2ConnectorTouchGestures(page: Page) {
         ups: [] as number[],
         scrolls: [] as number[],
         targets: [] as string[],
+        inputs: [] as Array<{
+          type: string
+          at: number
+          row: string | null
+          target: string
+          x: number
+          y: number
+        }>,
+      }
+      for (const type of ["pointerdown", "pointerup", "click"] as const) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const target = event.target as Element | null
+            probe.inputs.push({
+              type,
+              at: Math.round(event.timeStamp),
+              row:
+                target
+                  ?.closest("[data-message-id]")
+                  ?.getAttribute("data-message-id") ?? null,
+              target: target?.className?.toString().slice(0, 100) ?? "unknown",
+              x: event.clientX,
+              y: event.clientY,
+            })
+          },
+          true
+        )
       }
       ;(window as unknown as { __tapProbe: typeof probe }).__tapProbe = probe
       document.addEventListener(
@@ -4424,6 +4946,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
 
     // --- 1. ONE tap opens the menu -----------------------------------------
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("gesture scenario started with an existing media viewer")
+    }
     await bubble.tap()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
 
@@ -4469,6 +4994,13 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // Dismissed by a tap outside, the way every sheet on a phone is. The
     // composer is the safe outside target — the top edge of a phone viewport
     // belongs to the shell header, and tapping it would navigate.
+    phase = "dismiss menu via composer"
+    const composerBox = await page
+      .locator("[data-testid=v2-connector-composer] textarea")
+      .boundingBox()
+    if (!composerBox || menuBox.y + menuBox.height > composerBox.y) {
+      throw new Error("the message menu covers the composer dismissal target")
+    }
     await page.locator("[data-testid=v2-connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
@@ -4477,6 +5009,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // gesture that never fired: both end with no pill. The decision timeline,
     // the landing targets and the served call count separate them.
     const beforeAdd = await reactionCalls()
+    phase = "double tap add"
     await bubble.tap()
     await bubble.tap()
 
@@ -4535,6 +5068,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("a double tap left the first tap's menu on screen")
     }
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("adding a reaction clicked through into a media viewer")
+    }
     const addCalls = (await reactionCalls()) - beforeAdd
     if (addCalls !== 1) {
       throw new Error(`a double tap sent ${addCalls} reactions, want exactly 1`)
@@ -4542,6 +5078,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
 
     // --- 3. Double tapping again TAKES IT BACK -----------------------------
     const beforeRemove = await reactionCalls()
+    phase = "double tap remove"
     await bubble.tap()
     await bubble.tap()
     await mine.waitFor({ state: "hidden", timeout: 10_000 })
@@ -4555,6 +5092,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("taking a reaction back opened a menu")
     }
+    // Removing the pill can move a neighboring image under the finger before
+    // the browser dispatches its compatibility click. It must be swallowed
+    // even when that click targets a different message row.
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("removing a reaction clicked through into a media viewer")
+    }
 
     // --- 4. A scroll inside the pending window RE-ANCHORS, it does not eat
     // the gesture ------------------------------------------------------------
@@ -4565,6 +5108,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // makes this step falsifiable: a synthetic `scroll` event on a container
     // that never moved would pass against any implementation.
     const scroller = page.locator(".v2-connector-chat-scroll")
+    phase = "tap then scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
     // THIS tap's own anchor. The step-1 menu is a different tap at a different
@@ -4596,16 +5140,21 @@ async function runV2ConnectorTouchGestures(page: Page) {
     }
     // The menu follows its row: it opens at this tap's anchor, shifted by
     // however far the row travelled while the menu was still pending — and
-    // then CLAMPED to the usable viewport, exactly as `place()` does. Without
+    // then CLAMPED to the visible transcript, keeping the composer reachable. Without
     // the clamp this throws against working code whenever the shifted anchor
     // would put the menu off the bottom of a 390x844 screen.
     const MENU_EDGE_GAP = 8
+    const historyBox = await scroller.boundingBox()
+    if (!historyBox) throw new Error("the transcript has no visible bounds")
+    const minTop = Math.max(MENU_EDGE_GAP, historyBox.y + MENU_EDGE_GAP)
     const maxTop = Math.max(
-      MENU_EDGE_GAP,
-      viewport.height - MENU_EDGE_GAP - menuAfterScroll.height
+      minTop,
+      Math.min(viewport.height, historyBox.y + historyBox.height) -
+        MENU_EDGE_GAP -
+        menuAfterScroll.height
     )
     const expectedMenuY = Math.max(
-      MENU_EDGE_GAP,
+      minTop,
       Math.min(tapAnchorY + rowShift, maxTop)
     )
     const menuDrift = Math.abs(menuAfterScroll.y - expectedMenuY)
@@ -4624,6 +5173,122 @@ async function runV2ConnectorTouchGestures(page: Page) {
     }
     await page.keyboard.press("Escape")
     const finalProbe = await readProbe()
+
+    // --- swipe left to reply.
+    //
+    // Real touch input through CDP, not synthetic PointerEvents, so the drag
+    // goes through the browser's own touch pipeline (hit-testing, scroll
+    // arbitration, pointer capture) the way a finger's does.
+    //
+    // What this does NOT prove: that the row's `touch-action` is necessary.
+    // Chromium's emulation delivers the sideways drag under `manipulation` as
+    // well (checked: this scenario passes either way), so that declaration is
+    // defensive for real phones and is not covered here.
+    phase = "swipe to reply"
+    const touch = await page.context().newCDPSession(page)
+    const drag = async (
+      from: { x: number; y: number },
+      delta: { x: number; y: number },
+      midway?: () => Promise<void>
+    ) => {
+      const steps = 8
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [from],
+      })
+      for (let step = 1; step <= steps; step += 1) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            {
+              x: from.x + (delta.x * step) / steps,
+              y: from.y + (delta.y * step) / steps,
+            },
+          ],
+        })
+        await page.waitForTimeout(16)
+      }
+      await midway?.()
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      })
+    }
+    const swipeStart = async () => {
+      await bubble.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(150)
+      const box = await bubble.boundingBox()
+      if (!box) throw new Error("the swipe target bubble has no box")
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    const replyContext = page.getByTestId("composer-context")
+    const rowSwipeState = () =>
+      row.evaluate((element) => {
+        const glyph = element.querySelector(".v2-connector-swipe-reply")
+        const glyphRect = glyph?.getBoundingClientRect()
+        return {
+          swiping: element.classList.contains("is-swiping"),
+          armed: element.classList.contains("is-swipe-armed"),
+          settling: element.classList.contains("is-swipe-settling"),
+          offsetX: new DOMMatrixReadOnly(getComputedStyle(element).transform)
+            .m41,
+          glyphVisible:
+            !!glyphRect && glyphRect.width > 8 && glyphRect.height > 8,
+        }
+      })
+
+    // 1. A short swipe is a change of mind: nothing is replied to.
+    await drag(await swipeStart(), { x: -30, y: 2 })
+    await page.waitForTimeout(350)
+    if (await replyContext.isVisible().catch(() => false)) {
+      throw new Error("a 30px swipe started a reply")
+    }
+
+    // 2. A vertical drag is a scroll and must never become a reply.
+    await drag(await swipeStart(), { x: -14, y: -90 })
+    await page.waitForTimeout(350)
+    if (await replyContext.isVisible().catch(() => false)) {
+      throw new Error("a vertical drag started a reply")
+    }
+
+    // 3. A full swipe: the row follows, arms, and replies on release.
+    let midSwipe: Awaited<ReturnType<typeof rowSwipeState>> | undefined
+    await drag(await swipeStart(), { x: -96, y: 3 }, async () => {
+      midSwipe = await rowSwipeState()
+    })
+    if (
+      !midSwipe ||
+      !midSwipe.swiping ||
+      !midSwipe.armed ||
+      !midSwipe.glyphVisible ||
+      midSwipe.offsetX > -40
+    ) {
+      throw new Error(
+        `the row did not follow the finger: ${JSON.stringify(midSwipe)}`
+      )
+    }
+    await replyContext.waitFor({ state: "visible", timeout: 5_000 })
+    const swipeContextText = (await replyContext.textContent()) ?? ""
+    if (!swipeContextText.includes("Replying to")) {
+      throw new Error(`swipe reply context = ${swipeContextText}`)
+    }
+    // The swipe must not ALSO have opened the tap menu, and the row must come
+    // home: a stranded transform breaks every fixed-position child after it.
+    await page.waitForTimeout(450)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("the swipe also opened the message menu")
+    }
+    const settled = await rowSwipeState()
+    if (
+      settled.swiping ||
+      settled.settling ||
+      Math.abs(settled.offsetX) > 0.5
+    ) {
+      throw new Error(`the row did not settle: ${JSON.stringify(settled)}`)
+    }
+    await page.locator(".v2-connector-compose-context-cancel").first().click()
+    await replyContext.waitFor({ state: "hidden", timeout: 5_000 })
+    await touch.detach()
 
     return {
       addedEmoji,
@@ -4644,11 +5309,23 @@ async function runV2ConnectorTouchGestures(page: Page) {
         .slice(1)
         .map((up, index) => up - finalProbe.ups[index]),
       reactionChoiceCount,
+      swipeMidOffsetPx: Math.round(midSwipe.offsetX),
       // The gesture layer's own decisions, on the PASSING path too: this is
       // what shows the compatibility click being swallowed, which is the
       // whole reason the double tap survives to render a pill.
       gestureDecisions: await readDecisions(),
     }
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      probe: (window as unknown as { __tapProbe?: unknown }).__tapProbe,
+      decisions: (window as unknown as { __connectorGestureLog?: string[] })
+        .__connectorGestureLog,
+      viewer: !!document.querySelector(".media-viewer-container"),
+      focus: document.activeElement?.outerHTML.slice(0, 300),
+    }))
+    throw new Error(
+      `Connector gesture failed during ${phase}: ${JSON.stringify(state)}; ${String(error)}`
+    )
   } finally {
     page.off("request", countNetworkPosts)
   }
@@ -4874,6 +5551,116 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   }
 }
 
+/** Mobile filters must share the available height with the model list. */
+async function runMobileModelsFiltersPreserveListHeight(page: Page) {
+  const originalViewport = page.viewportSize()
+  const checks: Record<string, unknown>[] = []
+  try {
+    await page.evaluate(() =>
+      window.__dittoSimulator!.openSettingsTab("models")
+    )
+    const list = page.locator("[data-model-list-scroll='true']")
+    const search = page.getByPlaceholder("Search models", { exact: true })
+    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const panel = page.locator("#model-filter-panel")
+    await list.waitFor({ state: "visible", timeout: 30_000 })
+    await list.locator("button[aria-label^='Select ']").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await search.fill("gpt")
+
+    const snapshot = () =>
+      list.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-model-preferences="true"] input[type="search"]'
+        )
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
+          visibleHeight:
+            Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top),
+          viewportHeight: innerHeight,
+          viewportWidth: innerWidth,
+          horizontalOverflow:
+            document.documentElement.scrollWidth > innerWidth + 1,
+          sameList:
+            element.getAttribute("data-mobile-models-height-probe") === "true",
+          sameSearch:
+            input?.getAttribute("data-mobile-models-height-probe") === "true",
+          search: input?.value,
+        }
+      })
+    const settleLayout = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+      })
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 320, height: 740 },
+    ]) {
+      await page.setViewportSize(viewport)
+      if ((await filters.getAttribute("aria-expanded")) === "true")
+        await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      for (const locator of [list, search])
+        await locator.evaluate((element) =>
+          element.setAttribute("data-mobile-models-height-probe", "true")
+        )
+      const before = await snapshot()
+
+      await filters.click()
+      await panel.waitFor({ state: "visible" })
+      await settleLayout()
+      const opened = await snapshot()
+      const filterHeight = await panel.evaluate(
+        (element) => element.getBoundingClientRect().height
+      )
+      if (
+        opened.visibleHeight < 127.5 ||
+        opened.top < -0.5 ||
+        opened.bottom > viewport.height + 0.5 ||
+        opened.horizontalOverflow ||
+        !opened.sameList ||
+        !opened.sameSearch ||
+        opened.search !== "gpt" ||
+        filterHeight < 44
+      )
+        throw new Error(
+          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        )
+
+      await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      const closed = await snapshot()
+      if (
+        Math.abs(closed.height - before.height) > 2 ||
+        closed.height <= opened.height ||
+        closed.bottom > viewport.height + 0.5 ||
+        closed.horizontalOverflow ||
+        !closed.sameList ||
+        !closed.sameSearch ||
+        closed.search !== "gpt"
+      )
+        throw new Error(
+          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+        )
+      checks.push({ viewport, before, opened, closed, filterHeight })
+    }
+    return { checks }
+  } finally {
+    if (originalViewport) await page.setViewportSize(originalViewport)
+  }
+}
+
 async function runSettingsVoiceResetPreservesSelection(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("voice"))
   const panel = page.locator(".settings-surface-scroll")
@@ -5037,25 +5824,25 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("groups"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const draft = panel.getByPlaceholder("Ditto name (e.g. engineering)")
+  const draft = panel.getByRole("textbox", { name: "New Space name" })
   const visibility = panel.getByRole("radio", { name: "Specific friends" })
   const subscriber = panel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   const subscription = panel
-    .getByRole("list", { name: "Subscribed workspaces" })
+    .getByRole("list", { name: "Subscribed Spaces" })
     .locator("li")
     .first()
   const dedicated = panel
     .getByText("Research", { exact: true })
     .locator("xpath=ancestor::li[1]")
   const incoming = panel
-    .getByRole("list", { name: "Workspaces shared with you" })
+    .getByRole("list", { name: "Spaces shared with you" })
     .locator("li")
     .first()
   const appGraph = panel
-    .getByRole("list", { name: "App workspaces" })
+    .getByRole("list", { name: "App Spaces" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5086,7 +5873,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await appGraph.evaluate((element) =>
     element.setAttribute("data-dittos-probe", "appGraph")
   )
-  await draft.fill("Unsaved Ditto name")
+  await draft.fill("Unsaved Space name")
   await draft.focus()
   await page.waitForFunction(
     () =>
@@ -5108,9 +5895,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   })
   const before = await panel.evaluate((element) => {
     const targets = {
-      input: element.querySelector(
-        'input[placeholder="Ditto name (e.g. engineering)"]'
-      )!,
+      input: element.querySelector('input[aria-label="New Space name"]')!,
       visibility: element.querySelector('[data-dittos-probe="visibility"]')!,
       subscriber: element.querySelector('[data-dittos-probe="subscriber"]')!,
       subscription: element.querySelector(
@@ -5226,7 +6011,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
       Math.abs(pending.top - before.top) > 2 ||
       pending.count !== 7 ||
       !pending.focused ||
-      pending.draft !== "Unsaved Ditto name" ||
+      pending.draft !== "Unsaved Space name" ||
       pending.visibilityChecked !== "true" ||
       pending.probe?.removals.panel ||
       pending.probe?.removals.marked ||
@@ -5275,10 +6060,10 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
     window.__dittoSimulator!.selectDittosGraph("omniaura/ditto")
   )
   const groupPanel = page.locator(".settings-surface-scroll")
-  const slug = groupPanel.getByRole("textbox", { name: "Workspace slug" })
+  const slug = groupPanel.getByRole("textbox", { name: "Space address" })
   const groupVisibility = groupPanel.getByRole("radio", { name: "Restricted" })
   const groupSubscriber = groupPanel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5358,6 +6143,9 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("agents"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
+  // Integrations now lives inside the directory's native disclosure; a
+  // <summary> is not exposed as a button in every browser accessibility tree.
+  await panel.locator(".v2-agent-integrations-disclosure > summary").click()
   const connectionRow = panel
     .getByTestId("agent-connection-row")
     .filter({ hasText: "Claude Desktop" })
@@ -5509,6 +6297,21 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await search.fill("Founder")
   const visibleOption = page.getByRole("option", { name: "Founder Ops" })
   await visibleOption.waitFor()
+  // The picker owns an on-demand bounded search lane, not the disabled global
+  // Recents lane. Reset the exact query that rendered this filtered option.
+  await page.waitForFunction(() =>
+    window
+      .__dittoSimulator!.queryStates()
+      .some(
+        (state) =>
+          state.queryKey[0] === "sessions" &&
+          state.queryKey[3] === "search" &&
+          state.queryKey[4] === "founder" &&
+          state.observerCount > 0 &&
+          state.status === "success" &&
+          state.hasData
+      )
+  )
   await visibleOption.evaluate((element) =>
     element.setAttribute("data-agent-thread-option", "true")
   )
@@ -5525,7 +6328,25 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
         600
       )
     }, source)
-    await page.waitForTimeout(100)
+    await page.waitForFunction(
+      (source) =>
+        window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (state) =>
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
+              state.status === "pending" &&
+              state.fetchStatus === "fetching" &&
+              !state.hasData
+          ),
+      source
+    )
     const pending = await page.evaluate(() => ({
       sameInput:
         document.querySelector('[data-agent-thread-filter="true"]') !== null,
@@ -5549,18 +6370,23 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
       throw new Error(
         `Agent thread picker lost visible filtered rows during ${source} reset: ${JSON.stringify(pending)}`
       )
-    const prefix = source === "threads" ? "agentThreads" : "sessions"
     await page.waitForFunction(
-      (prefix) =>
+      (source) =>
         window
           .__dittoSimulator!.queryStates()
           .some(
             (state) =>
-              state.queryKey[0] === prefix &&
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
               state.status === "success" &&
               state.hasData
           ),
-      prefix
+      source
     )
     pickerChecks.push(pending)
   }
@@ -5571,7 +6397,9 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("archived")
   )
-  const panel = page.locator(".settings-surface-scroll")
+  const panel = page.locator(
+    '[data-main-surface="archived"] .v2-settings-detail'
+  )
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   await page.evaluate(() =>
     window.__dittoSimulator!.selectDittosGraph("omniaura")
@@ -5989,7 +6817,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   })
   const confirmation = dialog.getByRole("textbox")
   await confirmation.fill("scroll audit draft")
-  const summary = dialog.getByText(/^\d+ workspaces.*apps.*API keys/)
+  const summary = dialog.getByText(/^\d+ Spaces.*apps.*API keys/)
   await summary.waitFor()
   await summary.evaluate((element) =>
     element.setAttribute("data-company-impact", "true")
@@ -6893,12 +7721,16 @@ async function runScenario(
   page: Page,
   id: string,
   fn: () => Promise<Record<string, unknown> | void>,
-  options: { allowLocalNetworkFailures?: boolean; shell?: ShellVariant } = {}
+  options: {
+    allowLocalNetworkFailures?: boolean
+    shell?: ShellVariant
+    initialPath?: string
+  } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   resetPageIssues(page)
   try {
-    await waitForSimulator(page, options.shell)
+    await waitForSimulator(page, options.shell, options.initialPath)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
     const issues = describePageIssues(page, options)
@@ -6927,6 +7759,33 @@ async function runScenario(
 
 async function main() {
   const browser = await chromium.launch({ headless: true })
+  const mobileNavigationPages = await Promise.all(
+    mobileChatNavigationCases
+      .filter((testCase) =>
+        selected(`v2-mobile-chat-navigation-${testCase.id}`)
+      )
+      .map(async (testCase) => ({
+        testCase,
+        page: await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        }),
+      }))
+  )
+  // Theme and directory membership are cold-start contracts. Each narrow
+  // case owns a context so edits/search/persisted queries cannot mask them.
+  const narrowChatPages = await Promise.all(
+    narrowChatCases
+      .filter((testCase) => selected(`v2-narrow-chat-layout-${testCase.id}`))
+      .map(async (testCase) => {
+        const page = await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        })
+        await prepareNarrowChatLayout(page, testCase)
+        return { testCase, page }
+      })
+  )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
@@ -6943,6 +7802,50 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  // Metadata-by-id hydration is a cold-cache contract. Other agent scenarios
+  // load Ops chats and persist their metadata across navigation, so sharing
+  // their pages would correctly reuse cached rows instead of exercising it.
+  // Keep the actual by-id request assertion and give each deep-link test its
+  // own browser context (browser.newPage creates an isolated context).
+  const deepLinkDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const deepLinkMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // The connector composer persists its own draft. Keep parity independent of
+  // the preceding remount test, which deliberately leaves a draft behind.
+  const connectorParityPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  // Expanding without ever opening Details must fetch its own bounded lane.
+  // Separate contexts prevent earlier detail tests/registered rows masking it.
+  const inlineDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const inlineMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Configuration edits intentionally rename fixtures and persist context;
+  // isolate them so sibling regression scenarios keep their original agents.
+  const agentSettingsDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const agentSettingsMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Empty-Main onboarding needs a genuinely cold account, not persisted
+  // conversation data from earlier established-account scenarios.
+  const newUserDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const newUserMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  for (const target of [newUserDesktopPage, newUserMobilePage])
+    await target.addInitScript(() =>
+      sessionStorage.setItem("ditto.simulator.scenario", "new-user")
+    )
   const narrowPhonePage = await browser.newPage({
     viewport: { width: 320, height: 568 },
   })
@@ -6975,16 +7878,31 @@ async function main() {
   const compactPage = await browser.newPage({
     viewport: { width: 1275, height: 567 },
   })
+  const oauthConsentPage = await browser.newPage({
+    viewport: { width: 980, height: 480 },
+  })
   for (const target of [
+    ...mobileNavigationPages.map(({ page }) => page),
+    ...narrowChatPages.map(({ page }) => page),
     page,
     accountPage,
     friendsPage,
     mobilePage,
+    deepLinkDesktopPage,
+    deepLinkMobilePage,
+    connectorParityPage,
+    inlineDesktopPage,
+    inlineMobilePage,
+    agentSettingsDesktopPage,
+    agentSettingsMobilePage,
+    newUserDesktopPage,
+    newUserMobilePage,
     narrowPhonePage,
     compactIOSPage,
     touchPortraitPage,
     touchLandscapePage,
     compactPage,
+    oauthConsentPage,
   ]) {
     target.on("console", async (message) => {
       if (message.type() !== "error") return
@@ -7005,6 +7923,7 @@ async function main() {
   const scenarios: Array<{
     id: string
     page?: Page
+    initialPath?: string
     // Opt-out for intentionally-offline scenarios only: skips the failed
     // localhost-request assertion (page errors still fail the scenario).
     allowLocalNetworkFailures?: boolean
@@ -7036,6 +7955,51 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
+    ...mobileNavigationPages.map(({ testCase, page }) => ({
+      id: `v2-mobile-chat-navigation-${testCase.id}`,
+      page,
+      initialPath: testCase.path,
+      run: () => runMobileChatNavigation(page),
+    })),
+    ...narrowChatPages.map(({ testCase, page }) => ({
+      id: `v2-narrow-chat-layout-${testCase.id}`,
+      page,
+      run: () => runNarrowChatLayout(page, testCase),
+    })),
+    ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => {
+      const desktopTarget =
+        name === "new-user-creation"
+          ? newUserDesktopPage
+          : name === "deep-link"
+            ? deepLinkDesktopPage
+            : name === "inline-expansion"
+              ? inlineDesktopPage
+              : name === "settings"
+                ? agentSettingsDesktopPage
+                : page
+      const mobileTarget =
+        name === "new-user-creation"
+          ? newUserMobilePage
+          : name === "deep-link"
+            ? deepLinkMobilePage
+            : name === "inline-expansion"
+              ? inlineMobilePage
+              : name === "settings"
+                ? agentSettingsMobilePage
+                : mobilePage
+      return [
+        {
+          id: `v2-agent-chats-${name}-desktop`,
+          page: desktopTarget,
+          run: () => scenario(desktopTarget),
+        },
+        {
+          id: `v2-agent-chats-${name}-mobile`,
+          page: mobileTarget,
+          run: () => scenario(mobileTarget),
+        },
+      ]
+    }),
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
       run: () => runSettingsAppsGoogleToggleStability(page),
@@ -7047,25 +8011,9 @@ async function main() {
     {
       id: "settings-account-reset-refetch-preserves-panel-scroll-focus-draft",
       page: accountPage,
-      // Drives the legacy Settings modal, which is gone. Under the V2 shell
-      // this page lands on data-main-surface="account", where
-      // .settings-surface-scroll does not exist at all (0 elements) — along
-      // with the [data-slot='card'] / "Edit profile" / "First name" affordances
-      // the rest of the routine needs. So it is not a stale selector that can
-      // be retargeted; the UI it asserts against was deleted.
-      //
-      // Marked rather than repaired because the invariant it protected —
-      // a settings panel preserving scroll, focus and an unsaved draft across
-      // a query reset — is covered on V2 by eighteen sibling scenarios
-      // (settings-ditto-code-reset-*, settings-storage-reset-*,
-      // settings-endpoints-*, settings-companies-reset-*, and so on). Widening
-      // this one's selectors until it went quiet would have made it assert
-      // something it was never written to assert.
-      //
-      // A real V2 port needs a surface that actually has an editable profile
-      // draft; the profile field moved out of this surface entirely.
-      knownFailing:
-        "drives the deleted legacy Settings modal; needs a V2 port against a surface with an editable profile draft",
+      shell: "v2" as const,
+      // Enter the real V2 Account profile editor and preserve its local draft,
+      // focus, scroll owner and shell while both Account queries reset/refetch.
       run: () => runSettingsAccountQueryStability(accountPage),
     },
     {
@@ -7115,6 +8063,12 @@ async function main() {
     {
       id: "settings-models-reset-preserves-nested-scroll",
       run: () => runSettingsModelsResetPreservesScroll(page),
+    },
+    {
+      id: "v2-mobile-models-filters-preserve-list-height",
+      page: mobilePage,
+      shell: "v2" as const,
+      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",
@@ -7220,8 +8174,9 @@ async function main() {
     },
     {
       id: "v2-connector-message-parity",
+      page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(page),
+      run: () => runV2ConnectorMessageParity(connectorParityPage),
     },
     {
       /**
@@ -7261,6 +8216,11 @@ async function main() {
           height: 844,
         }),
     },
+    {
+      id: "oauth-consent-scrolls-and-separates-mcp-from-app-permissions",
+      page: oauthConsentPage,
+      run: () => runOAuthConsentLayout(oauthConsentPage),
+    },
     // These scenarios navigate their shared pages to the Memories surface, so
     // keep them last to avoid leaving graph queries pending for shell tests.
     {
@@ -7286,49 +8246,68 @@ async function main() {
     },
   ].filter((scenario) => selected(scenario.id))
 
+  if (SCENARIO_FILTER.size && scenarios.length !== SCENARIO_FILTER.size) {
+    const missing = [...SCENARIO_FILTER].filter(
+      (id) => !scenarios.some((scenario) => scenario.id === id)
+    )
+    throw new Error(`Unknown stability scenario(s): ${missing.join(", ")}`)
+  }
+
   if (scenarios.length === 0) {
     throw new Error(
       `No matching scenarios for STABILITY_HARNESS_SCENARIOS=${process.env.STABILITY_HARNESS_SCENARIOS}`
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    // Composer drafts are durable, and these scenarios share one browser
-    // profile: without this, a scenario that types into a composer leaves its
-    // text for whatever opens that thread next, and the failure lands on the
-    // innocent scenario. (Measured: v2-connector-typing-indicators passes in
-    // isolation and failed in sequence for exactly this reason.)
-    for (const target of [
-      page,
-      mobilePage,
-      narrowPhonePage,
-      narrowPhonePage,
-      compactIOSPage,
-      touchPortraitPage,
-      touchLandscapePage,
-      compactPage,
-    ]) {
-      await target
-        .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
-        .catch(() => undefined)
-    }
-    results.push({
-      ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-        shell: scenario.shell,
-      })),
-      knownFailing: scenario.knownFailing,
+  // Each page is an independent browser context. Run separate page sequences
+  // concurrently, but retain declaration order and draft isolation within a
+  // page; scenarios sharing a page can mutate the same simulator state.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        await target
+          .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
+          .catch(() => undefined)
+        results[index] = {
+          ...(await runScenario(target, scenario.id, scenario.run, {
+            allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+            shell: scenario.shell,
+            initialPath: scenario.initialPath,
+          })),
+          knownFailing: scenario.knownFailing,
+        }
+      }
     })
-  }
+  )
 
+  for (const { page } of narrowChatPages) await page.close()
+  for (const { page } of mobileNavigationPages) await page.close()
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await deepLinkDesktopPage.close().catch(() => undefined)
+  await deepLinkMobilePage.close().catch(() => undefined)
+  await connectorParityPage.close().catch(() => undefined)
+  await inlineDesktopPage.close().catch(() => undefined)
+  await inlineMobilePage.close().catch(() => undefined)
+  await agentSettingsDesktopPage.close().catch(() => undefined)
+  await agentSettingsMobilePage.close().catch(() => undefined)
+  await newUserDesktopPage.close().catch(() => undefined)
+  await newUserMobilePage.close().catch(() => undefined)
   await narrowPhonePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
   await touchPortraitPage.close().catch(() => undefined)
   await touchLandscapePage.close().catch(() => undefined)
   await compactPage.close().catch(() => undefined)
+  await oauthConsentPage.close().catch(() => undefined)
   await browser.close()
 
   const label = (result: ScenarioResult) =>

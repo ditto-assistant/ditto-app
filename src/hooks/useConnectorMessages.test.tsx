@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   listConnectorReactionOptions: vi.fn(() =>
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
   ),
+  syncConnection: vi.fn(),
+  connectionsPending: true,
+  connections: undefined as unknown[] | undefined,
 }))
 
 vi.mock("@/api/connectors", () => ({
@@ -34,7 +37,7 @@ vi.mock("@/api/connectors", () => ({
   sendConnectorMessage: mocks.sendConnectorMessage,
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
-  syncConnection: vi.fn(),
+  syncConnection: mocks.syncConnection,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -42,7 +45,14 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({ isPending: true, data: undefined }),
+  useDittoQuery: () => ({
+    get isPending() {
+      return mocks.connectionsPending
+    },
+    get data() {
+      return mocks.connections
+    },
+  }),
 }))
 
 vi.mock("sonner-solid", () => ({
@@ -54,6 +64,7 @@ import {
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
   useConnectorMessages,
+  useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
 import {
@@ -68,6 +79,45 @@ const emptyPage: ConnectorMessagesPage = {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("useConnectorAutoSync", () => {
+  it("refreshes both native messages and the regular ChatFeed conversation", async () => {
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    mocks.connectionsPending = false
+    mocks.connections = [
+      {
+        id: "connection-auto-sync",
+        provider: "slack",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockResolvedValue({ ok: {} })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [session] = createSignal({
+      id: "connector-auto-sync-test",
+      metadata: { provider: "slack" },
+    })
+
+    renderHook(() => useConnectorAutoSync(session as never), { wrapper })
+
+    await waitFor(() =>
+      expect(mocks.syncConnection).toHaveBeenCalledWith("connection-auto-sync")
+    )
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] })
+    )
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["connector-messages", "u1", "connector-auto-sync-test"],
+    })
+    queryClient.clear()
+  })
+})
 
 describe("optimisticConnectorReactions", () => {
   it("adds, replaces, removes, and preserves other people's totals", () => {
@@ -219,6 +269,7 @@ describe("useConnectorMessages send", () => {
       clientActionId: actionId,
       senderId: "u1",
       senderName: "Me",
+      senderAvatarUrl: "",
       text: "delivered despite response loss",
       sentAt: "2026-09-02T12:00:00Z",
       isFromSelf: true,
@@ -234,6 +285,7 @@ describe("useConnectorMessages send", () => {
       clientActionId: "",
       senderId: "peer",
       senderName: "Alice",
+      senderAvatarUrl: "",
       text: "concurrent incoming message",
       isFromSelf: false,
       editedAt: "",
@@ -301,6 +353,7 @@ describe("useConnectorMessages reactions", () => {
       clientActionId: "",
       senderId: "u2",
       senderName: "Maya",
+      senderAvatarUrl: "",
       text: "Account switch fixture",
       sentAt: "2026-09-12T10:00:00Z",
       editedAt: "",
@@ -358,6 +411,7 @@ describe("useConnectorMessages reactions", () => {
             clientActionId: "",
             senderId: "u2",
             senderName: "Maya",
+            senderAvatarUrl: "",
             text: "Ship it",
             sentAt: new Date().toISOString(),
             editedAt: "",
@@ -467,6 +521,7 @@ describe("connector message list is derived once per change", () => {
       clientActionId: "",
       senderId: "U-maya",
       senderName: "Maya Chen",
+      senderAvatarUrl: "",
       text: `message ${id}`,
       sentAt: "2026-09-11T10:00:00.000Z",
       editedAt: "",
@@ -580,5 +635,18 @@ describe("connector message list is derived once per change", () => {
       { wrapper }
     )
     await waitFor(() => expect(result()).toBe("legacy"))
+  })
+
+  it("keeps an empty WhatsApp thread on the native surface for recovery", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    const { result } = renderHook(
+      () =>
+        useConnectorSurfaceDecision(
+          () => "thread-B",
+          () => true
+        ),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
   })
 })

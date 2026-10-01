@@ -3,8 +3,27 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
 
 describe("V2 mobile composer drawer styles", () => {
+  it("does not reserve an empty dock track below an active composer", () => {
+    const commandRegion = styles.match(
+      /\.v2-product-shell \.v2-mobile-command-region \{([^}]*)\}/
+    )?.[1]
+    expect(commandRegion).toContain("grid-template-rows: auto;")
+    expect(commandRegion).not.toContain("--v2-mobile-dock-height")
+    expect(commandRegion).toContain("row-gap: 0;")
+  })
+  it("removes bottom primary navigation without remounting the retained composer", () => {
+    expect(feed).not.toContain("V2MobileNavigation")
+    expect(feed).toContain("<Show when={keepComposerMounted()}>")
+    expect(feed).toContain(
+      'classList={{ "is-composer-hidden": !showComposer() }}'
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-command-region\.is-composer-hidden \{\s*display: none;/
+    )
+  })
   it("reserves a complete controls shelf before the composer row", () => {
     expect(styles).toMatch(
       /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-rows: 0 auto;/
@@ -14,12 +33,12 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
-  it("keeps the Add control compact without dropping below 44px", () => {
+  it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {
     expect(styles).toMatch(
-      /\.v2-mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 44px;/
+      /\.v2-mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 48px;/
     )
     expect(styles).toMatch(
-      /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) var\(\s*--v2-composer-control\s*\);/
+      /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) auto;/
     )
     expect(styles).toMatch(
       /\.v2-mobile-command-region \.v2-composer-plus-slot button \{[\s\S]*?width: var\(--v2-composer-plus-control\) !important;[\s\S]*?min-height: var\(--v2-composer-plus-control\) !important;/

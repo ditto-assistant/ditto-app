@@ -33,8 +33,8 @@ import ShareVisibilityControl from "./ShareVisibilityControl"
 
 afterEach(() => cleanup())
 
-describe("ShareVisibilityControl Ditto identity", () => {
-  it("offers the canonical Ditto handle and submits a manager's shorter handle", async () => {
+describe("ShareVisibilityControl Space identity", () => {
+  it("offers the canonical Space handle and submits a manager's shorter handle", async () => {
     const onPublish = vi.fn().mockResolvedValue({
       published: true,
       shareId: "share-1",
@@ -70,7 +70,7 @@ describe("ShareVisibilityControl Ditto identity", () => {
     fireEvent.click(publicItem)
 
     expect(
-      await screen.findByRole("heading", { name: "Publish as this Ditto" })
+      await screen.findByRole("heading", { name: "Publish as this Space" })
     ).toBeInTheDocument()
     expect(screen.getByText("@omniaura/ditto")).toBeInTheDocument()
 

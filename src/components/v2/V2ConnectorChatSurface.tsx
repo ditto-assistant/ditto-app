@@ -1,13 +1,12 @@
 /**
- * Native 1:1 connector chat view.
+ * Native connector conversation view.
  *
  * Renders a connector-backed external thread (Telegram / Slack / Discord) as
  * one continuous chronological stream of per-message rows — not the legacy
- * per-batch cards — with a platform-styled composer at the bottom. The bubble
- * rendering reuses the ConnectorTranscript primitives (the stream container
- * carries `connector-transcript` + data-platform, so the pill/tail, bordered
- * cards, and AAA accent palette all apply unchanged); V2ConnectorChat.css adds
- * the surface chrome, day separators, timestamps, Discord variant, composer.
+ * per-batch cards — with a provider composer at the bottom. Declared channels
+ * and groups use author-led rows; DMs and unknown conversation kinds retain
+ * the soft ConnectorTranscript bubbles. Sender grouping, actions and scroll
+ * preservation are shared between the two presentations.
  *
  * Scroll is deliberately self-contained (this is NOT ChatFeed): pinned to
  * bottom while the reader is at the bottom, position preserved when older
@@ -20,6 +19,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   on,
   onCleanup,
@@ -28,10 +28,13 @@ import {
   Switch,
   untrack,
 } from "solid-js"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, unwrap } from "solid-js/store"
+import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "solid-js/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
+  backfillWhatsAppThread,
   CONNECTOR_SEND_MAX_BYTES,
   CONNECTOR_SEND_MAX_FILES,
   type ConnectorAttachment,
@@ -42,10 +45,10 @@ import {
   setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
+import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
-  ArrowUp,
   AudioLines,
   Check,
   Copy,
@@ -60,6 +63,8 @@ import {
   X,
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -72,17 +77,16 @@ import {
   restoreConnectorScrollAnchor,
 } from "@/components/v2/v2ConnectorScrollMemory"
 import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
+import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
 import {
   useConnectorAutoSync,
   useConnectorConnections,
@@ -94,12 +98,11 @@ import {
   activeConnectorMentions,
   addConnectorFiles,
   applyConnectorMention,
-  buildConnectorThreadItems,
+  buildConnectorChatItems,
   connectionForProvider,
   CONNECTOR_QUICK_REACTIONS,
   connectorAttachmentLabel,
   connectorAttachmentTypeForFile,
-  type ConnectorComposerMode,
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorMentionQuery,
@@ -110,23 +113,26 @@ import {
   connectorPastedFileName,
   connectorPlatformForProvider,
   type ConnectorPlatformItem,
-  type ConnectorPrivateItem,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
-  type ConnectorThreadItem,
   connectorTimeLabel,
   connectorVisibleReactions,
-  draftHasDittoPrefix,
-  effectiveComposerMode,
   filterConnectorParticipants,
-  stripDittoPrefix,
 } from "@/lib/connectorChat"
-import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
 import {
+  type ConnectorPlatform,
+  normalizePlatformMarkup,
+  speakerAccent,
+  speakerInitials,
+} from "@/lib/connectorTranscript"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import {
+  CONNECTOR_SWIPE_COMMIT_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
   type ConnectorTapPoint,
+  createConnectorSwipeRecognizer,
   createConnectorTapRecognizer,
 } from "@/lib/connectorMessageGestures"
 import { triggerGestureHaptic } from "@/lib/haptics"
@@ -139,6 +145,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { toast } from "sonner-solid"
 import "@/components/chat-message/ConnectorTranscript.css"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -208,7 +215,7 @@ function noteGesture(entry: string): void {
 }
 
 /**
- * How long a quick reaction ignores clicks on its own row.
+ * How long a quick reaction ignores its touch's compatibility click.
  *
  * A touch produces a COMPATIBILITY click tens of milliseconds after the
  * pointer events, and a double tap renders its reaction pill directly under
@@ -217,9 +224,9 @@ function noteGesture(entry: string): void {
  * off. Measured in the simulator: one double tap served `["👍", ""]`, an add
  * immediately undone, leaving no pill at all.
  *
- * Wider than the usual compatibility-click delay so the legacy ~300ms variant
- * is covered too; short enough that a deliberate second tap on the pill still
- * works.
+ * Removing a pill can also scroll a neighbouring photo under the finger, so
+ * the shield must capture on the transcript, not just the reacting row.
+ * The legacy ~300ms delay is covered; any fresh input disarms it immediately.
  */
 const QUICK_REACTION_CLICK_SHIELD_MS = 500
 
@@ -306,13 +313,6 @@ function clampMenuAxis(
 }
 
 /**
- * The composer mode the user explicitly chose, per session id, for this app
- * session — reopening a thread keeps the mode it was left in. In-memory on
- * purpose: a fresh app open should fall back to the capability-driven default.
- */
-const composerModeChoices = new Map<string, ConnectorComposerMode>()
-
-/**
  * Loading wireframe for the native connector chat.
  *
  * It carries a placeholder composer footer — including the Thread | Ditto
@@ -331,20 +331,20 @@ export const V2ConnectorChatSkeleton: Component = () => (
       <div class="is-bar is-own" />
     </div>
     <div class="v2-connector-composer">
-      <div class="v2-connector-composer-meta">
-        <div class="v2-connector-mode-toggle">
-          <span class="v2-connector-mode-option" aria-pressed="true">
-            <span>Thread</span>
-          </span>
-          <span class="v2-connector-mode-option">
-            <span>Ditto</span>
-          </span>
-        </div>
-      </div>
       <div class="v2-connector-composer-row">
+        <span class="v2-connector-composer-attach" />
         <div class="v2-connector-composer-fieldwrap">
+          <div class="v2-connector-mode-toggle">
+            <span class="v2-connector-mode-option" aria-pressed="true">
+              <V2Icon name="chat" />
+            </span>
+            <span class="v2-connector-mode-option">
+              <V2Glyph size={24} />
+            </span>
+          </div>
           <div class="v2-connector-composer-field" />
         </div>
+        <span class="v2-connector-composer-send" />
       </div>
     </div>
   </div>
@@ -352,6 +352,17 @@ export const V2ConnectorChatSkeleton: Component = () => (
 
 interface V2ConnectorChatSurfaceProps {
   session: Session
+  /** Selects the regular Ditto composer without replacing the connector feed. */
+  onOpenDittoChat?: () => void
+  privateMode?: boolean
+  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
+  externalDestinationToggle?: boolean
+  privatePendingMessageId?: string | null
+  hasOlderPrivateMessages?: boolean
+  isLoadingOlderPrivateMessages?: boolean
+  onLoadOlderPrivateMessages?: () => Promise<unknown>
+  privateMessages?: Memory[]
+  renderPrivateMessage?: (message: Memory) => JSX.Element
   /**
    * Short qualifier ("Group", "Channel", a short id suffix) appended to the
    * header title when this thread shares its name with another in the same
@@ -431,6 +442,9 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  */
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
+  onImageClick?: (url: string) => void
+  onImageReady?: (url: string) => void
+  imageLabel?: string
 }> = (props) => {
   const t = useT()
   const modal = useModal()
@@ -462,6 +476,7 @@ export const ConnectorAttachmentView: Component<{
     if (!isAuthenticated()) {
       setLocalURL(props.attachment.url)
       setState("ready")
+      props.onImageReady?.(props.attachment.url)
       return props.attachment.url
     }
     if (state() === "loading") return ""
@@ -486,6 +501,7 @@ export const ConnectorAttachmentView: Component<{
     objectURL = URL.createObjectURL(result.ok)
     setLocalURL(objectURL)
     setState("ready")
+    props.onImageReady?.(objectURL)
     return objectURL
   }
 
@@ -570,9 +586,27 @@ export const ConnectorAttachmentView: Component<{
         root = element
       }}
       class="v2-connector-attachment"
-      classList={{ "is-file": props.attachment.type === "file" }}
+      classList={{
+        "is-file": props.attachment.type === "file",
+        "is-image":
+          props.attachment.type === "image" &&
+          !!props.attachment.url &&
+          state() !== "error",
+      }}
     >
       <Switch>
+        <Match when={!props.attachment.url}>
+          <span
+            class="v2-connector-attachment-chip"
+            role="status"
+            title={t(msg("Attachment unavailable"))}
+          >
+            <AttachmentIcon type={props.attachment.type} />
+            <span>
+              {label()} · {t(msg("Attachment unavailable"))}
+            </span>
+          </span>
+        </Match>
         <Match when={state() === "ready" && props.attachment.type === "image"}>
           {/* The viewer, not a new tab: a chat photo opens over the thread the
               same way a Ditto-thread image does, so you can look at it and
@@ -580,8 +614,12 @@ export const ConnectorAttachmentView: Component<{
           <button
             type="button"
             class="v2-connector-attachment-image-link"
-            onClick={() => openMedia(localURL())}
-            aria-label={t(msg("Open image attachment"))}
+            onClick={() =>
+              props.onImageClick
+                ? props.onImageClick(localURL())
+                : openMedia(localURL())
+            }
+            aria-label={props.imageLabel || t(msg("Open image attachment"))}
           >
             <img
               class="v2-connector-attachment-image"
@@ -668,6 +706,157 @@ export const ConnectorAttachmentView: Component<{
       </Switch>
     </div>
   )
+}
+
+/** A compact, fixed-height image group; each source keeps its own retry state. */
+const ConnectorImageCollage: Component<{
+  images: ConnectorAttachment[]
+  messageId: string
+}> = (props) => {
+  const t = useT()
+  const modal = useModal()
+  const viewer = useMediaViewer()
+  const [urls, setUrls] = createSignal<string[]>([])
+  const extraURLs: string[] = []
+  const extraRequests = new Map<number, AbortController>()
+  let disposed = false
+  const galleryId = `connector-${props.messageId}`
+
+  const imageReady = (index: number, url: string) => {
+    setUrls((current) => {
+      const next = [...current]
+      next[index] = url
+      return next
+    })
+    viewer.updateMediaGalleryItem(galleryId, index, url)
+  }
+
+  const fetchGalleryImage = (image: ConnectorAttachment, position: number) => {
+    if (urls()[position] || !image.url || extraRequests.has(position)) return
+    if (!image.url.startsWith("/api/")) {
+      imageReady(position, image.url)
+      return
+    }
+    const controller = new AbortController()
+    extraRequests.set(position, controller)
+    void fetchConnectorAttachment(image.url, controller.signal)
+      .then((result) => {
+        if (disposed || controller.signal.aborted) return
+        if (result.err) {
+          if (result.err.name === "AbortError") return
+          viewer.updateMediaGalleryItem(galleryId, position, "", true)
+          return
+        }
+        const url = URL.createObjectURL(result.ok)
+        extraURLs.push(url)
+        imageReady(position, url)
+      })
+      .catch(() => {
+        if (!disposed && !controller.signal.aborted)
+          viewer.updateMediaGalleryItem(galleryId, position, "", true)
+      })
+      .finally(() => extraRequests.delete(position))
+  }
+
+  const openGallery = (index: number) => {
+    viewer.setMediaGallery(
+      galleryId,
+      props.images.map((image, position) => ({
+        url: urls()[position] || "",
+        filename: image.name || t(msg("Image attachment")),
+        ...(image.url.startsWith("/api/") && {
+          retry: () => fetchGalleryImage(props.images[position], position),
+        }),
+      })),
+      index
+    )
+    track("media", { action: "view", context: "connector_attachment" })
+    modal.createOpenHandler(ModalId.imageViewer)()
+    // Offscreen carousel tiles may not have intersected yet. Resolve them for
+    // the open gallery so keyboard navigation can reach every original.
+    props.images.forEach(fetchGalleryImage)
+  }
+  onCleanup(() => {
+    disposed = true
+    extraRequests.forEach((controller) => controller.abort())
+    extraURLs.forEach((url) => URL.revokeObjectURL(url))
+  })
+
+  return (
+    <div
+      class="v2-image-collage"
+      role="group"
+      aria-label={t(msg("{{count}} image attachments"), {
+        count: props.images.length,
+      })}
+    >
+      <div class="v2-image-collage-featured">
+        <ConnectorAttachmentView
+          attachment={props.images[0]}
+          onImageReady={(url) => imageReady(0, url)}
+          onImageClick={() => openGallery(0)}
+          imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
+            name: props.images[0].name || t(msg("Image attachment")),
+            index: 1,
+            count: props.images.length,
+          })}
+        />
+      </div>
+      <div class="v2-image-collage-strip">
+        <Key
+          each={props.images.slice(1).map((_, index) => index + 1)}
+          by={(position) => position}
+        >
+          {(position) => (
+            <div class="v2-image-collage-tile">
+              <ConnectorAttachmentView
+                attachment={props.images[position()]}
+                onImageReady={(url) => imageReady(position(), url)}
+                onImageClick={() => openGallery(position())}
+                imageLabel={t(
+                  msg("Open {{name}}, image {{index}} of {{count}}"),
+                  {
+                    name:
+                      props.images[position()].name ||
+                      t(msg("Image attachment")),
+                    index: position() + 1,
+                    count: props.images.length,
+                  }
+                )}
+              />
+            </div>
+          )}
+        </Key>
+      </div>
+    </div>
+  )
+}
+
+type AttachmentGroup =
+  | { kind: "images"; start: number; attachments: ConnectorAttachment[] }
+  | { kind: "other"; start: number; attachment: ConnectorAttachment }
+
+function groupConnectorAttachments(
+  attachments: ConnectorAttachment[]
+): AttachmentGroup[] {
+  const groups: AttachmentGroup[] = []
+  for (let index = 0; index < attachments.length; ) {
+    const attachment = attachments[index]
+    if (attachment.type !== "image") {
+      groups.push({ kind: "other", start: index, attachment })
+      index += 1
+      continue
+    }
+    const start = index
+    while (index < attachments.length && attachments[index].type === "image")
+      index += 1
+    groups.push({
+      kind: "images",
+      start,
+      attachments: attachments.slice(start, index),
+    })
+  }
+  return groups
 }
 
 /** One platform message row — the ConnectorTranscript-styled bubble. */
@@ -808,15 +997,36 @@ const MessageActions: Component<{
      * open, so one measurement serves every re-anchor.
      */
     let menuSize: { width: number; height: number } | undefined
+    let transcriptBounds: { top: number; bottom: number } | undefined
     /** Places the menu at a point, clamped to the usable viewport. */
     const place = (point: { x: number; y: number }): void => {
       const element = menu
       if (!element?.isConnected) return
+      const viewport = connectorMenuViewport()
       if (!menuSize) {
+        const history = moreButton
+          ?.closest(".v2-connector-chat")
+          ?.querySelector(".v2-connector-chat-scroll")
+          ?.getBoundingClientRect()
+        if (history && history.height > 0) transcriptBounds = history
+      }
+      // Keep the input and destination controls available for outside-tap
+      // dismissal. Long menus scroll within the transcript's visible area.
+      if (transcriptBounds) {
+        viewport.top = Math.max(
+          viewport.top,
+          transcriptBounds.top + MENU_EDGE_GAP_PX
+        )
+        viewport.bottom = Math.min(
+          viewport.bottom,
+          transcriptBounds.bottom - MENU_EDGE_GAP_PX
+        )
+      }
+      if (!menuSize) {
+        element.style.maxHeight = `${Math.max(1, viewport.bottom - viewport.top)}px`
         const rect = element.getBoundingClientRect()
         menuSize = { width: rect.width, height: rect.height }
       }
-      const viewport = connectorMenuViewport()
       element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
       element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
     }
@@ -870,14 +1080,16 @@ const MessageActions: Component<{
       // the gesture again did nothing — the exact failure the deferred-tap
       // re-anchor was introduced to remove.
       const scrollTarget = event.target as HTMLElement | null
-      if (
-        scrollTarget?.classList?.contains("v2-connector-chat-scroll") &&
-        placedAt
-      ) {
-        const delta = scrollTarget.scrollTop - scrollBase
-        scrollBase = scrollTarget.scrollTop
-        placedAt = { x: placedAt.x, y: placedAt.y - delta }
-        place(placedAt)
+      if (scrollTarget?.classList?.contains("v2-connector-chat-scroll")) {
+        if (placedAt) {
+          const delta = scrollTarget.scrollTop - scrollBase
+          scrollBase = scrollTarget.scrollTop
+          placedAt = { x: placedAt.x, y: placedAt.y - delta }
+          place(placedAt)
+        }
+        // The quick picker is positioned inside its message row and already
+        // travels with it. It has no fixed menu point to re-anchor, but the
+        // same transcript scroll must not dismiss it before a choice is made.
         return
       }
       dismiss(event)
@@ -1252,6 +1464,8 @@ const MessageActions: Component<{
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 const PlatformMessageRow: Component<{
   item: ConnectorPlatformItem
+  platform: ConnectorPlatform
+  compact: boolean
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
@@ -1259,6 +1473,17 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const authorName = () =>
+    item().message.isFromSelf ? t(msg("You")) : senderName()
+  const showAuthor = () =>
+    !item().continuation &&
+    (props.compact
+      ? !!authorName()
+      : !!senderName() && !item().message.isFromSelf)
+  const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
+  const [lowResolutionAvatarUrl, setLowResolutionAvatarUrl] = createSignal<
+    string | null
+  >(null)
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
@@ -1278,45 +1503,58 @@ const PlatformMessageRow: Component<{
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
-  /** Until when this row ignores the touch's own compatibility click. */
-  let swallowClicksUntil = 0
-  /** Where that touch landed, so an unrelated click is not swallowed too. */
+  /** Latest touch release, including the second tap of a quick reaction. */
   let swallowClicksNear: { x: number; y: number } | null = null
+  let clearClickShield: (() => void) | undefined
 
   /**
    * Swallows the compatibility click a touch emits after a quick reaction.
    *
-   * A double tap renders its pill directly under the finger, and the click
-   * that the same touch generates tens of milliseconds later then lands on
-   * that pill and toggles the reaction straight back off. Measured in the
-   * simulator before this existed: one double tap served `["👍", ""]` and left
-   * no pill at all.
-   *
-   * Correlated by POSITION as well as time: where a browser suppresses the
-   * compatibility click itself, a time-only shield stays armed and eats the
-   * next deliberate tap in this row instead — a link, the reply quote, the new
-   * pill — with no visible cause.
+   * Capture on the stable transcript: pill removal can move a DIFFERENT row's
+   * image under the release coordinates before the browser hit-tests click.
+   * Arm only for this release, and abandon on new input even at the same spot
+   * (some browsers omit the compatibility click). Never intercept keyboard or
+   * assistive activation, or anything outside this transcript.
    */
-  const swallowCompatibilityClick = (event: Event): void => {
-    if (Date.now() > swallowClicksUntil) return
+  const armClickShield = (): void => {
+    clearClickShield?.()
+    const transcript = row?.closest(".v2-connector-chat-scroll")
     const near = swallowClicksNear
-    const pointer = event as Partial<MouseEvent>
-    if (
-      near &&
-      typeof pointer.clientX === "number" &&
-      typeof pointer.clientY === "number" &&
-      Math.hypot(pointer.clientX - near.x, pointer.clientY - near.y) >
-        CLICK_SHIELD_RADIUS_PX
-    ) {
-      return
+    if (!transcript || !near) return
+    const ownerDocument = transcript.ownerDocument
+    const until = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
+    const clear = (): void => {
+      window.clearTimeout(timer)
+      transcript.removeEventListener("click", swallowCompatibilityClick, true)
+      ownerDocument.removeEventListener("pointerdown", clear, true)
+      ownerDocument.removeEventListener("keydown", clear, true)
+      clearClickShield = undefined
     }
-    swallowClicksUntil = 0
-    swallowClicksNear = null
-    noteGesture(
-      `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
-    )
-    event.preventDefault()
-    event.stopPropagation()
+    const swallowCompatibilityClick = (event: Event): void => {
+      if (Date.now() > until) {
+        clear()
+        return
+      }
+      if (
+        !(event instanceof MouseEvent) ||
+        event.detail === 0 ||
+        Math.hypot(event.clientX - near.x, event.clientY - near.y) >
+          CLICK_SHIELD_RADIUS_PX
+      ) {
+        return
+      }
+      clear()
+      noteGesture(
+        `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
+      )
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const timer = window.setTimeout(clear, QUICK_REACTION_CLICK_SHIELD_MS)
+    transcript.addEventListener("click", swallowCompatibilityClick, true)
+    ownerDocument.addEventListener("pointerdown", clear, true)
+    ownerDocument.addEventListener("keydown", clear, true)
+    clearClickShield = clear
   }
 
   /** Whether this message can be acted on at all (an in-flight send cannot). */
@@ -1397,7 +1635,7 @@ const PlatformMessageRow: Component<{
     // link in the bubble navigates. That is the same mechanism this shield
     // was added for in the add direction; arming it only there left the
     // remove direction wide open.
-    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
+    armClickShield()
     const mine =
       connectorVisibleReactions(message.reactions).find(
         (reaction) => reaction.byMe
@@ -1504,6 +1742,8 @@ const PlatformMessageRow: Component<{
     },
     up: (point: ConnectorTapPoint) => {
       const pendingBefore = recognizer.isPending()
+      // The recognizer may synchronously react and move the layout below.
+      swallowClicksNear = { x: point.x, y: point.y }
       recognizer.up(point)
       const pendingAfter = recognizer.isPending()
       noteGesture(
@@ -1516,7 +1756,6 @@ const PlatformMessageRow: Component<{
         }
         activePendingTapAbort = abortTaps
         pendingAnchorTop = row?.getBoundingClientRect().top ?? null
-        swallowClicksNear = { x: point.x, y: point.y }
       } else {
         releasePendingClaim()
       }
@@ -1524,6 +1763,116 @@ const PlatformMessageRow: Component<{
     abort: abortTaps,
     isPending: () => recognizer.isPending(),
   }
+
+  /**
+   * Swipe left to reply, the way Telegram does. Touch only, and only sugar:
+   * Reply stays in the tap menu for anyone who cannot or does not swipe.
+   *
+   * The offset is written straight to the row rather than through a signal —
+   * this runs on every pointermove, and a reactive write per frame would put
+   * the whole row's computations on the gesture's critical path.
+   */
+  let swipeCaptured = false
+  let swipeSettleTimer: number | undefined
+  let clearSwipeClickGuard: (() => void) | undefined
+  const SWIPE_SETTLE_MS = 200
+
+  const clearSwipeStyle = (): void => {
+    row?.classList.remove("is-swiping", "is-swipe-armed", "is-swipe-settling")
+    row?.style.removeProperty("--v2-connector-swipe-x")
+    row?.style.removeProperty("--v2-connector-swipe-progress")
+  }
+
+  const swipe = createConnectorSwipeRecognizer({
+    onProgress: (offset, armed) => {
+      if (!row) return
+      window.clearTimeout(swipeSettleTimer)
+      row.classList.remove("is-swipe-settling")
+      row.classList.add("is-swiping")
+      row.classList.toggle("is-swipe-armed", armed)
+      row.style.setProperty("--v2-connector-swipe-x", `${-offset}px`)
+      row.style.setProperty(
+        "--v2-connector-swipe-progress",
+        String(Math.min(offset / CONNECTOR_SWIPE_COMMIT_PX, 1))
+      )
+    },
+    onArmedChange: (armed) => {
+      if (armed) triggerGestureHaptic("selection")
+    },
+    onCommit: () => {
+      noteGesture("swipe-reply")
+      props.actions.onReply(item().message)
+    },
+    onEnd: () => {
+      if (!row) return
+      row.classList.remove("is-swiping", "is-swipe-armed")
+      row.classList.add("is-swipe-settling")
+      row.style.setProperty("--v2-connector-swipe-x", "0px")
+      row.style.setProperty("--v2-connector-swipe-progress", "0")
+      window.clearTimeout(swipeSettleTimer)
+      swipeSettleTimer = window.setTimeout(clearSwipeStyle, SWIPE_SETTLE_MS)
+    },
+  })
+
+  /**
+   * Whether a press here may become a swipe. Wider than the tap rule on
+   * purpose — Telegram lets a photo or a reaction pill be the handle — but it
+   * stays out of anything that scrolls sideways itself (a wide code block),
+   * text fields, and a row the user is selecting text in.
+   */
+  const swipeTargetsRow = (target: EventTarget | null): boolean => {
+    if (!connectorMessageActions(item().message).canReply) return false
+    if (!(target instanceof Element)) return false
+    if (
+      target.closest(
+        "input, textarea, select, [contenteditable='true'], [data-connector-gesture-ignore]"
+      )
+    ) {
+      return false
+    }
+    const selection = window.getSelection()
+    if (selection?.toString() && row?.contains(selection.anchorNode)) {
+      return false
+    }
+    for (
+      let element: Element | null = target;
+      element && element !== row;
+      element = element.parentElement
+    ) {
+      if (element.scrollWidth <= element.clientWidth + 1) continue
+      const overflowX = getComputedStyle(element).overflowX
+      if (overflowX === "auto" || overflowX === "scroll") return false
+    }
+    return true
+  }
+
+  /**
+   * A finished swipe must not also activate whatever it started on. Browsers
+   * normally drop the click once a touch has travelled, but the row follows
+   * the finger, so the release can still land on the pill or photo it began
+   * on. One click, this row only, briefly.
+   */
+  const armSwipeClickGuard = (): void => {
+    clearSwipeClickGuard?.()
+    const target = row
+    if (!target) return
+    const swallow = (event: Event): void => {
+      clear()
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const clear = (): void => {
+      window.clearTimeout(timer)
+      target.removeEventListener("click", swallow, true)
+      clearSwipeClickGuard = undefined
+    }
+    const timer = window.setTimeout(clear, 400)
+    target.addEventListener("click", swallow, true)
+    clearSwipeClickGuard = clear
+  }
+
+  /** Whether the tap recognizer saw this press go down. */
+  let tapTracked = false
 
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
@@ -1541,28 +1890,65 @@ const PlatformMessageRow: Component<{
 
   onCleanup(() => {
     taps.abort()
+    swipe.abort()
+    window.clearTimeout(swipeSettleTimer)
+    clearSwipeClickGuard?.()
     window.clearTimeout(quickReactedTimer)
-    row?.removeEventListener("click", swallowCompatibilityClick, true)
+    clearClickShield?.()
     // A disposed row must not keep the transcript-wide claims, or the next
     // tap anywhere would be arbitrated against a component that is gone.
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  const renderAttachments = () => (
+    <Key
+      each={groupConnectorAttachments(
+        connectorMessageAttachments(item().message)
+      )}
+      by={(group) =>
+        `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
+      }
+    >
+      {(group) => {
+        const current = group()
+        if (current.kind === "other") {
+          const attachment = () => {
+            const value = group()
+            return value.kind === "other"
+              ? value.attachment
+              : current.attachment
+          }
+          return <ConnectorAttachmentView attachment={attachment()} />
+        }
+        const images = () => {
+          const value = group()
+          return value.kind === "images"
+            ? value.attachments
+            : current.attachments
+        }
+        return current.attachments.length === 1 ? (
+          <ConnectorAttachmentView attachment={images()[0]} />
+        ) : (
+          <ConnectorImageCollage
+            images={images()}
+            messageId={`${item().message.id}-${current.start}`}
+          />
+        )
+      }}
+    </Key>
+  )
   return (
     <div
       class="connector-message"
       classList={{
         "is-own": item().message.isFromSelf,
         "is-continuation": item().continuation,
+        "is-run-end": item().endOfRun,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
         "is-quick-reacted": quickReacted(),
       }}
       ref={(element) => {
         row = element
-        // Attached here rather than as JSX: this Solid version has no
-        // `oncapture:*` attribute in its JSX types, and the shield is only
-        // useful ahead of the reaction pill's own click handler.
-        element.addEventListener("click", swallowCompatibilityClick, true)
       }}
       tabIndex={0}
       onContextMenu={openContext}
@@ -1582,14 +1968,19 @@ const PlatformMessageRow: Component<{
           taps.abort("menu-open")
           return
         }
-        if (!gestureTargetsBubble(event.target)) {
+        const canSwipe = swipeTargetsRow(event.target)
+        tapTracked = gestureTargetsBubble(event.target)
+        if (!tapTracked) {
           noteGesture(
             `down rejected target=${(event.target as Element)?.className ?? "?"}`
           )
           taps.abort("target")
-          return
+          if (!canSwipe) return
         }
         activePointerId = event.pointerId
+        swipeCaptured = false
+        if (canSwipe) swipe.down(gesturePoint(event))
+        if (!tapTracked) return
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
@@ -1600,7 +1991,18 @@ const PlatformMessageRow: Component<{
         if (activePointerId === null || event.pointerId !== activePointerId) {
           return
         }
-        taps.move(gesturePoint(event))
+        if (tapTracked) taps.move(gesturePoint(event))
+        if (!swipe.move(gesturePoint(event)) || swipeCaptured) return
+        // The swipe owns this touch now: keep receiving it even when the
+        // finger leaves the row, and make sure no tap is still waiting.
+        swipeCaptured = true
+        noteGesture("swipe-locked")
+        taps.abort("swipe")
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // The pointer is already gone; the pointerup/cancel below ends it.
+        }
       }}
       onPointerUp={(event) => {
         if (!isTouchGesture(event)) return
@@ -1612,7 +2014,13 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
-        taps.up(gesturePoint(event))
+        if (swipe.isSwiping()) {
+          swipe.up()
+          armSwipeClickGuard()
+          return
+        }
+        swipe.abort()
+        if (tapTracked) taps.up(gesturePoint(event))
       }}
       onPointerCancel={(event) => {
         // Guarded like the other three. A second finger that pointerdown
@@ -1625,6 +2033,7 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        swipe.abort()
         taps.abort("pointercancel")
       }}
       onKeyDown={(event) => {
@@ -1636,31 +2045,54 @@ const PlatformMessageRow: Component<{
       }}
       data-message-id={item().message.messageId}
     >
-      <Show
-        when={
-          senderName() && !item().continuation && !item().message.isFromSelf
-        }
-      >
+      <Show when={showAuthor()}>
         <div
           class="connector-avatar"
-          data-accent={speakerAccent(senderName())}
+          data-accent={speakerAccent(authorName())}
           aria-hidden="true"
         >
-          {speakerInitials(senderName())}
+          <Show
+            when={avatarUrl() && avatarUrl() !== lowResolutionAvatarUrl()}
+            fallback={speakerInitials(authorName())}
+          >
+            <img
+              class="connector-avatar-photo"
+              src={avatarUrl() ?? undefined}
+              alt=""
+              loading="lazy"
+              draggable={false}
+              onLoad={(event) => {
+                if (
+                  item().message.senderAvatarUrl?.includes(
+                    "/connectors/telegram/avatars/"
+                  ) &&
+                  (event.currentTarget.naturalWidth < 128 ||
+                    event.currentTarget.naturalHeight < 128)
+                )
+                  setLowResolutionAvatarUrl(event.currentTarget.src)
+              }}
+              onError={(event) =>
+                setLowResolutionAvatarUrl(event.currentTarget.src)
+              }
+            />
+          </Show>
         </div>
       </Show>
       <div class="connector-bubble-column">
-        <Show
-          when={
-            senderName() && !item().continuation && !item().message.isFromSelf
-          }
-        >
-          <span
-            class="connector-speaker"
-            data-accent={speakerAccent(senderName())}
-          >
-            {senderName()}
-          </span>
+        <Show when={showAuthor()}>
+          <div class="v2-connector-author-line">
+            <span
+              class="connector-speaker"
+              data-accent={speakerAccent(authorName())}
+            >
+              {authorName()}
+            </span>
+            <Show when={props.compact}>
+              <time class="v2-connector-time" datetime={item().message.sentAt}>
+                {connectorTimeLabel(item().sentAt)}
+              </time>
+            </Show>
+          </div>
         </Show>
         <Show when={item().message.replyToMessageId}>
           <ReplyQuote
@@ -1676,7 +2108,9 @@ const PlatformMessageRow: Component<{
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
-            <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
+            <MarkdownRenderer>
+              {normalizePlatformMarkup(item().message.text, props.platform)}
+            </MarkdownRenderer>
             <Show when={connectorMessageWasEdited(item().message)}>
               <span class="v2-connector-edited" data-testid="edited-marker">
                 {t(msg("edited"))}
@@ -1685,16 +2119,23 @@ const PlatformMessageRow: Component<{
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>
+            {/* Telegram keeps reactions inside the bubble they belong to. */}
+            <ReactionPills
+              message={item().message}
+              onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+            />
           </div>
         </Show>
-        <For each={connectorMessageAttachments(item().message)}>
-          {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
-        </For>
-        <ReactionPills
-          message={item().message}
-          onReact={(emoji) => props.actions.onReact(item().message, emoji)}
-        />
-        <Show when={item().endOfRun}>
+        {renderAttachments()}
+        {/* No bubble to hold them: an attachment-only message keeps its
+            reactions underneath. */}
+        <Show when={!connectorMessageHasText(item().message)}>
+          <ReactionPills
+            message={item().message}
+            onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+          />
+        </Show>
+        <Show when={item().endOfRun && (!props.compact || !authorName())}>
           <time
             class="v2-connector-time"
             classList={{ "is-own": item().message.isFromSelf }}
@@ -1704,6 +2145,9 @@ const PlatformMessageRow: Component<{
           </time>
         </Show>
       </div>
+      <span class="v2-connector-swipe-reply" aria-hidden="true">
+        <Reply size={18} />
+      </span>
       <MessageActions
         message={item().message}
         actions={props.actions}
@@ -1712,76 +2156,6 @@ const PlatformMessageRow: Component<{
         restoreContextFocus={() => row?.focus()}
       />
     </div>
-  )
-}
-
-/**
- * One private user↔Ditto exchange: an inset "private rail" card, visually
- * segregated from the platform stream so it can never be mistaken for a
- * platform message. The user's prompt sits right-aligned inside the card; the
- * Ditto response carries the glyph avatar. While `pending` and the response is
- * still empty, an animated "Ditto is thinking…" placeholder holds the spot.
- */
-const PrivateExchangeCard: Component<{ item: ConnectorPrivateItem }> = (
-  props
-) => {
-  const t = useT()
-  const exchange = () => props.item.exchange
-  return (
-    <article
-      class="v2-connector-private"
-      data-testid="private-exchange"
-      aria-label={t(msg("Private exchange with Ditto"))}
-    >
-      <div class="v2-connector-private-chip">
-        <V2Glyph size={12} />
-        <span>{t(msg("Private · Ditto"))}</span>
-      </div>
-      <div class="v2-connector-private-prompt">
-        <span class="sr-only">
-          {t(msg("You, privately to Ditto"))}
-          {": "}
-        </span>
-        <MarkdownRenderer>{exchange().prompt}</MarkdownRenderer>
-      </div>
-      <div class="v2-connector-private-response">
-        <span class="v2-connector-private-avatar" aria-hidden="true">
-          <V2Glyph
-            size={18}
-            thinking={!!exchange().pending && !exchange().response}
-          />
-        </span>
-        <div class="v2-connector-private-answer">
-          <Show
-            when={exchange().response}
-            fallback={
-              <p class="v2-connector-private-thinking" role="status">
-                {t(msg("Ditto is thinking…"))}
-              </p>
-            }
-          >
-            <span class="sr-only">
-              {t(msg("Ditto"))}
-              {": "}
-            </span>
-            <MarkdownRenderer>{exchange().response}</MarkdownRenderer>
-          </Show>
-        </div>
-      </div>
-      <div class="v2-connector-private-meta">
-        <Show when={exchange().tokenUsage}>
-          {(usage) => <TokenUsageDisplay usage={usage()} />}
-        </Show>
-        <time
-          class="v2-connector-time v2-connector-private-time"
-          // props.item.sentAt (not exchange().sentAt): the builder coerces the
-          // cache-rehydrated ISO-string case back into a Date.
-          datetime={props.item.sentAt.toISOString()}
-        >
-          {connectorTimeLabel(props.item.sentAt)}
-        </time>
-      </div>
-    </article>
   )
 }
 
@@ -1799,6 +2173,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
+  const compactConversation = () => {
+    const metadata = props.session.metadata
+    const kind = (
+      metadata?.connectorThreadKind?.trim() ||
+      metadata?.threadKind?.trim() ||
+      ""
+    ).toLowerCase()
+    // Only declared multi-person kinds use channel rows. Provider identity
+    // cannot distinguish a channel from a DM; unknown kinds keep bubbles.
+    return ["group", "supergroup", "channel", "group-dm"].includes(kind)
+  }
   const chatLabel = () =>
     withConnectorTitleQualifier(
       props.session.metadata?.chat || props.session.title,
@@ -1806,6 +2191,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     )
   const providerLabel = () =>
     props.session.metadata?.connector || PLATFORM_LABEL[platform()]
+  const [recoveryOpen, setRecoveryOpen] = createSignal(false)
+  let recoveryTrigger: HTMLButtonElement | undefined
+  const closeRecovery = () => {
+    setRecoveryOpen(false)
+    restoreFocusAfterModalClose(recoveryTrigger)
+  }
 
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
@@ -1854,6 +2245,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // The voice recorder replaces the composer row while it is open, the same
   // way it does in the main composer.
   const [recording, setRecording] = createSignal(false)
+  createEffect(() => {
+    // Hiding the provider composer must also release the microphone: its
+    // recorder stops media tracks when this signal unmounts it.
+    if (props.privateMode) setRecording(false)
+  })
   // The message the next send replies to, and the one being rewritten. They
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
@@ -1958,6 +2354,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * that posts to the real conversation.
    */
   const draftMeta = (): DraftMeta => ({
+    composerMode: "thread",
     ...(files().length > 0
       ? {
           attachments: files().map((file) => ({
@@ -1977,7 +2374,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         }
       : {}),
     ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
-    composerMode: mode(),
   })
 
   /**
@@ -2008,12 +2404,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // composer, since the bytes cannot come back with it.
   createEffect(
     on(
-      () => [
-        files().length,
-        replyTo()?.messageId ?? "",
-        mentions().length,
-        mode(),
-      ],
+      () => [files().length, replyTo()?.messageId ?? "", mentions().length],
       () => {
         if (editing()) return
         const text = draft()
@@ -2042,9 +2433,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * `setDraftSignal`, NOT `setDraft`: persisting here would DISCARD the draft
    * saved for the thread being opened.
    */
-  const resetComposerForSession = (id: string): void => {
+  const resetComposerForSession = (): void => {
     cancelTyping()
-    setChosenMode(composerModeChoices.get(id) ?? null)
     setDraftSignal("")
     lastAppliedDraft = null
     pendingReplyToMessageId = ""
@@ -2070,10 +2460,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const sessionID = props.session.id
     const resolved = composerDraft.hydration()
     if (previousSessionID !== null && previousSessionID !== sessionID) {
-      untrack(() => resetComposerForSession(sessionID))
+      untrack(resetComposerForSession)
     }
     previousSessionID = sessionID
     if (!resolved) return
+    // The provider composer and private Ditto ChatFeed share a durable draft
+    // endpoint. Never restore a private prompt into the box that posts to the
+    // real external conversation.
+    if (resolved.meta?.composerMode === "ditto") return
     const identity = `${sessionID}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
@@ -2085,16 +2479,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
       setDraftSignal(resolved.prompt)
-      if (meta?.composerMode) {
-        // Restore the mode BEFORE anything can send: a private Ditto question
-        // must not come back in the composer that posts to the conversation.
-        //
-        // Only this surface's own signal, NOT `composerModeChoices`. That map
-        // remembers an explicit toggle for the app session; writing a restored
-        // draft's mode into it would outlive the draft itself, so clearing
-        // drafts would no longer return the composer to its default.
-        setChosenMode(meta.composerMode)
-      }
       if (meta?.mentions?.length) setMentions([...meta.mentions])
       // Only NEW attachment refs earn the re-attach banner. Every ordinary
       // save mirrors the attachment the user just staged, and its echo arrives
@@ -2104,11 +2488,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // where the tray is empty and every ref is genuinely gone.
       setRestoredAttachments((current) => {
         const known = new Set(
-          current.map((ref) => `${ref.name} ${ref.size} ${ref.type}`)
+          current.map((ref) => `${ref.name}\u0000${ref.size}\u0000${ref.type}`)
         )
         const arriving = meta?.attachments ?? []
         const fresh = arriving.filter((ref) => {
-          const key = `${ref.name} ${ref.size} ${ref.type}`
+          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}`
           if (known.has(key)) return false
           known.add(key)
           return true
@@ -2136,18 +2520,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (!editing() && !replyTo()) setReplyTo(found)
     })
   })
-
-  // A failed send restores the draft so the text isn't lost — but only into
-  // the thread it targeted, and never over text the user has typed since.
-  const restoreDraftAfterSendError = (
-    text: string,
-    forSessionID: string
-  ): boolean => {
-    if (forSessionID !== props.session.id) return false
-    if (draft().trim().length > 0) return false
-    setDraft(text)
-    return true
-  }
 
   const restoreThreadDraftAfterSendError = (
     text: string,
@@ -2231,6 +2603,40 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   })
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
+  const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
+    "idle" | "loading" | "available" | "unavailable" | "error"
+  >("idle")
+  let attemptedWhatsAppThread = ""
+  const requestWhatsAppHistory = async () => {
+    const sessionID = props.session.id
+    const threadID = props.session.metadata?.threadId
+    if (!threadID || whatsAppBackfill() === "loading") return
+    setWhatsAppBackfill("loading")
+    const result = await backfillWhatsAppThread(sessionID, threadID)
+    if (props.session.id !== sessionID) return
+    if (result.err) {
+      setWhatsAppBackfill("error")
+      return
+    }
+    if (result.ok.imported === 0) {
+      setWhatsAppBackfill("unavailable")
+      return
+    }
+    setWhatsAppBackfill("available")
+    void thread.refresh()
+  }
+  createEffect(() => {
+    const key = `${user()?.uid ?? ""}:${props.session.id}`
+    if (
+      props.session.metadata?.provider?.toLowerCase() !== "whatsapp" ||
+      thread.isPending() ||
+      thread.isError()
+    )
+      return
+    if (thread.messages().length > 0 || attemptedWhatsAppThread === key) return
+    attemptedWhatsAppThread = key
+    void requestWhatsAppHistory()
+  })
 
   // `.data` read untracked: a tracked read here registered this surface's
   // <Suspense> boundary, and the next connections refetch swapped the whole
@@ -2267,37 +2673,46 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     toast.error(t(msg("Couldn't copy the Discord invite link")))
   }
-  // Private "silent Ditto" exchanges on this same session (memory pairs, the
-  // normal Ditto prompt flow) — nothing here touches the platform send path.
-  const dittoChat = useConnectorDittoChat(() => props.session.id, {
-    onSendError: restoreDraftAfterSendError,
-  })
-
   // <For> uses object identity. Polling rebuilds the decorated wrappers, so
   // reconcile them by durable identity to preserve focus and open menus while
   // still updating edited messages, reactions, and sender-run decoration.
   const [stableItems, setStableItems] = createStore<
-    Array<ConnectorThreadItem & { id: string }>
+    Array<
+      | (ConnectorPlatformItem & { id: string })
+      | { kind: "private"; id: string; sentAt: Date; memory: Memory }
+    >
   >([])
   createEffect(() => {
-    const privateExchanges = [...dittoChat.exchanges()]
-    const pending = dittoChat.pendingExchange()
-    if (pending) privateExchanges.push(pending)
-    const next = buildConnectorThreadItems(
-      thread.messages(),
-      privateExchanges
-    ).map((item) => ({
+    const next = buildConnectorChatItems(thread.messages()).map((item) => ({
       ...item,
+      kind: "platform" as const,
       id: JSON.stringify([
         props.session.id,
-        item.kind,
-        item.kind === "platform"
-          ? item.message.messageId || item.message.id
-          : item.exchange.id,
+        item.message.messageId || item.message.id,
       ]),
     }))
     // Reconciliation mutates its owned graph; never adopt query-cache objects.
-    setStableItems(reconcile(structuredClone(unwrap(next)), { key: "id" }))
+    const privateItems = (props.privateMessages ?? []).map((memory) => ({
+      kind: "private" as const,
+      id: JSON.stringify([props.session.id, "private", memory.id]),
+      // Persisted query history can contain JSON timestamps before schema
+      // coercion. Normalize at the timeline boundary, as ChatFeed does.
+      sentAt:
+        memory.timestamp instanceof Date
+          ? memory.timestamp
+          : new Date(memory.timestamp),
+      memory,
+    }))
+    const timeline = [...next, ...privateItems].sort(
+      (a, b) => (a.sentAt.getTime() || 0) - (b.sentAt.getTime() || 0)
+    )
+    for (let index = 0; index < timeline.length; index++) {
+      const item = timeline[index]
+      if (item.kind !== "platform") continue
+      if (timeline[index - 1]?.kind === "private") item.continuation = false
+      if (timeline[index + 1]?.kind === "private") item.endOfRun = true
+    }
+    setStableItems(reconcile(structuredClone(unwrap(timeline)), { key: "id" }))
   })
   const items = () => stableItems
 
@@ -2305,8 +2720,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let scrollRef: HTMLDivElement | undefined
   const setScrollRef = (element: HTMLDivElement): void => {
     scrollRef = element
+    requestAnimationFrame(refreshScrollControl)
   }
   const [pinned, setPinned] = createSignal(true)
+  const [showJumpToLatest, setShowJumpToLatest] = createSignal(false)
   const [dragging, setDragging] = createSignal(false)
   /**
    * Until this moment, follow the stream's growth to the bottom even if the
@@ -2316,9 +2733,58 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * looking at the top of the thing they just sent.
    */
   let followSendUntil = 0
+  let followingPrivateTurn = false
+  createEffect(
+    on(
+      () => props.privatePendingMessageId,
+      (id) => {
+        if (!id && followingPrivateTurn) {
+          followingPrivateTurn = false
+          followSendUntil = Date.now() + SEND_FOLLOW_MS
+          setPinned(true)
+          requestAnimationFrame(scrollToBottom)
+          return
+        }
+        if (!id || id.startsWith("remote-") || !props.privateMode) return
+        followingPrivateTurn = true
+        setPinned(true)
+        rememberConnectorScrollAnchor(readerKey(), null)
+        anchorRestorePending = false
+        followSendUntil = Date.now() + SEND_FOLLOW_MS
+        requestAnimationFrame(scrollToBottom)
+      },
+      { defer: true }
+    )
+  )
 
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
+
+  const refreshScrollControl = (): void => {
+    const el = scrollRef
+    setShowJumpToLatest(
+      !!el && el.scrollHeight > el.clientHeight + 1 && !isAtBottom(el)
+    )
+  }
+
+  const jumpToLatest = (): void => {
+    declareIntentionalScroll()
+    setPinned(true)
+    rememberConnectorScrollAnchor(readerKey(), null)
+    scrollToBottom()
+    refreshScrollControl()
+  }
+
+  createEffect(() => {
+    props.onScrollControlChange?.({
+      visible: !!props.privateMode && showJumpToLatest(),
+      isStreaming: !!props.privatePendingMessageId,
+      label: t(msg("Jump to latest")),
+      description: t(msg("Jump to the newest message")),
+      activate: jumpToLatest,
+    })
+  })
+  onCleanup(() => props.onScrollControlChange?.(null))
 
   /**
    * When the reader last did something that could scroll this container.
@@ -2335,12 +2801,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * v2-connector-message-parity caught.
    */
   let lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+  // A cold open follows layout growth until the reader actually scrolls.
+  // Browser scroll events while rows or media settle are not user intent and
+  // can otherwise clear `pinned` before the newest row has finished landing.
+  let coldOpenFollow = true
+  let lastFollowHeight = 0
+  let lastFollowViewport = 0
+  let lastFollowTop = 0
   const noteUserScrollIntent = (): void => {
     lastUserScrollIntentAt = Date.now()
+    coldOpenFollow = false
+    followingPrivateTurn = false
+    followSendUntil = 0
   }
   /** Suppresses one restore after a scroll this surface performed on purpose. */
   const declareIntentionalScroll = (): void => {
     lastUserScrollIntentAt = Date.now()
+    coldOpenFollow = false
   }
   let lastUnconsentedRecoveryAt = 0
 
@@ -2362,7 +2839,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (Date.now() - lastUserScrollIntentAt <= USER_SCROLL_GRACE_MS)
       return false
     const anchor = connectorScrollAnchor(readerKey())
-    if (!anchor) return false
+    if (!anchor) {
+      // A cold-open reader has no saved anchor. Layout can still reset the
+      // scroller to zero while the dock settles; do not record that reset as
+      // user intent and disable the initial bottom pin.
+      if (
+        pinned() &&
+        el.clientHeight > 0 &&
+        el.scrollHeight > el.clientHeight + PIN_THRESHOLD_PX
+      ) {
+        scrollToBottom()
+        return true
+      }
+      return false
+    }
     // One recovery per burst: a reset that repeats every frame must not turn
     // into a fight that never settles.
     if (Date.now() - lastUnconsentedRecoveryAt < USER_SCROLL_GRACE_MS) {
@@ -2388,6 +2878,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     rememberConnectorScrollAnchor(readerKey(), null)
     lastUnconsentedRecoveryAt = Date.now()
+    coldOpenFollow = true
     setPinned(true)
     scrollToBottom()
     return true
@@ -2442,6 +2933,22 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         anchorRestorePending = false
         return
       }
+      // A pending history read can keep the surface detached on the first
+      // landing pass. Once it is laid out, a missing row is an orphaned
+      // anchor, not a reason to paint at the top for the whole retry budget.
+      if (
+        scrollRef &&
+        scrollRef.clientHeight > 0 &&
+        scrollRef.querySelector("[data-message-id]") &&
+        !anchorRowLoaded()
+      ) {
+        anchorRestorePending = false
+        rememberConnectorScrollAnchor(readerKey(), null)
+        coldOpenFollow = true
+        setPinned(true)
+        scrollToBottom()
+        return
+      }
       if (anchorRestoreFramesLeft <= 0) {
         // The anchor row never arrived — the transcript has not paged back
         // that far, or the message is gone. Stop owing a restore so the
@@ -2449,6 +2956,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         // cold-open behaviour: the newest message, not a scroller left at 0
         // (or at the previous thread's clamped position).
         anchorRestorePending = false
+        coldOpenFollow = true
         if (pinned()) scrollToBottom()
         return
       }
@@ -2469,6 +2977,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const anchor = connectorScrollAnchor(readerKey())
     if (!anchor) return false
     if (!restoreConnectorScrollAnchor(scrollRef, anchor)) return false
+    coldOpenFollow = false
     setPinned(isAtBottom(scrollRef))
     return true
   }
@@ -2476,6 +2985,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const scrollToBottom = (): void => {
     if (!scrollRef) return
     scrollRef.scrollTop = scrollRef.scrollHeight
+    if (coldOpenFollow) {
+      lastFollowHeight = scrollRef.scrollHeight
+      lastFollowViewport = scrollRef.clientHeight
+      lastFollowTop = scrollRef.scrollTop
+    }
   }
 
   /**
@@ -2483,12 +2997,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    *
    * Fire-and-forget on purpose: nothing about the message depends on it, so a
    * failure is silent rather than a toast about a feature the user did not ask
-   * for. Only in thread mode — a private Ditto exchange is nobody else's
-   * business, and telling Telegram someone is typing when they are talking to
-   * Ditto would leak exactly that.
+   * for.
    */
   const pingTyping = (): void => {
-    if (mode() !== "thread" || !composer().enabled) return
+    if (!composer().enabled) return
     const now = Date.now()
     // The platform's own status lasts seconds, and the server throttles too;
     // this just avoids a request we already know would be dropped.
@@ -2522,6 +3034,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // status too, or it lingers for its full six seconds on someone else's
   // screen after the user has gone.
   onCleanup(cancelTyping)
+  createEffect(() => {
+    if (props.privateMode) cancelTyping()
+  })
 
   onMount(() => {
     // Where the reader lands — newest message, or their remembered place — is
@@ -2548,8 +3063,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // so it is left alone.
     if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
+      refreshScrollControl()
       if (anchorRestorePending) return
-      if (!pinned() && Date.now() > followSendUntil) return
+      if (!pinned() && !coldOpenFollow && Date.now() > followSendUntil) return
       setPinned(true)
       scrollToBottom()
     })
@@ -2620,22 +3136,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // Laid out, rows present, remembered row not among them: it is beyond
       // the loaded page or was deleted. Cold-open behaviour, right now.
       anchorRestorePending = false
+      coldOpenFollow = true
     }
-    if (!pinned()) return
+    if (!pinned() && !coldOpenFollow) return
     scrollToBottom()
     requestAnimationFrame(() => {
-      if (!pinned() || anchorRestorePending) return
+      if ((!pinned() && !coldOpenFollow) || anchorRestorePending) return
       scrollToBottom()
     })
   }
   createEffect(
     on(
       () => {
-        const pending = dittoChat.pendingExchange()
         return {
           sessionID: props.session.id,
           count: items().length,
-          streamed: pending?.response.length ?? 0,
         }
       },
       ({ sessionID, count }) => {
@@ -2649,6 +3164,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           anchorRestoreFramesLeft = 0
           anchorRestorePending =
             connectorScrollAnchor(readerKey()) !== undefined
+          coldOpenFollow = !anchorRestorePending
+          lastFollowHeight = 0
+          lastFollowViewport = 0
+          lastFollowTop = 0
+          setShowJumpToLatest(false)
         }
         // A remount and an uncached switch arrive with an empty transcript;
         // the rows land a moment later and this runs again for them.
@@ -2666,6 +3186,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         queueMicrotask(() => {
           if (token !== landingToken) return
           land()
+          refreshScrollControl()
         })
       }
     )
@@ -2673,13 +3194,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const loadOlder = (): void => {
     const el = scrollRef
-    if (!el || thread.isFetchingOlder()) return
+    if (!el || thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages)
+      return
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
     const fromBottom = el.scrollHeight - el.scrollTop
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
-    void thread.fetchOlder().then(() => {
+    void Promise.all([
+      thread.hasMore() ? thread.fetchOlder() : undefined,
+      props.hasOlderPrivateMessages
+        ? props.onLoadOlderPrivateMessages?.()
+        : undefined,
+    ]).then(() => {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight - fromBottom
       })
@@ -2688,52 +3215,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
-  // Explicit per-thread mode choice; null = capability-driven default.
-  const [chosenMode, setChosenMode] =
-    createSignal<ConnectorComposerMode | null>(
-      composerModeChoices.get(props.session.id) ?? null
-    )
-  // The session-switch reset lives in `resetComposerForSession`, called from
-  // the single reset+hydrate effect above so that clearing this thread's
-  // composer can never land AFTER the next thread's draft was restored into
-  // it. (It did, when these were two effects: Solid makes no promise about
-  // their relative order, and a blank composer was the result.)
-
-  /**
-   * The LIVE composer mode: an `@ditto` draft prefix wins while present, then
-   * the user's toggle choice, then the default — Thread when the platform can
-   * send, Ditto for read-only threads.
-   */
-  const mode = createMemo(() =>
-    effectiveComposerMode({
-      draft: draft(),
-      chosen: chosenMode(),
-      threadSendAvailable: composer().enabled,
-    })
-  )
-
-  const chooseMode = (next: ConnectorComposerMode): void => {
-    if (next === "thread") {
-      if (!composer().enabled) return
-      // The toggle is the way back from Ditto mode; a lingering @ditto prefix
-      // would override the choice, so switching strips it.
-      if (draftHasDittoPrefix(draft())) setDraft(stripDittoPrefix(draft()))
-    }
-    composerModeChoices.set(props.session.id, next)
-    setChosenMode(next)
-    fieldRef?.focus()
-  }
-
-  /**
-   * Stages files for the next send. Both modes take them: the thread posts
-   * them to the platform, and Ditto mode uploads them as attachments on the
-   * private ask — "what is this?" about a screenshot is the whole point of
-   * asking Ditto about a chat.
-   */
+  /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
     bumpComposerRevision()
     if (incoming.length === 0) return
-    if (mode() === "thread" && !composer().enabled) {
+    if (!composer().enabled) {
       toast.error(composer().hint)
       return
     }
@@ -2759,23 +3245,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     fieldRef?.focus()
   }
 
-  /**
-   * Why attaching is unavailable right now, or "" when it is fine. Ditto mode
-   * only needs a place to put the files; the thread needs a connection that
-   * can actually send them.
-   */
+  /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
-    if (mode() === "ditto")
-      return dittoChat.isSending() ? t(msg("Ditto is answering…")) : ""
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
   const canSubmit = (): boolean => {
-    if (mode() === "ditto") {
-      if (dittoChat.isSending()) return false
-      return draft().trim().length > 0 || files().length > 0
-    }
     if (!composer().enabled || thread.isSending()) return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
@@ -2804,7 +3280,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     bumpComposerRevision()
     setEditing(null)
     setReplyTo(message)
-    chooseMode("thread")
     fieldRef?.focus()
   }
 
@@ -2816,7 +3291,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setDraft(message.text)
     setFiles([])
     setMentions([])
-    chooseMode("thread")
     requestAnimationFrame(() => {
       fieldRef?.focus()
       fieldRef?.setSelectionRange(message.text.length, message.text.length)
@@ -2859,7 +3333,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
-    if (mode() !== "thread" || !composer().enabled) return null
+    if (!composer().enabled) return null
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
@@ -2925,54 +3399,42 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const submit = (): void => {
-    const raw = draft()
-    if (mode() === "ditto") {
-      if (dittoChat.isSending()) return
-      const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
-      const attached = files()
-      if (!text && attached.length === 0) return
-      setThreadRetry(null)
-      setFiles([])
-      dittoChat.send(text, attached)
-    } else {
-      if (!composer().enabled || thread.isSending()) return
-      const text = raw.trim()
-      const target = editing()
-      if (target) {
-        // An edit is not a send: it rewrites a message that already exists,
-        // and carries no attachments, reply target, or idempotency key.
-        if (!text) return
-        setEditing(null)
-        thread.edit(target.messageId, text)
-        setDraft("")
-        if (fieldRef) fieldRef.style.height = ""
-        return
-      }
-      const attached = files()
-      // An attachment-only message is a real message; only a wholly empty
-      // composer is a no-op.
-      if (!text && attached.length === 0) return
-      const retry = threadRetry()
-      const parent = replyTo()
-      const sentMentions = activeConnectorMentions(text, mentions())
-      const retryActionId =
-        retry?.sessionID === props.session.id &&
-        retry.text === text &&
-        retry.files.length === attached.length &&
-        retry.files.every((file, index) => file === attached[index]) &&
-        retry.replyToMessageId === (parent?.messageId ?? "") &&
-        JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
-          ? retry.actionId
-          : undefined
-      revisionAtLastSend = composerRevision()
-      thread.send(text, {
-        files: attached,
-        retryActionId,
-        replyToMessageId: parent?.messageId ?? "",
-        mentions: sentMentions,
-      })
+    if (props.privateMode || !composer().enabled || thread.isSending()) return
+    const text = draft().trim()
+    const target = editing()
+    if (target) {
+      // An edit is not a send: it rewrites a message that already exists,
+      // and carries no attachments, reply target, or idempotency key.
+      if (!text) return
+      setEditing(null)
+      thread.edit(target.messageId, text)
+      setDraft("")
+      if (fieldRef) fieldRef.style.height = ""
+      return
     }
-    if (mode() === "ditto") setDraft("")
+    const attached = files()
+    // An attachment-only message is a real message; only a wholly empty
+    // composer is a no-op.
+    if (!text && attached.length === 0) return
+    const retry = threadRetry()
+    const parent = replyTo()
+    const sentMentions = activeConnectorMentions(text, mentions())
+    const retryActionId =
+      retry?.sessionID === props.session.id &&
+      retry.text === text &&
+      retry.files.length === attached.length &&
+      retry.files.every((file, index) => file === attached[index]) &&
+      retry.replyToMessageId === (parent?.messageId ?? "") &&
+      JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
+        ? retry.actionId
+        : undefined
+    revisionAtLastSend = composerRevision()
+    thread.send(text, {
+      files: attached,
+      retryActionId,
+      replyToMessageId: parent?.messageId ?? "",
+      mentions: sentMentions,
+    })
     // The message has landed, so the typing status must go with it — otherwise
     // the recipient sees "typing…" hanging under a message already sent.
     cancelTyping()
@@ -2997,34 +3459,54 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }
 
+  const DestinationToggle = () => (
+    <Show when={!props.privateMode && !props.externalDestinationToggle}>
+      <ConnectorDestinationToggle
+        session={props.session}
+        threadDisabled={!composer().enabled}
+        threadHint={composer().hint}
+        onDitto={props.onOpenDittoChat}
+      />
+    </Show>
+  )
+
   return (
     <section
       class="v2-connector-chat"
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="v2-connector-chat"
+      data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
-      <header class="v2-connector-chat-header">
-        <ConnectorLogo
-          logoKey={props.session.metadata?.logoKey}
-          provider={props.session.metadata?.provider}
-          size={22}
-          avatar
-          avatarSize={36}
-          aria-label={providerLabel()}
-        />
-        <div class="v2-connector-chat-heading">
-          <h2 class="v2-connector-chat-title">{chatLabel()}</h2>
-          <p class="v2-connector-chat-subtitle">
-            <span class="v2-connector-chat-provider">{providerLabel()}</span>
-          </p>
-        </div>
-      </header>
-
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"
         onScroll={(event) => {
           const el = event.currentTarget
+          refreshScrollControl()
+          if (coldOpenFollow && !anchorRestorePending) {
+            // A stable-height move away from the bottom is a deliberate
+            // scrollIntoView/scrollTo target. It must remain visible even
+            // without a preceding pointer or wheel event.
+            if (
+              el.scrollTop > TOP_RESET_TOLERANCE_PX &&
+              el.scrollTop < lastFollowTop - 0.5 &&
+              el.scrollHeight === lastFollowHeight &&
+              el.clientHeight === lastFollowViewport
+            ) {
+              coldOpenFollow = false
+              setPinned(isAtBottom(el))
+              rememberReaderAnchor()
+              return
+            }
+            setPinned(true)
+            scrollToBottom()
+            return
+          }
+          if (followingPrivateTurn || Date.now() < followSendUntil) {
+            setPinned(true)
+            requestAnimationFrame(scrollToBottom)
+            return
+          }
           if (recoverFromUnconsentedReset(el)) {
             setPinned(isAtBottom(el))
             return
@@ -3035,22 +3517,62 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
-        <Show when={thread.hasMore()}>
+        <Show when={thread.hasMore() || props.hasOlderPrivateMessages}>
           <div class="v2-connector-load-older">
             <button
               type="button"
               onClick={loadOlder}
-              disabled={thread.isFetchingOlder()}
+              disabled={
+                thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages
+              }
               aria-label={t(msg("Load older messages"))}
             >
               <Show
-                when={thread.isFetchingOlder()}
+                when={
+                  thread.isFetchingOlder() ||
+                  props.isLoadingOlderPrivateMessages
+                }
                 fallback={<span>{t(msg("Load older messages"))}</span>}
               >
                 <Loader2 size={14} class="animate-spin" aria-hidden="true" />
                 <span>{t(msg("Loading…"))}</span>
               </Show>
             </button>
+          </div>
+        </Show>
+
+        <Show
+          when={
+            props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+            !thread.isPending() &&
+            thread.messages().length === 0
+          }
+        >
+          <div
+            class="v2-connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <Show
+              when={whatsAppBackfill() === "loading"}
+              fallback={
+                <p>
+                  {whatsAppBackfill() === "error"
+                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                    : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
+                </p>
+              }
+            >
+              <p>Importing available history from your WhatsApp phone…</p>
+            </Show>
+            <Show when={whatsAppBackfill() !== "loading"}>
+              <button
+                type="button"
+                onClick={() => void requestWhatsAppHistory()}
+              >
+                Try importing history
+              </button>
+            </Show>
           </div>
         </Show>
 
@@ -3063,24 +3585,41 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <For each={items()}>
             {(item) => (
               <li>
-                <Show when={item.daySeparator}>
-                  <div class="v2-connector-day" role="separator">
-                    {item.daySeparator}
-                  </div>
+                <Show when={item.kind === "platform" ? item : null}>
+                  {(item) => (
+                    <>
+                      <Show when={item().daySeparator}>
+                        <div class="v2-connector-day" role="separator">
+                          {item().daySeparator}
+                        </div>
+                      </Show>
+                      <PlatformMessageRow
+                        item={item()}
+                        platform={platform()}
+                        compact={compactConversation()}
+                        parent={connectorReplyParent(
+                          thread.messages(),
+                          item().message.replyToMessageId
+                        )}
+                        actions={messageActions}
+                        onJumpToParent={jumpToMessage}
+                      />
+                    </>
+                  )}
                 </Show>
-                {item.kind === "private" ? (
-                  <PrivateExchangeCard item={item} />
-                ) : (
-                  <PlatformMessageRow
-                    item={item}
-                    parent={connectorReplyParent(
-                      thread.messages(),
-                      item.message.replyToMessageId
-                    )}
-                    actions={messageActions}
-                    onJumpToParent={jumpToMessage}
-                  />
-                )}
+                <Show when={item.kind === "private" ? item : null}>
+                  {(privateItem) => (
+                    <div
+                      class="py-3 min-w-0"
+                      data-testid="connector-private-pair"
+                    >
+                      <p class="text-xs text-muted-foreground mb-2">
+                        {t(msg("Only you and Ditto"))}
+                      </p>
+                      {props.renderPrivateMessage?.(privateItem().memory)}
+                    </div>
+                  )}
+                </Show>
               </li>
             )}
           </For>
@@ -3106,13 +3645,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       </Show>
       <div
         class="v2-connector-composer"
+        style={props.privateMode ? { display: "none" } : undefined}
         data-platform={platform()}
-        data-mode={mode()}
+        data-mode="thread"
         data-testid="v2-connector-composer"
         onDragOver={(event) => {
-          // Ditto mode accepts files too, so only a thread that cannot send
-          // refuses the drop.
-          if (mode() === "thread" && !composer().enabled) return
+          if (!composer().enabled) return
           if (!event.dataTransfer?.types.includes("Files")) return
           // Without this the browser navigates away to the dropped file.
           event.preventDefault()
@@ -3133,124 +3671,68 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         classList={{ "is-dropping": dragging() }}
       >
         <div class="v2-connector-composer-meta">
-          <div
-            class="v2-connector-mode-toggle"
-            role="group"
-            aria-label={t(msg("Send to"))}
-          >
-            <button
-              type="button"
-              class="v2-connector-mode-option"
-              aria-pressed={mode() === "thread"}
-              disabled={!composer().enabled}
-              title={composer().enabled ? undefined : composer().hint}
-              onClick={() => chooseMode("thread")}
-              data-testid="composer-mode-thread"
-            >
-              <ConnectorLogo
-                logoKey={props.session.metadata?.logoKey}
-                provider={props.session.metadata?.provider}
-                size={14}
-                aria-hidden="true"
-              />
-              <span>{t(msg("Thread"))}</span>
-            </button>
-            <button
-              type="button"
-              class="v2-connector-mode-option"
-              aria-pressed={mode() === "ditto"}
-              onClick={() => chooseMode("ditto")}
-              data-testid="composer-mode-ditto"
-            >
-              <V2Glyph size={14} />
-              <span>Ditto</span>
-            </button>
-          </div>
-          <Show
-            when={mode() === "ditto"}
-            fallback={
-              <>
-                <Show when={!composer().enabled}>
-                  <p class="v2-connector-composer-hint" role="status">
-                    {composer().hint}
-                  </p>
-                </Show>
-                <Show when={threadSendDisclosure()}>
-                  {(disclosure) => (
-                    <div
-                      class="v2-connector-composer-help"
-                      classList={{
-                        "is-action-needed": discordPermissionError(),
-                      }}
-                      role={discordPermissionError() ? "status" : "note"}
-                      data-testid="thread-send-disclosure"
-                    >
-                      <span class="v2-connector-composer-hint">
-                        {discordPermissionError()
-                          ? t(
-                              msg(
-                                "Ditto needs Manage Webhooks permission to send here."
-                              )
-                            )
-                          : disclosure()}
-                      </span>
-                      <Show
-                        when={discordPermissionError() && discordInviteLink()}
+          <Show when={!composer().enabled}>
+            <p class="v2-connector-composer-hint" role="status">
+              {composer().hint}
+              <Show when={props.session.metadata?.provider}>
+                <button
+                  ref={(element) => {
+                    recoveryTrigger = element
+                  }}
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4"
+                  onClick={() => setRecoveryOpen(true)}
+                >
+                  {t(msg("Manage connection"))}
+                </button>
+              </Show>
+            </p>
+          </Show>
+          <Show when={threadSendDisclosure()}>
+            {(disclosure) => (
+              <div
+                class="v2-connector-composer-help"
+                classList={{
+                  "is-action-needed": discordPermissionError(),
+                }}
+                role={discordPermissionError() ? "status" : "note"}
+                data-testid="thread-send-disclosure"
+              >
+                <span class="v2-connector-composer-hint">
+                  {discordPermissionError()
+                    ? t(
+                        msg(
+                          "Ditto needs Manage Webhooks permission to send here."
+                        )
+                      )
+                    : disclosure()}
+                </span>
+                <Show when={discordPermissionError() && discordInviteLink()}>
+                  {(inviteURL) => (
+                    <span class="v2-connector-invite-actions">
+                      <a
+                        class="v2-connector-invite-link"
+                        href={inviteURL()}
+                        target="_blank"
+                        rel="noreferrer"
                       >
-                        {(inviteURL) => (
-                          <span class="v2-connector-invite-actions">
-                            <a
-                              class="v2-connector-invite-link"
-                              href={inviteURL()}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <span>{t(msg("Invite or update bot"))}</span>
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </a>
-                            <button
-                              type="button"
-                              class="v2-connector-invite-copy"
-                              onClick={() => void copyDiscordInviteLink()}
-                              aria-label={t(msg("Copy Discord invite link"))}
-                              title={t(msg("Copy Discord invite link"))}
-                            >
-                              <Copy size={14} aria-hidden="true" />
-                            </button>
-                          </span>
-                        )}
-                      </Show>
-                    </div>
+                        <span>{t(msg("Invite or update bot"))}</span>
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                      <button
+                        type="button"
+                        class="v2-connector-invite-copy"
+                        onClick={() => void copyDiscordInviteLink()}
+                        aria-label={t(msg("Copy Discord invite link"))}
+                        title={t(msg("Copy Discord invite link"))}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                      </button>
+                    </span>
                   )}
                 </Show>
-              </>
-            }
-          >
-            <p
-              class="v2-connector-private-note"
-              role="status"
-              data-testid="private-mode-note"
-            >
-              {t(
-                msg(
-                  "Private — only you can see this. Nothing is sent to {{target}}."
-                ),
-                { target: chatLabel() || providerLabel() }
-              )}
-            </p>
-            {/* When Ditto mode is the FALLBACK (platform send unavailable, not
-                a user choice), also say why — otherwise the composer silently
-                became a private-Ditto composer where the docs promised a
-                read-only bar. */}
-            <Show when={!composer().enabled}>
-              <p
-                class="v2-connector-composer-hint"
-                role="status"
-                data-testid="thread-send-unavailable-hint"
-              >
-                {composer().hint}
-              </p>
-            </Show>
+              </div>
+            )}
           </Show>
         </div>
         <Show when={replyTo() || editing()}>
@@ -3412,76 +3894,61 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         <Show
           when={!recording()}
           fallback={
-            <InlineVoiceRecorder
-              onAttachAudio={(file) => {
-                setRecording(false)
-                attachFiles([file])
-              }}
-              onTranscribe={(text) => {
-                setRecording(false)
-                // Transcription joins the draft rather than replacing it: the
-                // user may have typed half the question already.
-                setDraft((current) =>
-                  current.trim() ? `${current.trimEnd()} ${text}` : text
-                )
-                fieldRef?.focus()
-              }}
-              onCancel={() => setRecording(false)}
-            />
+            <>
+              <DestinationToggle />
+              <InlineVoiceRecorder
+                onAttachAudio={(file) => {
+                  setRecording(false)
+                  attachFiles([file])
+                }}
+                onTranscribe={(text) => {
+                  setRecording(false)
+                  // Transcription joins the draft rather than replacing it: the
+                  // user may have typed half the question already.
+                  setDraft((current) =>
+                    current.trim() ? `${current.trimEnd()} ${text}` : text
+                  )
+                  fieldRef?.focus()
+                }}
+                onCancel={() => setRecording(false)}
+              />
+            </>
           }
         >
-          <div class="v2-connector-composer-row">
-            {/* The same attach control the main composer uses: camera, photo
-              library (handhelds), files — in the thread AND in the private
-              Ditto rail. */}
+          <V2ComposerFrame class="v2-connector-composer-row">
+            {/* The same attach control the main composer uses. */}
             <ComposerAttachMenu
-              trigger="paperclip"
+              trigger="plus"
               triggerClass="v2-connector-composer-attach"
-              triggerAriaLabel={t(msg("Attach files"))}
-              galleryVideo={mode() === "thread"}
+              triggerAriaLabel={t(msg("Add context or action"))}
+              galleryVideo
               disabled={attachDisabledReason() !== ""}
               disabledReason={attachDisabledReason()}
               onCamera={camera.open}
               onFiles={(picked) => attachFiles(picked)}
-            />
-            {camera.surface()}
-            {/* Voice: dictate the message, or attach the recording itself. The
-              private Ditto rail needs this as much as the thread does. */}
-            <Show when={hasAudioInput()}>
-              <button
-                type="button"
-                class="v2-connector-composer-attach"
-                disabled={attachDisabledReason() !== ""}
-                onClick={() => setRecording(true)}
-                aria-label={t(msg("Record a voice message"))}
-                title={
-                  attachDisabledReason() || t(msg("Record a voice message"))
-                }
-                data-testid="composer-record"
-              >
-                <V2Icon name="mic" size={18} />
-              </button>
-            </Show>
-            <div class="v2-connector-composer-fieldwrap">
-              <Show when={mode() === "ditto"}>
-                <span class="v2-connector-field-glyph" aria-hidden="true">
-                  <V2Glyph size={16} />
-                </span>
+            >
+              <Show when={hasAudioInput()}>
+                <DropdownMenuItem
+                  class="v2-composer-menu-item"
+                  disabled={attachDisabledReason() !== ""}
+                  onClick={() => setRecording(true)}
+                  title={attachDisabledReason() || undefined}
+                  data-testid="composer-record"
+                >
+                  <V2Icon name="mic" />
+                  <span>{t(msg("Record a voice message"))}</span>
+                </DropdownMenuItem>
               </Show>
+            </ComposerAttachMenu>
+            {camera.surface()}
+            <div class="v2-connector-composer-fieldwrap">
+              <DestinationToggle />
               <textarea
                 ref={setFieldRef}
                 class="v2-connector-composer-field"
                 rows="1"
-                placeholder={
-                  mode() === "ditto"
-                    ? t(msg("Ask Ditto privately about this chat…"))
-                    : connectorComposerPlaceholder(chatLabel())
-                }
-                aria-label={
-                  mode() === "ditto"
-                    ? t(msg("Ask Ditto privately about this chat…"))
-                    : connectorComposerPlaceholder(chatLabel())
-                }
+                placeholder={connectorComposerPlaceholder(chatLabel())}
+                aria-label={connectorComposerPlaceholder(chatLabel())}
                 value={draft()}
                 onInput={(event) => {
                   // The ONLY signal of user intent for the text. Bumped here
@@ -3557,41 +4024,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               onClick={submit}
               disabled={!canSubmit()}
               aria-label={
-                mode() === "ditto"
-                  ? t(msg("Ask Ditto privately"))
-                  : editing()
-                    ? t(msg("Save edit"))
-                    : t(msg("Send message"))
+                editing() ? t(msg("Save edit")) : t(msg("Send message"))
               }
             >
               <Show
-                when={
-                  mode() === "ditto"
-                    ? dittoChat.isSending()
-                    : thread.isSending()
-                }
+                when={thread.isSending()}
                 fallback={
-                  <Show
-                    when={mode() === "ditto"}
-                    fallback={
-                      <Show
-                        when={editing()}
-                        fallback={<ArrowUp size={18} aria-hidden="true" />}
-                      >
-                        <Check size={18} aria-hidden="true" />
-                      </Show>
-                    }
-                  >
-                    <V2Glyph size={18} />
+                  <Show when={editing()} fallback={<V2Icon name="send" />}>
+                    <Check size={18} aria-hidden="true" />
                   </Show>
                 }
               >
                 <Loader2 size={18} class="animate-spin" aria-hidden="true" />
               </Show>
             </button>
-          </div>
+          </V2ComposerFrame>
         </Show>
       </div>
+      <Show when={recoveryOpen()}>
+        <ConnectorRecoveryDialog
+          provider={props.session.metadata?.provider ?? ""}
+          providerLabel={providerLabel()}
+          onClose={closeRecovery}
+        />
+      </Show>
     </section>
   )
 }

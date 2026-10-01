@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import type { PromptContextMention } from "@/api/LLM"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 // --- Schemas ---
@@ -41,6 +43,10 @@ export const AgentJobSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
   repoUrl: z.string().nullable().optional(),
+  // Every repository the task works in (multi-repository tasks), and the
+  // project it belongs to. Absent on backends that predate them.
+  repoUrls: z.array(z.string()).nullish(),
+  projectId: z.string().nullish(),
   output: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
   errorCode: z.string().nullable().optional(),
@@ -228,6 +234,14 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // Every repository the task works in (Code mode's workspace). Backends that
+  // predate multi-repo tasks read only repoUrl and the prompt.
+  repoUrls?: string[]
+  // The project the task belongs to; the backend resolves one from the
+  // repositories when this is omitted.
+  projectId?: string
+  // Structured @mentions, the same wire shape a chat message carries.
+  contextMentions?: PromptContextMention[]
   // Execution harness (#1962); omitted = user default → ditto-code.
   harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server
@@ -419,13 +433,10 @@ export async function deleteAgentApp(
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) return
-  const token = await user.getIdToken()
-  await fetch(
+  await fetchWithDittoHeadersForUser(
+    user,
     `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/agent/apps/${encodeURIComponent(serviceName)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }
+    { method: "DELETE" }
   )
 }
 
@@ -436,13 +447,10 @@ export async function deleteAgentSnapshot(
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) return
-  const token = await user.getIdToken()
-  const resp = await fetch(
+  const resp = await fetchWithDittoHeadersForUser(
+    user,
     `${getAPIBaseURL()}/api/v2/users/${userId}/agent/snapshots/${encodeURIComponent(projectDir)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }
+    { method: "DELETE" }
   )
   if (!resp.ok) {
     const body = await resp.text().catch(() => "")
@@ -464,15 +472,12 @@ export async function redeployAgentApp(
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) throw new Error("Not authenticated")
-  const token = await user.getIdToken()
-  const resp = await fetch(
+  const resp = await fetchWithDittoHeadersForUser(
+    user,
     `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
     {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
     }
   )
   if (!resp.ok) {

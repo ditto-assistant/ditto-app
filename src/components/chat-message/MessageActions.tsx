@@ -2,6 +2,7 @@ import {
   Bookmark,
   BookmarkCheck,
   ClipboardCopy,
+  FileText,
   Loader2,
   Trash,
   Volume2,
@@ -23,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
@@ -33,13 +34,30 @@ import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
+import { useResponseDocument } from "./useResponseDocument"
 
 interface MessageActionsProps {
   isUser: boolean
+  /** Readable sent time remains available through the keyboard/touch menu. */
+  timestampLabel?: string
+  /** Exact model provenance stays available without repeating it above each answer. */
+  modelLabel?: string
+  /** Ordinary user messages keep Copy and Edit in the single More menu. */
+  compactUser?: boolean
+  /** Ordinary replies offer document actions once, through More. */
+  menuOnlyDocumentAction?: boolean
+  /** Keep Copy absent when this row contains no readable text. */
+  canCopy?: boolean
+  /** A rating requires an actual output to evaluate, not activity alone. */
+  canEvaluate?: boolean
+  /** Assistant default: Copy + More, with feedback inside More. */
+  compact?: boolean
   /** Whether this row currently contains rendered Markdown that can be flattened. */
   canCopyUnformatted?: boolean
   /** Canonical final-answer Markdown, used even when its disclosure is collapsed. */
   copyUnformattedSource?: string
+  /** Save the actual answer, never rendered tool metadata. */
+  saveResponseSource?: string
   pairID: string
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
@@ -110,7 +128,11 @@ export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
 }
 
 export const markdownSourceToPlainText = (source: string): string => {
-  const root = document.createElement("div")
+  // Parse in an inert document: this markup is never sanitized for display,
+  // and a live-document element would load its images and run their handlers.
+  const root = document.implementation
+    .createHTMLDocument("")
+    .createElement("div")
   root.innerHTML = marked.parse(source, { async: false }) as string
   return renderedMarkdownToPlainText(root)
 }
@@ -122,10 +144,19 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // mutate another user's graph. The backend is the real enforcement; this hides
   // the affordance + the misleading optimistic "deleted" on a no-op cross-user call.
   const isWritable = useSelectedKgWritable()
+  const responseDocument = useResponseDocument(() => ({
+    markdown: props.isUser ? undefined : props.saveResponseSource,
+    pairID: props.pairID,
+    kgID: props.kgID,
+    isOptimistic: props.isOptimistic,
+  }))
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   let actionsRoot: HTMLDivElement | undefined
+  let moreActionsTrigger: HTMLButtonElement | undefined
+  let editFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+  const compactUserActions = () => props.isUser && props.compactUser === true
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
@@ -268,26 +299,67 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
       )}
     >
       <V2ResponseActions isUser={props.isUser}>
-        {/* Copy button - always visible, always enabled */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-11 w-11 text-foreground/70 transition-transform duration-150 ease-out motion-safe:active:scale-95 hover:bg-background/20"
-          onClick={handleCopy}
-          aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+        <Show
+          when={
+            !props.isUser &&
+            props.compact &&
+            !props.menuOnlyDocumentAction &&
+            ((props.saveResponseSource?.length ?? 0) > 600 ||
+              /^#{1,3}\s/m.test(props.saveResponseSource ?? "")) &&
+            (responseDocument.canSave() || responseDocument.saved())
+          }
         >
-          <Show when={copied()} fallback={<V2ResponseActionIcon name="copy" />}>
-            <V2ResponseActionIcon
-              name="check"
-              class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
-            />
-          </Show>
-        </Button>
+          <button
+            type="button"
+            class="v2-response-save-document"
+            disabled={responseDocument.pending()}
+            onClick={() =>
+              responseDocument.saved()
+                ? responseDocument.open()
+                : void responseDocument.save()
+            }
+          >
+            <FileText size={14} aria-hidden="true" />
+            {responseDocument.saved()
+              ? "Open document"
+              : responseDocument.pending()
+                ? "Saving…"
+                : responseDocument.error()
+                  ? "Retry saving"
+                  : "Save as document"}
+          </button>
+        </Show>
+        <Show when={props.canCopy !== false && !compactUserActions()}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 transition-transform duration-150 ease-out motion-safe:active:scale-95 hover:bg-background/20"
+            onClick={handleCopy}
+            aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+          >
+            <Show
+              when={copied()}
+              fallback={<V2ResponseActionIcon name="copy" />}
+            >
+              <V2ResponseActionIcon
+                name="check"
+                class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
+              />
+            </Show>
+          </Button>
+        </Show>
 
         {/* Edit button - only for the latest user message pair. Starts a
             transactional composer state; deletion is deferred until Submit so
             Cancel leaves the original pair untouched. */}
-        <Show when={props.isUser && props.canEdit && isWritable()}>
+        <Show
+          when={
+            props.isUser &&
+            props.canEdit &&
+            isWritable() &&
+            !compactUserActions()
+          }
+        >
           <Button
             variant="ghost"
             size="icon"
@@ -302,7 +374,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
         <Show
-          when={!props.isUser && !props.hideActions.feedback && isWritable()}
+          when={
+            !props.isUser &&
+            !props.compact &&
+            props.canEvaluate !== false &&
+            !props.hideActions.feedback &&
+            isWritable()
+          }
         >
           <Button
             variant="ghost"
@@ -340,32 +418,19 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           >
             <V2ResponseActionIcon name="negative" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            class={cn(
-              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
-              props.isOptimistic && "opacity-40 pointer-events-none"
-            )}
-            onClick={() => {
-              triggerLightHaptic()
-              setFlagDialogOpen(true)
-            }}
-            disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-label={t(msg("Report response"))}
-          >
-            <V2ResponseActionIcon name="flag" />
-          </Button>
         </Show>
 
         {/* Overflow menu - secondary actions */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
+            ref={(element: HTMLButtonElement) => {
+              moreActionsTrigger = element
+            }}
             as={Button}
             variant="ghost"
             size="icon"
             class="h-11 w-11 text-foreground/70 hover:bg-background/20"
-            disabled={props.isOptimistic}
+            disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
             <V2ResponseActionIcon name="more" />
@@ -373,7 +438,88 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
+            onCloseAutoFocus={(event) => {
+              // The report dialog owns focus after its menu item is selected.
+              if (flagDialogOpen() || editFromMenu) event.preventDefault()
+              editFromMenu = false
+            }}
           >
+            <Show when={props.timestampLabel || props.modelLabel}>
+              <div class="chat-message-menu-metadata max-w-72 space-y-1 px-2 py-1.5 text-xs font-normal text-muted-foreground">
+                <Show when={props.timestampLabel}>
+                  <div>{props.timestampLabel}</div>
+                </Show>
+                <Show when={props.modelLabel}>
+                  <div class="wrap-anywhere">
+                    <T>
+                      Model: <Var>{props.modelLabel}</Var>
+                    </T>
+                  </div>
+                </Show>
+              </div>
+              <DropdownMenuSeparator />
+            </Show>
+            <Show when={compactUserActions()}>
+              <Show when={props.canCopy !== false}>
+                <DropdownMenuItem
+                  class="gap-2"
+                  onSelect={() => void handleCopy()}
+                >
+                  <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
+                  <span>{copied() ? <T>Copied!</T> : <T>Copy message</T>}</span>
+                </DropdownMenuItem>
+              </Show>
+              <Show when={props.canEdit && isWritable()}>
+                <DropdownMenuItem
+                  class="gap-2"
+                  disabled={props.isOptimistic}
+                  onSelect={() => {
+                    editFromMenu = true
+                    handleEditClick()
+                  }}
+                >
+                  <V2ResponseActionIcon name="edit" />
+                  <span>
+                    <T>Edit message</T>
+                  </span>
+                </DropdownMenuItem>
+              </Show>
+            </Show>
+            <Show
+              when={
+                !props.isUser &&
+                props.compact &&
+                props.canEvaluate !== false &&
+                !props.hideActions.feedback &&
+                isWritable()
+              }
+            >
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => handleFeedbackClick("like")}
+              >
+                <V2ResponseActionIcon name="positive" />
+                <span>
+                  {feedback.feedbackType() === "like"
+                    ? t(msg("Remove like"))
+                    : t(msg("Helpful response"))}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => handleFeedbackClick("dislike")}
+              >
+                <V2ResponseActionIcon name="negative" />
+                <span>
+                  {feedback.feedbackType() === "dislike"
+                    ? t(msg("Remove dislike"))
+                    : t(msg("Unhelpful response"))}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </Show>
             <Show when={!props.isUser && props.canCopyUnformatted}>
               <DropdownMenuItem
                 class="gap-2"
@@ -387,8 +533,32 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               </DropdownMenuItem>
             </Show>
 
+            <Show when={responseDocument.canSave() || responseDocument.saved()}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={responseDocument.pending()}
+                onSelect={() => {
+                  if (responseDocument.saved()) responseDocument.open()
+                  else void responseDocument.save()
+                }}
+              >
+                <FileText class="h-4 w-4" />
+                <span>
+                  {responseDocument.saved() ? (
+                    <T>Open saved document</T>
+                  ) : responseDocument.pending() ? (
+                    <T>Saving document…</T>
+                  ) : responseDocument.error() ? (
+                    <T>Retry saving document</T>
+                  ) : (
+                    <T>Save as document</T>
+                  )}
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
             {/* Read Aloud */}
-            <Show when={readAloud.isSupported()}>
+            <Show when={readAloud.isSupported() && props.canCopy !== false}>
               <DropdownMenuItem
                 class="gap-2"
                 closeOnSelect={false}
@@ -440,6 +610,26 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
             <Show
               when={
+                !props.isUser && !props.hideActions.feedback && isWritable()
+              }
+            >
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => {
+                  triggerLightHaptic()
+                  setFlagDialogOpen(true)
+                }}
+              >
+                <V2ResponseActionIcon name="flag" />
+                <span>
+                  <T>Report response</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
+            <Show
+              when={
                 !props.hideActions.delete &&
                 props.canDelete !== false &&
                 isWritable()
@@ -465,10 +655,58 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </DropdownMenuContent>
         </DropdownMenu>
       </V2ResponseActions>
+      <Show when={compactUserActions() && copied()}>
+        <span class="sr-only" role="status">
+          <T>Copied!</T>
+        </span>
+      </Show>
+      <Show when={responseDocument.pending()}>
+        <span class="text-xs text-muted-foreground" role="status">
+          <T>Saving document…</T>
+        </span>
+      </Show>
+      <Show when={responseDocument.saved()}>
+        <div
+          class="flex items-center gap-1 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span>
+            <T>Document saved</T>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 px-2"
+            onClick={responseDocument.open}
+          >
+            <T>Open document</T>
+          </Button>
+        </div>
+      </Show>
+      <Show when={responseDocument.error()}>
+        <div
+          class="flex items-center gap-1 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span>
+            <T>Document could not be saved.</T>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 px-2"
+            disabled={!responseDocument.canSave() || responseDocument.pending()}
+            onClick={() => void responseDocument.save()}
+          >
+            <T>Try again</T>
+          </Button>
+        </div>
+      </Show>
       <FeedbackFlagDialog
         open={flagDialogOpen()}
         onSubmit={handleFlagSubmit}
         onClose={() => setFlagDialogOpen(false)}
+        returnFocus={() => moreActionsTrigger}
       />
     </div>
   )

@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -8,11 +9,13 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
   onMount,
   Show,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -21,6 +24,7 @@ import {
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
+import type { User } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -48,6 +52,7 @@ import {
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
+import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
@@ -69,10 +74,28 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
   }).format(amount)}/mo`
 }
 
-const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+const WebBillingTabContent: Component<{
+  embedded?: boolean
+  showBalance?: boolean
+}> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
+  let retainedUserID = authUser()?.uid
+  const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
+    userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+  )
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    const currentUser =
+      userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+    if (retainedUserID !== nextUserID) {
+      retainedUserID = nextUserID
+      setRetainedUser(currentUser)
+    } else if (currentUser) {
+      setRetainedUser(currentUser)
+    }
+  })
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -88,10 +111,15 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     getInitialBillingStoreEnvironment()
   )
 
-  const user = () =>
-    userQuery.isLoading || userQuery.isPending || userQuery.isError
-      ? undefined
-      : userQuery.data
+  const user = () => {
+    if (userQuery.isError) return undefined
+    if (userQuery.isLoading || userQuery.isPending)
+      return retainedUserID === authUser()?.uid ? retainedUser() : undefined
+    // Keep refreshes reactive without subscribing the Settings boundary to
+    // Solid Query's resource, which can suspend the whole surface on reset.
+    void userQuery.dataUpdatedAt
+    return untrack(() => userQuery.data)
+  }
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!user()
 
@@ -167,6 +195,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
 
   const handleSubscribe = async () => {
+    // Stripe redirects would drop a demo visitor out of the page.
+    if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
@@ -196,6 +226,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
 
   const handleManageSubscription = async () => {
+    if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
@@ -220,11 +251,11 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     <div
       class={
         props.embedded
-          ? "flex w-full flex-col"
-          : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
+          ? "v2-billing-settings flex min-w-0 w-full flex-col"
+          : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
-      <CreditTopUpCard embedded={props.embedded} />
+      <CreditTopUpCard showBalance={props.showBalance} />
       <V2SettingsGroup
         title={
           <span class="flex items-center gap-2">
@@ -233,10 +264,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           </span>
         }
         description={
-          <T>
-            Set up Ditto-managed provider access when you do not want to bring
-            your own keys.
-          </T>
+          props.embedded ? undefined : (
+            <T>
+              Set up Ditto-managed provider access when you do not want to bring
+              your own keys.
+            </T>
+          )
         }
       >
         <Show when={userQuery.isError}>
@@ -278,21 +311,23 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             </Show>
           }
         />
-        <V2SettingsRow
-          title={<T>Balance</T>}
-          action={
-            <Show
-              when={!userQuery.isPending}
-              fallback={<Skeleton class="h-4 w-16 rounded" />}
-            >
-              <span class="text-sm font-medium">
-                {userQuery.isError
-                  ? t(msg("Unavailable"))
-                  : formatDollarBalance(user()?.balance)}
-              </span>
-            </Show>
-          }
-        />
+        <Show when={props.showBalance !== false}>
+          <V2SettingsRow
+            title={<T>Balance</T>}
+            action={
+              <Show
+                when={!userQuery.isPending}
+                fallback={<Skeleton class="h-4 w-16 rounded" />}
+              >
+                <span class="text-sm font-medium">
+                  {userQuery.isError
+                    ? t(msg("Unavailable"))
+                    : formatDollarBalance(user()?.balance)}
+                </span>
+              </Show>
+            }
+          />
+        </Show>
         <Show when={showTestFlightFields()}>
           <V2SettingsRow
             title={<T>Status - TestFlight</T>}
@@ -344,6 +379,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       }
                       tone="warning"
                       role="status"
+                      action={
+                        <Button
+                          variant="outline"
+                          onClick={() => void tiersQuery.refetch()}
+                        >
+                          <T>Try again</T>
+                        </Button>
+                      }
                     />
                   }
                 >
@@ -359,7 +402,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                           <V2SettingsRow
                             as="li"
                             class={cn(
-                              "relative transition-colors",
+                              "v2-billing-plan-row relative transition-colors",
                               !isSelected() && "hover:bg-muted/45"
                             )}
                             tone={isSelected() ? "positive" : "neutral"}
@@ -417,7 +460,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 >
                                   {formatMonthlyPrice(tier)}
                                 </span>
-                                <Show when={isSelected()}>
+                                <Show
+                                  when={
+                                    isSelected() ||
+                                    currentPlanTier() === tier.planTier
+                                  }
+                                >
                                   <span class="flex items-center gap-1 text-xs font-medium text-primary">
                                     <Check class="h-3.5 w-3.5" />
                                     {currentPlanTier() === tier.planTier ? (
@@ -531,7 +579,7 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       when={isNativeIOSPlatform()}
       fallback={
         <>
-          <CreditTopUpCard embedded />
+          <CreditTopUpCard />
           <NativeBillingLink />
         </>
       }
@@ -549,12 +597,18 @@ const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 }
 
-const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
+const BillingTabContent: Component<{
+  embedded?: boolean
+  showBalance?: boolean
+}> = (props) => (
   <Show
     when={!isNativePlatform()}
     fallback={<NativeBillingTabContent embedded={props.embedded} />}
   >
-    <WebBillingTabContent embedded={props.embedded} />
+    <WebBillingTabContent
+      embedded={props.embedded}
+      showBalance={props.showBalance}
+    />
   </Show>
 )
 

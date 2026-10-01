@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -25,6 +26,8 @@ export type OAuthAuthorizeRequest = {
   connection_name?: string
   /** Chat agent the connection writes into; mutually exclusive with new_agent_name. */
   agent_id?: string
+  /** Selected agents; must include agent_id, the sole destination for new activity. */
+  agent_ids?: string[]
   /** Create a new agent with this name and attach the connection to it. */
   new_agent_name?: string
   /** Implicit-session cooldown for tool activity, in seconds. */
@@ -37,6 +40,7 @@ export const OAuthGrantSchema = z.object({
   clientId: z.string().default(""),
   name: z.string().default(""),
   agentId: z.string().nullable().default(null),
+  agentIds: z.array(z.string()).default([]),
   scope: z.string().default(""),
   spendLimitTokens: z.number().optional(),
   spentTokens: z.number().optional(),
@@ -86,14 +90,68 @@ export const ConsentProfileSchema = z.object({
 export type ConsentProfile = z.infer<typeof ConsentProfileSchema>
 
 export async function getConsentProfile(
-  clientId: string
+  clientId: string,
+  apiBaseOverride?: string
 ): Promise<ConsentProfile | null> {
   const res = await fetchDittoAPI(
-    `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+    consentAPIURL(
+      `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+      apiBaseOverride
+    ),
     ConsentProfileSchema
   )
   if (res.err) return null
   return res.ok ?? null
+}
+
+/**
+ * Keep consent metadata, agent choices and authorization on the same backend.
+ * The override comes from the consent link, so only a Ditto-operated API host
+ * is honoured; anything else falls back to the app's own API.
+ */
+export function consentAPIURL(path: string, apiBaseOverride?: string): string {
+  const base = trustedLinkAPIBaseURL(apiBaseOverride)
+  return base ? `${base}${path}` : path
+}
+
+// Native-app schemes the backend accepts as a redirect_uri at all
+// (isAllowedCursorMCPRedirectURI). Everything else it registers is https or
+// loopback http.
+const NATIVE_APP_REDIRECT_SCHEMES = new Set(["cursor:"])
+
+const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"]
+
+/**
+ * Whether the consent page may navigate to a redirect the backend returned for
+ * `redirectUri`, the redirect_uri it validated against the client's
+ * registration. Only https, loopback http, or a supported native-app scheme,
+ * and only the same scheme, host and path as that redirect_uri: the backend
+ * appends the code or error to it and never points anywhere else. Unknown
+ * schemes (intent:, ms-msdt:, javascript:, data:, …) are always refused.
+ */
+export function isNavigableOAuthRedirect(
+  value: string,
+  redirectUri: string
+): boolean {
+  let url: URL
+  let registered: URL
+  try {
+    url = new URL(value)
+    registered = new URL(redirectUri)
+  } catch {
+    return false
+  }
+  if (
+    url.protocol !== registered.protocol ||
+    url.host !== registered.host ||
+    url.pathname !== registered.pathname ||
+    url.username ||
+    url.password
+  )
+    return false
+  if (url.protocol === "https:") return true
+  if (url.protocol === "http:") return LOOPBACK_HOSTNAMES.includes(url.hostname)
+  return NATIVE_APP_REDIRECT_SCHEMES.has(url.protocol)
 }
 
 export function updateOAuthGrant(
@@ -120,11 +178,31 @@ export function createOAuthAuthorize(
   /** Override API base URL (e.g. https://staging-api.heyditto.ai for staging consent) */
   apiBaseOverride?: string
 ): Promise<Result<OAuthAuthorizeResponse>> {
-  const url = apiBaseOverride
-    ? `${apiBaseOverride.replace(/\/+$/, "")}/api/v2/oauth/authorize`
-    : "/api/v2/oauth/authorize"
+  const url = consentAPIURL("/api/v2/oauth/authorize", apiBaseOverride)
   return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
     method: "POST",
     body: req,
   })
+}
+
+type OAuthDenyRequest = {
+  client_id: string
+  redirect_uri: string
+  state: string
+}
+
+/**
+ * Declines a consent request. The backend returns the access_denied redirect
+ * only for a redirect_uri registered to the client; the page never builds it
+ * from its own query string.
+ */
+export function denyOAuthAuthorize(
+  req: OAuthDenyRequest,
+  apiBaseOverride?: string
+): Promise<Result<OAuthAuthorizeResponse>> {
+  return fetchDittoAPI(
+    consentAPIURL("/api/v2/oauth/deny", apiBaseOverride),
+    OAuthAuthorizeResponseSchema,
+    { method: "POST", body: req }
+  )
 }

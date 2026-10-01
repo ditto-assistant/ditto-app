@@ -1,8 +1,26 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Memory } from "@/types/memory"
 
+const fileMocks = vi.hoisted(() => ({
+  files: [] as Array<{
+    id: string
+    agentId: string
+    title: string
+    path: string
+    fileType: string
+  }>,
+  pending: false,
+  reads: 0,
+  enabled: undefined as (() => boolean) | undefined,
+  viewArtifact: vi.fn(),
+}))
+const motionPolicy = vi.hoisted(() => ({ spatial: true }))
+vi.mock("@/lib/interfaceMotion", () => ({
+  interfaceSpatialMotionAllowed: () => motionPolicy.spatial,
+}))
 const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
@@ -15,7 +33,7 @@ const mockSetSettingsSurfaceTab = vi.hoisted(() => vi.fn())
 
 const mockUnifiedSearchState = {
   subjects: [],
-  memories: [],
+  memories: [] as Memory[],
   externalMemories: [],
   pairDetails: {},
   isSearching: false,
@@ -79,6 +97,7 @@ vi.mock("lucide-solid", () => {
   )
 
   return {
+    FileText: Icon,
     Bot: Icon,
     Hash: Icon,
     Loader2: Icon,
@@ -143,6 +162,26 @@ vi.mock("@/contexts/ComposeContext", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentArtifactsInfinite: (options: { enabled: () => boolean }) => {
+    fileMocks.enabled = options.enabled
+    return {
+      get isPending() {
+        return fileMocks.pending
+      },
+      isError: false,
+      get data() {
+        fileMocks.reads++
+        if (fileMocks.pending) throw new Error("Pending files read")
+        return { pages: [{ items: fileMocks.files }] }
+      },
+      refetch: vi.fn(),
+    }
+  },
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: fileMocks.viewArtifact }),
+}))
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
   useUnifiedMemorySearch: () => mockUnifiedSearchState,
 }))
@@ -200,11 +239,53 @@ vi.mock("@/lib/analytics", () => ({
 
 import QuickSearch from "@/components/QuickSearch"
 
-const searchInput = () =>
-  screen.getByLabelText("Search agents, settings, and features")
+const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
 
 describe("QuickSearch keyboard navigation", () => {
+  it("opens a real file result with its owning agent", async () => {
+    fileMocks.files = [
+      {
+        id: "brief-7",
+        agentId: "research",
+        title: "Research brief",
+        path: "research/brief.md",
+        fileType: "markdown",
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["files"]}
+        initialQuery="research"
+      />
+    ))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Research brief research/brief.md" })
+    )
+    expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
+    expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+  it("keeps pending file queries inside the search surface", () => {
+    fileMocks.pending = true
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["files"]}
+        initialQuery="research"
+      />
+    ))
+    expect(screen.getByText("Searching files…")).toBeVisible()
+    expect(fileMocks.reads).toBe(0)
+  })
   beforeEach(() => {
+    motionPolicy.spatial = true
+    fileMocks.enabled = undefined
+    fileMocks.files = []
+    fileMocks.pending = false
+    fileMocks.reads = 0
+    fileMocks.viewArtifact.mockReset()
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
     mockRegisterThreadMetadata.mockReset()
@@ -222,13 +303,20 @@ describe("QuickSearch keyboard navigation", () => {
     mockThreadSearchState.fetchNextPage.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
+    mockUnifiedSearchState.memories = []
+    mockUnifiedSearchState.searchTerm = null
+    mockUnifiedSearchState.isSearching = false
 
     HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
+    delete document.documentElement.dataset.interfaceMotion
+    delete document.documentElement.dataset.interfaceInput
   })
 
   it("opens the top agent result when Enter is pressed", async () => {
@@ -319,6 +407,55 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockOnClose).toHaveBeenCalledOnce()
   })
 
+  it("keeps chat search scoped while global search still offers features", async () => {
+    const [chatsOnly, setChatsOnly] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        sections={chatsOnly() ? ["agents"] : undefined}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "image" } })
+    expect(screen.queryByText("Features")).not.toBeInTheDocument()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    expect(mockOnClose).not.toHaveBeenCalled()
+    expect(mockFocusMainInput).not.toHaveBeenCalled()
+
+    setChatsOnly(false)
+    expect(screen.getByText("Features")).toBeVisible()
+  })
+
+  it("removes previous memory rows as soon as the query changes", () => {
+    mockUnifiedSearchState.searchTerm = "pricing"
+    mockUnifiedSearchState.memories = [
+      {
+        id: "pricing-memory",
+        timestamp: new Date("2026-09-19T12:00:00Z"),
+        input: [{ type: "text", content: "Pricing starts at $20" }],
+        output: [],
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        sections={["memories"]}
+        initialQuery="pricing"
+      />
+    ))
+    expect(screen.getByText("Pricing starts at $20")).toBeVisible()
+
+    fireEvent.input(searchInput(), { target: { value: "shipping" } })
+    expect(screen.queryByText("Pricing starts at $20")).not.toBeInTheDocument()
+    expect(searchInput()).not.toHaveAttribute("aria-activedescendant")
+    expect(mockSetPendingMemory).not.toHaveBeenCalled()
+  })
+
   it("keeps server contact-handle matches even when the title does not match", async () => {
     mockThreadSearchState.sessions = [
       {
@@ -384,6 +521,52 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
       "aaliyah_legacy_handle"
     )
+  })
+
+  it("shows distinct imported message excerpts and opens the unchanged memory", async () => {
+    const memory = (id: string, body: string): Memory => ({
+      id,
+      timestamp: new Date("2026-09-19T12:00:00Z"),
+      source: "chat:telegram:group",
+      sourceContext: "Launch crew",
+      input: [
+        {
+          type: "text",
+          content:
+            '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+        },
+      ],
+      output: [
+        {
+          type: "text",
+          content: `author="Maya Chen" | provider_user_id="12345" | direction=peer | message=${JSON.stringify(body)}`,
+        },
+      ],
+    })
+    const first = memory("import-1", "Pricing starts at $20")
+    mockUnifiedSearchState.searchTerm = "pricing"
+    mockUnifiedSearchState.memories = [
+      first,
+      memory("import-2", "Pricing includes team seats"),
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["memories"]}
+        initialQuery="pricing"
+      />
+    ))
+    await Promise.resolve()
+    expect(screen.getByText("Pricing starts at $20")).toBeVisible()
+    expect(screen.getByText("Pricing includes team seats")).toBeVisible()
+    expect(
+      screen.getAllByText("Telegram · Launch crew · Maya Chen")
+    ).toHaveLength(2)
+    expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText("Pricing starts at $20"))
+    expect(mockSetPendingMemory).toHaveBeenCalledWith(first)
+    expect(first.output![0].content).toContain("provider_user_id")
   })
 
   it("renders and opens standalone agent search matches", async () => {
@@ -499,4 +682,391 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockThreadSearchState.sessions).toEqual([])
     expect(screen.getByText("Models")).toBeInTheDocument()
   })
+
+  it("embeds header search without modal isolation or a backdrop", async () => {
+    render(() => (
+      <>
+        <button type="button">Page action</button>
+        <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+      </>
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(search).not.toHaveAttribute("aria-modal")
+    expect(search).not.toHaveAttribute("data-modal-root")
+    expect(search.querySelector(".v2-quick-search-backdrop")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Page action" })
+        .closest("[inert], [aria-hidden='true']")
+    ).toBeNull()
+  })
+
+  it("uses explicit dismissal for header Escape and close", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.keyDown(searchInput(), { key: "Escape" })
+    expect(dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    expect(dismiss).toHaveBeenCalledTimes(2)
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("resizes header results above the mobile keyboard without replacing the field or query", () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 844,
+      offsetTop: 0,
+    })
+    vi.stubGlobal("visualViewport", viewport)
+    const removeViewportListener = vi.spyOn(viewport, "removeEventListener")
+    const disconnect = vi.fn()
+    let notifyResize = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notifyResize = () => callback([], this as unknown as ResizeObserver)
+        }
+        observe = vi.fn()
+        unobserve = vi.fn()
+        disconnect = disconnect
+      }
+    )
+    let headerBottom = 64
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 390, headerBottom)
+    )
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    const input = searchInput()
+    const results = search.querySelector(".v2-quick-search-results")
+    const availableHeight = () =>
+      search.style.getPropertyValue("--v2-search-available-height")
+    fireEvent.input(input, { target: { value: "ditto" } })
+    expect(availableHeight()).toBe("768px")
+
+    viewport.height = 420
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("344px")
+
+    viewport.offsetTop = 30
+    viewport.dispatchEvent(new Event("scroll"))
+    expect(availableHeight()).toBe("374px")
+
+    headerBottom = 80
+    notifyResize()
+    expect(availableHeight()).toBe("358px")
+    expect(searchInput()).toBe(input)
+    expect(input).toHaveValue("ditto")
+    expect(search.querySelector(".v2-quick-search-results")).toBe(results)
+    expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+
+    viewport.height = 20
+    viewport.offsetTop = 0
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("0px")
+
+    setOpen(false)
+    expect(screen.queryByRole("search")).toBeNull()
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "resize",
+      expect.any(Function)
+    )
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "scroll",
+      expect.any(Function)
+    )
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it("updates available header search height on window resize without VisualViewport", () => {
+    vi.stubGlobal("visualViewport", undefined)
+    vi.stubGlobal("innerHeight", 800)
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 64)
+    )
+    render(() => (
+      <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+      "724px"
+    )
+
+    vi.stubGlobal("innerHeight", 500)
+    window.dispatchEvent(new Event("resize"))
+    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+      "424px"
+    )
+  })
+
+  it("lets a header result own destination focus instead of restoring the trigger", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("closes header search on an outside interaction without blocking the page action", async () => {
+    const dismiss = vi.fn()
+    const pageAction = vi.fn()
+    render(() => (
+      <>
+        <button type="button" onClick={pageAction}>
+          Page action
+        </button>
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      </>
+    ))
+    await Promise.resolve()
+
+    const button = screen.getByRole("button", { name: "Page action" })
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(pageAction).toHaveBeenCalledOnce()
+  })
+
+  it("retains header result nodes through pointer exit while queries and keyboard interaction stop", async () => {
+    vi.useFakeTimers()
+    fileMocks.files = [
+      {
+        id: "brief-7",
+        agentId: "research",
+        title: "Research brief",
+        path: "research/brief.md",
+        fileType: "markdown",
+      },
+    ]
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <header class="v2-shell-header" style={{ "--v2-motion-state": "190ms" }}>
+        <QuickSearch
+          isOpen={open()}
+          presentation="header"
+          initialQuery="research"
+          sections={["files"]}
+          onClose={() => setOpen(false)}
+        />
+      </header>
+    ))
+    await Promise.resolve()
+    const search = screen.getByRole("search")
+    const input = searchInput()
+    const row = screen.getByRole("button", {
+      name: "Research brief research/brief.md",
+    })
+    expect(fileMocks.enabled?.()).toBe(true)
+    setOpen(false)
+    expect(view.container.querySelector(".v2-quick-search")).toBe(search)
+    expect(row.isConnected).toBe(true)
+    expect(input).toHaveValue("research")
+    expect(search).toHaveAttribute("data-closing", "true")
+    expect((search as HTMLElement).inert).toBe(true)
+    expect(search).toHaveAttribute("aria-hidden", "true")
+    expect(fileMocks.enabled?.()).toBe(false)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(fileMocks.viewArtifact).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(189)
+    expect(row.isConnected).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(search.isConnected).toBe(false)
+    expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+  })
+
+  it("reopens the retained header field without losing its query or DOM identity", async () => {
+    vi.useFakeTimers()
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    await vi.advanceTimersByTimeAsync(20)
+    const search = screen.getByRole("search")
+    const input = searchInput()
+    const row = screen.getByText("Ditto Features")
+    setOpen(false)
+    await vi.advanceTimersByTimeAsync(80)
+    setOpen(true)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(screen.getByRole("search")).toBe(search)
+    expect(searchInput()).toBe(input)
+    expect(input).toHaveValue("ditto")
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByText("Ditto Features")).toBe(row)
+    expect(search).not.toHaveAttribute("data-closing")
+    expect((search as HTMLElement).inert).toBe(false)
+    expect(search).not.toHaveAttribute("aria-hidden")
+    await vi.advanceTimersByTimeAsync(200)
+    expect(input.isConnected).toBe(true)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+  })
+
+  it.each(["keyboard", "reduced"])(
+    "closes header search immediately for %s motion policy",
+    (reason) => {
+      motionPolicy.spatial = false
+      if (reason === "keyboard")
+        document.documentElement.dataset.interfaceInput = reason
+      else document.documentElement.dataset.interfaceMotion = reason
+      const [open, setOpen] = createSignal(true)
+      const view = render(() => (
+        <QuickSearch
+          isOpen={open()}
+          presentation="header"
+          initialQuery="ditto"
+          onClose={() => setOpen(false)}
+        />
+      ))
+      setOpen(false)
+      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each(["dialog", "surface"] as const)(
+    "does not retain the %s presentation on close",
+    (presentation) => {
+      const [open, setOpen] = createSignal(true)
+      const view = render(() => (
+        <QuickSearch
+          isOpen={open()}
+          presentation={presentation}
+          initialQuery="ditto"
+          onClose={() => setOpen(false)}
+        />
+      ))
+      setOpen(false)
+      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("finishes a retained exit immediately if motion becomes reduced", async () => {
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    setOpen(false)
+    expect(view.container.querySelector("[data-closing='true']")).not.toBeNull()
+    motionPolicy.spatial = false
+    document.documentElement.dataset.interfaceMotion = "reduced"
+    await Promise.resolve()
+    expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+    expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
+  })
+
+  it("cancels deferred header cleanup when the whole search unmounts", async () => {
+    vi.useFakeTimers()
+    const [open, setOpen] = createSignal(true)
+    const view = render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        initialQuery="ditto"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    setOpen(false)
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
+  })
+
+  it.each(["Escape", "outside pointer", "outside focus"] as const)(
+    "attaches %s dismissal when header search first mounts after opening",
+    async (interaction) => {
+      const [open, setOpen] = createSignal(false)
+      const dismiss = vi.fn(() => setOpen(false))
+      const close = vi.fn(() => setOpen(false))
+      const pageAction = vi.fn()
+      render(() => (
+        <>
+          <button type="button" onClick={pageAction}>
+            Page action
+          </button>
+          <QuickSearch
+            isOpen={open()}
+            presentation="header"
+            onClose={close}
+            onDismiss={dismiss}
+          />
+        </>
+      ))
+      expect(screen.queryByRole("search")).toBeNull()
+      setOpen(true)
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "ditto" } })
+      expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+      if (interaction === "Escape") {
+        motionPolicy.spatial = false
+        fireEvent.keyDown(input, { key: "Escape" })
+        expect(dismiss).toHaveBeenCalledOnce()
+        expect(close).not.toHaveBeenCalled()
+      } else {
+        const outside = screen.getByRole("button", { name: "Page action" })
+        if (interaction === "outside pointer") {
+          fireEvent.pointerDown(outside)
+          fireEvent.click(outside)
+          expect(pageAction).toHaveBeenCalledOnce()
+        } else {
+          outside.focus()
+        }
+        expect(close).toHaveBeenCalledOnce()
+        expect(dismiss).not.toHaveBeenCalled()
+      }
+      expect(open()).toBe(false)
+      expect(screen.queryByRole("search")).toBeNull()
+    }
+  )
 })

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { V2ChatsSidebarMenu } from "./V2ChatsSidebarMenu"
 
 const mocks = vi.hoisted(() => ({
-  organize: "by-agent" as "by-agent" | "one-list",
+  organize: "by-agent" as "by-agent" | "by-app" | "one-list",
   sort: "updated" as "priority" | "updated" | "manual",
   deviceOnly: false,
   setOrganize: vi.fn(),
@@ -67,8 +67,8 @@ describe("V2ChatsSidebarMenu", () => {
     await openMenu()
 
     expect(
-      await screen.findByRole("menuitem", { name: /Organize sidebar/ })
-    ).toHaveTextContent("In one list")
+      await screen.findByRole("menuitem", { name: /Show/ })
+    ).toHaveTextContent("Recents")
     expect(
       screen.getByRole("menuitem", { name: /Sort chats by/ })
     ).toHaveTextContent("Priority")
@@ -76,18 +76,20 @@ describe("V2ChatsSidebarMenu", () => {
 
   it("announces the selected organize option as a radio", async () => {
     render(() => <V2ChatsSidebarMenu />)
-    await openSubmenu("Organize sidebar")
+    await openSubmenu("Show")
 
     const byAgent = await screen.findByRole("menuitemradio", {
-      name: "By agent",
+      name: "Dittos",
     })
-    const flat = screen.getByRole("menuitemradio", { name: "In one list" })
+    const byApp = screen.getByRole("menuitemradio", { name: "Apps" })
+    const flat = screen.getByRole("menuitemradio", { name: "Recents" })
     expect(byAgent).toHaveAttribute("aria-checked", "true")
+    expect(byApp).toHaveAttribute("aria-checked", "false")
     expect(flat).toHaveAttribute("aria-checked", "false")
 
-    await press(flat)
+    await press(byApp)
     await waitFor(() =>
-      expect(mocks.setOrganize).toHaveBeenCalledWith("one-list")
+      expect(mocks.setOrganize).toHaveBeenCalledWith("by-app")
     )
   })
 

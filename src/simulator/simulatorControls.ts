@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/solid-query"
+import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
@@ -11,7 +12,9 @@ import {
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
+  requestCode,
   requestFiles,
+  requestFriends,
   requestMainAgent,
   requestNewChat,
   requestSettings,
@@ -19,7 +22,9 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
+import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
@@ -39,6 +44,7 @@ import {
 } from "./simulatorOverrides"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { simulatorSidebarRequests } from "./mockChatSidebar"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -48,6 +54,7 @@ type SimulatorQueryState = {
   fetchStatus: string
   hasData: boolean
   observerCount: number
+  dataUpdatedAt: number
 }
 
 type ExpandedEndpointQuery =
@@ -109,8 +116,11 @@ declare global {
       openNewChat: () => void
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
+      openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
+      /** Hold the real scroll-preservation window while exercising Tab reveal. */
+      holdScrollPreservationForTabReveal: (durationMs?: number) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
@@ -325,9 +335,15 @@ declare global {
           defaultBranch: string
         }>
         repoDelayMs?: number
+        /** Clear (false) or force (true) the seeded re-auth state. */
+        reauthorizationRequired?: boolean
+        /** Ditto Code app installed; null = backend without the endpoint. */
+        installed?: boolean | null
       }) => Promise<void>
       /** Open the agent-tasks panel (right pane) deterministically. */
       openAgentTasks: () => void
+      /** Open Ditto Code mode (`/code`); a jobId opens that task in it. */
+      openCode: (jobId?: string) => void
       /** Open one exact task in the contextual desktop pane. */
       openAgentTask: (jobId: string) => void
       /** Refetch the agent jobs + workflows queries (background — keeps data). */
@@ -341,6 +357,15 @@ declare global {
       resetAgentTasks: () => Promise<void>
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
+      sidebarRequests: typeof simulatorSidebarRequests
+      activeChat: () => { threadId: string | null; agentId: string | undefined }
+      /** Exercise a real no-data reset of the currently mounted directory or agent lane. */
+      resetChatSidebarLane: (
+        lane: "directory" | "agent",
+        agentId?: string,
+        delayMs?: number
+      ) => Promise<void>
+      refetchChatSidebar: () => Promise<void>
       /**
        * Inject a server frame into the stub chat socket (e.g. a
        * `compaction.status` with status pending/running/completed) so the
@@ -370,6 +395,26 @@ export const isRecentSidebarQueryKey = (key: readonly unknown[]): boolean =>
 export const RECENT_CHAT_SIDEBAR_FIRST_PAGE =
   /^\/api\/v3\/users\/[^/]+\/chat-sidebar\?status=active(?:&kg=[^&]*)?&limit=\d+&pinnedLimit=1$/
 
+/** The Settings picker searches independently of the global recent lane. */
+export const isPickerSearchQueryKey = (key: readonly unknown[]): boolean =>
+  key.length === 5 &&
+  key[0] === "sessions" &&
+  key[2] === SIMULATOR_USER_ID &&
+  key[3] === "search" &&
+  typeof key[1] === "string" &&
+  typeof key[4] === "string"
+
+export function pickerSearchFirstPageMatcher(key: readonly unknown[]): RegExp {
+  if (!isPickerSearchQueryKey(key)) throw new Error("Not a picker search key")
+  const path = chatSidebarListUrl(SIMULATOR_USER_ID, {
+    kgID: key[1] as string,
+    q: key[4] as string,
+    limit: 50,
+    pinnedLimit: 10,
+  })
+  return new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)
+}
+
 export function installSimulatorControls(
   threads: ThreadsContext,
   queryClient: QueryClient
@@ -378,19 +423,26 @@ export function installSimulatorControls(
 
   window.__dittoSimulator = {
     openThread: (threadId) => {
+      clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     },
     openMainThread: () => {
+      clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
     },
     openNewChat: () => {
+      clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
     openFilesSurface: () => {
       requestFiles()
+      threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openFriendsSurface: () => {
+      requestFriends()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
     openFilesSurfacePreservingThread: () => {
@@ -411,6 +463,9 @@ export function installSimulatorControls(
       setSettingsSurfaceTab(tab)
       requestSettings()
     },
+    holdScrollPreservationForTabReveal: (durationMs = 800) => {
+      withScrollPreservationSync(() => {}, { durationMs })
+    },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),
@@ -425,6 +480,58 @@ export function installSimulatorControls(
       await queryClient.refetchQueries({
         queryKey: conversationsQueryKey(),
       })
+    },
+    sidebarRequests: simulatorSidebarRequests,
+    activeChat: () => ({
+      threadId: threads.activeThreadId(),
+      agentId: threads
+        .sessions()
+        .find((session) => session.id === (threads.activeThreadId() ?? "main"))
+        ?.agentId,
+    }),
+    refetchChatSidebar: async () => {
+      await queryClient.refetchQueries({
+        queryKey: ["sessions"],
+        type: "active",
+      })
+    },
+    resetChatSidebarLane: async (lane, agentId = "", delayMs = 600) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "sessions" &&
+            candidate.getObserversCount() > 0 &&
+            (lane === "directory"
+              ? candidate.queryKey.includes("agent-directory")
+              : candidate.queryKey.includes(`agent:${agentId}`))
+        )
+      const cached = query?.state.data as { pages?: unknown[] } | undefined
+      if (!query || cached?.pages?.[0] === undefined)
+        throw new Error(`Cannot reset cold ${lane} chat sidebar lane`)
+      const matcher =
+        lane === "directory"
+          ? /\/chat-sidebar\?[^#]*\bview=agents(?:&|$)/
+          : new RegExp(
+              `/chat-sidebar\\?[^#]*\\bagentId=${encodeURIComponent(agentId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:&|$)`
+            )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: structuredClone(cached.pages[0]),
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+      if (query.state.status !== "success")
+        throw new Error(`${lane} chat sidebar did not finish its reset`)
     },
     refetchAdminFeatureFlags: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminFeatureFlags"] })
@@ -920,7 +1027,9 @@ export function installSimulatorControls(
           (candidate) =>
             candidate.queryKey[0] === prefix &&
             (source !== "sessions" ||
-              isRecentSidebarQueryKey(candidate.queryKey)) &&
+              (isPickerSearchQueryKey(candidate.queryKey) &&
+                candidate.isActive())) &&
+            (source !== "threads" || candidate.queryKey.includes(agentId)) &&
             candidate.getObserversCount() > 0
         )
       const cached = query?.state.data && structuredClone(query.state.data)
@@ -932,7 +1041,7 @@ export function installSimulatorControls(
         throw new Error(`Cannot reset cold Agents query: ${source}`)
       const matcher =
         source === "sessions"
-          ? RECENT_CHAT_SIDEBAR_FIRST_PAGE
+          ? pickerSearchFirstPageMatcher(query.queryKey)
           : new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)
       const settledAt = query.state.dataUpdatedAt
       setSimulatorOverride(matcher, {
@@ -950,13 +1059,13 @@ export function installSimulatorControls(
         clearSimulatorOverride(matcher)
       }
       // A harness check is only meaningful if the reset actually cleared and
-      // refetched the mounted recent lane through the overridden route.
+      // refetched the mounted picker lane through the overridden route.
       if (
         source === "sessions" &&
         (query.state.status !== "success" ||
           query.state.dataUpdatedAt <= settledAt)
       )
-        throw new Error("Sessions reset did not refetch the recent lane")
+        throw new Error("Sessions reset did not refetch the picker search lane")
     },
     resetArchivedQuery: async (delayMs = 0) => {
       const query = queryClient
@@ -1285,9 +1394,20 @@ export function installSimulatorControls(
       await queryClient.resetQueries({
         queryKey: ["github-repos", SIMULATOR_USER_ID],
       })
+      await queryClient.resetQueries({
+        queryKey: ["github-installation", SIMULATOR_USER_ID],
+      })
     },
     openAgentTasks: () => {
       requestAgentTasks()
+    },
+    openCode: (jobId) => {
+      if (jobId) {
+        selectCodeTask({ uid: SIMULATOR_USER_ID, kgID: "", jobId })
+      } else {
+        clearCodeTask(SIMULATOR_USER_ID, "")
+        requestCode()
+      }
     },
     openAgentTask: (jobId) => {
       requestAgentTask({
@@ -1319,6 +1439,7 @@ export function installSimulatorControls(
           fetchStatus: query.state.fetchStatus,
           hasData: query.state.data !== undefined,
           observerCount: query.getObserversCount(),
+          dataUpdatedAt: query.state.dataUpdatedAt,
         })),
   }
 }

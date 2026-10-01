@@ -10,6 +10,7 @@ import {
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -108,6 +109,12 @@ export function ThreadItem(props: ThreadItemProps) {
   const brandKey = (): string | undefined =>
     props.session.metadata?.logoKey || props.session.metadata?.provider
 
+  const isRouterSession = () =>
+    props.session.threadKind === "router_session" ||
+    (props.session.threadKind !== "main" &&
+      !!props.session.metadata?.inference?.session)
+  const isMCPSession = () => props.session.threadKind === "mcp_session"
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -123,8 +130,20 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  /** Disambiguated label when the caller supplied one, else the raw title. */
-  const label = () => props.displayTitle || props.session.title
+  /**
+   * Disambiguated label when the caller supplied one, else the thread's title.
+   *
+   * A writer default ("New Thread") is never shown: it is not a name the user
+   * or a model chose, and it reads as one. These V1 rows have no shimmer, so a
+   * thread still waiting on its title falls through to the "Untitled Agent"
+   * label the three call sites below already supply for an empty label.
+   */
+  const label = () => {
+    if (props.displayTitle) return props.displayTitle
+    return isPlaceholderThreadTitle(props.session.title)
+      ? ""
+      : props.session.title
+  }
 
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
@@ -182,7 +201,9 @@ export function ThreadItem(props: ThreadItemProps) {
         compact={props.compact}
       >
         <Show
-          when={props.variant === "external"}
+          when={
+            isRouterSession() || isMCPSession() || props.variant === "external"
+          }
           fallback={
             <Bot
               class={cn(
@@ -196,12 +217,13 @@ export function ThreadItem(props: ThreadItemProps) {
           {/* Connector-backed threads (Telegram, Slack, …) show their brand mark;
               other external threads keep the generic plug. */}
           <Show
-            when={brandKey()}
+            when={!isRouterSession() && !isMCPSession() && brandKey()}
             fallback={
               <Show
-                when={props.session.metadata?.inference}
+                when={isRouterSession()}
                 fallback={
                   <Plug2
+                    aria-label={isMCPSession() ? "MCP session" : undefined}
                     class={cn(
                       props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
                       "text-primary/80",
@@ -213,6 +235,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 {/* Inference-endpoint threads: identified by metadata.inference,
                     never by their (renameable) title. */}
                 <Server
+                  aria-label="Router session"
                   class={cn(
                     props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
                     "text-primary/80",

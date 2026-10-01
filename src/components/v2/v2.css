@@ -39,6 +39,74 @@
   background: var(--v2-canvas);
 }
 
+/* Android Chrome leaves the layout viewport unchanged when the IME opens.
+   App.tsx keeps --vh in sync with the visible viewport; the fixed V2 shell
+   must consume it just like the legacy .app shell does. */
+body.platform-android .v2-product-shell {
+  bottom: auto;
+  height: calc(var(--vh, 1vh) * 100);
+}
+
+/* Capacitor already resizes its Android WebView for the IME. During opening,
+   visualViewport can briefly subtract that same keyboard a second time. */
+body.platform-native.platform-android .v2-product-shell {
+  height: 100%;
+}
+
+/* The fixed iOS shell is sized against the layout viewport, while the soft
+   keyboard only shrinks the visual viewport. Keep chat and composer together
+   inside the measured visible area when an input has keyboard focus. */
+body.platform-ios.ios-keyboard-open .v2-product-shell {
+  top: var(--ios-visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--ios-visual-viewport-height, 100dvh);
+}
+
+/* Native keyboard geometry must take effect in the same layout update. Keep
+   following partial viewport changes during interactive dismissal as well;
+   the keyboard-open threshold is for state, not for clipping the composer. */
+body.platform-native.platform-ios .v2-product-shell {
+  top: var(--ios-visual-viewport-offset-top, 0px);
+  bottom: auto;
+  height: var(--ios-visual-viewport-height, 100dvh);
+}
+
+/* The native animation owns geometry in both directions. WebView viewport
+   events may report the destination early or the previous frame late. */
+body.platform-native.native-keyboard-motion .v2-product-shell {
+  top: 0;
+  bottom: auto;
+  height: var(--native-keyboard-height, 100%);
+}
+
+/* Main-thread clipping can trail a composited transform on Android, cutting
+   off the moving footer during dismissal. The transcript's own scroll viewport
+   still clips its contents; release only its outer ancestors for this motion. */
+body.platform-native.native-keyboard-animating
+  :is(
+    .v2-product-shell,
+    .v2-shell-stage,
+    .v2-main-content,
+    .chat-feed-container
+  ) {
+  overflow: visible;
+}
+
+@media (max-width: 1023px) {
+  body.platform-native .v2-mobile-command-region {
+    will-change: transform;
+  }
+
+  body.platform-native
+    .v2-mobile-command-region[data-native-keyboard-animating] {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: auto;
+    left: 0;
+  }
+}
+
 .v2-product-shell *,
 .v2-product-shell *::before,
 .v2-product-shell *::after,
@@ -127,11 +195,11 @@
 }
 
 .v2-product-shell button:focus-visible,
-.v2-product-shell input:focus-visible,
+.v2-product-shell input:not(.v2-directory-search-input):focus-visible,
 .v2-product-shell textarea:focus-visible,
 .v2-product-shell a:focus-visible,
 .v2-portal-scope button:focus-visible,
-.v2-portal-scope input:focus-visible,
+.v2-portal-scope input:not(.v2-directory-search-input):focus-visible,
 .v2-portal-scope textarea:focus-visible,
 .v2-portal-scope a:focus-visible {
   outline: 0;
@@ -142,40 +210,6 @@
 .v2-portal-scope button:disabled {
   cursor: not-allowed;
   opacity: 0.48;
-}
-
-/* Consent is a blocking first-run surface, so its disabled primary action must
-   remain readable while still looking unavailable. Avoid opacity-modified
-   primary utility pairs here: legacy theme variables can resolve their label
-   and surface to the same light value inside a portal. */
-.v2-portal-scope .v2-onboarding-consent-action {
-  min-height: var(--v2-target-min);
-  border-radius: var(--v2-radius-pill);
-}
-
-.v2-portal-scope .v2-onboarding-consent-primary {
-  border-color: var(--v2-action);
-  background: var(--v2-action);
-  color: var(--v2-action-ink);
-}
-
-.v2-portal-scope .v2-onboarding-consent-primary:disabled:not(.is-saving) {
-  border-color: var(--v2-control-border);
-  background: var(--v2-raised);
-  color: var(--v2-ink) !important;
-  opacity: 1;
-  box-shadow: none;
-}
-
-.v2-portal-scope .v2-onboarding-consent-primary.is-saving:disabled {
-  border-color: var(--v2-action);
-  background: var(--v2-action);
-  color: var(--v2-action-ink);
-  opacity: 0.72;
-}
-
-.v2-portal-scope .v2-onboarding-consent-decline:disabled {
-  opacity: 0.58;
 }
 
 .v2-skip-link {
@@ -258,9 +292,12 @@
   background: transparent;
 }
 
-.v2-shell-header .v2-workspace-trigger-icon .v2-icon {
-  width: 24px;
-  height: 24px;
+.v2-shell-header[data-device]
+  .v2-workspace-trigger
+  .v2-workspace-trigger-icon
+  .v2-icon {
+  width: var(--v2-icon-control-size, 24px) !important;
+  height: var(--v2-icon-control-size, 24px) !important;
 }
 
 .v2-shell-header .v2-workspace-trigger-label {
@@ -408,6 +445,17 @@
   background: var(--v2-surface);
 }
 
+.v2-shell-main-layer {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.v2-shell-main-layer[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .v2-tab-bar {
   grid-row: 3;
   z-index: 24;
@@ -474,29 +522,9 @@
   stroke-linejoin: round;
 }
 
-.v2-tab-button::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  background: currentColor;
-  opacity: 0;
-  transform: translate(-50%, 4px) scale(0.5);
-  transition:
-    transform var(--v2-motion-state) var(--v2-ease-out-expo),
-    opacity var(--v2-motion-state) var(--v2-ease-out-quart);
-}
-
 .v2-tab-button.is-selected {
   color: var(--v2-ink);
   font-weight: 750;
-}
-
-.v2-tab-button.is-selected::after {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
 }
 
 .v2-tab-button.is-detached-temporary {
@@ -577,7 +605,7 @@
 
 @media (max-width: 1023px) {
   .v2-shell-header[data-mobile-thread-layout="connector"] {
-    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    grid-template-columns: 44px minmax(0, 1fr) minmax(144px, 180px) auto;
     gap: 4px;
     padding-inline: 12px;
   }
@@ -591,11 +619,18 @@
     gap: 8px;
   }
 
-  .v2-header-connector-copy {
-    min-width: 0;
+  .v2-header-connector-app {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
   }
 
   .v2-header-title.is-mobile-connector {
+    min-width: 0;
     position: static;
     display: block;
     width: auto;
@@ -611,6 +646,11 @@
   }
 
   .v2-header-connector-provider {
+    position: absolute;
+    top: calc(100% + 1px);
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
     display: block;
     overflow: hidden;
     color: var(--v2-muted);
@@ -624,18 +664,12 @@
   .v2-shell-header[data-mobile-thread-layout="connector"]
     > .v2-workspace-context {
     grid-column: 3;
-    width: 44px;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
     .v2-workspace-trigger {
-    width: 44px;
-    padding: 0;
-  }
-
-  .v2-shell-header[data-mobile-thread-layout="connector"]
-    .v2-workspace-trigger-icon {
-    margin: auto;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
@@ -682,6 +716,7 @@
 .v2-card-indicator-toggle.is-active {
   border-color: var(--v2-line);
   background: var(--v2-selection);
+  color: var(--v2-control-selected-ink);
 }
 
 .v2-card-indicator-toggle .v2-icon {
@@ -961,19 +996,42 @@
   left: 50vw;
 }
 
-/* On phones without Apple's physical island, the compact Ditto capsule is the
-   top of the notification surface. Curved liquid shoulders keep every alert
-   phase connected to that capsule as one continuous ink silhouette. */
-.v2-island-anchor.has-liquid-notification.is-software
-  .v2-card-indicator-toggle {
-  z-index: 3;
-  border-color: transparent;
-  border-radius: 22px 22px 12px 12px;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+/* The software anchor is the right-edge notification bell, not a centered
+   island. Keep the alert detached, right-aligned, and inside the viewport. */
+.v2-island-notification[data-island-presentation="software"] {
+  --v2-island-notification-compact-width: 232px;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  transform: none;
+  transform-origin: 100% 0;
 }
 
-.v2-island-notification[data-island-presentation="software"] {
-  top: 36px;
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-preview {
+  justify-content: flex-start;
+  border-radius: 16px;
+  padding-right: 52px;
+  transform-origin: 100% 0;
+}
+
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-preview
+  .v2-island-summary {
+  max-width: none;
+}
+
+.v2-island-notification[data-island-presentation="software"]
+  .v2-island-notification-detail {
+  border-radius: 16px;
+  transform-origin: 100% 0;
+}
+
+.v2-island-notification-preview-close {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
 }
 
 .v2-island-liquid-shoulders {
@@ -1483,7 +1541,7 @@
 
 /* The drawer stays inert until the later header-card rules establish its
    attached geometry. Sidebar selectors still use their compact dropdown. */
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   display: none;
 }
 
@@ -1522,823 +1580,6 @@
   display: none;
 }
 
-.v2-onboarding {
-  /* The deck is an object sitting on the transcript, between message bubbles,
-     so it follows the shell theme like every other conversation object. The
-     paper tokens are for a full-bleed surface; on a dark canvas they render the
-     card as a white slab — a hole in the page. */
-  --v2-onboarding-ink: var(--v2-chat-card-ink);
-  --v2-onboarding-muted: var(--v2-chat-card-muted);
-  --v2-onboarding-line: var(--v2-chat-card-line);
-  --v2-onboarding-surface: var(--v2-chat-card-surface);
-  --v2-onboarding-raised: var(--v2-chat-card-raised);
-  --v2-onboarding-accent: var(--v2-chat-card-action);
-  --v2-onboarding-on-accent: var(--v2-chat-card-action-ink);
-  --v2-onboarding-danger: var(--v2-danger, oklch(63% 0.2 25));
-  display: grid;
-  width: min(100%, 640px);
-  margin: 0 auto;
-  gap: 16px;
-  color: var(--v2-onboarding-ink);
-}
-
-.v2-product-shell .v2-onboarding-message-list {
-  padding-top: clamp(16px, 4vh, 40px);
-  padding-bottom: 32px;
-}
-
-.v2-onboarding-welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 9px;
-}
-
-.v2-onboarding-bubble {
-  width: fit-content;
-  max-width: min(100%, 560px);
-  margin: 0;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 23px 23px 23px 7px;
-  padding: 13px 17px;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.04);
-  font-size: clamp(16px, 2.5vw, 19px);
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-}
-
-.v2-onboarding-bubble-strong {
-  font-weight: 750;
-}
-
-.v2-onboarding-deck {
-  position: relative;
-  width: min(100%, 370px);
-  margin: 0 auto 12px;
-  padding-bottom: 12px;
-}
-
-.v2-onboarding-card-back {
-  position: absolute;
-  inset: 0 0 12px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 24px;
-  background: var(--v2-onboarding-surface);
-  box-shadow: 0 9px 24px rgb(0 0 0 / 0.08);
-}
-
-.v2-onboarding-card-back[data-depth="1"] {
-  z-index: 2;
-  transform: translate(8px, 8px) scale(0.975);
-}
-
-.v2-onboarding-card-back[data-depth="2"] {
-  z-index: 1;
-  transform: translate(15px, 15px) scale(0.95);
-  opacity: 0.72;
-}
-
-.v2-onboarding-card {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  /* Content decides the height; the viewport decides the ceiling. The card
-     must never outgrow the conversation viewport — its actions are the whole
-     point, and a card taller than the feed hides them below the fold — and a
-     fixed height left a phone-sized card two thirds empty. The floor keeps
-     consecutive steps from visibly resizing under the pointer. */
-  min-height: 360px;
-  max-height: min(560px, calc(100dvh - 288px));
-  flex-direction: column;
-  gap: 8px;
-  overflow: hidden;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 24px;
-  padding: 16px;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  box-shadow: 0 16px 34px rgb(0 0 0 / 0.12);
-  outline: none;
-  touch-action: pan-y;
-  transform: translate3d(var(--v2-onboarding-swipe-x, 0), 0, 0);
-  will-change: auto;
-}
-
-.v2-onboarding-card.is-swiping {
-  cursor: grabbing;
-  user-select: none;
-  will-change: transform;
-}
-
-.v2-onboarding-card:focus-visible {
-  box-shadow:
-    var(--v2-focus-ring),
-    0 16px 34px rgb(0 0 0 / 0.12);
-}
-
-.v2-onboarding-card-header {
-  display: flex;
-  min-height: 40px;
-  flex: none;
-  align-items: center;
-  gap: 14px;
-}
-
-.v2-onboarding-card-progress {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.v2-onboarding-card-progress > li {
-  height: 7px;
-  border-radius: 999px;
-  background: var(--v2-onboarding-raised);
-  transition: background 160ms ease;
-}
-
-.v2-onboarding-card-progress > li[data-state="current"] {
-  background: var(--v2-onboarding-accent);
-}
-
-.v2-onboarding-card-progress > li[data-state="done"] {
-  background: var(--v2-onboarding-accent);
-  opacity: 0.55;
-}
-
-.v2-onboarding-card-progress > li[data-state="skipped"] {
-  background: var(--v2-onboarding-line);
-}
-
-.v2-onboarding-card-close {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  place-items: center;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 50%;
-  padding: 0;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-}
-
-.v2-onboarding-card-close .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-onboarding-card-step,
-.v2-onboarding-card-summary,
-.v2-onboarding-truth-note,
-.v2-onboarding-card-controls p {
-  margin: 0;
-}
-
-.v2-onboarding-card-step {
-  flex: none;
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-
-.v2-onboarding-card h2 {
-  margin: 0;
-  font-size: clamp(23px, 6.3vw, 28px);
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-}
-
-.v2-onboarding-card-summary {
-  color: var(--v2-onboarding-muted);
-  font-size: 15px;
-  line-height: 1.35;
-}
-
-.v2-onboarding-card-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Each card body fills the card's one flexible row and anchors its last
-   element — almost always the action pair — to the bottom edge, so every step
-   puts its buttons in the same place. `margin-top: auto` on the section itself
-   would make it self-align to the row's end and size to its content, which is
-   exactly how the chat-app list grew past the card's clipped edge. */
-.v2-onboarding-control-section {
-  display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* Everything above the action row scrolls; the action row never does. Without
-   this a card whose body grew — a status line appearing under the agent
-   steps — pushed its own buttons past the card's clipped edge. */
-.v2-onboarding-card-body {
-  display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-.v2-onboarding-card-actions .v2-onboarding-action {
-  min-height: 52px;
-  font-size: 16px;
-}
-
-.v2-onboarding-action,
-.v2-onboarding-choice {
-  min-height: 48px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 999px;
-  padding: 0 14px;
-  background: transparent;
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-  font: 700 13px/1.2 var(--v2-font);
-}
-
-.v2-onboarding-action-primary {
-  border-color: transparent;
-  background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-on-accent);
-}
-
-.v2-onboarding-action:is(:hover, :focus-visible),
-.v2-onboarding-choice:is(:hover, :focus-visible),
-.v2-onboarding-card-close:focus-visible,
-.v2-onboarding-add-provider:focus-visible {
-  outline: none;
-  box-shadow: var(--v2-focus-ring);
-}
-
-/* A pressed choice has to look chosen, not focused: the focus ring alone left
-   the picked agent indistinguishable from the one beside it. */
-.v2-onboarding-choice[aria-pressed="true"] {
-  border-color: transparent;
-  background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-on-accent);
-}
-
-.v2-onboarding-steps {
-  margin: 2px 0 0;
-  padding-left: 18px;
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  line-height: 1.4;
-  list-style: decimal outside;
-}
-
-.v2-onboarding-steps > li + li {
-  margin-top: 4px;
-}
-
-.v2-onboarding-steps::marker,
-.v2-onboarding-steps > li::marker {
-  color: var(--v2-onboarding-muted);
-}
-
-.v2-onboarding-action:disabled,
-.v2-onboarding-choice:disabled {
-  cursor: not-allowed;
-  opacity: 0.48;
-}
-
-.v2-onboarding-choice-grid,
-.v2-onboarding-notification-options,
-.v2-onboarding-field {
-  display: grid;
-  gap: 8px;
-}
-
-.v2-onboarding-card-controls {
-  display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  margin-top: 4px;
-}
-
-.v2-onboarding-chat-controls {
-  gap: 10px;
-}
-
-/* Every app the backend advertises, visible at once. A vertical list of full
-   rows only fits two of them in a card that also has to fit a laptop chat
-   viewport, which hid the rest behind a scroll nobody looks for on a first
-   run. */
-.v2-onboarding-provider-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: start;
-  gap: 7px;
-}
-
-.v2-onboarding-provider-tile {
-  position: relative;
-  display: grid;
-  min-height: 66px;
-  align-content: center;
-  justify-items: center;
-  gap: 4px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 15px;
-  padding: 6px;
-  background: var(--v2-onboarding-raised);
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-}
-
-.v2-onboarding-provider-tile[data-state="selected"] {
-  border-color: transparent;
-  box-shadow: inset 0 0 0 2px var(--v2-onboarding-accent);
-}
-
-.v2-onboarding-provider-tile[data-state="connected"] {
-  border-color: transparent;
-  background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-on-accent);
-  cursor: default;
-}
-
-.v2-onboarding-provider-tile[data-state="soon"] {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.v2-onboarding-provider-tile:disabled {
-  opacity: 1;
-}
-
-.v2-onboarding-provider-tile[data-state="soon"]:disabled {
-  opacity: 0.5;
-}
-
-.v2-onboarding-provider-tile:focus-visible {
-  outline: none;
-  box-shadow: var(--v2-focus-ring);
-}
-
-.v2-onboarding-provider-name {
-  max-width: 100%;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-onboarding-provider-badge {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  display: grid;
-  min-width: 18px;
-  height: 18px;
-  place-items: center;
-  border-radius: 999px;
-  padding: 0 5px;
-  background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-on-accent);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.v2-onboarding-provider-tile[data-state="connected"]
-  .v2-onboarding-provider-badge {
-  background: var(--v2-onboarding-on-accent);
-  color: var(--v2-onboarding-accent);
-}
-
-.v2-onboarding-provider-badge .v2-icon {
-  width: 11px;
-  height: 11px;
-}
-
-.v2-onboarding-card-actions {
-  flex: none;
-}
-
-.v2-onboarding-provider-row {
-  display: grid;
-  min-height: 58px;
-  grid-template-columns: 42px minmax(0, 1fr) 40px;
-  align-items: center;
-  gap: 12px;
-  border-radius: 999px;
-  padding: 5px 8px 5px 10px;
-  background: var(--v2-onboarding-raised);
-}
-
-.v2-onboarding-provider-mark {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 11px;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-}
-
-.v2-onboarding-provider-logo {
-  width: 24px;
-  height: 24px;
-  flex: none;
-}
-
-.v2-onboarding-provider-copy {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-}
-
-.v2-onboarding-provider-copy strong {
-  overflow: hidden;
-  font-size: 17px;
-  font-weight: 520;
-  letter-spacing: -0.015em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-onboarding-provider-copy small {
-  color: var(--v2-onboarding-muted);
-  font-size: 11px;
-}
-
-.v2-onboarding-provider-action {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 50%;
-  padding: 0;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-}
-
-.v2-onboarding-provider-action:is(.is-selected, .is-connected) {
-  border-color: transparent;
-  background: var(--v2-onboarding-accent);
-  color: var(--v2-onboarding-surface);
-}
-
-.v2-onboarding-provider-action:disabled {
-  cursor: default;
-  opacity: 1;
-}
-
-.v2-onboarding-provider-action .v2-icon {
-  width: 19px;
-  height: 19px;
-}
-
-.v2-onboarding-add-provider {
-  display: inline-flex;
-  width: fit-content;
-  min-height: 40px;
-  align-items: center;
-  gap: 8px;
-  border: 0;
-  border-radius: 999px;
-  padding: 0 16px;
-  background: var(--v2-onboarding-raised);
-  color: var(--v2-onboarding-muted);
-  cursor: pointer;
-  font: 500 15px/1 var(--v2-font);
-}
-
-.v2-onboarding-add-provider .v2-icon {
-  width: 17px;
-  height: 17px;
-}
-
-.v2-onboarding-choice {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-}
-
-.v2-onboarding-choice-grid {
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-}
-
-.v2-onboarding-choice-grid .v2-onboarding-choice {
-  justify-content: center;
-  padding-inline: 8px;
-  font-size: 12px;
-}
-
-.v2-onboarding-command {
-  overflow-x: auto;
-  border-radius: 12px;
-  padding: 11px;
-  background: var(--v2-onboarding-raised);
-  color: var(--v2-onboarding-ink);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.v2-onboarding-truth-note,
-.v2-onboarding-confirmed,
-.v2-onboarding-card-controls [role="status"],
-.v2-onboarding-card-controls [role="alert"] {
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.v2-onboarding-confirmed {
-  color: var(--v2-onboarding-ink);
-}
-
-.v2-onboarding-field > span:first-child,
-.v2-onboarding-notification-options legend {
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.v2-onboarding-handle-preview {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  margin: 6px 0 0;
-  text-align: center;
-}
-
-.v2-onboarding-handle-preview > span {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--v2-onboarding-ink);
-  font-size: 26px;
-  font-weight: 640;
-  letter-spacing: -0.03em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-onboarding-handle-preview > small {
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
-.v2-onboarding-handle-input {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 999px;
-  padding: 0 14px;
-}
-
-.v2-onboarding-handle-input input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--v2-onboarding-ink);
-  font: inherit;
-}
-
-.v2-onboarding-notification-options {
-  margin: 0;
-  border: 0;
-  padding: 0;
-}
-
-.v2-onboarding-notification-preview {
-  position: relative;
-  display: grid;
-  min-height: 104px;
-  place-items: start center;
-  overflow: hidden;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 18px;
-  background: var(--v2-onboarding-surface);
-}
-
-.v2-onboarding-notification-cutout {
-  width: 104px;
-  height: 28px;
-  border-radius: 0 0 18px 18px;
-  background: var(--v2-island);
-}
-
-.v2-onboarding-notification-drop {
-  position: absolute;
-  top: 20px;
-  left: 50%;
-  display: flex;
-  width: min(236px, calc(100% - 24px));
-  min-height: 58px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 10px 10px 22px 22px;
-  padding: 12px;
-  background: var(--v2-island);
-  color: var(--v2-island-ink);
-  transform: translateX(-50%);
-}
-
-.v2-onboarding-notification-drop .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-onboarding-notification-drop b {
-  font-size: 13px;
-  font-weight: 720;
-}
-
-.v2-onboarding-radio {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 14px;
-  padding: 8px 12px;
-  font-size: 12px;
-}
-
-.v2-onboarding-radio input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--v2-onboarding-ink);
-}
-
-.v2-onboarding-provider-row[data-selected="true"] {
-  box-shadow: inset 0 0 0 1px var(--v2-onboarding-accent);
-}
-
-/* Beats the muted colour the shared note/status rule sets: an error that reads
-   like a hint is not an error. */
-.v2-onboarding .v2-onboarding-card-error {
-  color: var(--v2-onboarding-danger);
-}
-
-.v2-onboarding-command-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
-  align-items: center;
-  gap: 8px;
-}
-
-.v2-onboarding-command-copy {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 12px;
-  padding: 0;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-}
-
-.v2-onboarding-command-copy:focus-visible {
-  outline: none;
-  box-shadow: var(--v2-focus-ring);
-}
-
-.v2-onboarding-command-copy .v2-icon {
-  width: 17px;
-  height: 17px;
-}
-
-.v2-onboarding-summary {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.v2-onboarding-summary > li {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  line-height: 1.3;
-}
-
-.v2-onboarding-summary > li[data-state="done"] {
-  color: var(--v2-onboarding-ink);
-}
-
-.v2-onboarding-summary .v2-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-onboarding-explore {
-  display: grid;
-  gap: 8px;
-}
-
-.v2-onboarding-explore-item {
-  display: grid;
-  min-height: 52px;
-  grid-template-columns: 20px minmax(0, 1fr) 15px;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--v2-onboarding-line);
-  border-radius: 15px;
-  padding: 8px 12px;
-  background: var(--v2-onboarding-surface);
-  color: var(--v2-onboarding-ink);
-  cursor: pointer;
-  text-align: left;
-}
-
-.v2-onboarding-explore-item:is(:hover, :focus-visible) {
-  outline: none;
-  background: var(--v2-onboarding-raised);
-  box-shadow: var(--v2-focus-ring);
-}
-
-.v2-onboarding-explore-item > span {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-}
-
-.v2-onboarding-explore-item strong {
-  font-size: 15px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-}
-
-.v2-onboarding-explore-item small {
-  color: var(--v2-onboarding-muted);
-  font-size: 12px;
-  line-height: 1.3;
-}
-
-.v2-onboarding-explore-item .v2-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.v2-onboarding-explore-item > .v2-icon:last-child {
-  width: 15px;
-  height: 15px;
-  color: var(--v2-onboarding-muted);
-}
-
-.v2-onboarding-skip {
-  align-self: center;
-  min-height: 28px;
-  border: 0;
-  border-radius: 999px;
-  padding: 0 16px;
-  background: transparent;
-  color: var(--v2-onboarding-muted);
-  cursor: pointer;
-  font: 600 13px/1 var(--v2-font);
-}
-
-.v2-onboarding-skip:is(:hover, :focus-visible) {
-  outline: none;
-  color: var(--v2-onboarding-ink);
-  box-shadow: var(--v2-focus-ring);
-}
-
 .v2-onboarding-resume {
   display: inline-flex;
   min-height: 44px;
@@ -2364,20 +1605,6 @@
   height: 17px;
 }
 
-@media (max-width: 479px) {
-  .v2-onboarding {
-    margin: 0;
-  }
-
-  .v2-onboarding-bubble {
-    font-size: 16px;
-  }
-
-  .v2-onboarding-deck {
-    width: calc(100% - 10px);
-  }
-}
-
 .v2-home-surface > .v2-workspace-context,
 .v2-home-surface > .v2-workspace-skeleton {
   flex: none;
@@ -2386,7 +1613,8 @@
 .v2-mobile-chat-directory {
   min-height: 0;
   flex: 1;
-  overflow-y: auto;
+  /* The contacts directory or selected detail panel owns the scroll viewport. */
+  overflow: hidden;
   border: 1px solid var(--v2-line);
   border-radius: 24px;
   padding: 8px;
@@ -2947,6 +2175,60 @@
   opacity: 0.9;
 }
 
+/* Directory filters share a field surface and type scale. The input remains
+   transparent so the pill owns one border and one focus indicator. */
+.v2-directory-search {
+  --v2-directory-placeholder: var(--v2-muted, var(--muted-foreground));
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 16px;
+  border: 1px solid var(--v2-line, var(--border));
+  border-radius: var(--v2-radius-pill, 999px);
+  background: var(--v2-raised, var(--muted));
+  color: var(--v2-muted, var(--muted-foreground));
+}
+
+.v2-directory-search:focus-within {
+  border-color: var(--v2-strong-line, var(--ring));
+  box-shadow: var(--v2-focus-ring, 0 0 0 2px var(--ring));
+}
+
+.v2-directory-search > .v2-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.v2-directory-search input {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  border: 0;
+  padding: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--v2-ink, var(--foreground));
+  font: inherit;
+  font-size: var(--v2-font-control, 14px);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.v2-directory-search input::placeholder {
+  color: var(--v2-directory-placeholder);
+  opacity: 1;
+}
+
+@media (max-width: 1023px) {
+  .v2-directory-search input {
+    font-size: 16px;
+  }
+}
+
 .v2-segmented {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3037,7 +2319,7 @@ button.v2-person-row {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--status-positive);
+  color: var(--v2-positive);
   cursor: default;
   opacity: 1;
 }
@@ -3045,6 +2327,14 @@ button.v2-person-row {
 .v2-profile-connect-action.is-sent .v2-icon {
   width: 16px;
   height: 16px;
+}
+
+/* Sent is a persistent status, so it must remain readable after the action
+   becomes unavailable. The general disabled-button fade obscures this label. */
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-profile-connect-action.is-sent:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 /* Keep the compact Connect label while making its button-owned hit area meet
@@ -3496,6 +2786,447 @@ button.v2-search-result {
   margin: 12px 0;
 }
 
+/* File-organization review stays focused without changing the active graph or
+   tearing down the surface beneath it. Nothing is applied until one explicit
+   decision button. */
+.v2-file-suggestions-dialog {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  width: min(100%, 980px);
+  height: min(88dvh, 820px);
+  min-height: 420px;
+  max-width: calc(100vw - clamp(24px, 6vw, 64px));
+  max-height: calc(100dvh - clamp(24px, 6vw, 64px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 20px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent);
+}
+
+.v2-file-suggestions-dialog[data-fallback="true"] {
+  display: block;
+  box-shadow:
+    0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent),
+    0 0 0 100vmax color-mix(in srgb, var(--v2-ink) 32%, transparent);
+}
+
+.v2-file-suggestions-dialog::backdrop {
+  background: color-mix(in srgb, var(--v2-ink) 32%, transparent);
+}
+
+.v2-file-suggestions-review {
+  display: flex;
+  width: min(100%, var(--v2-surface-rail-max));
+  min-height: 0;
+  height: 100%;
+  margin-inline: auto;
+  flex-direction: column;
+  background: var(--v2-surface);
+}
+
+.v2-file-suggestions-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 24px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 24px clamp(16px, 4vw, 48px) 20px;
+}
+
+.v2-file-suggestions-header > .v2-surface-return-button {
+  grid-column: 1 / -1;
+  margin: -8px 0 -2px -9px;
+}
+
+.v2-file-suggestions-header > div {
+  min-width: 0;
+}
+
+.v2-file-suggestions-header h1,
+.v2-file-suggestions-header p,
+.v2-file-suggestion-card h2,
+.v2-file-suggestion-card p {
+  margin: 0;
+}
+
+.v2-file-suggestions-header h1 {
+  color: var(--v2-ink);
+  font-size: 28px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.v2-file-suggestions-header p {
+  max-width: 64ch;
+  margin-top: 7px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestions-scope {
+  align-self: end;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-pill);
+  padding: 8px 12px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-file-suggestions-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px clamp(16px, 4vw, 48px) max(32px, env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+}
+
+.v2-file-suggestions-list {
+  display: grid;
+  gap: 16px;
+}
+
+.v2-file-suggestion-card {
+  display: grid;
+  gap: 18px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-panel);
+  padding: clamp(16px, 2.5vw, 24px);
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-file-suggestion-card > header {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.v2-file-suggestion-card > header > div {
+  min-width: 0;
+}
+
+.v2-file-suggestion-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-file-suggestion-mark svg {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-file-suggestion-card h2 {
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: 710;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.v2-file-suggestion-card > header p {
+  max-width: 70ch;
+  margin-top: 5px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.v2-file-suggestion-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(190px, 0.72fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.v2-file-suggestion-plan ul {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-file-suggestion-plan li,
+.v2-file-suggestion-destination {
+  display: grid;
+  min-width: 0;
+  min-height: 52px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  border-radius: var(--v2-radius-control);
+  padding: 8px 12px;
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestion-plan li > svg,
+.v2-file-suggestion-destination > svg,
+.v2-file-suggestion-arrow {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+}
+
+.v2-file-suggestion-plan li > span,
+.v2-file-suggestion-destination > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-file-suggestion-plan strong,
+.v2-file-suggestion-plan small {
+  overflow-wrap: anywhere;
+}
+
+.v2-file-suggestion-plan strong {
+  font-size: 13px;
+  font-weight: 680;
+  line-height: 1.25;
+}
+
+.v2-file-suggestion-plan small {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.v2-file-suggestion-arrow {
+  justify-self: center;
+}
+
+.v2-file-suggestion-destination {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+}
+
+.v2-file-suggestion-rationale {
+  max-width: 72ch;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestion-error,
+.v2-file-suggestions-background-error {
+  border-radius: var(--v2-radius-control);
+  padding: 10px 12px;
+  background: color-mix(in oklch, var(--v2-danger) 12%, transparent);
+  color: var(--v2-ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.v2-file-suggestion-card > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v2-file-suggestion-card > footer button,
+.v2-file-suggestions-state button {
+  display: inline-flex;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 0 15px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.v2-file-suggestion-card > footer button.is-primary {
+  border-color: var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+}
+
+.v2-file-suggestion-card > footer button > svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-file-suggestion-card > footer button:not(:disabled):is(:hover, :active),
+.v2-file-suggestions-state button:is(:hover, :active) {
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestion-card
+  > footer
+  button.is-primary:not(:disabled):is(:hover, :active) {
+  opacity: 0.88;
+  background: var(--v2-action);
+}
+
+.v2-file-suggestion-card > footer button:focus-visible,
+.v2-file-suggestions-state button:focus-visible,
+.v2-file-suggestions-header .v2-surface-return-button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-file-suggestion-card > footer button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.v2-file-suggestions-permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 12px;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.v2-file-suggestions-permission svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.v2-file-suggestions-background-error {
+  margin-bottom: 16px;
+}
+
+.v2-file-suggestions-state {
+  display: grid;
+  min-height: 300px;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  color: var(--v2-muted);
+  text-align: center;
+}
+
+.v2-file-suggestions-state > span {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  place-items: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestions-state svg {
+  width: 21px;
+  height: 21px;
+}
+
+.v2-file-suggestions-state h2,
+.v2-file-suggestions-state p {
+  margin: 0;
+}
+
+.v2-file-suggestions-state h2 {
+  color: var(--v2-ink);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.v2-file-suggestions-state p {
+  max-width: 46ch;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestions-state button {
+  margin-top: 8px;
+}
+
+.v2-file-suggestions-review .is-spinning {
+  animation: spin 800ms linear infinite;
+}
+
+@media (max-width: 640px) {
+  .v2-file-suggestions-dialog {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .v2-file-suggestions-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 16px;
+  }
+
+  .v2-file-suggestions-header h1 {
+    font-size: 24px;
+  }
+
+  .v2-file-suggestions-scope {
+    width: fit-content;
+    max-width: 100%;
+    justify-self: start;
+  }
+
+  .v2-file-suggestions-scroll {
+    padding-top: 16px;
+  }
+
+  .v2-file-suggestion-plan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .v2-file-suggestion-arrow {
+    transform: rotate(90deg);
+  }
+
+  .v2-file-suggestion-card > footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v2-file-suggestion-card > footer button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-file-suggestions-review .is-spinning {
+    animation-duration: 1.4s;
+  }
+}
+
 .v2-storage-navigation {
   display: flex;
   align-items: center;
@@ -3514,22 +3245,9 @@ button.v2-search-result {
   min-height: 100%;
   margin-inline: auto;
   flex-direction: column;
-  gap: 26px;
+  gap: 12px;
   overflow-y: auto;
-  padding: clamp(28px, 4vw, 48px);
-}
-
-.v2-storage-overview-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.v2-storage-overview-header > div:first-child {
-  display: grid;
-  max-width: 560px;
-  gap: 7px;
+  padding: 24px;
 }
 
 .v2-surface-return-button {
@@ -3566,33 +3284,6 @@ button.v2-search-result {
   align-items: center;
   padding: 4px 8px;
   border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-storage-overview-header p,
-.v2-storage-overview-header h1,
-.v2-storage-overview-header span {
-  margin: 0;
-}
-
-.v2-storage-overview-header p {
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 760;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.v2-storage-overview-header h1 {
-  font-size: 30px;
-  font-weight: 730;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
-}
-
-.v2-storage-overview-header > div:first-child > span {
-  color: var(--v2-muted);
-  font-size: 14px;
-  line-height: 1.5;
 }
 
 .v2-storage-overview-actions {
@@ -4038,6 +3729,11 @@ button.v2-search-result {
 @media (min-width: 1024px) {
   .v2-files-surface:has(.v2-storage-overview) {
     width: 100%;
+  }
+
+  .v2-storage-overview {
+    gap: 16px;
+    padding: 16px 32px 24px;
   }
 
   .v2-storage-folders-desktop-hint {
@@ -4811,62 +4507,22 @@ button.v2-search-result {
   }
 }
 
-/* ============================== Notifications ==============================
-   Flush-top popover from the bell, and the full-screen surface behind
-   "View all" (the slot the swipe deck used to own). */
-.v2-notifications-popover-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-}
-
+/* Notifications share the header's attached drawer treatment. */
 .v2-notifications-popover {
-  position: fixed;
-  /* Below the shell header, not over it: overlapping the header card read
-     as a rendering glitch (the pill poked out beneath the panel and the
-     header bell collided with the empty state's). */
-  top: calc(env(safe-area-inset-top, 0px) + 60px);
-  right: 14px;
-  z-index: 61;
-  width: min(400px, calc(100vw - 28px));
-  max-height: min(70dvh, 560px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 18px;
-  /* --v2-surface is the opaque theme surface; translucent panels read as a
-     glitch with page chrome bleeding through. */
-  background: var(--v2-surface);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.3);
-  overflow: hidden;
-  animation: v2-notifications-pop-in 140ms ease-out;
-  transform-origin: top right;
 }
 
-@keyframes v2-notifications-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+.v2-shell-header .v2-island-anchor.has-notification-drawer {
+  position: static;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .v2-notifications-popover {
-    animation: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .v2-notifications-popover {
-    right: 8px;
-    left: 8px;
-    width: auto;
-    border-radius: 16px;
-  }
+/* The open inbox owns this space. Its static bell anchor is no longer the
+   software banner's containing block, so let the banner yield until it closes.
+   Keep the overlay mounted so its normal expiry still runs while hidden. */
+.v2-island-anchor.has-notification-drawer
+  .v2-island-notification[data-island-presentation="software"] {
+  display: none;
 }
 
 .v2-notifications-header {
@@ -5010,7 +4666,7 @@ button.v2-search-result {
      label, so the target is wide even when it is not tall. */
   min-height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--v2-hairline);
+  border: 1px solid var(--v2-line);
   border-radius: 10px;
   background: transparent;
   color: var(--v2-ink);
@@ -5039,14 +4695,14 @@ button.v2-search-result {
 }
 
 .v2-notification-action.is-primary {
-  border-color: var(--v2-ink);
-  background: var(--v2-ink);
-  color: var(--v2-paper);
+  border-color: var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
 }
 
 .v2-notification-action.is-primary:hover:not(:disabled) {
   opacity: 0.88;
-  background: var(--v2-ink);
+  background: var(--v2-action);
 }
 
 /* Unread rows carry a dot AND a brighter title. Read rows recede rather than
@@ -6907,8 +6563,8 @@ button.v2-search-result {
   padding: 13px;
 }
 
-.v2-file-filter-section.is-source,
-.v2-file-filter-section.is-sort {
+/* Every section after the first gets a rule, whatever the order. */
+.v2-file-filter-section + .v2-file-filter-section {
   border-top: 1px solid var(--v2-line);
 }
 
@@ -6985,6 +6641,15 @@ button.v2-search-result {
   overscroll-behavior: contain;
 }
 
+.v2-file-filter-agent-group-label {
+  padding: 10px 12px 4px;
+  color: var(--v2-text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .v2-file-filter-agent-option,
 .v2-file-filter-source-list button,
 .v2-file-filter-sort-list button {
@@ -6994,6 +6659,11 @@ button.v2-search-result {
   align-items: center;
   padding: 0 10px;
   text-align: left;
+}
+
+.v2-file-filter-agent-option {
+  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  position: relative;
 }
 
 .v2-file-filter-agent-option > input {
@@ -7135,6 +6805,7 @@ button.v2-search-result {
 .v2-storage-file-heading {
   display: flex;
   min-height: 54px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -7165,6 +6836,111 @@ button.v2-search-result {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.v2-storage-file-heading.is-desktop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+
+.v2-storage-file-heading.is-desktop > div:first-child {
+  align-items: center;
+}
+
+.v2-storage-file-heading h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 26px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.v2-files-directory-tools {
+  display: flex;
+  min-width: 0;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-files-search {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding-inline: 12px 4px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+
+.v2-files-search:focus-within {
+  border-color: var(--v2-ink);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-files-search .v2-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.v2-files-search input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.v2-files-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-files-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.v2-files-search button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-files-search button:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-files-search button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+@media (max-width: 1023px) {
+  .v2-files-search button {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .v2-file-list,
@@ -7343,12 +7119,15 @@ button.v2-search-result {
 }
 
 /*
- * The Files feed is keyset-paginated, so this button is the ONLY way to reach
- * page two. Styled to match .v2-memory-load-more rather than shipping a
- * default UA button inside the V2 surface.
+ * The Files feed is keyset-paginated, so this sentinel is how page two and
+ * beyond are reached: it pages as the list scrolls, and keeps a real focusable
+ * button for keyboard users and for a list too short to scroll. Styled to
+ * match .v2-memory-load-more rather than shipping a default shadcn button
+ * inside the V2 surface.
  */
-.v2-file-load-more {
+.v2-file-load-more-sentinel button {
   display: block;
+  width: auto;
   min-width: 112px;
   min-height: 44px;
   margin: 8px auto 0;
@@ -7360,13 +7139,13 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-.v2-file-load-more:hover,
-.v2-file-load-more:focus-visible {
+.v2-file-load-more-sentinel button:hover,
+.v2-file-load-more-sentinel button:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-ink);
 }
 
-.v2-file-load-more:disabled {
+.v2-file-load-more-sentinel button:disabled {
   cursor: progress;
   opacity: 0.55;
 }
@@ -8062,18 +7841,21 @@ button.v2-search-result {
   z-index: 120;
   width: 100%;
   height: 100dvh;
+  /* The viewport owner reserves the status bar. Document/header variants may
+     change their own padding without removing (or doubling) this clearance. */
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--v2-surface);
 }
 
 .v2-preview-bar {
   container: v2-file-preview / inline-size;
   display: flex;
-  min-height: calc(52px + env(safe-area-inset-top));
+  min-height: 52px;
   flex: none;
   align-items: center;
   gap: 4px;
   border-bottom: 1px solid var(--v2-line);
-  padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
+  padding: 4px 8px;
 }
 
 .v2-file-preview.is-fullscreen .v2-preview-bar {
@@ -8099,6 +7881,28 @@ button.v2-search-result {
 .v2-preview-action .v2-icon {
   width: 20px;
   height: 20px;
+}
+
+.v2-preview-back.has-label {
+  display: flex;
+  width: auto;
+  max-width: 140px;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-preview-back.has-label .v2-icon {
+  flex: none;
+}
+
+.v2-preview-back.has-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .v2-preview-back:is(:hover, :focus-visible),
@@ -8206,6 +8010,18 @@ button.v2-search-result {
 @container v2-file-preview (min-width: 760px) {
   .v2-preview-ribbon {
     display: flex;
+  }
+}
+
+@container v2-file-preview (max-width: 1100px) {
+  .v2-preview-ribbon .v2-preview-secondary,
+  .v2-preview-ribbon .v2-preview-download > span {
+    display: none;
+  }
+
+  .v2-preview-ribbon .v2-preview-download {
+    min-width: 44px;
+    justify-content: center;
   }
 }
 
@@ -8695,100 +8511,13 @@ button.v2-search-result {
   background-clip: padding-box;
 }
 
-.v2-usage-overview {
-  display: grid;
-  width: min(100%, 760px);
-  margin-inline: auto;
-  border-block: 1px solid var(--v2-line);
-}
-
-.v2-usage-overview > header {
-  display: flex;
-  min-height: 64px;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 8px 2px 14px;
-}
-
-.v2-usage-overview > header div {
-  display: grid;
-  gap: 3px;
-}
-
-.v2-usage-overview > header p,
-.v2-usage-overview > header h2,
-.v2-usage-summary-row p {
-  margin: 0;
-}
-
-.v2-usage-overview > header p {
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 760;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.v2-usage-overview > header h2 {
-  font-size: 21px;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-}
-
-.v2-usage-overview > header > span {
-  color: var(--v2-muted);
-  font-size: 11px;
-}
-
-.v2-usage-summary-row {
-  display: grid;
-  gap: 8px;
-  padding: 16px 2px;
-  border-top: 1px solid var(--v2-line);
-}
-
-.v2-usage-card-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.v2-usage-card-heading > span {
-  display: grid;
-  gap: 3px;
-}
-
-.v2-usage-card-heading strong {
-  font-size: 17px;
-}
-
-.v2-usage-card-heading small,
-.v2-usage-summary-row p {
-  color: var(--v2-muted);
-  font-size: 11px;
-}
-
-.v2-usage-card-heading b {
-  max-width: 46%;
-  overflow: hidden;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .v2-usage-settings {
   width: min(100%, 980px);
-  margin: 18px auto 0;
-  border-top: 1px solid var(--v2-line);
-  padding-top: 2px;
+  margin-inline: auto;
 }
 
-/* Basecoat Luma keeps one height-constrained native scroll area per settings
-   page. Usage composes its overview above the shared Settings surface, so the
-   outer page owns scrolling and the embedded panel participates in document
-   flow instead of becoming an unconstrained, non-scrolling nested viewport. */
+/* Usage owns one native scroll area; the embedded settings panel participates
+   in its document flow rather than creating a second viewport. */
 .v2-usage-settings
   :is(
     .settings-surface-content,
@@ -8800,31 +8529,34 @@ button.v2-search-result {
   overflow: visible !important;
 }
 
-@media (min-width: 760px) {
-  .v2-usage-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.v2-navigation-space-header {
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 24px var(--v2-settings-panel-gutter, 20px) 16px;
+}
 
-  .v2-usage-overview > header {
-    grid-column: 1 / -1;
-  }
-
-  .v2-usage-summary-row + .v2-usage-summary-row {
-    border-left: 1px solid var(--v2-line);
-    padding-left: 18px;
-  }
-
-  .v2-usage-summary-row:first-of-type {
-    padding-right: 18px;
-  }
+.v2-navigation-space-header .v2-settings-depth-title {
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.2;
+  text-align: start;
 }
 
 .v2-settings-depth-header {
   display: grid;
-  grid-template-columns: var(--v2-target-min) minmax(0, 1fr) var(
-      --v2-target-min
-    );
+  width: min(100%, 920px);
+  margin-inline: auto;
+  grid-template-columns: var(--v2-target-min) minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.v2-settings-depth-header .v2-settings-depth-title {
+  font-size: clamp(20px, 2vw, 26px);
+  text-align: start;
+  white-space: normal;
+}
+
+.v2-settings-panel-system [data-model-preferences] {
+  background: var(--v2-surface);
 }
 
 .v2-settings-depth-title {
@@ -9376,9 +9108,8 @@ button.v2-search-result {
   }
 }
 
-/* Mobile has no sidebar to anchor a popover to, so Create arrives as a bottom
-   sheet: full-bleed, rounded where it meets the feed, square where it meets
-   the screen — the same grammar as the command drawer. */
+/* Standalone mobile Create controls use a bottom sheet. Sidebar controls fill
+   their owning card instead, on both mobile and desktop. */
 .v2-create-sheet.is-mobile {
   bottom: 0;
   left: 50%;
@@ -9398,6 +9129,23 @@ button.v2-search-result {
     opacity: 0;
     transform: translate3d(-50%, 16px, 0);
   }
+}
+
+.v2-create-sheet.is-attached {
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.v2-create-sheet.is-attached > .v2-create-actions {
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.v2-create-sheet.is-attached .v2-create-actions small {
+  white-space: normal;
 }
 
 .v2-create-sheet > header {
@@ -9981,8 +9729,8 @@ button.v2-search-result {
   .v2-segmented
   button {
   border-radius: 11px;
-  font-size: var(--v2-font-meta);
-  font-weight: 680;
+  font-size: var(--v2-font-control);
+  font-weight: 600;
 }
 
 .v2-sidebar-section .v2-friends-surface.is-sidebar-directory .v2-person-row {
@@ -10838,6 +10586,35 @@ button.v2-search-result {
   font-weight: 650;
 }
 
+/* The directory's paged lanes end in a sentinel, not a thread row: bare text
+   in a `.v2-thread-row` lands in the 36px mark column and wraps one word per
+   line. It renders the shared Button, so restyle that to the V2 row language
+   the way the chats rail does. */
+.v2-thread-directory__sentinel {
+  padding: 4px 9px 2px;
+}
+
+.v2-thread-directory__sentinel button {
+  width: 100%;
+  /* 44px: the one control at the end of a long list on a phone. */
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  color: var(--v2-muted);
+  background: var(--v2-raised);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-thread-directory__sentinel button:hover {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-thread-directory__sentinel button:disabled {
+  opacity: 0.65;
+}
+
 .v2-unread-dot {
   display: inline-block;
   width: 7px;
@@ -10899,6 +10676,28 @@ button.v2-search-result {
   background: var(--v2-raised);
 }
 
+.v2-telegram-avatar {
+  display: inline-grid;
+  position: relative;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.5em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.v2-telegram-avatar img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .v2-thread-mark .v2-icon,
 .v2-thread-mark .v2-glyph {
   width: 18px;
@@ -10941,79 +10740,11 @@ button.v2-search-result {
   animation: v2-sidebar-in var(--v2-motion-surface) var(--v2-ease-out-expo) both;
 }
 
-/* One physical cell from the wave grid, carrying the canonical Live Mode
-   face. It is deliberately a tile rather than another free-floating glyph so
-   the app mark and the drawer material read as one system. */
+/* App identity uses the kit's sculptural D, independently of Ditto's avatar. */
 .v2-app-mark {
-  position: relative;
-  isolation: isolate;
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid oklch(67% 0.006 260 / 0.32);
-  border-radius: 18%;
-  background: linear-gradient(
-    145deg,
-    oklch(34% 0.006 260),
-    oklch(21% 0.006 260) 62%,
-    oklch(16% 0.006 260)
-  );
-  box-shadow:
-    inset 1px 1px 0 oklch(82% 0.004 260 / 0.18),
-    inset -1px -1px 0 oklch(7% 0.004 260 / 0.76),
-    0 5px 12px oklch(7% 0.004 260 / 0.24);
-  color: oklch(12% 0.004 260);
-}
-
-.v2-app-mark::before {
-  content: "";
-  position: absolute;
-  inset: 5%;
-  z-index: -1;
-  border: 1px solid oklch(76% 0.004 260 / 0.12);
-  border-radius: 13%;
-  box-shadow: inset 0 0 10px oklch(7% 0.004 260 / 0.38);
-}
-
-.v2-app-mark__face {
   display: block;
-  width: 76%;
-  height: 76%;
-  filter: drop-shadow(0 1px 2px oklch(7% 0.004 260 / 0.44));
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__paper {
-  fill: oklch(97% 0.006 90);
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__outline,
-.v2-app-mark__face .ditto-live-wordmark-morph__brow,
-.v2-app-mark__face .ditto-live-wordmark-morph__smile {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__outline {
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__brow {
-  stroke-width: 4.62;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__smile {
-  stroke-width: 5.04;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__eye {
-  fill: currentColor;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__glint {
-  fill: oklch(100% 0 0);
+  flex: none;
+  overflow: visible;
 }
 
 .v2-unified-sidebar {
@@ -11044,6 +10775,317 @@ button.v2-search-result {
   padding: 0;
 }
 
+.v2-mobile-app-menu {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The animated Ditto grid is decorative inside an opaque, themed drawer.
+   A canvas never becomes the text's primary contrast surface. */
+.v2-mobile-sidebar.is-app-menu {
+  isolation: isolate;
+}
+
+.v2-mobile-sidebar-wave {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.12;
+}
+
+.v2-mobile-sidebar-wave-canvas {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.v2-mobile-sidebar-wave.is-ready .v2-mobile-sidebar-wave-canvas {
+  opacity: 1;
+}
+
+html.dark .v2-mobile-sidebar-wave {
+  opacity: 0.2;
+}
+
+.v2-mobile-app-menu__header,
+.v2-mobile-app-menu__footer {
+  background: color-mix(in srgb, var(--v2-canvas) 94%, transparent);
+}
+
+.v2-mobile-app-menu__body {
+  background: color-mix(in srgb, var(--v2-canvas) 65%, transparent);
+}
+
+.v2-mobile-account-settings-owner {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+}
+
+.v2-mobile-account-settings-owner > .v2-account-surface {
+  min-height: 0;
+  flex: 1;
+}
+
+@media (min-width: 1024px) {
+  .v2-mobile-account-settings-owner {
+    display: contents;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* Keep the shifted page mounted/inert, without a second readable directory.
+     An active conversation or selected detail remains visible in the peek. */
+  .v2-product-shell.is-mobile-sidebar-open
+    .v2-shell-stage
+    .v2-mobile-chat-directory:has(.v2-chat-contacts__directory) {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-mobile-sidebar-wave {
+    display: none;
+  }
+}
+
+.v2-mobile-app-menu__header {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(64px + env(safe-area-inset-top));
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.v2-mobile-app-menu__title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.v2-mobile-app-menu__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+.v2-mobile-app-menu__navigation {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-mobile-primary-navigation {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button {
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  text-decoration: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button.is-selected {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__chats {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.v2-mobile-app-menu__row {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  flex: none;
+  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  color: var(--v2-ink);
+  background: transparent;
+  text-align: left;
+  font-size: 14px;
+}
+
+.v2-mobile-app-menu__row > .v2-icon {
+  justify-self: center;
+}
+
+.v2-mobile-app-menu__avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v2-raised);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.v2-mobile-app-menu__identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.v2-mobile-app-menu__identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-mobile-app-menu__account-skeleton {
+  min-height: 68px;
+  padding: 8px;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__row:hover,
+.v2-mobile-app-menu__icon:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-mobile-app-menu__row:focus-visible,
+.v2-mobile-app-menu__icon:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 4px 12px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__settings {
+  width: 44px;
+  height: 44px;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__settings:is(
+  :hover,
+  :focus-visible,
+  [aria-current="page"]
+) {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-mobile-app-menu__settings:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-product-shell .v2-mobile-command-region.is-composer-hidden {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header:has(.v2-header-navigation) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+    padding-inline: 12px;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]:has(
+      .v2-header-navigation
+    ) {
+    grid-template-columns: auto minmax(0, 1fr) 44px auto;
+  }
+
+  .v2-header-navigation {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+  }
+
+  .v2-header-navigation > button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
 .v2-mobile-utility-sidebar.is-detail {
   gap: 0;
 }
@@ -11054,7 +11096,7 @@ button.v2-search-result {
   display: grid;
   width: 100%;
   min-height: calc(64px + env(safe-area-inset-top));
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
   align-items: center;
   border-bottom: 1px solid var(--v2-line);
   padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
@@ -11069,20 +11111,20 @@ button.v2-search-result {
   grid-column: 1 / -1;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action {
+.v2-mobile-utility-header.is-root {
   grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action > span {
+.v2-mobile-utility-header.is-root > span {
   grid-column: 1;
 }
 
-.v2-mobile-utility-header.is-root.is-persistent.has-chat-action > span {
+.v2-mobile-utility-header.is-root.is-persistent > span {
   grid-column: 1;
 }
 
 .v2-mobile-utility-header > span {
-  grid-column: 2;
+  grid-column: 1;
   padding-inline: 4px;
 }
 
@@ -11144,11 +11186,11 @@ button.v2-search-result {
 }
 
 .v2-mobile-settings-header {
-  display: flex;
+  display: grid;
   min-height: 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 0;
   padding-left: 8px;
 }
 
@@ -11238,11 +11280,23 @@ button.v2-search-result {
   display: none;
 }
 
+.v2-mobile-space-links {
+  flex: none;
+  display: grid;
+  gap: 2px;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+}
+
+.v2-mobile-space-links .v2-mobile-sidebar-settings-entry {
+  margin-block: 0;
+}
+
 .v2-mobile-sidebar-settings-entry {
   display: grid;
   width: calc(100% - 24px);
   min-height: 48px;
-  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   border: 0;
@@ -11270,29 +11324,45 @@ button.v2-search-result {
   height: 18px;
 }
 
-.v2-mobile-sidebar-settings-entry > .v2-icon:last-child {
-  width: 14px;
-  height: 14px;
-}
-
 .v2-mobile-sidebar-settings-entry > span {
   font-size: 13px;
   font-weight: 680;
 }
 
+.v2-mobile-utility-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-utility-footer .v2-mobile-sidebar-settings-entry {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--v2-radius-control);
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled
+  > .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
 .v2-files-sidebar-directory {
   display: grid;
   gap: 8px;
-}
-
-.v2-files-sidebar-eyebrow {
-  padding-inline: 10px;
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 20px;
-  text-transform: uppercase;
 }
 
 .v2-files-sidebar-list {
@@ -11303,7 +11373,7 @@ button.v2-search-result {
 .v2-files-sidebar-folder {
   display: grid;
   min-height: 50px;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: var(--v2-icon-control-size, 24px) minmax(0, 1fr);
   align-items: center;
   gap: 9px;
   width: 100%;
@@ -11313,7 +11383,7 @@ button.v2-search-result {
   background: transparent;
   color: var(--v2-ink);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 
 .v2-files-sidebar-folder:is(:hover, :focus-visible) {
@@ -11339,7 +11409,13 @@ button.v2-search-result {
   color: var(--v2-ink);
 }
 
-.v2-files-sidebar-folder > span {
+.v2-files-sidebar-folder-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-files-sidebar-folder-copy > span {
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
@@ -11349,22 +11425,20 @@ button.v2-search-result {
   white-space: nowrap;
 }
 
-.v2-files-sidebar-folder > small {
-  max-width: 88px;
-  overflow: hidden;
+.v2-files-sidebar-folder-copy > small {
+  min-width: 0;
   color: var(--v2-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 520;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .v2-files-sidebar-empty {
   margin: 0;
   padding: 6px 10px;
   font-size: 12px;
-  color: var(--v2-text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--v2-muted);
 }
 
 .v2-mobile-utility-directory .v2-sidebar-settings-list {
@@ -11410,7 +11484,7 @@ button.v2-search-result {
    Models already speaks the compact V2 catalog language, so its semantic
    provider art and dense controls remain untouched. */
 .v2-settings-panel-system {
-  --v2-settings-panel-gutter: 14px;
+  --v2-settings-panel-gutter: 20px;
   background: transparent !important;
 }
 
@@ -11444,8 +11518,9 @@ button.v2-search-result {
   display: grid;
   width: min(100%, 920px);
   margin-inline: auto;
-  gap: 28px;
-  padding: 22px var(--v2-settings-panel-gutter) 36px;
+  gap: 24px;
+  align-content: start;
+  padding: 28px var(--v2-settings-panel-gutter) 40px;
 }
 
 .v2-settings-intro {
@@ -11461,20 +11536,20 @@ button.v2-search-result {
   min-width: 0;
 }
 
-.v2-settings-intro-copy h2 {
+.v2-settings-intro-copy :is(h1, h2) {
   margin: 0;
   color: var(--v2-ink);
-  font-size: 1.25rem;
+  font-size: 1.5rem;
   font-weight: 650;
-  line-height: 24px;
+  line-height: 1.2;
   letter-spacing: -0.025em;
 }
 
 .v2-settings-intro-copy p {
-  max-width: 62ch;
-  margin: 6px 0 0;
+  max-width: 64ch;
+  margin: 8px 0 0;
   color: var(--v2-muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: var(--line-height-base, 1.6);
   letter-spacing: var(--letter-spacing-base, 0em);
 }
@@ -11484,6 +11559,80 @@ button.v2-search-result {
   flex: none;
   align-items: center;
   gap: 8px;
+}
+
+.v2-directory-intro {
+  align-items: center;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.v2-directory-primary-action {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.v2-directory-primary-action .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-directory-primary-action:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+}
+
+.v2-directory-primary-action:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-storage-file-heading:not(.is-desktop) {
+  flex-wrap: wrap;
+}
+
+.v2-storage-file-heading:not(.is-desktop) .v2-files-directory-tools {
+  flex: 1 0 100%;
+  width: 100%;
+}
+
+.v2-connection-action-label {
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v2-connection-account-summary {
+  color: var(--v2-ink);
+  font-weight: 500;
+}
+
+.v2-product-shell .v2-connection-filters > button {
+  height: 48px;
+  min-height: 48px;
+  border-color: var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-product-shell .v2-connection-filters > button:is(:hover, [data-expanded]) {
+  background: var(--v2-control-hover);
+}
+
+.v2-product-shell .v2-connection-filters > button:focus-visible {
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-settings-group {
@@ -11691,7 +11840,9 @@ button.v2-search-result {
   color: var(--v2-muted);
 }
 
-.v2-settings-row-icon :is(svg, .v2-icon) {
+.v2-settings-row:not(.v2-connection-row)
+  .v2-settings-row-icon
+  :is(svg, .v2-icon) {
   width: 16px;
   height: 16px;
 }
@@ -11701,6 +11852,30 @@ button.v2-search-result {
   height: auto;
   border: 0;
   border-radius: 0;
+}
+
+/* Every service in the Connections directory uses the same mark frame.
+   Provider artwork retains its intrinsic geometry, including Workspace's
+   four small marks, rather than inheriting the generic row's 16px glyph. */
+.v2-connection-row > .v2-settings-row-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+}
+
+.v2-connection-row > .v2-settings-row-icon > :not(.v2-connection-logo) {
+  border: 0;
+  background: transparent;
+}
+
+.v2-connection-row .v2-connection-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
 }
 
 .v2-settings-row-copy {
@@ -12199,7 +12374,11 @@ button.v2-search-result {
 
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
-  :where(button, input, textarea):focus-visible {
+  :where(
+    button,
+    input:not(.v2-directory-search-input),
+    textarea
+  ):focus-visible {
   outline: 0 !important;
   box-shadow: var(--v2-focus-ring) !important;
 }
@@ -12391,85 +12570,6 @@ html.dark
     pointer-events: auto;
   }
 
-  /* The same full-bleed wave used by the V2 launch surface, now as the
-     stationary material revealed beneath the mobile stage. The dark treatment
-     is white-hot; light mode below alpha-inverts it into a black-hot field. */
-  .v2-sidebar-overlay::before,
-  .v2-sidebar-overlay::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .v2-sidebar-overlay::before {
-    z-index: 0;
-    background-image: url("/assets/v2-waitlist/wave-grid.webp");
-    background-position: center;
-    background-size: cover;
-    background-repeat: no-repeat;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-  }
-
-  .v2-sidebar-overlay::after {
-    z-index: 2;
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 30%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 66%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::before {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::after {
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 24%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 64%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  .v2-sidebar-overlay:has(> .v2-mobile-sidebar-wave.is-ready)::before {
-    opacity: 0;
-  }
-
-  /* A procedural canvas is the live layer for the stationary drawer. The
-     poster stays visible until the first frame is painted, then the gradient
-     remains above the canvas to preserve the quiet content rail. */
-  .v2-mobile-sidebar-wave {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-    pointer-events: none;
-  }
-
-  .v2-mobile-sidebar-wave-canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-
-  html:not(.dark) .v2-mobile-sidebar-wave {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
-  }
-
   .v2-sidebar-overlay.is-closing {
     pointer-events: none;
   }
@@ -12517,7 +12617,7 @@ html.dark
      scrolling at all. */
   .v2-mobile-utility-directory.is-chats-directory {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
   }
 
@@ -12566,7 +12666,7 @@ html.dark
     overflow: visible;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: var(--v2-canvas);
     box-shadow: none;
     animation: none;
     z-index: 3;
@@ -12575,6 +12675,13 @@ html.dark
 /* End mobile sidebar reveal. */
 
 /* The V2 shell owns presentation while existing chat controllers stay mounted. */
+.v2-product-shell {
+  --v2-chat-rail: 800px;
+  --v2-chat-font-size: 16px;
+  --v2-chat-leading: 1.6;
+  --v2-composer-control: 48px;
+}
+
 .v2-product-shell .chat-feed-container,
 .v2-product-shell .messages-container,
 .v2-product-shell .messages-scroll-view,
@@ -12597,15 +12704,15 @@ html.dark
    stranded a just-sent prompt mid-screen instead of lifting it to the top. */
 .v2-product-shell .messages-list {
   --chat-feed-bottom-reserve: 72px;
-  width: min(100%, var(--v2-content-rail-max));
+  width: min(100%, var(--v2-chat-rail));
   margin-inline: auto;
-  padding: 12px clamp(16px, 3vw, var(--v2-message-inset))
+  padding: 24px clamp(16px, 3vw, var(--v2-message-inset))
     calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
 }
 
 .v2-product-shell .chat-message-row {
   width: min(100%, var(--v2-message-rail-max));
-  margin: 0 auto 12px;
+  margin: 0 auto 16px;
 }
 
 .v2-product-shell .chat-message-bubble {
@@ -12672,27 +12779,6 @@ html.dark
 
 .v2-product-shell .chat-message-row.is-assistant .chat-message-card > div {
   padding: 2px 0 0 !important;
-}
-
-/* Flat paragraphs need a touch more leading than text boxed in a bubble.
-   The phone keeps it tighter: the whole point there is more transcript per
-   screen, and 14px at 1.5 still clears the reading floor. */
-.v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
-.v2-product-shell
-  .chat-message-row.is-assistant
-  .chat-message-card
-  .chat-text-agent {
-  line-height: 1.6 !important;
-}
-
-@media (max-width: 1023px) {
-  .v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
-  .v2-product-shell
-    .chat-message-row.is-assistant
-    .chat-message-card
-    .chat-text-agent {
-    line-height: 1.5 !important;
-  }
 }
 
 /* With no frame, the first and last paragraph margins would read as dead
@@ -12883,22 +12969,32 @@ html.dark
 .v2-product-shell .chat-message-card .chat-text-user,
 .v2-product-shell .chat-message-card .chat-text-agent {
   color: var(--v2-ink) !important;
-  font-size: 14px !important;
-  line-height: 1.5 !important;
+  font-size: var(--v2-chat-font-size) !important;
+  line-height: var(--v2-chat-leading) !important;
 }
 
 .v2-product-shell .chat-message-card .prose :where(p, ul, ol, pre, blockquote) {
-  margin-top: 0.55em;
-  margin-bottom: 0.55em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+}
+
+/* Markdown owns the rendered paragraphs inside the prose wrapper. */
+.v2-product-shell .chat-message-card .markdown-content,
+.v2-product-shell .chat-message-card .markdown-content :where(p, li) {
+  line-height: var(--v2-chat-leading);
+}
+
+.v2-product-shell .chat-message-card .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.v2-product-shell .chat-message-card .markdown-content > :last-child {
+  margin-bottom: 0;
 }
 
 /* Light-mode conversations keep the compact iMessage geometry while using
    the same monochrome card material as onboarding. Rich Ditto parts remain
    inside the same real message row. */
-html:not(.dark) .v2-product-shell .chat-message-row {
-  margin-bottom: 6px;
-}
-
 html:not(.dark) .v2-product-shell .chat-message-row .chat-message-bubble {
   width: auto;
   max-width: min(84%, 44rem) !important;
@@ -13013,8 +13109,6 @@ html:not(.dark) .v2-product-shell .chat-message-card .prose,
 html:not(.dark) .v2-product-shell .chat-message-card .chat-text-user,
 html:not(.dark) .v2-product-shell .chat-message-card .chat-text-agent {
   color: inherit !important;
-  font-size: 15px !important;
-  line-height: 1.38 !important;
 }
 
 html:not(.dark)
@@ -13031,12 +13125,6 @@ html:not(.dark) .v2-product-shell .chat-message-card .prose > :first-child {
 
 html:not(.dark) .v2-product-shell .chat-message-card .prose > :last-child {
   margin-bottom: 0;
-}
-
-html:not(.dark) .v2-product-shell .chat-message-meta {
-  min-height: 32px;
-  margin-block: 0 6px !important;
-  color: var(--v2-muted);
 }
 
 html:not(.dark) .v2-product-shell .v2-message-glyph-avatar {
@@ -13075,11 +13163,12 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
 .v2-product-shell .chat-message-meta {
   display: flex !important;
   min-height: var(--v2-target-min);
-  margin-block: 2px 10px !important;
+  margin-block: 4px 0 !important;
   color: var(--v2-muted);
 }
 
 .v2-response-actions {
+  --v2-icon-control-size: 18px;
   display: flex;
   min-height: var(--v2-target-min);
   align-items: center;
@@ -13216,9 +13305,7 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   display: grid !important;
   align-items: end;
   isolation: isolate;
-  grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
-      --v2-composer-control
-    );
+  grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) auto;
   min-height: var(--v2-command-height);
   gap: 8px;
   width: min(100%, 720px) !important;
@@ -13312,6 +13399,23 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   grid-column: 3;
 }
 
+.v2-composer-submit-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.v2-product-shell .v2-composer-send-slot .v2-composer-submit-button {
+  flex-direction: column;
+  gap: 0;
+}
+
+.v2-composer-queue-label {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+}
+
 .v2-product-shell .v2-composer-plus-slot button,
 .v2-product-shell .v2-composer-send-slot button {
   width: var(--v2-composer-control) !important;
@@ -13357,7 +13461,7 @@ html:not(.dark)
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 .v2-product-shell .v2-composer-plus-slot button > .v2-icon .v2-chat-plus-mark {
@@ -13474,27 +13578,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s, 0s, var(--v2-motion-state);
 }
 
-/* Jump to latest is a transient shortcut, not composer context. Keep the
-   button floating on its own so browsing history does not grow a full-width
-   shelf across the feed. */
-.v2-composer-context-deck[data-layout="scroll"] {
-  right: auto;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  width: max-content;
-  max-width: calc(100% - 16px);
-  height: var(--v2-target-min);
-  min-height: var(--v2-target-min);
-  max-height: var(--v2-target-min);
-  overflow: visible;
-  border: 0;
-  border-radius: var(--v2-radius-pill);
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  transform: translate3d(-50%, 0, 0) scale(1);
-}
-
 .v2-composer-deck-panel {
   grid-area: 1 / 1;
   display: flex;
@@ -13519,16 +13602,21 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* Context and the floating jump control occupy mutually exclusive deck states.
+/* Context and Jump to latest occupy mutually exclusive drawer states.
    Hide the outgoing panel immediately so they never crossfade over each other. */
 .v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
 .v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
 .v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
+.v2-composer-context-deck[data-layout="picker"] .v2-composer-scroll-panel,
 /* Idle means no control is on offer. The scroll panel was only hidden for the
    two competing layouts, so in idle it still painted a dimmed, unclickable
    "Jump to latest" — most visibly floating over the Cards drawer, which has no
    conversation to jump within. */
 .v2-composer-context-deck[data-layout="idle"] .v2-composer-scroll-panel {
+  display: none;
+}
+
+.v2-composer-model-picker-panel {
   display: none;
 }
 
@@ -13546,16 +13634,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 .v2-composer-reasoning-options {
   display: grid;
   min-width: 0;
-}
-
-.v2-composer-deck-label {
-  flex: none;
-  padding-inline: 8px 6px;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .v2-composer-context-chip {
@@ -13605,23 +13683,47 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
 .v2-composer-model-chip {
   min-width: 0;
+  max-width: none;
   flex: 1;
-  justify-content: flex-start;
+  justify-content: flex-end;
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+
+.v2-composer-model-reasoning {
+  flex: none;
+  margin-inline-end: auto;
+}
+
+.v2-composer-model-logo {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-composer-recall-chip {
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+
+@media (max-width: 1023px) {
+  .v2-composer-recall-chip {
+    width: var(--v2-target-min);
+    padding: 0;
+  }
+
+  .v2-composer-recall-label {
+    display: none;
+  }
 }
 
 .v2-composer-model-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.v2-composer-model-chip small {
-  margin-left: auto;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .v2-composer-scroll-panel {
@@ -13664,15 +13766,15 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 }
 
 .v2-product-shell .v2-composer-scroll-chip {
-  width: auto;
+  width: 100%;
   max-width: none;
   gap: 6px;
   padding-inline: 8px;
 }
 
 @media (min-width: 1024px) {
-  /* Desktop reveals model context as the upper half of the composer card. The
-     scroll state overrides this with its standalone floating pill above. */
+  /* Desktop reveals context and Jump to latest in the upper half of the
+     same composer card. */
   .v2-composer-context-deck {
     right: -1px;
     bottom: calc(100% - 6px);
@@ -13690,28 +13792,28 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell
-    .composer-form-body[data-v2-composer-layout="scroll"]
-    > .v2-composer-context-deck[data-layout="scroll"] {
-    bottom: calc(100% + 8px);
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-  }
-
-  .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
+  }
+
+  /* A history action needs only its tap target and the joined card edge. */
+  .v2-product-shell .v2-composer-context-deck[data-layout="scroll"] {
+    bottom: calc(100% - 1px);
+    height: 45px;
+    min-height: 45px;
+    padding: 0 7px;
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
      and grows the choices upward inside the same composer card. This mirrors the
      header memory drawer: no portaled popover and no second floating surface. */
   .v2-composer-context-deck[data-layout="model"] {
-    height: min(236px, 52vh);
+    height: min(calc(104px + var(--v2-model-drawer-rows, 2) * 48px), 52vh);
     max-height: min(52vh, 380px);
     grid-template-rows: minmax(0, 1fr) var(--v2-target-min);
   }
@@ -13720,9 +13822,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-composer-model-drawer-panel {
     display: grid;
     grid-area: 1 / 1;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
-    gap: 8px;
-    padding: 2px 4px 8px;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+    align-content: start;
+    gap: 24px;
+    padding: 12px 12px 8px;
   }
 
   .v2-composer-context-deck[data-layout="model"] .v2-composer-context-panel {
@@ -13730,7 +13834,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-composer-model-drawer-panel .v2-composer-reasoning-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -13775,8 +13879,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 @keyframes v2-context-menu-in {
   from {
     opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(0, 9px, 0) scale(0.84);
+    transform: translate3d(0, 4px, 0);
   }
 }
 
@@ -13790,13 +13893,62 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   cursor: pointer !important;
 }
 
+/* Model identity remains readable even in the narrow-phone menu. */
+.v2-composer-context-menu-item.v2-composer-model-choice {
+  display: grid !important;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  column-gap: 9px !important;
+  row-gap: 3px !important;
+}
+
+.v2-composer-model-choice-logo {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-composer-model-choice-name {
+  grid-column: 2;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.v2-composer-model-choice-chevron {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
+}
+
+.v2-composer-reasoning-options .v2-composer-context-menu-item {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.v2-composer-reasoning-options [aria-checked="true"] {
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+  font-weight: 600;
+}
+
+.v2-composer-model-choice .v2-composer-menu-value {
+  grid-column: 2;
+  max-width: none;
+  margin-left: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .v2-composer-context-menu-label {
   padding: 7px 9px 5px;
   color: var(--v2-muted);
   font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 /* A sentence of explanation under a menu group, not a selectable item. */
@@ -13841,10 +13993,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 }
 
 @media (max-width: 430px) {
-  .v2-composer-deck-label {
-    display: none;
-  }
-
   .v2-composer-context-chip {
     max-width: none;
   }
@@ -13974,7 +14122,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-primary-compose-shell {
-    padding: 0 var(--v2-command-inset) var(--v2-command-inset);
+    /* The form owns the same horizontal inset as the header. Adding another
+       inset here narrows the composer when the sidebar leaves less room. */
+    padding: 0 0 var(--v2-command-inset);
   }
 
   .v2-desktop-sidebar {
@@ -14042,9 +14192,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-shell-header,
-  .v2-depth-header {
+  .v2-depth-header:not(.v2-navigation-space-header) {
     min-height: 56px;
     padding: 6px 24px;
+  }
+
+  .v2-navigation-space-header {
+    padding: 28px 20px 16px;
   }
 
   .v2-depth-surface,
@@ -14083,14 +14237,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .messages-list {
-    width: min(100%, var(--v2-content-rail-max));
+    width: min(100%, var(--v2-chat-rail));
     padding-inline: var(--v2-message-inset);
   }
 
   .v2-product-shell .composer-form-body {
-    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) auto;
     width: min(100%, var(--v2-content-rail-max)) !important;
     min-height: 56px;
     gap: 8px;
@@ -14159,10 +14311,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     opacity: 1;
   }
 
-  .v2-product-shell .chat-message-row {
-    margin-bottom: 5px;
-  }
-
   .v2-product-shell .chat-message-row.is-assistant .chat-message-bubble {
     width: 100%;
     max-width: 100% !important;
@@ -14195,7 +14343,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .chat-message-card
     :where(.prose, .chat-text-user, .chat-text-agent) {
     color: inherit !important;
-    line-height: 1.42 !important;
   }
 
   .v2-product-shell .v2-message-glyph-avatar {
@@ -14237,20 +14384,19 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-/* Monolithic mobile command region ---------------------------------------
-   The Figma shell has one outer bottom surface. The composer controls and
-   navigation pills are internal controls, not separately owned footer bands. */
+/* Mobile composer region -------------------------------------------------
+   Primary navigation lives in the drawer; only the composer owns this footer. */
 @media (max-width: 1023px) {
   .v2-product-shell .v2-mobile-command-region {
     position: relative;
     z-index: 26;
     display: grid;
     --v2-composer-control: 48px;
-    --v2-composer-plus-control: 44px;
+    --v2-composer-plus-control: 48px;
     width: 100%;
     flex: 0 0 auto;
-    grid-template-rows: auto var(--v2-mobile-dock-height);
-    row-gap: 8px;
+    grid-template-rows: auto;
+    row-gap: 0;
     margin: 0;
     overflow: visible;
     border: 0;
@@ -14263,12 +14409,20 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     backdrop-filter: blur(22px) saturate(1.08);
   }
 
-  /* Native iOS already reserves the home-indicator inset. Keep that OS-owned
+  /* The native iOS command region owns the home-indicator inset. Keep that
      clearance without adding the browser/PWA breathing room below the dock. */
   body.platform-native.platform-ios
     .v2-product-shell
     .v2-mobile-command-region {
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* The keyboard covers the home indicator. Keep only the normal control
+     clearance above its accessory bar, even if WebKit retains a device inset. */
+  body.platform-native.platform-ios.ios-keyboard-open
+    .v2-product-shell
+    .v2-mobile-command-region {
+    padding-bottom: 12px;
   }
 
   /* WKWebView can retain the textarea caret at its pre-keyboard viewport
@@ -14294,9 +14448,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     width: 100% !important;
     min-height: 48px;
     align-items: end;
-    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) auto;
     grid-template-rows: 0 auto;
     column-gap: 8px;
     row-gap: 0;
@@ -14352,9 +14504,35 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="model"] {
+    --v2-mobile-model-drawer-height: min(292px, 52dvh);
+    min-height: calc(var(--v2-mobile-model-drawer-height) + 56px) !important;
+    grid-template-rows: var(--v2-mobile-model-drawer-height) auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="picker"] {
+    --v2-mobile-picker-height: min(
+      640px,
+      calc(
+        var(--v2-picker-viewport-height, 100dvh) - 150px -
+          env(safe-area-inset-top, 0px)
+      )
+    );
+    min-height: calc(var(--v2-mobile-picker-height) + 56px) !important;
+    grid-template-rows: var(--v2-mobile-picker-height) auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
     .composer-form-body[data-v2-composer-layout="scroll"] {
-    min-height: 48px !important;
-    grid-template-rows: 0 auto;
+    min-height: 92px !important;
+    grid-template-rows: 44px auto;
     row-gap: 0;
   }
 
@@ -14391,6 +14569,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-mobile-command-region
     .v2-composer-context-deck:is(
       [data-layout="context"],
+      [data-layout="model"],
+      [data-layout="picker"],
       [data-layout="scroll"]
     ) {
     visibility: visible;
@@ -14400,20 +14580,137 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  /* Model options grow inside the same footer. The context row remains the
+     handle and the choices scroll within the space above it on short screens. */
   .v2-product-shell
     .v2-mobile-command-region
-    .v2-composer-context-deck[data-layout="scroll"] {
-    position: absolute;
-    right: auto;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    grid-column: auto;
-    grid-row: auto;
-    width: max-content;
-    max-width: calc(100% - 16px);
+    .v2-composer-context-deck:is(
+      [data-layout="model"],
+      [data-layout="picker"]
+    ) {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) 44px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-context-deck:is([data-layout="model"], [data-layout="picker"])
+    .v2-composer-context-panel {
+    grid-area: 2 / 1;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-model-drawer-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 0;
+    height: 100%;
+    gap: 8px;
+    padding: 0 0 8px;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-reasoning-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+
+    @media (max-width: 380px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    touch-action: pan-y;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item:is(
+      :hover,
+      :focus-visible,
+      [aria-checked="true"]
+    ) {
+    background: var(--v2-control-hover);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-model-picker-panel {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    outline: none;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-x pan-y;
+    scrollbar-width: thin;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: var(--v2-surface);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-controls {
+    padding: 4px 4px 10px;
+    background: transparent;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-results {
+    flex: none;
+    height: auto;
     overflow: visible;
-    padding: 0;
-    transform: translate3d(-50%, 0, 0);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-list {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-model-picker-list
+    > section
+    > div:first-child {
+    padding-left: 8px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-model-picker-list
+    .model-family-select {
+    padding-left: 8px;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker button {
+    min-height: 44px;
+    touch-action: pan-x pan-y;
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-composer-deck-panel {
@@ -14464,6 +14761,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     background: transparent !important;
     font-size: 16px !important;
     line-height: 22px !important;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-message-box-row
+    .composer-mention-overlay {
+    padding: 12px 16px 10px;
+    line-height: 22px;
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-tab-bar,
@@ -14569,11 +14874,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-mobile-dock-search);
   }
 
-  .v2-product-shell .chat-message-row,
-  html:not(.dark) .v2-product-shell .chat-message-row {
-    margin-bottom: 5px;
-  }
-
   .v2-product-shell .chat-message-row .chat-message-bubble,
   html:not(.dark) .v2-product-shell .chat-message-row .chat-message-bubble {
     width: auto;
@@ -14662,8 +14962,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   html:not(.dark) .v2-product-shell .chat-message-card .chat-text-user,
   html:not(.dark) .v2-product-shell .chat-message-card .chat-text-agent {
     color: inherit !important;
-    font-size: 14px !important;
-    line-height: 1.42 !important;
   }
 
   .v2-product-shell .chat-message-card .prose > :first-child {
@@ -14677,7 +14975,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .chat-message-meta,
   html:not(.dark) .v2-product-shell .chat-message-meta {
     min-height: var(--v2-target-min);
-    margin-block: 0 3px !important;
     gap: 4px;
     font-size: 11px;
   }
@@ -14748,9 +15045,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
     width: 100% !important;
-    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) auto;
     min-height: 44px;
     gap: 6px;
     border: 0;
@@ -15648,7 +15943,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented,
     .v2-search-filters,
     .v2-sidebar-segmented,
-    .v2-profile-tabs
+    .v2-profile-tabs,
+    .v2-connection-views
   ) {
   gap: 4px;
   border: 1px solid var(--v2-control-border);
@@ -15663,7 +15959,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ) {
   min-height: var(--v2-target-min) !important;
   border: 0;
@@ -15683,7 +15980,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ):is(:hover, :focus-visible):not(
     .is-selected,
     .is-active,
@@ -15700,7 +15998,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ):is(
     .is-selected,
     .is-active,
@@ -15794,19 +16093,36 @@ html.dark
   color: var(--v2-action-ink);
 }
 
-/* Settings still renders some legacy primitives. Keep selectable controls
-   rectangular and tonal across desktop and mobile instead of inheriting the
-   shell's glossy pill material. */
+/* Only the selected Connections view needs a surface. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-connection-views {
+  --v2-settings-selection-radius: var(--v2-radius-pill);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Settings still renders some legacy primitives. Keep their selected state
+   tonal and use the same foreground/background pair as segmented selectors.
+   MCP surface tabs own their underline instead of using a rounded fill. */
+.v2-settings-panel-system .v2-mcp-surface-tab {
+  min-height: var(--v2-target-min);
+  font-size: var(--v2-font-control);
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+}
+
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :is(button[role="tab"], button[role="radio"], button[aria-pressed]):not(
     [role="switch"]
   ):not(.v2-settings-row-open):not(.v2-interface-segment):not(
     .v2-personalization-theme-card
-  ):not(.v2-personalization-advanced-theme) {
+  ):not(.v2-personalization-advanced-theme):not(.v2-mcp-surface-tab) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
-  border-radius: 10px !important;
+  border-radius: var(--v2-settings-selection-radius, 10px) !important;
   background: transparent !important;
   box-shadow: none !important;
   font-size: var(--v2-font-control);
@@ -15825,32 +16141,25 @@ html.dark
     .v2-interface-segment
   ):not(.v2-personalization-theme-card):not(
     .v2-personalization-advanced-theme
-  ) {
+  ):not(.v2-mcp-surface-tab) {
   border-color: transparent !important;
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
+  background: var(--v2-control-selected) !important;
+  color: var(--v2-control-selected-ink) !important;
   box-shadow: none !important;
 }
 
-html.dark
-  .v2-settings-panel-system
-  .settings-surface-scroll:not([data-settings-tab="models"])
-  :is(
-    button[role="tab"][aria-selected="true"],
-    button[role="radio"][aria-checked="true"],
-    button[aria-pressed="true"]
-  ):not([role="switch"]):not(.v2-settings-row-open):not(
-    .v2-interface-segment
-  ):not(.v2-personalization-theme-card):not(
-    .v2-personalization-advanced-theme
-  ) {
-  border-color: color-mix(in srgb, var(--v2-ink) 14%, transparent) !important;
-  background: color-mix(
-    in srgb,
-    var(--v2-raised) 82%,
-    var(--v2-ink) 18%
-  ) !important;
-  color: var(--v2-ink) !important;
+.v2-voice-choice-detail {
+  color: var(--v2-muted);
+}
+
+.v2-voice-choice-recommended {
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-voice-choice:is([aria-checked="true"], [aria-pressed="true"])
+  .v2-voice-choice-detail {
+  color: var(--v2-control-selected-ink);
 }
 
 .v2-settings-panel-system [role="switch"] {
@@ -16664,11 +16973,6 @@ html.dark .v2-product-shell .v2-mobile-chat-directory {
     padding-block: calc(1px + var(--v2-space-2)) 1px;
   }
 
-  .v2-product-shell .v2-friends-header .v2-segmented {
-    width: 100%;
-    margin: 0;
-  }
-
   .v2-product-shell
     :is(
       .v2-thread-directory > header > span,
@@ -16859,11 +17163,10 @@ html.dark
    chrome, so it keeps its danger fill. */
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
-/* The dock no longer draws a grey capsule around navigation. Selection stays
-   legible through ink weight and the existing indicator dot. */
+/* The dock no longer draws a grey capsule around navigation. */
 :is(.v2-product-shell, .v2-portal-scope) .v2-dock-cluster {
   border-color: transparent !important;
   padding: 0 !important;
@@ -17075,7 +17378,7 @@ html:is(.dark, :not(.dark))
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 html:is(.dark, :not(.dark))
@@ -17090,6 +17393,23 @@ html:is(.dark, :not(.dark))
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;
+}
+
+.v2-product-shell
+  .v2-composer-send-slot[data-composer-mode="queue"]
+  .v2-composer-submit-button
+  > :is(.v2-icon, svg) {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot
+  .v2-composer-stop-button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 /* Mobile navigation material exception. */
@@ -17135,7 +17455,8 @@ html:is(.dark, :not(.dark))
     .v2-mobile-command-region
     :is(
       .v2-composer-plus-slot button,
-      .v2-composer-send-slot:not([data-composer-mode="stop"]) button
+      .v2-composer-send-slot:not([data-composer-mode="stop"])
+        button:not(.v2-composer-stop-button)
     ) {
     border: 1px solid var(--v2-line) !important;
     background: var(--v2-raised) !important;
@@ -17152,6 +17473,19 @@ html:is(.dark, :not(.dark))
   }
 }
 /* End mobile composer material exception. */
+.v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot
+  .v2-composer-stop-button
+  > svg,
+.v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot[data-composer-mode="stop"]
+  .v2-composer-submit-button
+  > svg {
+  width: 18px !important;
+  height: 18px !important;
+}
 
 /* Chat history header shelf -------------------------------------------------
    The top and bottom edges of chat now use the same physical model: one
@@ -17248,7 +17582,10 @@ html:is(.dark, :not(.dark))
    the full header width; desktop only changes the card radius and rail inset.
    Keeping the choices in this positioned child avoids a floating portal and
    makes the trigger plus choices read as one opening surface. */
-.v2-shell-header[data-header-drawer-layout="memory"] {
+.v2-shell-header:is(
+  [data-header-drawer-layout="memory"],
+  [data-header-drawer-layout="notifications"]
+) {
   overflow: visible;
   border-bottom-color: transparent;
   border-radius: 0;
@@ -17272,10 +17609,12 @@ html:is(.dark, :not(.dark))
   transform: rotate(180deg);
 }
 
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   position: absolute;
   z-index: 2;
-  top: calc(100% - 6px);
+  /* The positioned header's containing block includes its 4px border/padding
+     edge. Account for that so the visible overlap stays 6px at every height. */
+  top: calc(100% - 10px);
   right: 0;
   left: 0;
   display: block;
@@ -17298,7 +17637,10 @@ html:is(.dark, :not(.dark))
     visibility 0s linear var(--v2-motion-state);
 }
 
-.v2-header-memory-drawer[data-active="true"] {
+:is(
+  .v2-header-memory-drawer,
+  .v2-header-notifications-drawer
+)[data-active="true"] {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -17306,10 +17648,56 @@ html:is(.dark, :not(.dark))
   transition-delay: 0s;
 }
 
+/* The global 1ms reduced-motion rule also transitions inherited visibility on
+   descendants. They must be visible when the selected Space receives focus. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-memory-drawer,
+  .v2-header-memory-drawer * {
+    transition: none !important;
+  }
+}
+
 .v2-header-memory-drawer-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+.v2-workspace-menu-status {
+  display: grid;
+  grid-column: 1 / -1;
+  min-height: 76px;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 10px;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-control);
+}
+
+.v2-workspace-menu-status p {
+  margin: 0;
+}
+
+.v2-workspace-menu-retry {
+  min-width: 72px;
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 8px 14px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.v2-workspace-menu-retry:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-workspace-menu-retry:disabled {
+  cursor: progress;
 }
 
 .v2-header-memory-drawer .v2-workspace-menu-group {
@@ -17386,11 +17774,14 @@ html:is(.dark, :not(.dark))
   /* Memory and history share the header card's lower edge. The drawer overlaps
      that edge by 6px, matching the composer's upper shelf construction, so it
      reads as the card opening instead of a second floating surface. */
-  .v2-shell-header[data-header-drawer-layout="memory"] {
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
     border-radius: 28px 28px 0 0;
   }
 
-  .v2-header-memory-drawer {
+  :is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
     right: -1px;
     left: -1px;
     max-height: min(48vh, 380px);
@@ -17413,7 +17804,11 @@ html.dark .v2-shell-header {
   background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
 }
 
-html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
+html.dark
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
   background: var(--v2-surface);
 }
 
@@ -17439,10 +17834,10 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 @media (min-width: 1024px) {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
-    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+    width: min(calc(100% - 24px), var(--v2-chat-rail)) !important;
     grid-template-columns:
       var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
-      var(--v2-composer-control);
+      auto;
     min-height: 56px;
     gap: 4px;
     border: 1px solid var(--v2-line);
@@ -17455,13 +17850,15 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ),
   html:not(.dark)
     .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -17490,7 +17887,8 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
   }
@@ -17950,20 +18348,6 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 
-/* Quick search (⌘K) lives in the sidebar header beside the settings toggle
-   or the drawer's close button; the header grows a fourth column for it. */
-.v2-mobile-utility-header:has(.v2-sidebar-quick-search) {
-  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
-}
-
-.v2-sidebar-quick-search {
-  grid-column: 3;
-}
-
-.v2-sidebar-quick-search ~ :is(.v2-sidebar-settings-toggle, .v2-sidebar-close) {
-  grid-column: 4;
-}
-
 /* Mobile chat density pass. */
 @media (max-width: 1023px) {
   /* Keyboard shortcuts stay available to attached keyboards through
@@ -18248,6 +18632,10 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   border-inline: 0;
   border-radius: 0;
   background: transparent;
+}
+
+.v2-personalization-settings {
+  container: appearance / inline-size;
 }
 
 .v2-personalization-settings .v2-interface-settings-row {
@@ -18786,7 +19174,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   flex: none;
 }
 
-@media (min-width: 760px) {
+@container appearance (min-width: 520px) {
   .v2-personalization-settings .v2-interface-settings-row {
     align-items: center;
     grid-template-columns: 32px minmax(150px, 0.78fr) minmax(260px, 1.22fr);
@@ -18941,7 +19329,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 @media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns:
-      var(--v2-desktop-sidebar-width, clamp(292px, 22vw, 316px))
+      var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))
       minmax(0, 1fr);
   }
 
@@ -18967,9 +19355,22 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     top: 0;
     right: 0;
     bottom: 0;
-    width: 11px;
+    width: 16px;
     cursor: col-resize;
     touch-action: none;
+  }
+
+  /* A quiet grip makes the resize affordance discoverable before hover. */
+  .v2-desktop-sidebar-resizer::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 3px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--v2-muted);
+    content: "";
+    transform: translate(-50%, -50%);
   }
 
   .v2-desktop-sidebar-resizer::after {
@@ -19177,7 +19578,9 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     flex: none;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    /* Keep the title readable at the 264px sidebar minimum while preserving
+       the action sizes. These controls form one compact toolbar. */
+    gap: 2px;
     border-bottom: 1px solid var(--v2-line);
     padding: 10px 12px 10px 14px;
   }
@@ -19266,6 +19669,12 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     scrollbar-width: thin;
   }
 
+  .v2-desktop-context-footer {
+    flex: none;
+    padding: 8px 12px;
+    border-top: 1px solid var(--v2-line);
+  }
+
   .v2-desktop-context-scroll
     :is(.v2-thread-directory > header, .v2-sidebar-section-header) {
     display: none;
@@ -19289,3 +19698,1538 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 /* End desktop navigation. */
+
+/* The drawer's primary Create action is deliberately a button, not an
+   unframed utility glyph. Keep this narrow exception after the icon reset. */
+@media (max-width: 1023px) {
+  .v2-mobile-app-menu .v2-chat-contacts__toolbar .v2-create-control.is-compact {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 1px solid var(--v2-line) !important;
+    border-radius: 12px;
+    color: var(--v2-ink);
+    background: var(--v2-raised) !important;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:is(:hover, :active) {
+    background: var(--v2-control-hover) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:focus-visible {
+    box-shadow: var(--v2-focus-ring) !important;
+  }
+}
+
+/* Quick search shares the V2 drawer material and field geometry. */
+.v2-quick-search .v2-quick-search-backdrop {
+  background: rgb(0 0 0 / 0.18);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  display: flex;
+  width: min(560px, calc(100% - 32px));
+  max-height: min(680px, calc(100dvh - 88px));
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
+  border-radius: 20px;
+  padding: 12px;
+  background: var(--v2-floating-menu-surface, var(--v2-surface));
+  color: var(--v2-ink);
+  box-shadow: var(--v2-floating-menu-shadow);
+  isolation: isolate;
+  transform: translateX(-50%);
+  animation: v2-quick-search-open var(--v2-motion-fast) var(--v2-ease-out-quart)
+    both;
+}
+
+.v2-quick-search .v2-quick-search-header {
+  display: grid;
+  min-width: 0;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-quick-search.is-surface .v2-quick-search-header {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v2-quick-search .v2-search-field.v2-quick-search-field {
+  min-width: 0;
+  min-height: 48px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  grid-auto-columns: 16px;
+  gap: 10px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-pill, 999px);
+  padding: 0 14px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  box-shadow: none;
+}
+
+.v2-quick-search .v2-quick-search-field:focus-within {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-quick-search .v2-quick-search-field > :is(.v2-icon, svg) {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.v2-quick-search .v2-quick-search-field > svg:last-child {
+  grid-column: 3;
+  width: 16px;
+  height: 16px;
+}
+
+.v2-quick-search .v2-quick-search-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  outline: 0;
+  box-shadow: none !important;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v2-quick-search .v2-quick-search-field input::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
+}
+
+.v2-quick-search .v2-quick-search-close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  color: var(--v2-muted);
+}
+
+.v2-quick-search .v2-quick-search-close:is(:hover, :focus-visible) {
+  color: var(--v2-ink);
+}
+
+.v2-quick-search .v2-quick-search-close:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+.v2-quick-search .v2-quick-search-results {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--v2-line) transparent;
+  scrollbar-width: thin;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results {
+  max-height: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results:not(.has-content) {
+  display: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results.has-content {
+  margin-top: 12px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 4px;
+}
+
+.v2-quick-search .v2-quick-search-result {
+  min-height: 44px;
+  gap: 10px;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1.4;
+  transition:
+    background-color 120ms var(--v2-ease-out-quart),
+    color 120ms var(--v2-ease-out-quart);
+}
+
+.v2-quick-search .v2-quick-search-result:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-quick-search .v2-quick-search-result.is-highlighted {
+  background: var(--v2-control-selected, var(--v2-raised));
+  color: var(--v2-control-selected-ink, var(--v2-ink));
+}
+
+.v2-quick-search
+  .v2-quick-search-result.is-highlighted
+  :is(.text-foreground, .text-muted-foreground) {
+  color: inherit;
+}
+
+.v2-quick-search .v2-quick-search-result:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px var(--v2-ink);
+}
+
+.v2-quick-search .v2-quick-search-result-icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.v2-quick-search .v2-quick-search-result-icon > :is(.v2-icon, svg) {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-quick-search .v2-quick-search-result-detail {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.v2-quick-search .v2-quick-search-section {
+  margin-bottom: 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+}
+
+.v2-quick-search .v2-quick-search-subsection {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+}
+
+@keyframes v2-quick-search-open {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1023px) {
+  .v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-height: calc(100dvh - env(safe-area-inset-bottom, 0px) - 12px);
+    border-width: 0 0 1px;
+    border-radius: 0 0 20px 20px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    transform: none;
+  }
+
+  .v2-quick-search .v2-quick-search-field input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+    animation: none;
+  }
+}
+
+/* Search occupies the existing header; its results do not enter the shell
+   grid, so typing never moves the page or changes the header height. */
+.v2-shell-header .v2-header-search-trigger {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  align-self: center;
+  justify-self: start;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-header-search-trigger > :is(.v2-icon, svg) {
+  width: 24px;
+  height: 24px;
+}
+
+.v2-shell-header .v2-header-search-trigger:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-shell-header[data-device="desktop"] > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.v2-shell-header.is-search-open {
+  overflow: visible;
+  transition: none;
+}
+
+.v2-shell-header.is-search-open > :not(.v2-quick-search.is-header) {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v2-shell-header > .v2-quick-search.is-header {
+  position: absolute;
+  z-index: 4;
+  inset: -1px;
+  min-width: 0;
+  border-radius: inherit;
+  color: var(--v2-ink);
+}
+
+.v2-shell-header > .v2-quick-search.is-header .v2-quick-search-panel {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  isolation: auto;
+  transform: none;
+  animation: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-header {
+  width: 100%;
+  height: 64px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  padding: 6px 13px;
+}
+
+.v2-quick-search.is-header .v2-search-field.v2-quick-search-field {
+  height: 100%;
+  min-height: 44px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  box-shadow: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-field:focus-within {
+  box-shadow: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-field > :first-child {
+  width: 24px;
+  height: 24px;
+  justify-self: center;
+}
+
+.v2-quick-search.is-header .v2-quick-search-close {
+  color: var(--v2-ink);
+}
+
+@media (min-width: 1024px) {
+  /* Studio headers can be shorter than the generic 64px search row. Keep the
+     field and its 44px close target inside the actual header bounds. */
+  .v2-shell-header[data-device="desktop"]
+    .v2-quick-search.is-header
+    .v2-quick-search-header {
+    height: 100%;
+    padding-block: 1px;
+  }
+}
+
+.v2-shell-header
+  .v2-quick-search.is-header
+  .v2-quick-search-results.has-content {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: min(
+    680px,
+    var(--v2-search-available-height, calc(100dvh - 150px))
+  );
+  margin: 0;
+  border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
+  border-top: 0;
+  border-radius: 0 0 28px 28px;
+  padding: 8px 12px 12px;
+  background: var(--v2-floating-menu-surface, var(--v2-surface));
+  color: var(--v2-ink);
+  box-shadow: var(--v2-floating-menu-shadow);
+}
+
+.v2-shell-header.is-search-open:has(.v2-quick-search-results.has-content) {
+  border-bottom-color: transparent;
+  border-radius: 28px 28px 0 0;
+}
+
+/* The coral header keeps its action ink. Attached results restore the same
+   dark content roles as the existing Memory drawer beneath that header. */
+html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
+  .v2-quick-search.is-header
+  .v2-quick-search-results {
+  --v2-surface: var(--ditto-surface);
+  --v2-raised: var(--ditto-raised);
+  --v2-ink: var(--ditto-ink);
+  --v2-muted: var(--ditto-muted);
+  --v2-line: var(--ditto-rule);
+  --v2-control-hover: color-mix(in oklch, var(--ditto-raised) 72%, transparent);
+  --v2-control-selected: var(--ditto-rule);
+  --v2-control-selected-ink: var(--ditto-ink);
+  --v2-floating-menu-surface: var(--ditto-surface);
+  --v2-floating-menu-line: var(--ditto-rule);
+  --foreground: var(--ditto-ink);
+  --muted-foreground: var(--ditto-muted);
+  --border: var(--ditto-rule);
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"] {
+    grid-template-columns: 88px minmax(0, 1fr) 68px;
+  }
+
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
+    grid-template-columns: 88px minmax(0, 1fr) minmax(144px, 180px) auto;
+  }
+
+  .v2-shell-header > .v2-header-leading-actions {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    width: 88px;
+    min-width: 88px;
+    height: 44px;
+    align-items: center;
+    align-self: center;
+    justify-self: start;
+  }
+
+  .v2-header-leading-actions
+    > :is(
+      .v2-profile-menu-trigger,
+      .v2-header-back,
+      .v2-header-search-trigger
+    ) {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    padding: 0;
+    background: transparent;
+    color: var(--v2-ink);
+  }
+
+  .v2-header-leading-actions
+    > :is(
+      .v2-profile-menu-trigger,
+      .v2-header-back,
+      .v2-header-search-trigger
+    ):focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring) !important;
+  }
+
+  .v2-shell-header[data-device="mobile"] > .v2-quick-search.is-header {
+    inset: 0 0 -1px;
+  }
+
+  .v2-shell-header[data-device="mobile"] .v2-quick-search-header {
+    height: calc(64px + env(safe-area-inset-top));
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  }
+
+  .v2-shell-header[data-device="mobile"] .v2-quick-search-field input {
+    font-size: 16px;
+  }
+
+  .v2-shell-header[data-device="mobile"]
+    .v2-quick-search.is-header
+    .v2-quick-search-results.has-content {
+    border-radius: 0 0 20px 20px;
+  }
+
+  .v2-shell-header[data-device="mobile"].is-search-open:has(
+      .v2-quick-search-results.has-content
+    ) {
+    border-radius: 0;
+  }
+}
+
+/* Connected chats use the same uncluttered controls as the main chat bar.
+   Center Memory when possible, allowing the leading actions extra room. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 180px) minmax(44px, 1fr);
+    grid-template-rows: 52px 0;
+    padding-inline: 8px;
+  }
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"][data-history-layout="history"] {
+    grid-template-rows: 52px 60px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-workspace-context {
+    grid-column: 2;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    grid-column: 3;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-header-history-deck {
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 599px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-label {
+    max-width: none;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-toggle.has-count {
+    position: relative;
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+    gap: 0;
+    padding: 0;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-count {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    display: grid;
+    min-width: 15px;
+    height: 15px;
+    place-items: center;
+    border-radius: 999px;
+    padding-inline: 3px;
+    background: var(--v2-surface);
+    font-size: 9px;
+    line-height: 1;
+  }
+}
+
+.v2-header-notifications-drawer {
+  display: flex;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-notifications-drawer {
+    transition: none;
+  }
+}
+
+/* The connector owns its draft inside the transcript surface, while the dock
+   stays mounted in ChatFeed. Their adjoining edges form one command region. */
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .v2-product-shell:has(.v2-connector-composer)
+    .v2-mobile-command-region {
+    border-top: 0;
+    border-radius: 0;
+    background: var(--v2-surface);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Contact details remain reachable beside search without duplicating the
+   connection identity or turning the Memory selector into a different action. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    grid-template-columns: minmax(132px, 1fr) minmax(0, 180px) minmax(68px, 1fr);
+    column-gap: 4px;
+    padding-inline: 8px;
+  }
+  .v2-shell-header:has(.v2-header-contact) > .v2-card-indicator-anchor {
+    width: 68px;
+    justify-self: end;
+  }
+  .v2-shell-header > .v2-header-leading-actions:has(.v2-header-contact) {
+    width: 132px;
+    min-width: 132px;
+  }
+  .v2-header-leading-actions > .v2-header-contact {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--v2-ink);
+    background: transparent;
+  }
+  .v2-header-leading-actions > .v2-header-contact:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    padding-inline: 4px;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger-icon {
+    display: none;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
+  }
+}
+
+/* ------------------------------------------------- thread title pending */
+
+/* A thread row whose title has not arrived yet. The stored title at this
+   point is a writer default ("New Thread"), which reads as the chat's real
+   name, so the row shows a bar that travels instead — the same vocabulary as
+   the other V2 skeletons, saying the text is being fetched. Sized in `em` so
+   it matches the line it replaces in every row variant, and given the row's
+   own line-height so swapping text for the bar never changes the row height. */
+.v2-thread-title-pending {
+  display: flex;
+  align-items: center;
+  min-height: 1.35em;
+}
+
+/* Tinted from the INK, not from a surface token. The active row's background
+   is `--v2-control-selected`, which IS `--v2-raised`, so a raised-coloured bar
+   disappeared completely on the selected row — which is the row a just-sent
+   chat always is. An ink tint keeps one rule legible on the plain surface, the
+   hovered row and the selected row, in every theme. */
+.v2-thread-title-pending__bar {
+  display: block;
+  width: 8.5em;
+  max-width: 100%;
+  height: 0.72em;
+  border-radius: 999px;
+  background-color: color-mix(in oklch, var(--v2-ink) 18%, transparent);
+  /* The travelling highlight is what reads as "loading". No opacity pulse
+     underneath it: multiplying a translucent bar by a 0.42 opacity floor left
+     it invisible against the row. */
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--v2-ink) 38%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: v2-thread-title-sweep 1.25s ease-in-out infinite;
+}
+
+@keyframes v2-thread-title-sweep {
+  from {
+    background-position: -110% 0;
+  }
+  to {
+    background-position: 110% 0;
+  }
+}
+
+/* Honour a reduced-motion preference: keep the placeholder legible as a
+   static bar rather than animating it. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-thread-title-pending__bar {
+    animation: none;
+    background-image: none;
+    background-color: color-mix(in oklch, var(--v2-ink) 26%, transparent);
+  }
+}
+
+/* Header controls share the preview's optical scale and 48px hit areas.
+   Flexible side tracks center Memory whenever the available width allows it. */
+.v2-shell-header[data-device] {
+  --v2-header-leading-width: 48px;
+  --v2-header-trailing-width: 48px;
+}
+
+.v2-shell-header[data-device][data-mobile-thread-layout] {
+  grid-template-columns:
+    minmax(var(--v2-header-leading-width), 1fr)
+    minmax(0, max-content)
+    minmax(var(--v2-header-trailing-width), 1fr);
+  column-gap: 4px;
+  box-shadow: none;
+}
+
+.v2-shell-header[data-device]:has(.v2-card-indicator-toggle.has-count) {
+  --v2-header-trailing-width: 68px;
+}
+
+.v2-shell-header[data-device] > .v2-workspace-context {
+  grid-column: 2;
+  width: auto;
+  max-width: min(340px, 100%);
+  min-width: 0;
+  justify-self: center;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger {
+  height: 48px;
+  min-height: 48px;
+  gap: 8px;
+  border: 1px solid color-mix(in oklab, var(--v2-line) 35%, transparent) !important;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 12px;
+  background: color-mix(
+    in oklab,
+    var(--v2-raised) 58%,
+    var(--v2-surface)
+  ) !important;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.v2-shell-header[data-device]
+  .v2-workspace-trigger:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--v2-line) !important;
+  background: var(--v2-raised) !important;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger-label {
+  max-width: none;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger .v2-workspace-trigger-icon,
+.v2-shell-header[data-device]
+  .v2-workspace-trigger
+  .v2-workspace-trigger-icon
+  .v2-icon {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger-caret {
+  width: 12px;
+  height: 12px;
+}
+
+.v2-shell-header[data-device]
+  :is(
+    .v2-header-search-trigger,
+    .v2-header-back,
+    .v2-header-contact,
+    .v2-profile-menu-trigger,
+    .v2-card-indicator-toggle
+  ) {
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+}
+
+.v2-shell-header[data-device] .v2-card-indicator-toggle.has-count {
+  width: auto;
+  min-width: 68px;
+}
+
+.v2-shell-header[data-device] > .v2-card-indicator-anchor {
+  grid-column: 3;
+  width: auto;
+  height: 48px;
+}
+
+.v2-shell-header[data-device]
+  :is(
+    .v2-header-search-trigger,
+    .v2-header-back,
+    .v2-header-contact,
+    .v2-card-indicator-toggle
+  )
+  > :is(.v2-icon, svg) {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.5;
+}
+
+.v2-header-back-chevron {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout] {
+    grid-template-rows: 63px 0;
+    row-gap: 0;
+  }
+
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout][data-history-layout="history"] {
+    grid-template-rows: 63px 60px;
+  }
+
+  .v2-shell-header[data-device="mobile"] {
+    --v2-header-leading-width: 96px;
+    padding-inline: max(8px, env(safe-area-inset-left, 0px))
+      max(8px, env(safe-area-inset-right, 0px));
+  }
+
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    --v2-header-leading-width: 144px;
+  }
+
+  .v2-shell-header[data-device="mobile"] > .v2-header-leading-actions,
+  .v2-shell-header[data-device="mobile"]
+    > .v2-header-leading-actions:has(.v2-header-contact) {
+    width: var(--v2-header-leading-width);
+    min-width: var(--v2-header-leading-width);
+    height: 48px;
+  }
+
+  .v2-shell-header[data-device="mobile"] .v2-header-navigation {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+  }
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-device="mobile"] .v2-workspace-trigger {
+    gap: 5px;
+    padding-inline: 7px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 639px) {
+  .v2-connection-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2-connection-views > button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 479px) {
+  .v2-connection-action-label {
+    display: none;
+  }
+}
+
+/* File workspaces keep the real viewer, save guards and editor. The document
+   owns the available pane; a readable page and formatting tools share one
+   scroll container instead of squeezing beside the library. */
+.v2-file-preview .v2-preview-bar {
+  min-height: 68px;
+  gap: 8px;
+  padding: 8px 20px;
+  background: var(--v2-surface);
+}
+.v2-file-preview .v2-preview-identity {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.v2-file-preview .v2-preview-title {
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.v2-file-preview .v2-preview-status {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.v2-preview-edit-mode {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.v2-preview-edit-mode:hover {
+  background: var(--v2-raised);
+}
+.v2-file-preview .v2-preview-save {
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.v2-file-preview.is-document .v2-preview-bar {
+  min-height: 64px;
+  gap: 12px;
+  border-bottom: 0;
+  padding: 8px 16px 8px 8px;
+}
+.v2-file-preview.is-document .v2-preview-back.has-label {
+  width: 36px;
+  height: 40px;
+  justify-content: center;
+  padding: 0;
+}
+.v2-file-preview.is-document .v2-preview-back.has-label span {
+  display: none;
+}
+.v2-preview-document-icon {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-preview-mobile-document-action {
+  display: none;
+}
+.v2-file-preview.is-document .v2-preview-identity {
+  gap: 2px;
+  justify-content: center;
+}
+.v2-file-preview.is-document .v2-preview-title {
+  min-height: 28px;
+  border-radius: 4px;
+  padding: 0 2px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.v2-file-preview.is-document .v2-preview-actions {
+  gap: 4px;
+}
+.v2-file-preview.is-document .v2-preview-edit-mode {
+  min-height: 36px;
+  border-color: transparent;
+}
+.v2-file-preview.is-document .v2-preview-save {
+  min-height: 36px;
+  border: 1px solid transparent;
+}
+.v2-file-preview.is-document .v2-preview-save:disabled {
+  border-color: var(--v2-line);
+  background: transparent;
+  color: var(--v2-muted);
+  opacity: 0.7;
+}
+.v2-file-preview.is-document .v2-preview-share {
+  min-height: 36px;
+  margin-inline: 4px;
+  border-radius: 20px;
+  padding-inline: 16px;
+  background: var(--v2-raised);
+  font-size: 13px;
+}
+.v2-file-preview.is-document .v2-preview-canvas {
+  container: v2-document-pane / inline-size;
+  margin: 0;
+  border-radius: 0;
+  background: var(--v2-canvas);
+}
+.v2-document-workspace {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: 200px minmax(0, 1fr);
+  background: var(--v2-canvas);
+}
+.v2-document-workspace.is-outline-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v2-document-workspace.is-outline-collapsed .v2-document-outline {
+  position: absolute;
+  top: 4px;
+  left: 12px;
+  z-index: 4;
+  border: 0;
+}
+.v2-document-workspace.is-outline-collapsed .v2-document-outline-heading {
+  min-height: 36px;
+  padding: 0;
+}
+.v2-document-workspace.is-outline-collapsed .v2-document-toolbar {
+  padding-left: 44px;
+}
+.v2-document-workspace.is-outline-collapsed:not(
+    :has(.v2-document-toolbar, .v2-doc-toolbar)
+  )
+  :is(.artifact-markdown-preview, .v2-document-page) {
+  padding-top: 52px;
+}
+.v2-document-workspace-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.v2-document-outline {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+.v2-document-outline-heading {
+  display: flex;
+  min-height: 52px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-document-outline-toggle {
+  display: grid;
+  width: 32px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.v2-document-outline nav {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 10px 24px;
+}
+.v2-document-outline ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v2-document-outline li button {
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px 10px 8px calc(10px + var(--heading-depth) * 12px);
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.v2-document-outline li button[aria-current="location"] {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+.v2-document-outline-toggle:hover,
+.v2-document-outline li button:hover {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+.v2-document-outline button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.v2-document-outline-empty {
+  margin: 4px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.v2-document-read-scroll,
+.v2-document-content-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: var(--v2-canvas);
+  scrollbar-gutter: stable;
+}
+.v2-document-read-scroll {
+  height: 100%;
+}
+.v2-file-preview .v2-preview-wysiwyg > .v2-document-editor {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--v2-surface);
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 816px;
+  min-height: 100%;
+  flex: none;
+  margin: 0 auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 0;
+  padding: 28px 32px 48px;
+  background: var(--v2-surface);
+  box-shadow: none;
+  color: var(--v2-ink);
+  font-family: Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.v2-file-preview .artifact-markdown-preview::after {
+  height: 16px;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) h1 {
+  margin-block: 0 16px;
+  font-size: 32px;
+  line-height: 1.25;
+  font-weight: 800;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) h2 {
+  margin-block: 24px 12px;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) h3 {
+  margin-block: 20px 8px;
+  font-size: 18px;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) p {
+  margin-block: 0 12px;
+}
+.v2-file-preview
+  :is(.artifact-markdown-preview, .v2-document-page)
+  :is(ul, ol) {
+  margin-block: 8px 16px;
+  padding-inline-start: 24px;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) ul {
+  list-style-type: disc;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) ol {
+  list-style-type: decimal;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) ul ul {
+  list-style-type: circle;
+}
+.v2-file-preview
+  :is(.artifact-markdown-preview, .v2-document-page)
+  li:has(> input[data-markdown-task]) {
+  list-style: none;
+}
+.v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) li {
+  margin-block: 4px;
+}
+.v2-document-toolbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  min-height: 44px;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0;
+  overflow-x: auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  margin: 0 8px 8px;
+  padding: 4px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  cursor: default;
+}
+.v2-document-toolbar-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 3px;
+}
+.v2-document-toolbar-group + .v2-document-toolbar-group {
+  border-left: 1px solid var(--v2-line);
+}
+.v2-document-tool {
+  display: inline-grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+.v2-document-tool:hover,
+.v2-document-tool[aria-pressed="true"],
+.v2-document-tool[aria-expanded="true"] {
+  background: var(--v2-surface);
+}
+.v2-document-tool:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.v2-document-style {
+  height: 32px;
+  max-width: 112px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.v2-document-tool:focus-visible,
+.v2-document-style:focus-visible,
+.v2-preview-edit-mode:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+.v2-document-status {
+  display: flex;
+  min-height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--v2-line);
+  padding: 0 16px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.v2-document-status-zoom {
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.v2-document-status-zoom:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.v2-document-paragraph-style {
+  width: 112px;
+}
+.v2-document-font {
+  width: 100px;
+}
+.v2-document-font-size {
+  width: 52px;
+  border: 1px solid var(--v2-line);
+}
+.v2-document-alignment-control {
+  position: relative;
+  display: inline-flex;
+  width: 40px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 5px;
+}
+.v2-document-alignment-control:hover {
+  background: var(--v2-surface);
+}
+.v2-document-alignment-control:focus-within {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.v2-document-alignment-control .v2-document-alignment {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.v2-document-format-menu {
+  min-width: 192px;
+}
+.v2-document-popover-shell {
+  position: relative;
+  z-index: 8;
+  height: 0;
+  flex: none;
+  cursor: default;
+}
+.v2-document-popover {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  display: flex;
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100dvh - 240px);
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  padding: 16px;
+  background: var(--v2-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+.v2-document-popover strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.v2-document-popover label {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+.v2-document-popover input {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--v2-line);
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: var(--v2-canvas);
+  color: var(--v2-ink);
+  font: inherit;
+}
+.v2-document-popover input:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 1px;
+}
+.v2-document-popover-fields,
+.v2-document-popover-actions {
+  display: flex;
+  gap: 12px;
+}
+.v2-document-popover-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.v2-document-popover-actions button {
+  min-height: 36px;
+  border: 1px solid var(--v2-line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.v2-document-popover-actions button[type="submit"] {
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+.v2-file-preview .artifact-markdown-preview table {
+  width: 100%;
+  margin-block: 16px;
+  border-collapse: collapse;
+}
+.v2-file-preview .artifact-markdown-preview :is(th, td) {
+  min-width: 72px;
+  height: 36px;
+  border: 1px solid var(--v2-line);
+  padding: 6px 10px;
+  vertical-align: top;
+  text-align: start;
+}
+@container v2-document-pane (max-width: 759px) {
+  .v2-document-workspace,
+  .v2-document-workspace.is-outline-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2-document-outline {
+    display: none;
+  }
+  .v2-document-workspace.is-outline-collapsed .v2-document-toolbar {
+    padding-left: 8px;
+  }
+}
+@container v2-document-pane (max-width: 600px) {
+  .v2-document-read-scroll,
+  .v2-document-content-scroll {
+    padding: 0;
+  }
+  .v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) {
+    width: 100%;
+    margin-top: 0;
+    padding: 20px 20px 40px;
+    border: 0;
+  }
+}
+@container v2-file-preview (max-width: 580px) {
+  .v2-preview-edit-mode {
+    width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+  .v2-preview-edit-mode span {
+    display: none;
+  }
+  .v2-preview-back.has-label span {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .v2-file-preview.is-document .v2-preview-document-secondary {
+    display: none;
+  }
+  .v2-preview-mobile-document-action {
+    display: flex;
+  }
+  .v2-file-preview .v2-preview-bar,
+  .v2-file-preview.is-document .v2-preview-bar {
+    min-height: 60px;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .v2-file-preview .v2-preview-save,
+  .v2-document-status-zoom,
+  .v2-document-popover-actions button,
+  .v2-document-popover input,
+  .v2-document-tool,
+  .v2-document-style {
+    min-height: 44px;
+  }
+  .v2-file-preview.is-document .v2-preview-title {
+    font-size: 16px;
+  }
+  .v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) {
+    width: 100%;
+    min-height: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: 16px 16px 32px;
+    box-shadow: none;
+  }
+  .v2-file-preview :is(.artifact-markdown-preview, .v2-document-page) h1 {
+    font-size: 28px;
+  }
+  .v2-document-toolbar {
+    gap: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 4px 4px;
+    padding: 4px;
+  }
+  .v2-document-tool {
+    width: 44px;
+    flex-shrink: 0;
+  }
+  .v2-document-toolbar-group + .v2-document-toolbar-group {
+    padding-left: 4px;
+  }
+  .v2-document-style {
+    max-width: 110px;
+  }
+  .v2-preview-document-icon {
+    display: none;
+  }
+  .v2-document-alignment-control {
+    width: 52px;
+    height: 44px;
+  }
+}

@@ -12,14 +12,28 @@ export const REQUIRED_APP_VALIDATIONS = [
   "TYPECHECK",
   "CAPABILITIES",
   "TEST",
+  "FRIEND_SEARCH_LAYOUT",
   "SCROLL",
   "STABILITY",
   "CONTRACTS",
 ] as const
 
+const BROWSER_VALIDATIONS = ["SCROLL", "STABILITY", "CONTRACTS"] as const
+
 /** A required app gate may pass only when every required job succeeded. */
-export function requiredAppGate(results: Record<string, JobResult>): boolean {
-  return REQUIRED_APP_VALIDATIONS.every((name) => results[name] === "success")
+export function requiredAppGate(
+  results: Record<string, JobResult>,
+  browserChanged: string | undefined = "true"
+): boolean {
+  if (browserChanged !== "true" && browserChanged !== "false") return false
+  return REQUIRED_APP_VALIDATIONS.every((name) => {
+    const expected =
+      browserChanged === "false" &&
+      BROWSER_VALIDATIONS.some((browserName) => browserName === name)
+        ? "skipped"
+        : "success"
+    return results[name] === expected
+  })
 }
 
 /** Only a successful path check may declare that no app validation is needed. */
@@ -33,12 +47,13 @@ export function maySkipAppValidation(
 export function appValidationGate(
   appChanged: string | undefined,
   changesResult: JobResult,
-  results: Record<string, JobResult>
+  results: Record<string, JobResult>,
+  browserChanged: string | undefined = "true"
 ) {
   return (
     changesResult === "success" &&
     (maySkipAppValidation(appChanged, changesResult) ||
-      (appChanged === "true" && requiredAppGate(results)))
+      (appChanged === "true" && requiredAppGate(results, browserChanged)))
   )
 }
 
@@ -53,7 +68,8 @@ if (import.meta.main) {
     !appValidationGate(
       process.env.APP_CHANGED,
       process.env.CHANGES as JobResult,
-      results
+      results,
+      process.env.BROWSER_CHANGED
     )
   ) {
     console.error({

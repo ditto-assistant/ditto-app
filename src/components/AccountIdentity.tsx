@@ -3,6 +3,7 @@ import { Show } from "solid-js"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { msg } from "@/i18n"
 import type { DittoAccountSession } from "@/lib/firebase"
+import { userAvatarSrc } from "@/lib/userAvatar"
 
 /** The identity fields standalone screens need to show "who am I acting as". */
 export type AccountIdentity = Pick<
@@ -31,18 +32,14 @@ export function AccountAvatar(props: {
 }): JSX.Element {
   return (
     <Avatar class={props.class}>
-      <Show
-        when={props.account.photoURL}
-        fallback={
-          <AvatarFallback class="text-xs font-semibold text-muted-foreground">
-            {accountInitial(props.account)}
-          </AvatarFallback>
-        }
-      >
+      <Show when={userAvatarSrc(props.account.photoURL)}>
         {(photoURL) => (
           <AvatarImage src={photoURL()} alt="" class="object-cover" />
         )}
       </Show>
+      <AvatarFallback class="text-xs font-semibold text-muted-foreground">
+        {accountInitial(props.account)}
+      </AvatarFallback>
     </Avatar>
   )
 }

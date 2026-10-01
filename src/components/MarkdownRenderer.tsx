@@ -1,3 +1,4 @@
+import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
 import {
   createEffect,
@@ -25,12 +26,21 @@ import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
+// Markup parsed here is never inserted as-is: elements created in this inert
+// document do not fetch images or run inline handlers, unlike a detached
+// element owned by the live document.
+const inertDocument = document.implementation.createHTMLDocument("")
+
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
 const escapeDiv = document.createElement("div")
+// Text-node escaping only: it leaves quotes alone, so never use it inside an
+// attribute value. Use escapeHtmlAttribute there.
 const escapeHtml = (text: string) => {
   escapeDiv.textContent = text
   return escapeDiv.innerHTML
 }
+const escapeHtmlAttribute = (text: string) =>
+  escapeHtml(text).replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 
 const normalizeCodeLanguage = (language?: string | null) => {
   const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
@@ -45,7 +55,7 @@ const unescapeHtml = (html: string) => {
 
 // Plain-text extraction for the blockquote copy button: block boundaries and
 // <br>s become newlines so multi-paragraph quotes copy readably.
-const quoteTextContainer = document.createElement("div")
+const quoteTextContainer = inertDocument.createElement("div")
 const extractQuotePlainText = (html: string) => {
   quoteTextContainer.innerHTML = html
   quoteTextContainer
@@ -59,8 +69,26 @@ const extractQuotePlainText = (html: string) => {
   return text.replace(/\n{3,}/g, "\n\n").trim()
 }
 
+// Copy buttons read their payload from the rendered DOM at click time rather
+// than from a data- attribute: the final DOMPurify pass strips attributes whose
+// value looks like markup (`-->`, `]>`, `</script>`), which is ordinary code.
+export const copyButtonPayload = (button: HTMLElement): string | null => {
+  if (button.matches(".quote-copy-button")) {
+    const quote = button
+      .closest(".blockquote-wrapper")
+      ?.querySelector(":scope > blockquote")
+    return quote ? extractQuotePlainText(quote.innerHTML) : null
+  }
+  const code = button.matches(".inline-copy-button")
+    ? button.closest(".inline-code-container")?.querySelector(":scope > code")
+    : button
+        .closest(".code-block-wrapper")
+        ?.querySelector(":scope > .code-container code")
+  return code?.textContent ?? null
+}
+
 const escapedSafeHtmlTagPattern =
-  /&lt;(\/?)(span|div|mark|b|strong|i|em|u|br)\b([^\n]*?)&gt;/gi
+  /&lt;(\/?)(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b([^\n]*?)&gt;/gi
 
 export const decodeEscapedSafeMarkdownHtml = (markdown: string) =>
   markdown.replace(
@@ -78,10 +106,49 @@ const styledHtmlTags = new Set([
   "I",
   "EM",
   "U",
+  "S",
+  "DEL",
+  "STRIKE",
   "BR",
+  "P",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "UL",
+  "OL",
+  "LI",
+  "BLOCKQUOTE",
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TR",
+  "TH",
+  "TD",
+  "HR",
+  "A",
+  "CODE",
+  "PRE",
 ])
 
-const stylableHtmlTags = new Set(["SPAN", "DIV", "MARK"])
+const stylableHtmlTags = new Set([
+  "SPAN",
+  "DIV",
+  "MARK",
+  "P",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "LI",
+  "BLOCKQUOTE",
+  "TH",
+  "TD",
+])
 
 const safeColorPattern =
   /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*[\d.]+(?:deg|rad|turn)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-z0-9-]+\)|currentColor)$/i
@@ -92,12 +159,53 @@ const safeGradientPattern =
 const safeLengthPattern =
   /^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)rem$|^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)em$|^(?:1[0-9]|2[0-4])px$/i
 
+// Document headings and the native font picker need larger type than inline
+// styling; keep the wider pixel range specific to font-size.
+const safeFontPixelSizePattern = /^(?:[89]|[1-8][0-9]|9[0-6])px$/i
+
+const safeFontFamilies = new Map([
+  ["arial", "Arial"],
+  ["georgia", "Georgia"],
+  ["courier new", '"Courier New"'],
+  ["system-ui", "system-ui"],
+  ["serif", "serif"],
+  ["sans-serif", "sans-serif"],
+  ["monospace", "monospace"],
+])
+
+const sanitizeFontFamily = (value: string): string | null => {
+  const families = value.split(",").map((family) => {
+    const normalized = family.trim().replace(/^(["'])(.*)\1$/, "$2")
+    return safeFontFamilies.get(normalized.toLowerCase())
+  })
+  return families.every(Boolean) ? families.join(", ") : null
+}
+
 const sanitizeStyleDeclaration = (property: string, value: string) => {
   const normalizedProperty = property.trim().toLowerCase()
   const normalizedValue = value.trim()
   const lowerValue = normalizedValue.toLowerCase()
 
   if (!normalizedValue || lowerValue.includes("url(")) return null
+
+  if (
+    normalizedProperty === "line-height" &&
+    /^(?:[12](?:\.\d+)?|3(?:\.0+)?)$/.test(normalizedValue)
+  ) {
+    return `line-height: ${Number(normalizedValue)}`
+  }
+
+  if (normalizedProperty === "font-family") {
+    const family = sanitizeFontFamily(normalizedValue)
+    return family ? `font-family: ${family}` : null
+  }
+
+  if (
+    normalizedProperty === "text-align" &&
+    ["left", "center", "right", "justify"].includes(lowerValue)
+  ) {
+    return `text-align: ${lowerValue}`
+  }
 
   if (
     ["color", "background-color"].includes(normalizedProperty) &&
@@ -131,7 +239,8 @@ const sanitizeStyleDeclaration = (property: string, value: string) => {
 
   if (
     normalizedProperty === "font-size" &&
-    safeLengthPattern.test(normalizedValue)
+    (safeLengthPattern.test(normalizedValue) ||
+      safeFontPixelSizePattern.test(normalizedValue))
   ) {
     return `${normalizedProperty}: ${normalizedValue}`
   }
@@ -188,26 +297,65 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     .map((child) => sanitizeStyledHtmlNode(child))
     .join("")
 
+  // Styled blocks can contain the same internal links as ordinary Markdown.
+  // Rebuild only canonical Ditto buttons, making repeated sanitization safe
+  // without accepting arbitrary button attributes or event handlers.
+  if (node.tagName === "BUTTON") {
+    const kind = node.dataset.dittoKind
+    const id = node.dataset.dittoId
+    if (["artifact", "memory", "subject"].includes(kind ?? "") && id) {
+      const label = node.querySelector("[data-ditto-link-label]")
+      return renderDittoLinkButton({
+        kind: kind as DittoLinkKind,
+        id,
+        agentId: kind === "artifact" ? node.dataset.agentid : undefined,
+        text: label
+          ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
+          : children,
+        title: node.getAttribute("title"),
+      })
+    }
+    return children
+  }
+
   if (!styledHtmlTags.has(node.tagName)) {
     return children
   }
 
   const tagName = node.tagName.toLowerCase()
-  if (tagName === "br") return "<br>"
+  if (tagName === "br" || tagName === "hr") return `<${tagName}>`
+
+  if (tagName === "a") {
+    const href = node.getAttribute("href") ?? ""
+    const title = node.getAttribute("title")
+    const dittoLink = parseDittoLink(href)
+    if (dittoLink) {
+      return renderDittoLinkButton({ ...dittoLink, text: children, title })
+    }
+    if (!href || !isSafeLinkHref(href)) return children
+    const titleAttribute = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+    return `<a href="${escapeHtmlAttribute(href)}" target="_blank" rel="noopener noreferrer"${titleAttribute}>${children}</a>`
+  }
 
   const style =
     stylableHtmlTags.has(node.tagName) && node.getAttribute("style")
       ? sanitizeInlineStyle(node.getAttribute("style") ?? "")
       : ""
-  const styleAttribute = style ? ` style="${escapeHtml(style)}"` : ""
+  const styleAttribute = style ? ` style="${escapeHtmlAttribute(style)}"` : ""
   const classAttribute =
     node.tagName === "DIV"
       ? ' class="markdown-html-block"'
-      : stylableHtmlTags.has(node.tagName)
+      : ["SPAN", "MARK"].includes(node.tagName)
         ? ' class="markdown-html-inline"'
         : ""
 
-  return `<${tagName}${classAttribute}${styleAttribute}>${children}</${tagName}>`
+  const start = node.tagName === "OL" ? node.getAttribute("start") : null
+  const startAttribute =
+    start && /^[1-9]\d*$/.test(start) && Number.isSafeInteger(Number(start))
+      ? ` start="${start}"`
+      : ""
+
+  return `<${tagName}${classAttribute}${styleAttribute}${startAttribute}>${children}</${tagName}>`
 }
 
 export const renderSafeStyledHtml = (html: string) => {
@@ -229,7 +377,7 @@ export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
 
 /** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
 export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
-  const container = document.createElement("div")
+  const container = inertDocument.createElement("div")
   container.innerHTML = html
 
   container
@@ -335,10 +483,12 @@ export const renderDittoLinkButton = ({
   extraAttributes?: string
 }) => {
   const renderedText = renderLinkText(text)
-  const accessibleText = escapeHtml(getAccessibleLinkText(text))
-  const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-  const escapedId = escapeHtml(id)
-  const escapedAgent = agentId ? ` data-agentid="${escapeHtml(agentId)}"` : ""
+  const accessibleText = escapeHtmlAttribute(getAccessibleLinkText(text))
+  const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+  const escapedId = escapeHtmlAttribute(id)
+  const escapedAgent = agentId
+    ? ` data-agentid="${escapeHtmlAttribute(agentId)}"`
+    : ""
   const className = `${kind}-link-button ditto-link-button`
   const dataAttribute =
     kind === "memory"
@@ -419,10 +569,10 @@ marked.use({
         : ""
       const escapedCode = escapeHtml(text)
 
-      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtml(language)}"` : ""}>
+      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtmlAttribute(language)}"` : ""}>
         ${languageLabel}
         <div class="copy-button-container">
-          <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
+          <button class="copy-button" title="Copy code" aria-label="Copy code to clipboard">
             <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
           </button>
         </div>
@@ -436,10 +586,8 @@ marked.use({
       // Agent replies often put copy-worthy prose in quotes, so quotes get a
       // copy button like code blocks. The rendered plain text (not the raw
       // markdown) is what lands on the clipboard.
-      const quoteText = extractQuotePlainText(body)
-      const escapedQuote = escapeHtml(quoteText).replace(/"/g, "&quot;")
       return `<div class="blockquote-wrapper">
-        <button class="quote-copy-button" data-code="${escapedQuote}" title="Copy quote" aria-label="Copy quote to clipboard">
+        <button class="quote-copy-button" title="Copy quote" aria-label="Copy quote to clipboard">
           <svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg>
         </button>
         <blockquote>${body}</blockquote>
@@ -447,7 +595,7 @@ marked.use({
     },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
-      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
+      return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
     html({ text }: { text: string }) {
       return renderSafeStyledHtml(text)
@@ -477,10 +625,10 @@ marked.use({
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
         const label = escapeHtml(display.label)
-        const accessibleLabel = escapeHtml(display.accessibleLabel)
+        const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
         if (display.href) {
-          return `<a href="${escapeHtml(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
+          return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
@@ -500,9 +648,9 @@ marked.use({
         return renderLinkText(text)
       }
       // Regular links - open in new tab
-      const escapedHref = href ? escapeHtml(href) : ""
+      const escapedHref = href ? escapeHtmlAttribute(href) : ""
       const renderedText = renderLinkText(text)
-      const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
+      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
       return `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer"${escapedTitle}>${renderedText}</a>`
     },
     image({
@@ -518,13 +666,41 @@ marked.use({
       if (!isSafeImageSrc(href ?? "")) {
         return text ? escapeHtml(text) : ""
       }
-      const escapedHref = href ? escapeHtml(href) : ""
-      const escapedAlt = text ? escapeHtml(text) : ""
-      const escapedTitle = title ? ` title="${escapeHtml(title)}"` : ""
-      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" onload="this.classList.add('loaded')" /></div>`
+      const escapedHref = href ? escapeHtmlAttribute(href) : ""
+      const escapedAlt = text ? escapeHtmlAttribute(text) : ""
+      const escapedTitle = title ? ` title="${escapeHtmlAttribute(title)}"` : ""
+      // The `loaded` class is added by a delegated listener, not an inline
+      // handler, so rendered markdown never needs inline script.
+      return `<div class="image-container"><img src="${escapedHref}" alt="${escapedAlt}"${escapedTitle} class="markdown-image" loading="lazy" /></div>`
     },
   },
 })
+
+// Last line of defence over the whole rendered string. The renderers above
+// already escape and allowlist, so this should be a no-op; it exists so one
+// missed escape cannot become script. It keeps what they legitimately emit:
+// styles, data-/aria- attributes, copy buttons, inline SVG icons and links'
+// target="_blank".
+const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
+  ADD_ATTR: ["target"],
+}
+
+const renderMarkdownToHtml = (source: string) => {
+  const preprocessed = decorateContextMentionsForMarkdown(
+    sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+  )
+  const parsed = marked.parse(preprocessed) as string
+  return DOMPurify.sanitize(
+    repairStyledInlineSpansInParsedMarkdown(parsed),
+    renderedMarkdownPurifyConfig
+  )
+}
+
+const markLoadedMarkdownImage = (event: Event) => {
+  const target = event.target
+  if (target instanceof HTMLImageElement && target.matches(".markdown-image"))
+    target.classList.add("loaded")
+}
 
 interface MarkdownRendererProps {
   class?: string
@@ -584,11 +760,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    const preprocessed = decorateContextMentionsForMarkdown(
-      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-    )
-    const parsed = marked.parse(preprocessed) as string
-    return repairStyledInlineSpansInParsedMarkdown(parsed)
+    return renderMarkdownToHtml(source)
   })
 
   let contentElement: HTMLDivElement | undefined
@@ -691,12 +863,10 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const button = codeBlockButton || inlineButton || quoteButton
     const isInline = !!inlineButton
 
-    if (button && button.dataset.code) {
+    const code = button ? copyButtonPayload(button) : null
+    if (button && code) {
       e.preventDefault()
       e.stopPropagation()
-
-      // Decode the HTML entities back to original code
-      const code = unescapeHtml(button.dataset.code)
 
       // Use appropriate icon size based on button type
       const iconSize = isInline ? "10" : quoteButton ? "14" : "16"
@@ -733,6 +903,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       <div
         ref={(element) => {
           contentElement = element
+          // load does not bubble, so listen in the capture phase.
+          element.addEventListener("load", markLoadedMarkdownImage, true)
         }}
         class={`markdown-content ${cssClass()}`}
         innerHTML={htmlContent()}

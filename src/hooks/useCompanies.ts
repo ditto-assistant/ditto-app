@@ -5,14 +5,10 @@ import {
   addCompanyDomain,
   addCompanyMember,
   CompaniesListSchema,
-  type CompanyDomain,
   CompanyDomainsListSchema,
-  type CompanyInvitation,
   CompanyInvitationsListSchema,
-  type CompanyInvite,
   CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
-  type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
@@ -76,7 +72,6 @@ export function useMyCompanyInvitations() {
     queryKey: "companyInvitations",
     url: "/api/v5/company-invitations",
     schema: CompanyInvitationsListSchema,
-    fallback: { invitations: [] as CompanyInvitation[] },
     staleTime: 30 * 1000,
   })
 }
@@ -125,7 +120,6 @@ export function useCompanyDomains(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
     schema: CompanyDomainsListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { domains: [] as CompanyDomain[] },
   })
 }
 
@@ -176,7 +170,6 @@ export function useCompanyInvites(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
     schema: CompanyInvitesListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { invites: [] as CompanyInvite[] },
   })
 }
 
@@ -295,7 +288,8 @@ export function useUpgradeHandleToCompany() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: {
-      newHandle: string
+      newHandle?: string
+      companyHandle?: string
       kgOption: "adopt" | "empty"
     }) => {
       const r = await upgradeHandleToCompany(input)
@@ -509,7 +503,6 @@ export function useCompanyJoinOptions() {
     queryKey: "companyJoinOptions",
     url: "/api/v5/company-join-options",
     schema: CompanyJoinOptionsListSchema,
-    fallback: { companies: [] as CompanyJoinOption[] },
     staleTime: 30 * 1000,
   })
 }

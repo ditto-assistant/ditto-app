@@ -205,9 +205,6 @@ try {
     )
   } else {
     await page.evaluate(() => (window as any).__mobilePhase("old-search/open"))
-    await page
-      .getByRole("button", { name: "Back to chats", exact: true })
-      .click()
     await page.locator("button.v2-profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await drawer
@@ -272,9 +269,6 @@ try {
       "5"
     )
     assert.equal(errors.length, 0)
-    await page
-      .getByRole("button", { name: "Back to chats", exact: true })
-      .click()
     await page.locator("button.v2-profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await page.evaluate(() =>

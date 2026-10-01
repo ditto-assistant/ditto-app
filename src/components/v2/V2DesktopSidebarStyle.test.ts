@@ -11,6 +11,18 @@ const sidebarContextSource = readFileSync(
   resolve("src/components/v2/V2SidebarContext.tsx"),
   "utf8"
 )
+const mobileMenuSource = readFileSync(
+  resolve("src/components/v2/V2MobileAppMenu.tsx"),
+  "utf8"
+)
+const studioSidebarSource = readFileSync(
+  resolve("src/components/v2/V2StudioSidebar.tsx"),
+  "utf8"
+)
+const studioStyles = readFileSync(
+  resolve("src/components/v2/V2StudioShell.css"),
+  "utf8"
+)
 const finalDesktopStylesStart = styles.indexOf(
   "@media (min-width: 1024px) {\n  /* Desktop uses one quiet split-pane canvas. */"
 )
@@ -35,6 +47,32 @@ const responsiveSources = [
 ].map((path) => readFileSync(resolve(path), "utf8"))
 
 describe("V2 desktop sidebar style contract", () => {
+  it("keeps primary destinations visible above contacts in a three-column grid", () => {
+    expect(styles).not.toContain(".v2-mobile-app-menu__actions")
+    expect(styles).toMatch(
+      /\.v2-mobile-primary-navigation \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/
+    )
+    expect(styles).not.toContain(
+      ".v2-mobile-app-menu__footer .v2-create-control"
+    )
+    const pinned = styles.match(
+      /\.v2-mobile-app-menu__navigation \{([^}]+)\}/
+    )![1]
+    expect(pinned).toContain("flex: none")
+    expect(pinned).not.toMatch(/position: (fixed|absolute)/)
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__body \{[^}]*min-height: 0;[^}]*flex: 1;[^}]*overflow: hidden;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-primary-navigation \.v2-tab-button \{[^}]*min-height: 56px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__header,\s*\.v2-mobile-app-menu__footer \{[^}]*var\(--v2-canvas\)/
+    )
+    expect(mobileMenuSource).not.toContain("V2WorkspaceStrip")
+    expect(styles).not.toContain(".v2-mobile-app-menu__spaces")
+  })
+
   it("uses one 1024px desktop boundary across the V2 shell", () => {
     expect(styles).toContain("@media (min-width: 1024px)")
     expect(styles).toContain("@media (max-width: 1023px)")
@@ -56,15 +94,19 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).not.toContain("radial-gradient(")
   })
 
-  it("uses the desktop rail and mobile unified sidebar without legacy rail states", () => {
+  it("keeps the desktop rail and locally bounded mobile navigation without legacy rail states", () => {
     expect(shellSource).toContain("<V2DesktopSidebarBoundary")
     expect(shellSource).toContain("function V2DesktopSidebarBoundary(props:")
-    expect(shellSource).toContain(
-      "<V2UnifiedSidebarBoundary onClose={props.onClose} />"
+    expect(shellSource).toMatch(
+      /<V2MobileAppMenu\s+onClose=\{props\.onClose\}\s*\/>/
     )
-    expect(shellSource).toContain(
-      "function V2UnifiedSidebarBoundary(props: { onClose?: () => void })"
+    expect(shellSource).toMatch(
+      /<V2StudioSidebar\s+collapsed=\{props\.collapsed\}\s+onToggle=\{props\.onToggle\}\s*\/>/
     )
+    expect(mobileMenuSource).toMatch(
+      /<V2StudioSidebar\s+mobile\s+onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
+    )
+    expect(studioSidebarSource).toContain("<Suspense")
     expect(shellSource).not.toContain("V2GlobalRail")
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")
@@ -72,10 +114,13 @@ describe("V2 desktop sidebar style contract", () => {
     expect(styles).toContain(".v2-desktop-global-rail")
   })
 
-  it("centers the three desktop destinations after Temporary moves to composer", () => {
-    expect(shellSource).toContain('destination.id !== "temporary"')
-    expect(finalDesktopStyles).toMatch(
-      /\.v2-desktop-sidebar \.v2-sidebar-navigation \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/
+  it("keeps the expanded desktop destinations in the vertical rail", () => {
+    expect(studioSidebarSource).toContain(
+      "<For each={V2_PRIMARY_DESTINATIONS}>"
+    )
+    expect(studioSidebarSource).toContain('class="v2-studio-primary-nav"')
+    expect(studioStyles).toMatch(
+      /\.v2-studio-primary-nav \{[^}]*display: flex;[^}]*flex-direction: column;/
     )
   })
 

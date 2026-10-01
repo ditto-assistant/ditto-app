@@ -2,6 +2,7 @@
 import { createSignal } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
 
 const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -40,15 +41,188 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+const copyTextToClipboardMock = vi.hoisted(() =>
+  vi.fn((_text: string) => Promise.resolve(true))
+)
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copyTextToClipboardMock,
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
 }))
 
 import MarkdownRenderer, {
+  copyButtonPayload,
   getAccessibleLinkText,
   renderLinkText,
+  renderSafeStyledHtml,
 } from "./MarkdownRenderer"
+
+describe("persisted editor formatting", () => {
+  it.each(["1", "1.15", "1.5", "2", "3"])(
+    "retains paragraph line height %s through sanitization and rendering",
+    (lineHeight) => {
+      const source = `<p style="line-height: ${lineHeight}; text-align: center"><strong>Spaced paragraph</strong></p>`
+      const sanitized = renderSafeStyledHtml(source)
+      expect(renderSafeStyledHtml(sanitized)).toBe(sanitized)
+      render(() => <MarkdownRenderer>{sanitized}</MarkdownRenderer>)
+      expect(screen.getByText("Spaced paragraph").closest("p")).toHaveStyle({
+        "line-height": lineHeight,
+        "text-align": "center",
+      })
+    }
+  )
+
+  it.each([
+    "0",
+    "-1",
+    "0.5",
+    "3.1",
+    "10",
+    "24px",
+    "150%",
+    "calc(1 + 1)",
+    "url(https://example.com)",
+  ])(
+    "rejects unsupported line height %s while preserving content",
+    (lineHeight) => {
+      const sanitized = renderSafeStyledHtml(
+        `<p style="line-height: ${lineHeight}">Preserved paragraph</p>`
+      )
+      expect(sanitized).not.toContain("line-height")
+      expect(sanitized).toContain("Preserved paragraph")
+    }
+  )
+
+  it.each([8, 32, 48, 96])(
+    "retains a %ipx document font through sanitization and rendering",
+    (size) => {
+      const source = `<h1 style="font-size: ${size}px">Document heading</h1>`
+      const sanitized = renderSafeStyledHtml(source)
+      expect(renderSafeStyledHtml(sanitized)).toBe(sanitized)
+      render(() => <MarkdownRenderer>{sanitized}</MarkdownRenderer>)
+      expect(
+        screen.getByRole("heading", { name: "Document heading" })
+      ).toHaveStyle({ "font-size": `${size}px` })
+    }
+  )
+
+  it.each([
+    "0",
+    "0px",
+    "7px",
+    "97px",
+    "999px",
+    "-12px",
+    "expression(alert(1))",
+    "url(https://example.com/font)",
+    "calc(32px * 99)",
+  ])(
+    "rejects an unsupported font size %s without removing the text",
+    (size) => {
+      const template = document.createElement("template")
+      template.innerHTML = renderSafeStyledHtml(
+        `<span style="font-size: ${size}">Preserved text</span>`
+      )
+      expect(
+        template.content.querySelector("span")?.getAttribute("style")
+      ).toBeNull()
+      expect(template.content.textContent).toBe("Preserved text")
+    }
+  )
+
+  it("retains styled paragraphs, links, lists and tables across sanitization", () => {
+    const source = `<div><h2 style="font-family: Georgia; text-align: center">Heading</h2><p style="font-family: 'Courier New', monospace; font-size: 18px; text-align: justify"><u>Underlined</u> <s>Removed</s> <a href="https://example.com/report" title="Read report">Report</a></p><ol start="3"><li style="text-align: right">Third</li></ol><table><thead><tr><th style="text-align: left">Name</th></tr></thead><tbody><tr><td style="text-align: center"><code>Ada</code></td></tr></tbody></table><blockquote>Quote</blockquote><pre><code>&lt;script&gt;literal&lt;/script&gt;</code></pre><hr></div>`
+    const sanitized = renderSafeStyledHtml(source)
+    expect(renderSafeStyledHtml(sanitized)).toBe(sanitized)
+    render(() => <MarkdownRenderer>{sanitized}</MarkdownRenderer>)
+    expect(screen.getByRole("heading", { name: "Heading" })).toHaveStyle({
+      "font-family": "Georgia",
+      "text-align": "center",
+    })
+    const paragraph = screen.getByText("Underlined").closest("p")!
+    expect(paragraph).toHaveStyle({
+      "font-size": "18px",
+      "text-align": "justify",
+    })
+    expect(paragraph.style.fontFamily).toContain("Courier New")
+    expect(screen.getByText("Underlined").tagName).toBe("U")
+    expect(screen.getByText("Removed").tagName).toBe("S")
+    expect(screen.getByRole("link", { name: "Report" })).toHaveAttribute(
+      "rel",
+      "noopener noreferrer"
+    )
+    expect(screen.getByRole("list")).toHaveAttribute("start", "3")
+    expect(screen.getByRole("cell", { name: "Ada" })).toHaveStyle({
+      "text-align": "center",
+    })
+    expect(screen.getByText("<script>literal</script>").tagName).toBe("CODE")
+  })
+
+  it.each([
+    "Arial",
+    "Georgia",
+    '"Courier New"',
+    "system-ui",
+    "serif",
+    "sans-serif",
+    "monospace",
+  ])("accepts the supported font %s and escaped strike markup", (family) => {
+    const source =
+      `<div style="font-family: ${family.replace(/"/g, "&quot;")}; text-align: right"><del>Old</del> <strike>Older</strike></div>`
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+    const block = screen.getByText("Old").parentElement!
+    expect(block.style.fontFamily.toLowerCase()).toContain(
+      family.replace(/"/g, "").toLowerCase()
+    )
+    expect(block.style.textAlign).toBe("right")
+    expect(screen.getByText("Old").tagName).toBe("DEL")
+    expect(screen.getByText("Older").tagName).toBe("STRIKE")
+  })
+
+  it("keeps the existing link policy and rejects unsafe style and attributes", () => {
+    const source = `<div style="font-family: Arial, fantasy; text-align: expression(alert(1)); font-size: 99px; position: fixed; background-image: url(https://example.com/track)"><p onclick="alert(1)" data-danger="x" style="text-align: left">Safe <a href="javascript:alert(1)" onclick="alert(2)">Bad</a> <a href="data:text/html,bad">Data</a> <a href="mailto:hello@example.com" target="_self" rel="opener" title="&quot; onmouseover=&quot;bad">Mail</a></p><ol start="-1"><li>Item</li></ol><img src="x" onerror="alert(1)"><iframe src="https://example.com"></iframe></div>`
+    const template = document.createElement("template")
+    const sanitized = renderSafeStyledHtml(source)
+    template.innerHTML = renderSafeStyledHtml(sanitized)
+    expect(
+      template.content.querySelector("div")?.getAttribute("style")
+    ).toBeNull()
+    expect(template.content.querySelector("p")?.style.textAlign).toBe("left")
+    expect(template.content.querySelectorAll("a")).toHaveLength(1)
+    const link = template.content.querySelector("a")!
+    expect(link.getAttribute("href")).toBe("mailto:hello@example.com")
+    expect(link.getAttribute("target")).toBe("_blank")
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer")
+    expect(link.getAttribute("title")).toBe('" onmouseover="bad')
+    expect(
+      template.content.querySelector(
+        "[onclick], [onmouseover], [onerror], [data-danger], img, iframe, ol[start]"
+      )
+    ).toBeNull()
+  })
+
+  it("preserves atomic Ditto link identity in styled blocks without trusting attributes", async () => {
+    const source = `<p style="text-align: center">Read <a href="ditto://artifact/agent-9/file-12" onclick="alert(1)"><strong>Brief</strong></a></p>`
+    const sanitized = renderSafeStyledHtml(source)
+    expect(renderSafeStyledHtml(sanitized)).toBe(sanitized)
+    render(() => <MarkdownRenderer>{sanitized}</MarkdownRenderer>)
+    const link = screen.getByRole("button", { name: "Open artifact: Brief" })
+    expect(link).toHaveAttribute("data-agentid", "agent-9")
+    expect(link).toHaveAttribute("data-artifactid", "file-12")
+    expect(link).not.toHaveAttribute("onclick")
+    fireEvent.click(link)
+    await waitFor(() =>
+      expect(viewArtifactMock).toHaveBeenCalledWith("file-12", "agent-9")
+    )
+  })
+})
 
 describe("MarkdownRenderer link text formatting", () => {
   beforeEach(() => {
@@ -77,8 +251,8 @@ describe("MarkdownRenderer link text formatting", () => {
       name: "Copy quote to clipboard",
     })
     expect(button).toHaveClass("quote-copy-button")
-    // data-code holds rendered plain text, not raw markdown
-    expect(button.dataset.code).toBe("Bold quote line\nsecond line")
+    // The payload is rendered plain text, not raw markdown
+    expect(copyButtonPayload(button)).toBe("Bold quote line\nsecond line")
     expect(
       document.querySelector(".blockquote-wrapper > blockquote")
     ).toBeInTheDocument()
@@ -149,7 +323,9 @@ describe("MarkdownRenderer link text formatting", () => {
     const button = screen.getByRole("button", {
       name: "Copy quote to clipboard",
     })
-    expect(button.dataset.code).toBe("First paragraph\n\nSecond paragraph")
+    expect(copyButtonPayload(button)).toBe(
+      "First paragraph\n\nSecond paragraph"
+    )
   })
 
   it("nests blockquote copy buttons per quote level", () => {
@@ -162,8 +338,9 @@ describe("MarkdownRenderer link text formatting", () => {
     })
     // Outer button copies the whole quote including the nested one; the
     // nested button exists in markup but is hidden by CSS.
-    expect(buttons[0].dataset.code).toContain("outer quote")
-    expect(buttons[0].dataset.code).toContain("inner quote")
+    expect(copyButtonPayload(buttons[0])).toContain("outer quote")
+    expect(copyButtonPayload(buttons[0])).toContain("inner quote")
+    expect(copyButtonPayload(buttons[1])).toBe("inner quote")
   })
 
   it("renders escaped safe styled HTML in markdown artifacts", () => {
@@ -473,4 +650,159 @@ it("updates old path mentions after a rename without replacing the inline button
     ).toBeInTheDocument()
   )
   fileMetadata.title = () => "photo.png"
+})
+
+// ditto-app#3082: marked hands titles, alt text and angle-bracket hrefs to the
+// renderers with their quotes intact, so every attribute value needs the
+// attribute escaper or the value closes the attribute and adds a handler.
+describe("MarkdownRenderer attribute escaping", () => {
+  const handlerAttributes = (root: ParentNode) =>
+    Array.from(root.querySelectorAll("*")).flatMap((element) =>
+      element
+        .getAttributeNames()
+        .filter((name) => name.toLowerCase().startsWith("on"))
+        .map((name) => `${element.tagName.toLowerCase()}[${name}]`)
+    )
+
+  it.each([
+    [
+      "image alt",
+      `![a" onerror="window.__xss=1](https://invalid.invalid/x)`,
+      "img",
+      "alt",
+      `a" onerror="window.__xss=1`,
+    ],
+    [
+      "image title",
+      `![pic](https://invalid.invalid/x 't" onerror="window.__xss=1')`,
+      "img",
+      "title",
+      `t" onerror="window.__xss=1`,
+    ],
+    [
+      "link title in single quotes",
+      `[hover](https://example.com 'z" onmouseover="window.__xss=1')`,
+      "a",
+      "title",
+      `z" onmouseover="window.__xss=1`,
+    ],
+    [
+      "link title in double quotes",
+      `[hover](https://example.com "z' onmouseover='window.__xss=1")`,
+      "a",
+      "title",
+      `z' onmouseover='window.__xss=1`,
+    ],
+    [
+      "angle-bracket link href",
+      `[hover](<https://example.com/" onmouseover="window.__xss=1>)`,
+      "a",
+      "href",
+      `https://example.com/" onmouseover="window.__xss=1`,
+    ],
+  ])(
+    "keeps a quote in the %s inside its attribute",
+    (_case, source, selector, attribute, expected) => {
+      const { container } = render(() => (
+        <MarkdownRenderer>{source}</MarkdownRenderer>
+      ))
+
+      expect(handlerAttributes(container)).toEqual([])
+      expect(container.querySelector(selector)?.getAttribute(attribute)).toBe(
+        expected
+      )
+    }
+  )
+
+  it("keeps a quote in a GitHub repo mention inside its attributes", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {`[repo](ditto-context://github_repo/a"onmouseover="window.__xss=1)`}
+      </MarkdownRenderer>
+    ))
+
+    expect(handlerAttributes(container)).toEqual([])
+    const mention = container.querySelector("a.repo-mention")
+    expect(mention?.getAttribute("href")).toBe(
+      `https://github.com/a"onmouseover="window.__xss=1`
+    )
+    expect(mention?.getAttribute("aria-label")).toContain(
+      `a"onmouseover="window.__xss=1`
+    )
+  })
+
+  it("marks images loaded without an inline handler", () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"![ok](https://cdn.heyditto.ai/pic.png)"}
+      </MarkdownRenderer>
+    ))
+
+    const img = container.querySelector("img.markdown-image")!
+    expect(img.hasAttribute("onload")).toBe(false)
+    img.dispatchEvent(new Event("load"))
+    expect(img).toHaveClass("loaded")
+  })
+
+  it("never parses an injected handler into a live-document element", () => {
+    const parses = liveDocumentHandlerParses(() => {
+      render(() => (
+        <MarkdownRenderer>
+          {`> ![a" onerror="window.__xss=1](https://invalid.invalid/x)\n\n<span style="color: red">x</span> ![b" onerror="window.__xss=1](https://invalid.invalid/y)`}
+        </MarkdownRenderer>
+      ))
+    })
+
+    expect(parses).toEqual([])
+  })
+})
+
+// The final DOMPurify pass (SAFE_FOR_XML) drops any attribute whose value looks
+// like markup, so a copy payload carried in data-code vanished for ordinary
+// code and the button silently did nothing.
+describe("MarkdownRenderer copy buttons", () => {
+  beforeEach(() => copyTextToClipboardMock.mockClear())
+
+  const copied = async (button: Element) => {
+    fireEvent.click(button)
+    await waitFor(() => expect(copyTextToClipboardMock).toHaveBeenCalled())
+    return copyTextToClipboardMock.mock.calls[0][0]
+  }
+
+  it.each([
+    ["plain", "const x = 1"],
+    ["ts generic array", "const f = (): Promise<string[]> => load()"],
+    ["mermaid arrow", "graph TD\n  A --> B"],
+    ["html script", '<script src="a.js"></script>\n<style>p{}</style>'],
+    ["html comment", "<!-- note -->\n<p>\"quoted\" & 'single'</p>"],
+  ])("copies a %s code block verbatim", async (_case, code) => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"```ts\n" + code + "\n```"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".copy-button")!)).toBe(code)
+  })
+
+  it("copies inline code containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>
+        {"Use `Array<number[]>` or `a --> b`"}
+      </MarkdownRenderer>
+    ))
+
+    const buttons = container.querySelectorAll(".inline-copy-button")
+    expect(await copied(buttons[0])).toBe("Array<number[]>")
+    copyTextToClipboardMock.mockClear()
+    expect(await copied(buttons[1])).toBe("a --> b")
+  })
+
+  it("copies a quote containing markup-like text", async () => {
+    const { container } = render(() => (
+      <MarkdownRenderer>{"> A --> B, then xs[]> 0"}</MarkdownRenderer>
+    ))
+
+    expect(await copied(container.querySelector(".quote-copy-button")!)).toBe(
+      "A --> B, then xs[]> 0"
+    )
+  })
 })

@@ -47,17 +47,30 @@ const failedMessageKey = (message: ChatSocketEvent, index: number) =>
  * into one oldest-first timeline. Failed rows use createdAt deliberately:
  * updatedAt changes when a row is retried or otherwise touched and must never
  * make an old prompt look newly sent. A compaction marker sorts just after the
- * newest pair it folded (its anchor); when that pair is older than the loaded
- * window the marker lands at the top, which is still correct — everything
- * above it is summarized.
+ * newest pair it folded (its anchor). Only the nearest boundary before the
+ * loaded window belongs at the top; older passes remain in summary history
+ * and regain their timeline positions when older messages are loaded.
  */
 export function buildChatTimeline(
   messages: Memory[],
   failedMessages: ChatSocketEvent[],
   compactions: ThreadCompactionEntry[] = []
 ): ChatTimelineEntry[] {
+  // A failed command turn has two representations: the live `remote-<turnID>`
+  // row that streamed (and ended with the error text), and the durable failed
+  // queue row with Retry. Show the actionable one only, or the prompt appears
+  // twice and the visible error row offers no way to recover.
+  const failedLiveRowIDs = new Set(
+    failedMessages.flatMap((message) => {
+      const turnID = message.messageID || message.id
+      return turnID ? [`remote-${turnID}`] : []
+    })
+  )
+  const visibleMessages = failedLiveRowIDs.size
+    ? messages.filter((message) => !failedLiveRowIDs.has(message.id))
+    : messages
   const entries = [
-    ...messages.map((message, index) => ({
+    ...visibleMessages.map((message, index) => ({
       entry: {
         key: `memory:${message.id}`,
         kind: "memory" as const,
@@ -89,7 +102,7 @@ export function buildChatTimeline(
     })),
   ]
 
-  return entries
+  const timeline = entries
     .sort(
       (a, b) =>
         a.timestamp - b.timestamp ||
@@ -97,6 +110,15 @@ export function buildChatTimeline(
         a.stableOrder - b.stableOrder
     )
     .map(({ entry }) => entry)
+
+  // The history endpoint returns all passes, independently of message paging.
+  // Keep one leading boundary, not a pile of markers for unloaded messages.
+  // Failed prompts are real timeline rows too. With no rows, retain one summary.
+  const firstMessage = timeline.findIndex(
+    (entry) => entry.kind !== "compaction"
+  )
+  const boundary = firstMessage < 0 ? timeline.length - 1 : firstMessage - 1
+  return timeline.slice(Math.max(0, boundary))
 }
 
 /**

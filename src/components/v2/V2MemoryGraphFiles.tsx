@@ -7,7 +7,7 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { track } from "@/lib/analytics"
 
 function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Your Graph"
+  if (graph.isMain) return "Main Memory"
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
@@ -53,7 +53,7 @@ const V2MemoryGraphFiles: Component<{
     }
     if (graph.companyID) return graph.companyName || "Company graph"
     if (!graph.canWrite) return "Shared graph"
-    return "Knowledge graph"
+    return "Memory"
   }
 
   const openGraph = (graph: AccessibleKnowledgeGraph): void => {
@@ -91,7 +91,7 @@ const V2MemoryGraphFiles: Component<{
         </div>
       </Match>
       <Match when={graphs().length > 0}>
-        <div class="v2-memory-file-list" aria-label="Knowledge graphs">
+        <div class="v2-memory-file-list" aria-label="Memories">
           <For each={graphs()}>
             {(graph) => (
               <article class="v2-memory-file-row">

@@ -1,0 +1,435 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { z } from "zod"
+import {
+  approveToolApproval,
+  rejectToolApproval,
+  type ToolApproval,
+} from "@/api/chatToolApprovals"
+import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  isToolApprovalUnavailable,
+  toolApprovalQueryKey,
+  useToolApproval,
+} from "@/hooks/useToolApproval"
+import { msg, T, useT } from "@/i18n"
+import { getErrorStatus } from "@/types/errors"
+
+/**
+ * Envelope the backend returns in place of a held tool call (backend
+ * pkg/api/v2/chatv2-tool-approval.go). The call has NOT run; it waits in the
+ * tool_approvals queue until the user answers this card or it expires.
+ *
+ * Only `approvalId` is trusted. Everything the card shows once loaded, and
+ * everything Approve executes, comes from the server row: a tool result can
+ * carry arbitrary JSON, including a lookalike envelope reusing a real id.
+ */
+const ToolApprovalProposalSchema = z.object({
+  kind: z.literal("tool_approval_proposal"),
+  approvalId: z.string().nullish(),
+  status: z.string().nullish(),
+  message: z.string().nullish(),
+  spec: z.object({
+    approvalId: z.string().min(1),
+    toolName: z.string(),
+    toolTitle: z.string().nullish(),
+    summary: z.string().nullish(),
+    arguments: z.record(z.string(), z.unknown()).nullish(),
+    expiresAt: z.string().nullish(),
+  }),
+})
+
+export type ToolApprovalProposal = z.infer<typeof ToolApprovalProposalSchema>
+
+export function parseToolApprovalProposal(
+  value: unknown
+): ToolApprovalProposal | null {
+  const result = ToolApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+type CardState =
+  | "loading"
+  | "pending"
+  | "approving"
+  | "rejecting"
+  | "applied"
+  | "rejected"
+  | "failed"
+  | "expired"
+  | "unavailable"
+  | "load-error"
+
+const TERMINAL_STATES = new Set<CardState>([
+  "applied",
+  "rejected",
+  "failed",
+  "expired",
+])
+
+// Fields shown as readable rows, in this order. Everything else stays under
+// "Review exact arguments" so an unfamiliar tool still shows the full call.
+const HIGHLIGHT_FIELDS = [
+  "to",
+  "cc",
+  "bcc",
+  "subject",
+  "summary",
+  "title",
+  "name",
+  "start",
+  "end",
+  "location",
+  "attendees",
+  "body",
+  "content",
+  "description",
+] as const
+
+const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
+  to: msg("To"),
+  cc: msg("Cc"),
+  bcc: msg("Bcc"),
+  subject: msg("Subject"),
+  summary: msg("Title"),
+  title: msg("Title"),
+  name: msg("Name"),
+  start: msg("Starts"),
+  end: msg("Ends"),
+  location: msg("Location"),
+  attendees: msg("Attendees"),
+  body: msg("Message"),
+  content: msg("Content"),
+  description: msg("Description"),
+}
+
+function displayValue(value: unknown): string | null {
+  if (typeof value === "string") return value.trim() || null
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value)
+  }
+  if (Array.isArray(value)) {
+    const items = value
+      .map((item) => displayValue(item))
+      .filter((item): item is string => !!item)
+    return items.length ? items.join(", ") : null
+  }
+  return null
+}
+
+function stateFromRow(row: ToolApproval): CardState {
+  switch (row.status) {
+    case "applying":
+      return "approving"
+    case "applied":
+      return "applied"
+    case "rejected":
+      return "rejected"
+    case "failed":
+      return "failed"
+    case "expired":
+      return "expired"
+    default:
+      return "pending"
+  }
+}
+
+const hasLapsed = (expiresAt: string | null | undefined, now: number) => {
+  if (!expiresAt) return false
+  const at = Date.parse(expiresAt)
+  return Number.isFinite(at) && at <= now
+}
+
+export const ToolApprovalCard: Component<{
+  proposal: ToolApprovalProposal
+}> = (props) => {
+  const t = useT()
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const approvalId = () => props.proposal.spec.approvalId
+  const query = useToolApproval(approvalId)
+
+  const [deciding, setDeciding] = createSignal<"approve" | "reject" | null>(
+    null
+  )
+  const [decisionError, setDecisionError] = createSignal("")
+  const [decidedHere, setDecidedHere] = createSignal(false)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let statusRef!: HTMLSpanElement
+
+  // A card left open past the TTL must stop offering Approve even if nothing
+  // refetches it; the server refuses a lapsed row either way.
+  const [now, setNow] = createSignal(Date.now())
+  const clock = setInterval(() => setNow(Date.now()), 15_000)
+  onCleanup(() => clearInterval(clock))
+
+  // Guarded read: a pending query never suspends the message list, and a
+  // failed background refetch keeps the last row on screen.
+  const row = (): ToolApproval | undefined =>
+    query.isPending ? undefined : query.data
+
+  const state = createMemo<CardState>(() => {
+    const local = deciding()
+    if (local) return local === "approve" ? "approving" : "rejecting"
+    const current = row()
+    if (current) {
+      const fromRow = stateFromRow(current)
+      return fromRow === "pending" && hasLapsed(current.expiresAt, now())
+        ? "expired"
+        : fromRow
+    }
+    if (hasLapsed(props.proposal.spec.expiresAt, now())) return "expired"
+    if (query.isError) {
+      return isToolApprovalUnavailable(query.error)
+        ? "unavailable"
+        : "load-error"
+    }
+    return "loading"
+  })
+
+  const title = () =>
+    row()?.toolTitle?.trim() ||
+    props.proposal.spec.toolTitle?.trim() ||
+    row()?.toolName ||
+    props.proposal.spec.toolName
+
+  // Before the row loads the envelope fills the card so it does not jump, but
+  // Approve stays disabled until the server's copy replaces it.
+  const args = createMemo<Record<string, unknown>>(() => {
+    const current = row()
+    if (current) return current.arguments ?? {}
+    return props.proposal.spec.arguments ?? {}
+  })
+
+  const rows = createMemo(() =>
+    HIGHLIGHT_FIELDS.flatMap((key) => {
+      const value = displayValue(args()[key])
+      return value ? [{ key, label: FIELD_LABELS[key], value }] : []
+    })
+  )
+
+  const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
+
+  const decisionErrorText = (error: unknown): string => {
+    switch (getErrorStatus(error)) {
+      case 404:
+        return t(msg("You can't decide this request."))
+      case 409:
+        return t(msg("This request was already decided or has expired."))
+      default:
+        return t(msg("Couldn't reach Ditto. Nothing was changed — try again."))
+    }
+  }
+
+  const decide = async (decision: "approve" | "reject") => {
+    if (deciding() || state() !== "pending") return
+    setDecisionError("")
+    setDeciding(decision)
+    const id = approvalId()
+    const response = await (decision === "approve"
+      ? approveToolApproval(id)
+      : rejectToolApproval(id))
+    const uid = auth.user()?.uid
+    if (!response.err && uid) {
+      queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+    }
+    if (response.err) {
+      // The server records a failed approved call on the row, so re-reading it
+      // below is what decides the card; this line covers everything else.
+      setDecisionError(decisionErrorText(response.err))
+    }
+    // Every card showing this id, here or in another thread, re-reads the row.
+    await queryClient
+      .invalidateQueries({ queryKey: toolApprovalQueryKey(id) })
+      .catch(() => {})
+    setDecidedHere(true)
+    setDeciding(null)
+  }
+
+  // The buttons disappear once a decision lands; keep keyboard and screen
+  // reader users on the outcome instead of dropping focus to the page.
+  createEffect(
+    on(state, (current) => {
+      if (decidedHere() && TERMINAL_STATES.has(current)) {
+        queueMicrotask(() => statusRef?.focus())
+      }
+    })
+  )
+
+  const showButtons = () =>
+    state() === "pending" ||
+    state() === "loading" ||
+    state() === "approving" ||
+    state() === "rejecting"
+
+  return (
+    <div
+      class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+      data-tool-approval={approvalId()}
+    >
+      <div class="flex items-start gap-3">
+        <ShieldAlert
+          size={18}
+          class="mt-0.5 shrink-0 text-destructive"
+          aria-hidden="true"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="text-xs font-medium text-destructive">
+            <T>Approval required</T>
+          </p>
+          <h3 class="mt-0.5 font-medium">{title()}</h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            <T>Ditto wants to do this on your behalf.</T>
+          </p>
+
+          <Show when={rows().length > 0}>
+            <dl class="mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+              <For each={rows()}>
+                {(item) => (
+                  <div class="grid grid-cols-[5.5rem_1fr] gap-2">
+                    <dt class="text-xs text-muted-foreground">
+                      {t(item.label)}
+                    </dt>
+                    <dd class="min-w-0 whitespace-pre-wrap break-words">
+                      {item.value}
+                    </dd>
+                  </div>
+                )}
+              </For>
+            </dl>
+          </Show>
+
+          <details class="mt-3 rounded-md border border-border px-3 py-2">
+            <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+              <T>Review exact arguments</T>
+            </summary>
+            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+              {argumentsJSON()}
+            </pre>
+          </details>
+
+          <Show when={state() === "pending" || state() === "loading"}>
+            <p class="mt-2 text-xs text-muted-foreground">
+              <T>Nothing happens unless you tap Approve.</T>
+            </p>
+          </Show>
+
+          <Show when={decisionError() && state() === "pending"}>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              {decisionError()}
+            </p>
+          </Show>
+
+          <Show when={state() === "failed"}>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              <T>The approved action could not be completed.</T>
+            </p>
+            <Show when={row()?.error}>
+              {(detail) => (
+                <p class="mt-1 break-words text-xs text-muted-foreground">
+                  {detail()}
+                </p>
+              )}
+            </Show>
+          </Show>
+
+          <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+            <Show when={showButtons()}>
+              <Button
+                size="sm"
+                variant="destructive"
+                class="min-h-11 sm:min-h-9"
+                onClick={() => void decide("approve")}
+                disabled={state() !== "pending"}
+              >
+                <Show when={state() === "approving"} fallback={<T>Approve</T>}>
+                  <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
+                  <T>Running…</T>
+                </Show>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="min-h-11 sm:min-h-9"
+                onClick={() => void decide("reject")}
+                disabled={state() !== "pending"}
+              >
+                <Show
+                  when={state() === "rejecting"}
+                  fallback={
+                    <>
+                      <X size={14} aria-hidden="true" /> <T>Reject</T>
+                    </>
+                  }
+                >
+                  <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+                  <span class="sr-only">
+                    <T>Rejecting…</T>
+                  </span>
+                </Show>
+              </Button>
+            </Show>
+
+            <Show when={state() === "load-error"}>
+              <span class="text-sm text-muted-foreground">
+                <T>Couldn't load this request.</T>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                class="min-h-11 sm:min-h-9"
+                onClick={() => void query.refetch()}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
+
+            <Show when={state() === "unavailable"}>
+              <span class="text-sm text-muted-foreground">
+                <T>Only the account owner can approve this request.</T>
+              </span>
+            </Show>
+
+            <Show when={TERMINAL_STATES.has(state())}>
+              <span
+                ref={statusRef}
+                tabindex="-1"
+                class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Show
+                  when={state() === "applied"}
+                  fallback={
+                    <>
+                      <X size={14} aria-hidden="true" />
+                      {state() === "rejected" ? (
+                        <T>Rejected — nothing was sent or changed</T>
+                      ) : state() === "expired" ? (
+                        <T>Expired — nothing was sent or changed</T>
+                      ) : (
+                        <T>The action failed and was not retried</T>
+                      )}
+                    </>
+                  }
+                >
+                  <Check size={14} aria-hidden="true" />
+                  <T>Approved and done</T>
+                </Show>
+              </span>
+            </Show>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

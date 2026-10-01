@@ -1,4 +1,5 @@
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import { Key } from "@solid-primitives/keyed"
 import {
   AlertCircle,
   AtSign,
@@ -34,6 +35,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Accessor,
+  children,
   Component,
   createEffect,
   createMemo,
@@ -64,6 +66,8 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
+import Spinner from "@/components/ui/Spinner"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -107,6 +111,7 @@ import {
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
+import { parseToolApprovalProposal, ToolApprovalCard } from "./ToolApprovalCard"
 import {
   parseToolSearchQuery,
   parseToolSearchResults,
@@ -119,7 +124,13 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { parseTurnCompaction } from "@/api/turnCompaction"
+import { TurnCompactionPart } from "./TurnCompactionPart"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import {
+  captureChatScrollState,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -517,6 +528,8 @@ function getToolMeta(name: string): {
 }
 
 interface MessagePartsRendererProps {
+  /** Message actions share the Details trigger rail; never enter its disclosure. */
+  footer?: import("solid-js").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
   /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
@@ -529,6 +542,8 @@ interface MessagePartsRendererProps {
    * (interrupted/failed turn) — without this, historical calls pulse forever.
    */
   isMessageStreaming?: boolean
+  /** Assistant transcript: execution Details above output, pricing beneath it. */
+  compactAssistant?: boolean
 }
 
 export const MAX_INLINE_TOOL_RESULT_CHARS = 64 * 1024
@@ -549,6 +564,7 @@ type DisplayItem =
     }
   | {
       type: "part"
+      key: string
       part: ContentV2
       index: number
     }
@@ -574,6 +590,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "recipe_update_proposal",
   "settings_proposal",
   "ui_action",
+  "tool_approval_proposal",
   "workflow_approval_proposal",
 ])
 
@@ -595,7 +612,7 @@ const isGenerativeToolResult = (part: ContentV2) => {
   )
 }
 
-const isGenUIPart = (part: ContentV2): boolean => {
+export const isGenUIPart = (part: ContentV2): boolean => {
   if (part.type === "tool_call") return part.toolCall?.name === "gen_ui"
   if (part.type !== "tool_result") return false
   return matchGenerativeCard(part.toolCallResponse?.output)?.kind === "gen_ui"
@@ -665,7 +682,29 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return Array.isArray(memories) ? memories.length : 0
   }
 
-  const displayItems = createMemo<DisplayItem[]>(() => {
+  const footer = children(() => props.footer)
+
+  const displayItems = createMemo<DisplayItem[]>((previous) => {
+    // Appending a token/detail must not remount an already visible approval
+    // card and steal focus from its fields. Reuse unchanged display records.
+    const retainDisplayIdentity = (next: DisplayItem[]): DisplayItem[] =>
+      next.map((item) => {
+        const old = previous?.find((candidate) =>
+          item.type === "part"
+            ? candidate.type === "part" &&
+              candidate.index === item.index &&
+              candidate.part === item.part
+            : candidate.type === "activity" &&
+              candidate.key === item.key &&
+              candidate.items.length === item.items.length &&
+              candidate.items.every(
+                (entry, index) =>
+                  entry.part === item.items[index].part &&
+                  entry.index === item.items[index].index
+              )
+        )
+        return old ?? item
+      })
     const items: DisplayItem[] = []
     let activityParts: ActivityPartItem[] = []
 
@@ -690,7 +729,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // of the conversation.
       if (isGenerativeToolResult(part)) {
         flushActivity()
-        items.push({ type: "part", part, index })
+        items.push({
+          type: "part",
+          key: `${props.keyPrefix}-part-${index}`,
+          part,
+          index,
+        })
         return
       }
       if (isActivityPart(part)) {
@@ -699,12 +743,109 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
 
       flushActivity()
-      items.push({ type: "part", part, index })
+      items.push({
+        type: "part",
+        key: `${props.keyPrefix}-part-${index}`,
+        part,
+        index,
+      })
     })
 
     flushActivity()
-    return items
+    if (!props.compactAssistant) return retainDisplayIdentity(items)
+
+    // Keep execution details above the answer and billing beneath it. Primary
+    // cards and questions never go inside the disclosure. Textless tool
+    // results remain directly reachable: they may be the only deliverable.
+    const primary: DisplayItem[] = []
+    const detailParts: ActivityPartItem[] = []
+    const usageParts: DisplayItem[] = []
+    const hasAnswer = props.parts.some(
+      (part) =>
+        ((part.type === "text" || part.type === "image") &&
+          !!part.content?.trim()) ||
+        part.type === "tool_result_image"
+    )
+    for (const item of items) {
+      if (item.type === "part") {
+        if (item.part.type === "token_usage") {
+          usageParts.push(item)
+        } else {
+          primary.push(item)
+        }
+        continue
+      }
+      for (const detail of item.items) {
+        const part = detail.part
+        const isQuestion =
+          part.type === "tool_call" &&
+          isAskUserQuestionTool(part.toolCall?.name)
+        const isAction =
+          part.type === "tool_result" &&
+          !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+        const toolName =
+          part.type === "tool_result"
+            ? props.parts.find(
+                (candidate) =>
+                  candidate.type === "tool_call" &&
+                  candidate.toolCall?.id === part.toolCallResponse?.id
+              )?.toolCall?.name
+            : undefined
+        // Artifact results expose an Open action. Code execution output is
+        // activity detail, including when it is the only output in the turn.
+        const isDeliverable =
+          part.type === "tool_result" && toolName === "artifacts"
+        const isCodeExecution =
+          (part.type === "tool_call" && part.toolCall?.name === "run_code") ||
+          (part.type === "tool_result" && toolName === "run_code")
+        const isOnlyToolOutput =
+          !props.isMessageStreaming &&
+          !hasAnswer &&
+          !isCodeExecution &&
+          (part.type === "tool_call" || part.type === "tool_result")
+        if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
+          primary.push({
+            type: "part",
+            key: `${props.keyPrefix}-part-${detail.index}`,
+            part,
+            index: detail.index,
+          })
+        } else {
+          detailParts.push(detail)
+        }
+      }
+    }
+    if (detailParts.length > 0) {
+      primary.unshift({
+        type: "activity",
+        key: `${props.keyPrefix}-details`,
+        items: detailParts,
+      })
+    }
+    return retainDisplayIdentity([...primary, ...usageParts])
   })
+
+  const compactDetails = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().find((item) => item.type === "activity")
+      : undefined
+  )
+  const answerItems = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().filter(
+          (item) =>
+            item.type !== "activity" &&
+            !(item.type === "part" && item.part.type === "token_usage")
+        )
+      : displayItems()
+  )
+  const compactUsageItems = createMemo(() =>
+    props.compactAssistant
+      ? displayItems().filter(
+          (item) => item.type === "part" && item.part.type === "token_usage"
+        )
+      : []
+  )
 
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
   const toolCallNames = createMemo(() => {
@@ -749,10 +890,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
+    const snapshot = props.compactAssistant ? captureChatScrollState() : null
     setCollapsedStates((prev) => ({
       ...prev,
       [key]: isOpen,
     }))
+    if (snapshot) restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
 
   const isToolCallDone = (part: ContentV2) =>
@@ -992,10 +1135,31 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
-  const renderPart = (part: ContentV2, index: number) => {
+  const renderPart = (
+    part: ContentV2,
+    index: number,
+    isVisible = () => true
+  ) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
+      case "compaction": {
+        const snapshot = parseTurnCompaction(part.content)
+        if (!snapshot) return null
+        return (
+          <TurnCompactionPart
+            snapshot={snapshot}
+            open={collapsedStates()[snapshot.id] ?? false}
+            onOpenChange={(open) => setOpenState(snapshot.id, open)}
+            superseded={nonImageParts()
+              .slice(index + 1)
+              .some(
+                (p) =>
+                  p.type === "compaction" && !!parseTurnCompaction(p.content)
+              )}
+          />
+        )
+      }
       case "text":
         return <MarkdownRenderer>{part.content}</MarkdownRenderer>
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -1026,6 +1190,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // re-evaluates as tool_result parts stream into props.parts.
         const status = () => getToolCallStatus(part)
         const isStreaming = () => status() === "running"
+        const isCodeMode = name === "run_code"
+        const codeSource = createMemo(() => getRunCodeSource(part))
+        const requestedOpen = () =>
+          collapsedStates()[toolCallKey] ?? isStreaming()
+        const prepared = isCodeMode
+          ? createCodeModePreparation(
+              codeSource,
+              () => isVisible() && requestedOpen()
+            )
+          : () => undefined
+        const [rawOpened, setRawOpened] = createSignal(false)
+        const [rawSource, setRawSource] = createSignal("")
+        createEffect(() => {
+          if (!isVisible() || !requestedOpen()) setRawOpened(false)
+          else if (isCodeMode && codeSource() === null) {
+            setRawOpened(true)
+            setRawSource(getToolCallArgsText(part))
+          }
+        })
+        const getToolCallOpen = () =>
+          requestedOpen() &&
+          (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
+        const preparing = () =>
+          isCodeMode &&
+          isVisible() &&
+          requestedOpen() &&
+          codeSource() !== null &&
+          !prepared()
+        const incompleteStream = () =>
+          isCodeMode && isStreaming() && codeSource() === null
         // The matching generic/error result renders INSIDE this row (see
         // isAbsorbedToolResult) so a tool call reads as one unit: status on
         // the row, input + result in the disclosure.
@@ -1076,14 +1270,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           return ""
         }
         // Use getter function to maintain reactivity when accessing signal
-        const getToolCallOpen = () =>
-          collapsedStates()[toolCallKey] !== undefined
-            ? collapsedStates()[toolCallKey]
-            : isStreaming()
         return (
           <Collapsible
             open={getToolCallOpen()}
-            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
+            onOpenChange={(isOpen) =>
+              setOpenState(toolCallKey, isCodeMode ? !requestedOpen() : isOpen)
+            }
           >
             <div
               class={cn(
@@ -1156,25 +1348,52 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                   </Show>
                   <Show
-                    when={getToolCallOpen()}
+                    when={!preparing()}
                     fallback={
-                      <ChevronRight
+                      <span
+                        class="h-4 w-4 shrink-0"
+                        role="status"
+                        aria-label={t(msg("Preparing script"))}
+                        data-testid="code-mode-prepare"
+                      >
+                        <Spinner size="sm" />
+                      </span>
+                    }
+                  >
+                    <Show
+                      when={getToolCallOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                      }
+                    >
+                      <ChevronDown
                         size={16}
                         class="shrink-0 text-muted-foreground"
                       />
-                    }
-                  >
-                    <ChevronDown
-                      size={16}
-                      class="shrink-0 text-muted-foreground"
-                    />
+                    </Show>
                   </Show>
                 </div>
               </CollapsibleTrigger>
+              <Show
+                when={isVisible() && incompleteStream() && !getToolCallOpen()}
+              >
+                <div
+                  class="flex h-10 items-end overflow-hidden px-3 pb-2 text-xs text-muted-foreground"
+                  data-testid="code-mode-stream-preview"
+                  aria-hidden="true"
+                >
+                  <div class="min-w-0 break-all font-mono">
+                    {getToolCallArgsText(part).slice(-160)}
+                  </div>
+                </div>
+              </Show>
               <CollapsibleContent class="px-3 pb-3">
                 <div class="space-y-2">
                   <Show
-                    when={getRunCodeSource(part)}
+                    when={isCodeMode}
                     fallback={
                       <Show when={getToolCallArgsText(part)}>
                         <div class="space-y-1">
@@ -1191,16 +1410,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       </Show>
                     }
                   >
-                    {(code) => (
-                      <div class="space-y-1">
-                        <div class="text-xs font-medium text-muted-foreground">
-                          <T>Code</T>
-                        </div>
-                        <MarkdownRenderer>
-                          {"```js\n" + code() + "\n```"}
-                        </MarkdownRenderer>
-                      </div>
-                    )}
+                    <Show when={isVisible() && getToolCallOpen()}>
+                      <CodeModeScript
+                        source={codeSource() ?? getToolCallArgsText(part)}
+                        tokens={
+                          prepared()?.tokens ??
+                          (rawOpened() ? [{ text: rawSource() }] : undefined)
+                        }
+                      />
+                    </Show>
                   </Show>
                   <Show when={resultError()}>
                     {(error) => (
@@ -1606,6 +1824,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseArtifactDeleteProposal(interactiveOutput)
           if (proposal) {
             return <ArtifactDeleteApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (interactiveOutput?.kind === "tool_approval_proposal") {
+          const proposal = parseToolApprovalProposal(interactiveOutput)
+          if (proposal) {
+            return <ToolApprovalCard proposal={proposal} />
           }
         }
 
@@ -2074,7 +2299,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
           const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
-          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
+          const jsonOutputText = () => {
+            if (!hasReturn) return null
+            try {
+              const value = typeof ret === "string" ? JSON.parse(ret) : ret
+              const serialized = JSON.stringify(value, null, 2)
+              if (serialized === undefined) return null
+              JSON.parse(serialized)
+              return serialized
+            } catch {
+              return null
+            }
+          }
+          const preparedJsonOutput = createCodeModePreparation(
+            jsonOutputText,
+            getRunOpen,
+            "json"
+          )
           return (
             <div class="space-y-3">
               <Show when={runBrowserSession} keyed>
@@ -2122,9 +2364,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Result</T>
                         </div>
-                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                          {retText}
-                        </pre>
+                        <Show
+                          when={jsonOutputText()}
+                          fallback={
+                            <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                              {retText}
+                            </pre>
+                          }
+                        >
+                          {(json) => (
+                            <Show
+                              when={preparedJsonOutput()}
+                              fallback={
+                                <div
+                                  class="flex min-h-12 items-center gap-2 rounded bg-muted/50 px-3 text-xs text-muted-foreground"
+                                  role="status"
+                                  data-testid="code-mode-output-prepare"
+                                >
+                                  <Spinner size="sm" />
+                                  <T>Preparing output</T>
+                                </div>
+                              }
+                            >
+                              <CodeModeScript
+                                source={json()}
+                                language="JSON"
+                                tokens={preparedJsonOutput()?.tokens}
+                              />
+                            </Show>
+                          )}
+                        </Show>
                       </div>
                     </Show>
                     <Show when={consoleText}>
@@ -2175,7 +2444,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         ? toolName
                         : isXML
                           ? t(msg("Memory Search Results"))
-                          : t(msg("Research Results"))}
+                          : props.compactAssistant
+                            ? t(msg("Tool result"))
+                            : t(msg("Research Results"))}
                     </span>
                   </div>
                   <Show
@@ -2467,9 +2738,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           isToolCallStreaming(item.part)
       )
     )
+    // Tool completion is a pause within a turn, not the end of the activity.
+    // Hold the automatic expansion through subsequent reasoning/tool rounds.
+    const hasStreamedActivity = createMemo<boolean>(
+      (wasStreaming) =>
+        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming),
+      false
+    )
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ??
-      (hasStreamingActivity() || hasInteractiveToolResult())
+      (hasInteractiveToolResult() ||
+        (!props.compactAssistant && hasStreamedActivity()))
+    createEffect(() => {
+      if (getActivityOpen()) setHasOpened(true)
+    })
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
@@ -2516,7 +2798,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               ? t(msg("1 action"))
               : t(msg("{{count}} actions"), { count: actionCount })
             : ""
-      const title = isActive ? t(msg("Working")) : t(msg("Worked"))
+      const title = isActive
+        ? t(msg("Working"))
+        : failedCount > 0 && props.compactAssistant
+          ? t(msg("Details · {{count}} tool issues"), { count: failedCount })
+          : t(msg("Details"))
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
         : hasStreamingReasoning
@@ -2527,7 +2813,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               ? t(msg("Thought process"))
               : seedMemoryCount
                 ? t(msg("Recalled memories"))
-                : t(msg("Complete"))
+                : t(msg("Activity"))
 
       const details = [
         seedMemoryCount
@@ -2586,80 +2872,105 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       >
         <div
           class="chat-activity-group overflow-hidden"
+          classList={{ "chat-response-details": props.compactAssistant }}
           data-chat-card="activity"
         >
-          <CollapsibleTrigger
-            asChild
-            class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          >
-            <div class="chat-activity-group-trigger flex min-h-10 w-full items-center gap-2 px-1 py-1.5 text-left transition-colors hover:bg-muted/35">
-              <div
-                class={cn(
-                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted/35 text-muted-foreground",
-                  activitySummary().isActive &&
-                    "border-primary/30 bg-primary/10 text-primary",
-                  !activitySummary().isActive &&
-                    activitySummary().failedCount > 0 &&
-                    "bg-red-500/10 text-red-600 dark:text-red-400"
-                )}
-              >
-                <Brain
-                  size={15}
-                  class={cn(activitySummary().isActive && "animate-pulse")}
-                />
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex min-w-0 items-baseline gap-2">
-                  <span class="shrink-0 text-xs font-semibold leading-5 text-foreground">
-                    {activitySummary().title}
-                  </span>
-                  <span class="truncate text-xs leading-5 text-muted-foreground">
-                    {activitySummary().label}
-                  </span>
+          <div class="chat-response-utility-row not-prose">
+            <CollapsibleTrigger
+              asChild
+              class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <div class="chat-activity-group-trigger flex min-h-10 w-full items-center gap-2 px-1 py-1.5 text-left transition-colors hover:bg-muted/35">
+                <div
+                  class={cn(
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted/35 text-muted-foreground",
+                    activitySummary().isActive &&
+                      "border-primary/30 bg-primary/10 text-primary",
+                    !activitySummary().isActive &&
+                      activitySummary().failedCount > 0 &&
+                      "bg-red-500/10 text-red-600 dark:text-red-400"
+                  )}
+                >
+                  <Brain
+                    size={15}
+                    class={cn(activitySummary().isActive && "animate-pulse")}
+                  />
                 </div>
-                <div class="truncate text-[11px] leading-4 text-muted-foreground/75">
-                  {activitySummary().detail}
-                </div>
-              </div>
-              <Show when={getActivityOpen()}>
-                <div class="hidden shrink-0 items-center gap-1 sm:flex">
-                  <For each={timelineItems()}>
-                    {(item) => (
-                      <span
-                        class={getTimelineDotClass(item)}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </For>
-                  <Show when={hiddenTimelineCount() > 0}>
-                    <span class="text-[10px] leading-none text-muted-foreground">
-                      +{hiddenTimelineCount()}
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 items-baseline gap-2">
+                    <span class="shrink-0 text-xs font-medium leading-5 text-muted-foreground">
+                      {activitySummary().title}
                     </span>
+                    <Show
+                      when={
+                        !props.compactAssistant || activitySummary().isActive
+                      }
+                    >
+                      {" "}
+                      <span class="truncate text-xs leading-5 text-muted-foreground">
+                        {activitySummary().label}
+                      </span>
+                    </Show>
+                  </div>
+                  <Show when={!props.compactAssistant}>
+                    <div class="truncate text-[11px] leading-4 text-muted-foreground/75">
+                      {activitySummary().detail}
+                    </div>
                   </Show>
                 </div>
-              </Show>
-              <Show
-                when={getActivityOpen()}
-                fallback={
-                  <ChevronRight
+                <Show when={getActivityOpen()}>
+                  <div class="hidden shrink-0 items-center gap-1 sm:flex">
+                    <For each={timelineItems()}>
+                      {(item) => (
+                        <span
+                          class={getTimelineDotClass(item)}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </For>
+                    <Show when={hiddenTimelineCount() > 0}>
+                      <span class="text-[10px] leading-none text-muted-foreground">
+                        +{hiddenTimelineCount()}
+                      </span>
+                    </Show>
+                  </div>
+                </Show>
+                <Show
+                  when={getActivityOpen()}
+                  fallback={
+                    <ChevronRight
+                      size={15}
+                      class="shrink-0 text-muted-foreground"
+                    />
+                  }
+                >
+                  <ChevronDown
                     size={15}
                     class="shrink-0 text-muted-foreground"
                   />
-                }
-              >
-                <ChevronDown size={15} class="shrink-0 text-muted-foreground" />
-              </Show>
-            </div>
-          </CollapsibleTrigger>
+                </Show>
+              </div>
+            </CollapsibleTrigger>
+          </div>
           <CollapsibleContent
             aria-hidden={!getActivityOpen()}
             inert={!getActivityOpen()}
-            class="grid overflow-hidden border-t border-border/60 opacity-100 transition-[grid-template-rows,opacity,border-color] duration-150 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
+            class="grid overflow-hidden border-t border-border/60 opacity-100 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
+            classList={{
+              "transition-[grid-template-rows,opacity,border-color] duration-150":
+                !props.compactAssistant,
+            }}
           >
             <div class="min-h-0 overflow-hidden">
               <div class="space-y-1.5 px-3 py-2.5">
                 <For each={groupProps.items}>
-                  {(item) => renderPart(item.part, item.index)}
+                  {(item) => (
+                    <RenderedPart
+                      part={item.part}
+                      index={item.index}
+                      isVisible={getActivityOpen}
+                    />
+                  )}
                 </For>
               </div>
             </div>
@@ -2668,6 +2979,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       </Collapsible>
     )
   }
+
+  // A component boundary keeps derived tool maps from subscribing the parent
+  // list's JSX fallback and recreating a focused approval as other parts append.
+  const RenderedPart = (partProps: {
+    part: ContentV2
+    index: number
+    isVisible?: () => boolean
+  }) =>
+    renderPart(
+      partProps.part,
+      partProps.index,
+      partProps.isVisible ?? (() => true)
+    )
 
   return (
     <>
@@ -2707,10 +3031,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         fallback={
           <div class="mb-2">
             <AndroidExplicitContentPlaceholder />
+            {footer()}
           </div>
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          <Show when={compactDetails()}>
+            {(group) => (
+              <ActivityGroup groupKey={group().key} items={group().items} />
+            )}
+          </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
             <Show
@@ -2726,22 +3056,46 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <For each={displayItems()}>
-            {(item) => (
-              <Show
-                when={item.type === "activity"}
-                fallback={
-                  item.type === "part"
-                    ? renderPart(item.part, item.index)
-                    : null
-                }
-              >
-                {item.type === "activity" ? (
-                  <ActivityGroup groupKey={item.key} items={item.items} />
-                ) : null}
-              </Show>
-            )}
-          </For>
+          <Key each={answerItems()} by="key">
+            {(item) => {
+              const activity = () => {
+                const value = item()
+                return value.type === "activity" ? value : undefined
+              }
+              const standalonePart = () => {
+                const value = item()
+                return value.type === "part" ? (
+                  <RenderedPart part={value.part} index={value.index} />
+                ) : null
+              }
+              return (
+                <Show when={activity()} fallback={standalonePart()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              )
+            }}
+          </Key>
+          <Show
+            when={
+              props.compactAssistant ||
+              !displayItems().some((item) => item.type === "activity")
+            }
+          >
+            {footer()}
+          </Show>
+          <Key each={compactUsageItems()} by="key">
+            {(item) => {
+              const usage = item()
+              return usage.type === "part" ? (
+                <RenderedPart part={usage.part} index={usage.index} />
+              ) : null
+            }}
+          </Key>
         </div>
       </Show>
     </>

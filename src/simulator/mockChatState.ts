@@ -4,6 +4,8 @@ import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
+import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -57,7 +59,7 @@ const makeSimulatorPartsMemory = (
 })
 
 const usageFooterRaceResponse =
-  "Hey Nick — good to hear from you again. Want another story tonight?"
+  "Hey Nick, good to hear from you again. Want another story tonight?"
 
 const usageFooterRacePart: ContentV2 = {
   type: "token_usage",
@@ -264,7 +266,7 @@ const toolStatusParts: ContentV2[] = [
     },
   },
   makeText(
-    "PR #42 is open. I couldn't read PR #9000 — GitHub rate-limited the app — and the last read was interrupted."
+    "PR #42 is open. I couldn't read PR #9000 (GitHub rate-limited the app), and the last read was interrupted."
   ),
 ]
 
@@ -314,8 +316,9 @@ export const simulatorSessions: Session[] = [
     status: "active",
     pinned: false,
     metadata: null,
-    agentId: "main",
-    threadKind: "normal",
+    // Legacy artifact ownership uses this same ID as its agent namespace.
+    agentId: "sim-history-long",
+    threadKind: "main",
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
@@ -398,6 +401,12 @@ export const simulatorSessions: Session[] = [
         logoKey: "telegram",
         connector: "Telegram",
         chat,
+        ...(index === 0 &&
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).has("telegramAvatarQA")
+          ? { threadId: "chat:5152192324", threadKind: "group" }
+          : {}),
+        ...(index === 0 ? { connectorThreadKind: "group" } : {}),
       },
       createdAt: "2026-04-30T09:00:00.000Z",
       updatedAt: `2026-04-30T1${index}:30:00.000Z`,
@@ -419,6 +428,7 @@ export const simulatorSessions: Session[] = [
       logoKey: "slack",
       connector: "Slack",
       chat: "#launch-week",
+      connectorThreadKind: "channel",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:45:00.000Z",
@@ -435,6 +445,7 @@ export const simulatorSessions: Session[] = [
       logoKey: "discord",
       connector: "Discord",
       chat: "#community",
+      connectorThreadKind: "channel",
     },
     createdAt: "2026-04-29T09:00:00.000Z",
     updatedAt: "2026-04-30T11:40:00.000Z",
@@ -679,7 +690,12 @@ export const simulatorSessions: Session[] = [
     title: "Research agent",
     status: "active",
     pinned: false,
-    metadata: null,
+    metadata: {
+      description: "Synthesize research with primary-source evidence.",
+      thought_train_id: 71001,
+      allowed_tools: ["search_memory"],
+      researchProtocol: "preserve-this-unrelated-metadata",
+    },
     agentId: "sim-chat-agent",
     threadKind: "main",
     createdAt: "2026-04-26T09:00:00.000Z",
@@ -712,10 +728,9 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-24T09:00:00.000Z",
     updatedAt: "2026-04-30T17:00:00.000Z",
   },
-  // 11 threads puts this group over CONNECTOR_FOLDER_AUTO_COLLAPSE_ABOVE, so
-  // it defaults collapsed — the case that keeps a busy agent from burying the
-  // rest of the rail.
-  ...Array.from({ length: 11 }, (_, index): Session => {
+  // More than one 30-chat page exercises an agent that is both pinned and
+  // busy, without letting its chats bury the rest of the directory.
+  ...Array.from({ length: 37 }, (_, index): Session => {
     const n = index + 1
     return {
       id: `sim-agent-ops-t${n}`,
@@ -727,9 +742,35 @@ export const simulatorSessions: Session[] = [
       agentId: "sim-chat-agent-ops",
       threadKind: "normal",
       createdAt: "2026-04-24T09:00:00.000Z",
-      updatedAt: `2026-04-29T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
+      updatedAt: new Date(
+        Date.UTC(2026, 3, 29, 8) + index * 60_000
+      ).toISOString(),
     }
   }),
+  {
+    id: "sim-agent-planning-main",
+    type: "chat",
+    title: "Weekly planning",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "sim-chat-agent-planning",
+    threadKind: "main",
+    createdAt: "2026-04-25T09:00:00.000Z",
+    updatedAt: "2026-04-30T16:30:00.000Z",
+  },
+  {
+    id: "sim-space-research-main",
+    type: "chat",
+    title: "Private space research",
+    status: "active",
+    pinned: false,
+    metadata: { kgId: "app_sim_research" },
+    agentId: "sim-space-research-agent",
+    threadKind: "main",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -751,13 +792,38 @@ export const simulatorSessions: Session[] = [
 /**
  * The chat_agents rows behind the agent hierarchy fixtures, matching the
  * /api/v5/chat-agents mock in mockFetchDittoAPI.ts. Research and Ops own
- * sessions above. Scratch is standalone: no session names it, so — as on the
- * backend — the sidebar never attaches it to a row and it is reachable only
- * through server search.
+ * sessions above. Scratch is standalone: it is discoverable in the directory
+ * even when no chat from that agent appears in the recent page.
  */
-export const simulatorChatAgentRows: ReadonlyArray<
-  Pick<ChatAgent, "id" | "kind" | "name" | "mainThreadId" | "pinned">
-> = [
+export type SimulatorChatAgentRow = Pick<
+  ChatAgent,
+  "id" | "kind" | "name" | "mainThreadId" | "pinned"
+> &
+  Partial<
+    Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
+  >
+
+export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
+  // Quiet agents make the second directory page real without flooding Recents
+  // with synthetic chats. Their main chats have not been opened in this run.
+  ...Array.from(
+    { length: 55 },
+    (_, index): SimulatorChatAgentRow => ({
+      id: `sim-archive-assistant-${index + 1}`,
+      kind: "chat",
+      name: `Archive assistant ${String(index + 1).padStart(2, "0")}`,
+      mainThreadId: `sim-archive-assistant-${index + 1}-main`,
+      pinned: false,
+      lastActivityAt: new Date(Date.UTC(2020, 0, 1) + index * 60_000),
+    })
+  ),
+  {
+    id: "main",
+    kind: "main",
+    name: "Main Ditto",
+    mainThreadId: "main",
+    pinned: false,
+  },
   {
     id: "sim-chat-agent",
     kind: "chat",
@@ -778,6 +844,43 @@ export const simulatorChatAgentRows: ReadonlyArray<
     name: "Scratch agent",
     mainThreadId: "sim-agent-empty-main",
     pinned: false,
+  },
+  {
+    id: "sim-chat-agent-planning",
+    kind: "chat",
+    name: "Planning agent",
+    mainThreadId: "sim-agent-planning-main",
+    pinned: false,
+  },
+  {
+    id: "sim-space-research-agent",
+    kind: "chat",
+    name: "Space research agent",
+    mainThreadId: "sim-space-research-main",
+    kgId: "app_sim_research",
+    pinned: false,
+  },
+  {
+    id: "external:inference-sim-ep",
+    kind: "inference_endpoint",
+    name: "Coding agent",
+    mainThreadId: "external:inference-sim-ep",
+    pinned: false,
+    metadata: { description: "Development assistant connected to Claude Code" },
+    connections: [
+      {
+        id: "sim-claude-code-connection",
+        agentId: "external:inference-sim-ep",
+        kind: "inference_endpoint",
+        refId: "sim-endpoint-2",
+        name: "Claude Code",
+        sessionCooldownSeconds: 600,
+        createdAt: new Date(simulatorTimestamp),
+        lastUsedAt: new Date("2026-04-30T09:45:00.000Z"),
+        expiresAt: null,
+        revokedAt: null,
+      },
+    ],
   },
 ]
 
@@ -1080,7 +1183,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
               "Priya Raman: <@U0AV3JCSKGX> do you have a link for the launch page?",
               "Marcus Webb: <https://aurora-launch--pr42.web.app/|the preview build>",
               "Jordan Avery: It needs the launch-week banner variant",
-              "Jordan Avery: It's still very much WIP \u2014 layout is there, textures aren't.",
+              "Jordan Avery: It's still very much WIP. The layout is there, textures aren't.",
               "Elena Sosa: When can I screenshot it for the announcement?",
             ].join("\n")
           ),
@@ -1103,7 +1206,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           makeText(
             [
               "Maya Chen: are we still on for the launch review Thursday?",
-              "Jordan Avery: yes \u2014 checklist is 80% done",
+              "Jordan Avery: yes, checklist is 80% done",
               "Jordan Avery: I'll send it tonight for comments",
               "Leo Park: perfect, I'll add the infra checks",
             ].join("\n")
@@ -1130,7 +1233,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       ),
       makeSimulatorMemory(
         "sim-main-4",
-        "I need the investor update to explain why full Drive access is a staged rollout, not a blocker.",
+        "I need the investor update to explain that full Drive access is a staged rollout that does not block launch.",
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
       ),
@@ -1303,15 +1406,21 @@ export const createSimulatorSession = (params: {
   thoughtTrainItems?: unknown[]
   metadata?: Record<string, unknown>
   clientRequestID?: string
+  agentId?: string
+  threadKind?: Session["threadKind"]
 }) => {
   const now = new Date().toISOString()
+  const id = `sim-thread-${crypto.randomUUID()}`
   const session: Session = {
-    id: `sim-thread-${Date.now()}`,
+    id,
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
     pinned: false,
     metadata: params.metadata ?? null,
+    // The backend trigger creates an owning agent for legacy seeded sessions.
+    agentId: params.agentId ?? id,
+    threadKind: params.threadKind ?? "main",
     createdAt: now,
     updatedAt: now,
   }
@@ -1322,16 +1431,31 @@ export const createSimulatorSession = (params: {
 
 export const updateSimulatorSession = (
   sessionId: string,
-  params: Partial<Session>
+  params: Partial<Session> & { allowedTools?: string[] }
 ) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return null
+  const { allowedTools, ...sessionParams } = params
   const updated = {
     ...simulatorSessions[idx]!,
-    ...params,
+    ...sessionParams,
     updatedAt: new Date().toISOString(),
   }
+  if (allowedTools !== undefined)
+    updated.metadata = { ...updated.metadata, allowed_tools: allowedTools }
   simulatorSessions[idx] = updated
+  if (typeof params.title === "string")
+    persistSimulatorSessionTitle(sessionId, params.title)
+  // Mirror chat_threads_sync_agent: only a main-thread title changes its
+  // first-class agent name. Child renames must never rename their owner.
+  if (updated.threadKind === "main" && params.title?.trim()) {
+    const agent = simulatorChatAgentRows.find(
+      (row) => row.mainThreadId === sessionId
+    )
+    if (agent) agent.name = params.title
+  }
+  if (params.metadata !== undefined || allowedTools !== undefined)
+    persistSimulatorSessionMetadata(updated)
   return updated
 }
 
@@ -1507,7 +1631,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-maya",
         "Maya Chen",
-        "ok launch checklist time — who owns the status page?",
+        "ok launch checklist time: who owns the status page?",
         daysAgoAt(2, 9, 12)
       ),
       // A reply with reactions: the simulator has to exercise both, since they
@@ -1518,7 +1642,7 @@ export const simulatorConnectorThreadMessages = new Map<
             "tg",
             "U-jordan",
             "Jordan Avery",
-            "me — draft's done, wiring the uptime widget now",
+            "me, draft's done, wiring the uptime widget now",
             daysAgoAt(2, 9, 14),
             true
           ),
@@ -1548,7 +1672,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-riley",
         "Riley Novak",
-        "heads up — signup emails are landing in spam on the test domain",
+        "heads up: signup emails are landing in spam on the test domain",
         daysAgoAt(2, 16, 40)
       ),
       cm(
@@ -1562,7 +1686,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-riley",
         "Riley Novak",
-        "found it — dkim record had a typo. fixed and verified",
+        "found it, dkim record had a typo. fixed and verified",
         daysAgoAt(1, 10, 2)
       ),
       cm(
@@ -1605,9 +1729,18 @@ export const simulatorConnectorThreadMessages = new Map<
         "tg",
         "U-jordan",
         "Jordan Avery",
-        "launch page is live — shipping the announcement now",
+        "launch page is live, shipping the announcement now",
         daysAgoAt(0, 11, 2),
-        true
+        true,
+        // An own image catches channel layouts accidentally retaining the
+        // direct-message attachment alignment, without changing row IDs.
+        [
+          {
+            type: "image",
+            name: "launch-preview.png",
+            url: simulatorAttachmentImageURL,
+          },
+        ]
       ),
       // Attachment-only (text "") image with a url: the inline-image branch,
       // and the no-empty-bubble rule.
@@ -1619,6 +1752,21 @@ export const simulatorConnectorThreadMessages = new Map<
         },
       ]),
       cm("tg", "U-maya", "Maya Chen", "🚀🚀🚀", daysAgoAt(0, 11, 4)),
+      cm(
+        "tg",
+        "U-maya",
+        "Maya Chen",
+        "Video update",
+        daysAgoAt(0, 11, 5),
+        false,
+        [
+          {
+            type: "video",
+            name: "telegram-demo.mp4",
+            url: "/assets/simulator/telegram-demo.mp4",
+          },
+        ]
+      ),
     ],
   ],
   [
@@ -1628,7 +1776,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-priya",
         "Priya Raman",
-        "release branch is cut — launch-week freeze starts now",
+        "release branch is cut. launch-week freeze starts now",
         daysAgoAt(3, 21, 44)
       ),
       cm(
@@ -1650,7 +1798,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "It's still very much WIP — layout is there, textures aren't.",
+        "It's still very much WIP. The layout is there, textures aren't.",
         daysAgoAt(3, 21, 51),
         true
       ),
@@ -1679,7 +1827,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "on it — tracked as #412",
+        "on it, tracked as #412",
         daysAgoAt(1, 10, 40),
         true
       ),
@@ -1687,14 +1835,14 @@ export const simulatorConnectorThreadMessages = new Map<
         "sl",
         "U-elena",
         "Elena Sosa",
-        "heads up: launch review moved to 3pm — decided in the Aurora Launch Crew group on Telegram",
+        "heads up: launch review moved to 3pm (decided in the Aurora Launch Crew group on Telegram",
         daysAgoAt(0, 9, 30)
       ),
       cm(
         "sl",
         "U-jordan",
         "Jordan Avery",
-        "yep — updating the run of show now",
+        "yep, updating the run of show now",
         daysAgoAt(0, 9, 34),
         true
       ),
@@ -1707,6 +1855,46 @@ export const simulatorConnectorThreadMessages = new Map<
         daysAgoAt(0, 9, 52),
         false,
         [{ type: "file", name: "launch-run-of-show.pdf" }]
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "Here are the three crops",
+        daysAgoAt(0, 9, 52),
+        false,
+        [
+          {
+            type: "image",
+            name: "Wide launch artwork",
+            url: "/assets/simulator/slow-wide.svg?gallery=wide",
+          },
+          {
+            type: "image",
+            name: "Portrait launch artwork",
+            url: "/assets/simulator/slow-portrait.svg?gallery=portrait",
+          },
+          {
+            type: "image",
+            name: "Square launch artwork",
+            url: "/assets/simulator/slow-square.svg?gallery=square",
+          },
+        ]
+      ),
+      cm(
+        "sl",
+        "U-marcus",
+        "Marcus Webb",
+        "Launch preview",
+        daysAgoAt(0, 9, 53),
+        false,
+        [
+          {
+            type: "image",
+            name: "launch-preview.svg",
+            url: "/assets/simulator/slow-portrait.svg",
+          },
+        ]
       ),
     ],
   ],
@@ -1724,7 +1912,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-pixelfox",
         "pixelfox",
-        "signed up day one — invite came through this morning",
+        "signed up day one, invite came through this morning",
         daysAgoAt(2, 19, 9)
       ),
       cm(
@@ -1753,7 +1941,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-jordan",
         "jordan_a",
-        "welcome aboard — drop feedback in #bug-reports",
+        "welcome aboard! drop feedback in #bug-reports",
         daysAgoAt(1, 8, 55),
         true
       ),
@@ -1768,7 +1956,7 @@ export const simulatorConnectorThreadMessages = new Map<
         "dc",
         "U-jordan",
         "jordan_a",
-        "11am PT — see you there",
+        "11am PT, see you there",
         daysAgoAt(0, 11, 20),
         true
       ),
@@ -1800,12 +1988,12 @@ simulatorConversationsBySession.set("external:telegram-sim-1", [
   makeSimulatorMemory(
     "sim-private-tg-1",
     "Summarize where launch prep stands",
-    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker — signup emails landing in spam — turned out to be a DKIM typo that Riley fixed and verified.",
+    "Launch prep is in good shape: the status page is done and Jordan wired the uptime widget, billing webhooks are green on staging, and the one blocker (signup emails landing in spam) turned out to be a DKIM typo that Riley fixed and verified.",
     daysAgoAt(1, 10, 15)
   ),
   makeSimulatorMemory(
     "sim-private-tg-batch",
-    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time — who owns the status page?\nJordan Avery: me — draft's done`,
+    `[telegram · Aurora Launch Crew · 2026-04-28 09:12]\nMaya Chen: ok launch checklist time: who owns the status page?\nJordan Avery: me, draft's done`,
     "Synced 2 messages from Aurora Launch Crew.",
     daysAgoAt(2, 12, 0)
   ),
@@ -1886,7 +2074,7 @@ export const seedSimulatorConnectorThread = (
   const lines = [
     "pushing the build now",
     "can you take a look at the staging numbers when you get a sec?",
-    "done — merged and deployed",
+    "done, merged and deployed",
     "the retry path still drops the last event, filing it",
     "nice, that's the third one this week",
     "moving the review to 3pm so everyone can make it",
@@ -2164,8 +2352,19 @@ const simulatorSubjects = [
   { id: "sim-subject-support", subjectText: "Customer support", pairCount: 3 },
 ] as const
 
+/** Renames made through the Memories surface (routes/memoryFixtures.ts). */
+const simulatorSubjectRenames = new Map<string, string>()
+
+export function renameSimulatorContextSubject(id: string, subjectText: string) {
+  simulatorSubjectRenames.set(id, subjectText)
+}
+
 export const simulatorTopSubjects = () =>
-  simulatorSubjects.map((subject) => ({ ...subject, isKeySubject: false }))
+  simulatorSubjects.map((subject) => ({
+    ...subject,
+    subjectText: simulatorSubjectRenames.get(subject.id) ?? subject.subjectText,
+    isKeySubject: false,
+  }))
 
 export const searchSimulatorSubjects = (query: string) => {
   const term = query.trim().toLowerCase()
@@ -2186,3 +2385,74 @@ export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
 
 export const simulatorUserPathPattern = (suffix: string) =>
   new RegExp(`^/api/v\\d+/users/${SIMULATOR_USER_ID}/${suffix}`)
+
+// Opt-in browser QA fixture. Default simulator accounts stay unchanged, while
+// `?whatsappQA=1` can exercise an empty WhatsApp DM, a populated WhatsApp
+// group, and a Google Messages DM without linking real accounts.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("whatsappQA") &&
+  !simulatorSessions.some(
+    (session) => session.id === "external:whatsapp-qa-empty"
+  )
+) {
+  const now = new Date().toISOString()
+  const metadata = (threadId: string, threadKind: string) => ({
+    source: "whatsapp",
+    provider: "whatsapp",
+    logoKey: "whatsapp",
+    connector: "WhatsApp",
+    threadId,
+    threadKind,
+  })
+  simulatorSessions.unshift(
+    {
+      id: "external:whatsapp-qa-empty",
+      type: "external",
+      title: "Old WhatsApp DM",
+      status: "active",
+      pinned: false,
+      metadata: metadata("15551234567@s.whatsapp.net", "dm"),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "external:whatsapp-qa-group",
+      type: "external",
+      title: "Project WhatsApp Group",
+      status: "active",
+      pinned: false,
+      metadata: metadata("123456789@g.us", "group"),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "external:googlemessages-qa-dm",
+      type: "external",
+      title: "Google Messages DM",
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "googlemessages",
+        provider: "googlemessages",
+        logoKey: "googlemessages",
+        connector: "Google Messages",
+        chat: "Google Messages DM",
+      },
+      createdAt: now,
+      updatedAt: now,
+    }
+  )
+  simulatorConnectorThreadMessages.set(
+    "external:whatsapp-qa-group",
+    simulatorConnectorThreadMessages
+      .get("external:telegram-sim-1")
+      ?.slice(0, 2) ?? []
+  )
+  simulatorConnectorThreadMessages.set(
+    "external:googlemessages-qa-dm",
+    simulatorConnectorThreadMessages
+      .get("external:telegram-sim-1")
+      ?.slice(0, 2) ?? []
+  )
+}

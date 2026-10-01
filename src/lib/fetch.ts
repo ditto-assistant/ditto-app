@@ -1,8 +1,10 @@
 import { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { mayCarryDittoCredentials } from "@/lib/apiBase"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
+import { revalidateCredential } from "./sessionRevocation"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: {
@@ -43,6 +45,18 @@ export function waitForAuthReady(): Promise<User | null> {
   return authReadyPromise.promise
 }
 
+/**
+ * PUT bytes to a storage-provider presigned URL. A plain fetch on purpose: the
+ * signature lives in the URL and Ditto auth headers must not be sent to the
+ * bucket. It sits in the fetch layer so simulator builds can answer it too.
+ */
+export function fetchPresignedUpload(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  return fetch(url, init)
+}
+
 export async function fetchWithDittoHeaders(
   urlOrBuilder: string | ((userID: string) => string),
   options: RequestInit = {}
@@ -68,6 +82,7 @@ export async function fetchWithDittoHeadersForUser(
   headers.set("X-App-Version", APP_VERSION)
   headers.set("X-Platform", getPlatformString())
   let url: string
+  let credentialed = false
   if (typeof urlOrBuilder === "function") {
     if (!user) {
       return new Response(JSON.stringify({ error: "User not logged in" }), {
@@ -79,14 +94,28 @@ export async function fetchWithDittoHeadersForUser(
     headers.set("Authorization", `Bearer ${token}`)
     headers.set("X-Email", user.email ?? "")
     url = `${getAPIBaseURL()}${urlOrBuilder(user.uid)}`
+    credentialed = true
   } else {
     url = urlOrBuilder
-    if (user) {
+    // An absolute URL can come from data or a link; only Ditto's own hosts
+    // ever see the user's token.
+    if (user && mayCarryDittoCredentials(url)) {
       const token = await user.getIdToken()
       headers.set("Authorization", `Bearer ${token}`)
       headers.set("X-Email", user.email ?? "")
+      credentialed = true
     }
   }
 
-  return fetch(url, { ...options, headers })
+  const response = await fetch(url, { ...options, headers })
+  // Only a 401 to a request that carried this user's token says anything about
+  // the session; another host's 401 is its own business.
+  if (response.status === 401 && user && credentialed) {
+    // The only place the app learns that another device revoked this session
+    // (a password change there kills the tokens minted here). Fire and forget:
+    // the check never replays the request, so a mutation cannot run twice, and
+    // a 401 that is simply this endpoint's answer costs one token refresh.
+    void revalidateCredential(user)
+  }
+  return response
 }

@@ -31,7 +31,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /**
- * "Move to another Ditto…": re-homes an agent (and everything attached to it)
+ * "Move to another Space…": re-homes an agent (and everything attached to it)
  * into another graph the caller can write to. The destination list mirrors the
  * graph switcher's grouping; the agent's current graph is excluded.
  */
@@ -70,9 +70,9 @@ export const MoveAgentDialog: Component<{
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
       case "main":
-        return t(msg("Main memory"))
+        return t(msg("Main Memory"))
       case "personal":
-        return t(msg("Your Dittos"))
+        return t(msg("Your Spaces"))
       case "shared":
         return t(msg("Shared with me"))
       case "subscribed":
@@ -82,9 +82,10 @@ export const MoveAgentDialog: Component<{
     }
   }
   const graphLabel = (g: AccessibleKnowledgeGraph): string =>
-    g.isMain ? t(msg("Main memory")) : g.name?.trim() || g.alias
+    g.isMain ? t(msg("Main Memory")) : g.name?.trim() || g.alias
   const graphSubtitle = (g: AccessibleKnowledgeGraph): string => {
-    if (g.isMain) return t(msg("Your primary memory"))
+    if (g.isMain)
+      return t(msg("Your personal Space for agents, chats, and memories"))
     const parent = companyGraphParentPath(g)
     return parent ? t(msg("Inside {{path}}"), { path: parent }) : ""
   }
@@ -108,14 +109,14 @@ export const MoveAgentDialog: Component<{
         <DialogHeader>
           <DialogTitle>
             <T>
-              Move <Var>{agentName()}</Var> to another Ditto
+              Move <Var>{agentName()}</Var> to another Space
             </T>
           </DialogTitle>
           <DialogDescription>
             <T>
               Its threads, memories, sessions and connections move with it.
               Endpoint and MCP keys keep working and become managed from the
-              destination Ditto; the agent loses access to this Ditto.
+              destination Space; the agent loses access to this Space.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -127,13 +128,13 @@ export const MoveAgentDialog: Component<{
           <Switch>
             <Match when={graphs.isPending}>
               <p class="text-xs text-muted-foreground">
-                <T>Loading your Dittos…</T>
+                <T>Loading your Spaces…</T>
               </p>
             </Match>
             <Match when={destinations().length === 0}>
               <p class="text-xs text-muted-foreground">
                 <T>
-                  There is no other Ditto you can write to. Create one or ask
+                  There is no other Space you can write to. Create one or ask
                   for Editor access first.
                 </T>
               </p>

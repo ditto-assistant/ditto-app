@@ -2,7 +2,7 @@ import { Globe, Mail } from "lucide-solid"
 import { Component } from "solid-js"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
 import { T } from "@/i18n"
 
 /**
@@ -23,7 +23,7 @@ const RegionBlocked: Component = () => {
           </div>
 
           {/* Logo */}
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-16 w-16 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-16 w-16 rounded-xl" />
 
           {/* Title */}
           <div class="space-y-2">

@@ -35,6 +35,8 @@ interface ModalProps {
   headerLeftContent?: JSX.Element
   headerAfterTitleContent?: JSX.Element
   headerRightContent?: JSX.Element
+  /** Optional immersive chrome; an undefined result keeps the normal header. */
+  headerOverride?: (titleId: string, onClose: () => void) => JSX.Element
   notResizable?: boolean
   /** localStorage key for persisting the active tab across sessions */
   persistTabKey?: string
@@ -53,6 +55,8 @@ interface ModalProps {
   sidebarTabs?: boolean
   /** Optional modal-specific close routine used by every dismissal affordance. */
   onRequestClose?: () => void
+  /** Explicit opener when lazy content mounts after browser focus has moved. */
+  returnFocusTo?: HTMLElement | null
 }
 
 const MIN_WIDTH = 280
@@ -90,6 +94,7 @@ export default function Modal({
   headerLeftContent,
   headerAfterTitleContent,
   headerRightContent,
+  headerOverride,
   notResizable = false,
   persistTabKey,
   fixedCentered = false,
@@ -101,6 +106,7 @@ export default function Modal({
   backgroundInteractive = false,
   sidebarTabs = false,
   onRequestClose,
+  returnFocusTo,
 }: ModalProps) {
   const t = useT()
   const {
@@ -362,6 +368,7 @@ export default function Modal({
         null,
       modalElement: activeModalRef,
       onClose: closeModal,
+      returnFocusTo,
     })
 
     onCleanup(() => {
@@ -539,58 +546,68 @@ export default function Modal({
         }}
       >
         {/* Modal Header */}
-        <div
-          class="border-b flex items-center justify-between py-4 px-4 select-none"
-          onMouseDown={handleStartDrag}
-          onTouchStart={handleStartDrag}
-        >
-          <div class="flex items-center gap-3 min-w-0 overflow-hidden">
-            {headerLeftContent}
-            <Show when={icon}>
-              <span class="shrink-0">{icon}</span>
-            </Show>
-            <h2
-              id={titleId}
-              class={cn(
-                "text-lg font-medium truncate",
-                useGradientTitle && "gradient-title font-semibold"
-              )}
+        <Show
+          when={headerOverride?.(titleId, closeModal)}
+          fallback={
+            <div
+              class="border-b flex items-center justify-between py-4 px-4 select-none"
+              onMouseDown={handleStartDrag}
+              onTouchStart={handleStartDrag}
             >
-              {title}
-            </h2>
-            {headerAfterTitleContent}
-          </div>
-
-          <div class="flex items-center gap-2" data-modal-control>
-            {headerRightContent}
-            <Show when={!notResizable && !fixedCentered}>
-              <button
-                onClick={() => {
-                  triggerHaptic(HapticPattern.Light)
-                  setFullscreenTouched(true)
-                  setIsFullscreen((prev) => !prev)
-                }}
-                class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-                aria-label={
-                  isFullscreen()
-                    ? t(msg("Exit fullscreen"))
-                    : t(msg("Enter fullscreen"))
-                }
-              >
-                <Show when={isFullscreen()} fallback={<Maximize2 size={18} />}>
-                  <Minimize2 size={18} />
+              <div class="flex items-center gap-3 min-w-0 overflow-hidden">
+                {headerLeftContent}
+                <Show when={icon}>
+                  <span class="shrink-0">{icon}</span>
                 </Show>
-              </button>
-            </Show>
-            <button
-              onClick={closeModal}
-              class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-              aria-label={t(msg("Close"))}
-            >
-              <X size={18} />
-            </button>
-          </div>
-        </div>
+                <h2
+                  id={titleId}
+                  class={cn(
+                    "text-lg font-medium truncate",
+                    useGradientTitle && "gradient-title font-semibold"
+                  )}
+                >
+                  {title}
+                </h2>
+                {headerAfterTitleContent}
+              </div>
+
+              <div class="flex items-center gap-2" data-modal-control>
+                {headerRightContent}
+                <Show when={!notResizable && !fixedCentered}>
+                  <button
+                    onClick={() => {
+                      triggerHaptic(HapticPattern.Light)
+                      setFullscreenTouched(true)
+                      setIsFullscreen((prev) => !prev)
+                    }}
+                    class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                    aria-label={
+                      isFullscreen()
+                        ? t(msg("Exit fullscreen"))
+                        : t(msg("Enter fullscreen"))
+                    }
+                  >
+                    <Show
+                      when={isFullscreen()}
+                      fallback={<Maximize2 size={18} />}
+                    >
+                      <Minimize2 size={18} />
+                    </Show>
+                  </button>
+                </Show>
+                <button
+                  onClick={closeModal}
+                  class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors max-sm:min-h-11 max-sm:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                  aria-label={t(msg("Close"))}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+          }
+        >
+          {(header) => header()}
+        </Show>
 
         {/* Modal Content with Tabs */}
         <Show

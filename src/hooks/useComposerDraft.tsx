@@ -214,7 +214,7 @@ export function useComposerDraft(
    * getter that only ever ran inside an effect, and effects do not suspend.
    * Tracking `isSuccess` + `dataUpdatedAt` (plain store properties) and
    * reading the data untracked keeps the reactivity without the registration.
-   * Same pattern as `useV2Access` / `useRegionStatus`.
+   * Same pattern as `useRegionStatus`.
    */
   const serverDraft = createMemo(() => {
     if (options.localOnly) return { prompt: "", updatedAt: 0 }

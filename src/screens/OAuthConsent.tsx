@@ -3,12 +3,16 @@ import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
+  ChatAgentsResponseSchema,
   type ConnectionDuration,
   connectionDurationSeconds,
 } from "@/api/chatAgents"
 import {
+  consentAPIURL,
   createOAuthAuthorize,
+  denyOAuthAuthorize,
   getConsentProfile,
+  isNavigableOAuthRedirect,
   type OAuthAuthorizeRequest,
 } from "@/api/oauth"
 import {
@@ -17,13 +21,17 @@ import {
   agentConnectionValueValid,
   agentTargetFor,
   defaultAgentConnectionValue,
+  MAIN_AGENT_ID,
+  NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
-import { useChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
   requestsSpending,
@@ -32,7 +40,13 @@ import {
 } from "@/lib/oauthSpendingConsent"
 import { getErrorMessage } from "@/types/errors"
 
-type ConsentState = "idle" | "authorizing" | "success" | "error"
+type ConsentState =
+  | "idle"
+  | "authorizing"
+  | "denying"
+  | "success"
+  | "denied"
+  | "error"
 
 /** The backend caps an authorization at 30 days, so `never` is not offered. */
 export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
@@ -50,6 +64,18 @@ export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
  */
 function isAppRedirect(redirectUri: string): boolean {
   return !/^https?:\/\//i.test(redirectUri.trim())
+}
+
+/** What happens next once the page has handed the user back to the client. */
+function ReturnHint(props: { redirectUri: string }) {
+  return (
+    <Show
+      when={isAppRedirect(props.redirectUri)}
+      fallback={<T>Redirecting you back…</T>}
+    >
+      <T>You can close this window and return to the application.</T>
+    </Show>
+  )
 }
 
 /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
@@ -142,7 +168,8 @@ export function buildConsentRequest(
   },
   connection: AgentConnectionValue,
   spendingEnabled = false,
-  dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS
+  dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
+  selectedAgentIds?: readonly string[]
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
   const withAgent = usesAgentConnection(params.scope)
@@ -155,6 +182,17 @@ export function buildConsentRequest(
   )
   if (!spending) return null
   const target = withAgent ? agentTargetFor(connection) : undefined
+  const selected = selectedAgentIds?.map((id) => id.trim())
+  if (
+    withAgent &&
+    selected &&
+    (!target?.agentId ||
+      selected.length === 0 ||
+      selected.length > 200 ||
+      selected.some((id) => !id) ||
+      !selected.includes(target.agentId))
+  )
+    return null
   return {
     ...params,
     ...spending,
@@ -163,6 +201,7 @@ export function buildConsentRequest(
     ...(target
       ? {
           agent_id: target.agentId,
+          ...(selected ? { agent_ids: [...new Set(selected)] } : {}),
           new_agent_name: target.newAgentName,
           session_cooldown_seconds: connection.cooldownSeconds,
         }
@@ -187,16 +226,16 @@ export default function OAuthConsent() {
   const { user, isLoading } = useAuth()
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
-  const agentsQuery = useChatAgents()
-  const agents = () =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
-
   const clientId = () => searchParams.client_id ?? ""
+  // The link names the backend for staging and preview lanes; anything but a
+  // Ditto-operated API host is ignored so the user's token never leaves Ditto.
+  const apiBase = () =>
+    trustedLinkAPIBaseURL(searchParams._api_base) ?? undefined
   // Branding for registered apps (name, icon, per-scope rationale). A client
   // that is not a registered app (a client-metadata URL, DCR) simply has none.
   const profileQuery = useQuery(() => ({
-    queryKey: ["consent-profile", clientId()],
-    queryFn: () => getConsentProfile(clientId()),
+    queryKey: ["consent-profile", clientId(), apiBase() ?? ""],
+    queryFn: () => getConsentProfile(clientId(), apiBase()),
     enabled: !!clientId() && !/^https?:\/\//i.test(clientId()),
     staleTime: 60_000,
     retry: false,
@@ -211,6 +250,33 @@ export default function OAuthConsent() {
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
 
+  // Consent selects owned agents, independently of the app's active graph.
+  // The backend override must match POST authorization, including on staging.
+  const agentsQuery = useDittoQuery({
+    queryKey: () => ["oauth-consent-agents", apiBase() ?? ""],
+    url: () => consentAPIURL("/api/v5/chat-agents?status=active", apiBase()),
+    schema: ChatAgentsResponseSchema,
+    enabled: () => usesAgentConnection(scope()),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const agents = () =>
+    agentsQuery.isPending ? undefined : agentsQuery.data?.agents
+  const agentOptions = createMemo(() => {
+    const rows = agents() ?? []
+    const main = rows.find((agent) => agent.id === MAIN_AGENT_ID)
+    // The backend provisions Main at consent time for a fresh account.
+    return [
+      { id: MAIN_AGENT_ID, name: main?.name || t(msg("Main Agent")) },
+      ...rows.filter(
+        (agent) => agent.status === "active" && agent.id !== MAIN_AGENT_ID
+      ),
+    ]
+  })
+  const [selectedAgentIds, setSelectedAgentIds] = createSignal<string[]>([
+    MAIN_AGENT_ID,
+  ])
+
   const [spendingEnabled, setSpendingEnabled] = createSignal(false)
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
@@ -223,6 +289,33 @@ export default function OAuthConsent() {
       name: oauthClientDisplayName(searchParams.client_id ?? ""),
     })
   )
+  const creatingAgent = () => connection().agentId === NEW_AGENT_ID
+  const selectedOptions = () =>
+    agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
+  const hasUnavailableSelection = () =>
+    agents() !== undefined &&
+    selectedAgentIds().some(
+      (id) => !agentOptions().some((agent) => agent.id === id)
+    )
+  const setAgentSelected = (id: string, checked: boolean) => {
+    const next = checked
+      ? [...selectedAgentIds(), id]
+      : selectedAgentIds().filter((selected) => selected !== id)
+    setSelectedAgentIds(next)
+    setConnection((current) => ({
+      ...current,
+      agentId:
+        next.length === 1
+          ? next[0]
+          : next.includes(current.agentId)
+            ? current.agentId
+            : "",
+    }))
+  }
+  const selectionReady = () =>
+    !usesAgentConnection(scope()) ||
+    creatingAgent() ||
+    (agents() !== undefined && !hasUnavailableSelection())
   const request = createMemo(() =>
     buildConsentRequest(
       {
@@ -237,7 +330,8 @@ export default function OAuthConsent() {
       },
       connection(),
       spendingEnabled(),
-      dailySpendTokens()
+      dailySpendTokens(),
+      creatingAgent() ? undefined : selectedAgentIds()
     )
   )
 
@@ -267,22 +361,28 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const busy = () =>
+    consentState() === "authorizing" || consentState() === "denying"
+
   const handleAllow = async () => {
     const body = request()
-    if (!hasValidParams() || !body) return
+    if (!hasValidParams() || !body || !selectionReady() || busy()) return
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize(body, searchParams._api_base)
+    const result = await createOAuthAuthorize(body, apiBase())
 
     if (result.err) {
       setConsentState("error")
       setErrorMessage(getErrorMessage(result.err))
       return
     }
-    if (result.ok?.redirect_url) {
+    if (
+      result.ok?.redirect_url &&
+      isNavigableOAuthRedirect(result.ok.redirect_url, body.redirect_uri)
+    ) {
       // Trigger the redirect, then show success. For native-app schemes
-      // (cursor://, vscode://) the browser hands off to the app but leaves this
+      // (cursor://) the browser hands off to the app but leaves this
       // tab on the consent page, so the success screen tells the user they can
       // close it. For http(s) targets the tab navigates away before it renders.
       window.location.href = result.ok.redirect_url
@@ -297,16 +397,41 @@ export default function OAuthConsent() {
     )
   }
 
-  const handleDeny = () => {
-    if (!redirectUri()) return
-    const sep = redirectUri().includes("?") ? "&" : "?"
-    const errorRedirect = `${redirectUri()}${sep}error=access_denied&state=${encodeURIComponent(state())}`
-    window.location.href = errorRedirect
+  // Decline through the backend: it returns the access_denied redirect only for
+  // a redirect_uri registered to this client, so a crafted link cannot turn
+  // Deny into an open redirect or a javascript: navigation.
+  const handleDeny = async () => {
+    if (!hasValidParams() || busy()) return
+    setConsentState("denying")
+    setErrorMessage("")
+    const result = await denyOAuthAuthorize(
+      { client_id: clientId(), redirect_uri: redirectUri(), state: state() },
+      apiBase()
+    )
+    const target = result.ok?.redirect_url
+    if (target && isNavigableOAuthRedirect(target, redirectUri())) {
+      // A native-app scheme hands off without unloading this tab, so leave it
+      // on a final "declined" screen rather than a disabled, busy form.
+      window.location.href = target
+      setConsentState("denied")
+      return
+    }
+    setConsentState("error")
+    setErrorMessage(
+      t(
+        msg(
+          "We couldn't send you back to this app. Close this window and return to the app you came from."
+        )
+      )
+    )
   }
 
   return (
-    <div class="flex items-center justify-center min-h-[80vh] px-4">
-      <Card class="w-full max-w-md">
+    <main
+      class="flex h-dvh w-full flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:py-8"
+      data-testid="oauth-consent-scroll"
+    >
+      <Card class="m-auto w-full max-w-md">
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
             <Show
@@ -373,13 +498,17 @@ export default function OAuthConsent() {
           </Show>
           <Show when={hasValidParams()}>
             <Show
-              when={consentState() === "success"}
+              when={consentState() === "success" || consentState() === "denied"}
               fallback={
                 <>
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
-                  <Show when={consentScopes(scope()).length > 0}>
+                  <Show
+                    when={
+                      profile() !== null && consentScopes(scope()).length > 0
+                    }
+                  >
                     <ul
                       class="space-y-2 rounded-lg border border-border p-3 text-sm"
                       aria-label={t(msg("Requested permissions"))}
@@ -401,10 +530,10 @@ export default function OAuthConsent() {
                       </For>
                     </ul>
                   </Show>
-                  <Show when={requestsSpending(scope())}>
+                  <Show when={profile() !== null && requestsSpending(scope())}>
                     <fieldset
                       class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                     >
                       <label
                         class="flex min-h-11 cursor-pointer items-start gap-3"
@@ -469,18 +598,244 @@ export default function OAuthConsent() {
                       </Show>
                     </fieldset>
                   </Show>
-                  {/* The connection is stateful: it writes into one agent, is
-                      named, and expires. Same fields as an MCP API key. */}
-                  <AgentConnectionForm
-                    idPrefix="oauth-consent"
-                    value={connection()}
-                    onChange={setConnection}
-                    agents={agents()}
-                    showAgent={usesAgentConnection(scope())}
-                    showCooldown={usesAgentConnection(scope())}
-                    durations={CONSENT_DURATIONS}
-                    namePlaceholder={appName()}
-                  />
+                  <Show when={usesAgentConnection(scope())}>
+                    <fieldset
+                      class="space-y-3 rounded-lg border border-border p-3"
+                      disabled={busy()}
+                      aria-describedby="oauth-agent-description"
+                    >
+                      <legend class="px-1 text-sm font-medium">
+                        <T>Connect agents</T>
+                      </legend>
+                      <p
+                        id="oauth-agent-description"
+                        class="text-xs text-muted-foreground"
+                      >
+                        <T>
+                          The connection appears on each selected agent. New
+                          sessions go to one agent. Permissions are listed
+                          above.
+                        </T>
+                      </p>
+                      <label
+                        class="block space-y-1 text-sm"
+                        for="oauth-agent-mode"
+                      >
+                        <span>
+                          <T>Connect to</T>
+                        </span>
+                        <select
+                          id="oauth-agent-mode"
+                          class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
+                          value={creatingAgent() ? "new" : "existing"}
+                          disabled={busy()}
+                          onChange={(event) =>
+                            setConnection((current) => ({
+                              ...current,
+                              agentId:
+                                event.currentTarget.value === "new"
+                                  ? NEW_AGENT_ID
+                                  : (selectedAgentIds()[0] ?? ""),
+                            }))
+                          }
+                        >
+                          <option value="existing">
+                            {t(msg("Existing agents"))}
+                          </option>
+                          <option value="new">{t(msg("New agent…"))}</option>
+                        </select>
+                      </label>
+                      <Show
+                        when={creatingAgent()}
+                        fallback={
+                          <>
+                            <Show when={agentsQuery.isPending}>
+                              <p
+                                role="status"
+                                class="text-sm text-muted-foreground"
+                              >
+                                <T>Loading agents…</T>
+                              </p>
+                            </Show>
+                            <Show when={agentsQuery.isError}>
+                              <div class="space-y-2">
+                                <p
+                                  role="alert"
+                                  class="text-sm text-destructive"
+                                >
+                                  <T>
+                                    Agents could not be loaded. Please retry.
+                                  </T>
+                                </p>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  class="min-h-11"
+                                  disabled={agentsQuery.isFetching}
+                                  onClick={() => agentsQuery.refetch()}
+                                >
+                                  <T>Retry loading agents</T>
+                                </Button>
+                              </div>
+                            </Show>
+                            <div class="max-h-60 overflow-y-auto rounded-md border border-border">
+                              <For each={agentOptions()}>
+                                {(agent) => (
+                                  <label
+                                    class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm"
+                                    for={`oauth-agent-${agent.id}`}
+                                  >
+                                    <input
+                                      id={`oauth-agent-${agent.id}`}
+                                      type="checkbox"
+                                      class="h-4 w-4 shrink-0 accent-primary"
+                                      checked={selectedAgentIds().includes(
+                                        agent.id
+                                      )}
+                                      disabled={
+                                        busy() ||
+                                        (!selectedAgentIds().includes(
+                                          agent.id
+                                        ) &&
+                                          selectedAgentIds().length >= 200)
+                                      }
+                                      onChange={(event) =>
+                                        setAgentSelected(
+                                          agent.id,
+                                          event.currentTarget.checked
+                                        )
+                                      }
+                                    />
+                                    <span class="min-w-0 break-words">
+                                      {agent.name || t(msg("Untitled agent"))}
+                                    </span>
+                                  </label>
+                                )}
+                              </For>
+                            </div>
+                            <Show when={selectedAgentIds().length === 0}>
+                              <p class="text-sm text-muted-foreground">
+                                <T>Select at least one agent.</T>
+                              </p>
+                            </Show>
+                            <Show when={hasUnavailableSelection()}>
+                              <div class="space-y-2">
+                                <p
+                                  role="alert"
+                                  class="text-sm text-destructive"
+                                >
+                                  <T>
+                                    A selected agent is no longer available.
+                                    Choose your agents again.
+                                  </T>
+                                </p>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  class="min-h-11"
+                                  onClick={() => {
+                                    setSelectedAgentIds([MAIN_AGENT_ID])
+                                    setConnection((current) => ({
+                                      ...current,
+                                      agentId: MAIN_AGENT_ID,
+                                    }))
+                                  }}
+                                >
+                                  <T>Reset agent selection</T>
+                                </Button>
+                              </div>
+                            </Show>
+                            <Show when={selectedAgentIds().length >= 200}>
+                              <p class="text-xs text-muted-foreground">
+                                <T>You can select up to 200 agents.</T>
+                              </p>
+                            </Show>
+                            <Show
+                              when={selectedAgentIds().length > 1}
+                              fallback={
+                                <Show when={selectedOptions()[0]}>
+                                  {(agent) => (
+                                    <p class="text-xs text-muted-foreground">
+                                      <T>
+                                        New sessions go to{" "}
+                                        <Var>{agent().name}</Var>.
+                                      </T>
+                                    </p>
+                                  )}
+                                </Show>
+                              }
+                            >
+                              <label
+                                class="block space-y-1 text-sm"
+                                for="oauth-write-agent"
+                              >
+                                <span>
+                                  <T>Agent for new sessions</T>
+                                </span>
+                                <select
+                                  id="oauth-write-agent"
+                                  class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
+                                  value={connection().agentId}
+                                  onChange={(event) =>
+                                    setConnection((current) => ({
+                                      ...current,
+                                      agentId: event.currentTarget.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">
+                                    {t(msg("Choose an agent"))}
+                                  </option>
+                                  <For each={selectedOptions()}>
+                                    {(agent) => (
+                                      <option value={agent.id}>
+                                        {agent.name || t(msg("Untitled agent"))}
+                                      </option>
+                                    )}
+                                  </For>
+                                </select>
+                              </label>
+                            </Show>
+                          </>
+                        }
+                      >
+                        <label
+                          class="block space-y-1 text-sm"
+                          for="oauth-new-agent"
+                        >
+                          <span>
+                            <T>New agent name</T>
+                          </span>
+                          <Input
+                            id="oauth-new-agent"
+                            class="min-h-11"
+                            maxlength={120}
+                            value={connection().newAgentName}
+                            onInput={(event) =>
+                              setConnection((current) => ({
+                                ...current,
+                                newAgentName: event.currentTarget.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </Show>
+                    </fieldset>
+                  </Show>
+                  <fieldset disabled={busy()}>
+                    <AgentConnectionForm
+                      idPrefix="oauth-consent"
+                      value={connection()}
+                      onChange={setConnection}
+                      agents={agents()}
+                      showAgent={false}
+                      showCooldown={usesAgentConnection(scope())}
+                      durations={CONSENT_DURATIONS}
+                      namePlaceholder={appName()}
+                      disabled={busy()}
+                      class="[&_button]:min-h-11 [&_input]:min-h-11"
+                    />
+                  </fieldset>
                   <p class="text-xs leading-relaxed text-muted-foreground">
                     <Show
                       when={usesAgentConnection(scope())}
@@ -500,9 +855,9 @@ export default function OAuthConsent() {
                   </p>
                   <div class="flex gap-3">
                     <Button
-                      class="flex-1"
+                      class="flex-1 min-h-11"
                       onClick={handleAllow}
-                      disabled={consentState() === "authorizing" || !request()}
+                      disabled={busy() || !request() || !selectionReady()}
                     >
                       {consentState() === "authorizing" ? (
                         <T>Authorizing...</T>
@@ -512,9 +867,9 @@ export default function OAuthConsent() {
                     </Button>
                     <Button
                       variant="outline"
-                      class="flex-1"
+                      class="flex-1 min-h-11"
                       onClick={handleDeny}
-                      disabled={consentState() === "authorizing"}
+                      disabled={busy()}
                     >
                       <T>Deny</T>
                     </Button>
@@ -522,27 +877,35 @@ export default function OAuthConsent() {
                 </>
               }
             >
-              <div class="flex flex-col items-center gap-3 py-2 text-center">
-                <CheckCircle class="h-16 w-16 text-green-500" />
-                <h3 class="text-lg font-semibold">
-                  <T>Authorization complete</T>
-                </h3>
-                <p class="text-sm text-muted-foreground">
-                  <T>You've authorized</T> <strong>{appName()}</strong>.{" "}
-                  <Show
-                    when={isAppRedirect(redirectUri())}
-                    fallback={<T>Redirecting you back…</T>}
-                  >
-                    <T>
-                      You can close this window and return to the application.
-                    </T>
-                  </Show>
-                </p>
-              </div>
+              <Show
+                when={consentState() === "denied"}
+                fallback={
+                  <div class="flex flex-col items-center gap-3 py-2 text-center">
+                    <CheckCircle class="h-16 w-16 text-green-500" />
+                    <h3 class="text-lg font-semibold">
+                      <T>Authorization complete</T>
+                    </h3>
+                    <p class="text-sm text-muted-foreground">
+                      <T>You've authorized</T> <strong>{appName()}</strong>.{" "}
+                      <ReturnHint redirectUri={redirectUri()} />
+                    </p>
+                  </div>
+                }
+              >
+                <div class="flex flex-col items-center gap-3 py-2 text-center">
+                  <h3 class="text-lg font-semibold">
+                    <T>Request declined</T>
+                  </h3>
+                  <p class="text-sm text-muted-foreground">
+                    <T>You declined the request.</T>{" "}
+                    <ReturnHint redirectUri={redirectUri()} />
+                  </p>
+                </div>
+              </Show>
             </Show>
           </Show>
         </CardContent>
       </Card>
-    </div>
+    </main>
   )
 }

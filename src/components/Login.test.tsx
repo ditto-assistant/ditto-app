@@ -45,7 +45,6 @@ const mocks = vi.hoisted(() => ({
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
-  v2DoorEmail: "",
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -145,10 +144,6 @@ vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
 }))
 
-vi.mock("@/hooks/useV2Waitlist", () => ({
-  v2DoorEmail: () => mocks.v2DoorEmail,
-}))
-
 vi.mock("@/lib/googleAuthRedirect", () => ({
   beginGoogleRedirectSignIn: (...args: unknown[]) =>
     mocks.beginGoogleRedirectSignIn(...args),
@@ -207,7 +202,6 @@ describe("Login", () => {
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
-    mocks.v2DoorEmail = ""
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()
@@ -321,6 +315,60 @@ describe("Login", () => {
       )
     )
     expect(mocks.signInWithPopup).not.toHaveBeenCalled()
+  })
+
+  it("sends a brand-new Google account straight to onboarding, with no Terms pop-up", async () => {
+    mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-new-1",
+        email: "social@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
+    )
+    expect(mocks.createUser).toHaveBeenCalled()
+    expect(
+      screen.queryByRole("dialog", { name: "Terms of Service" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps a new Google account's deep link instead of forcing onboarding", async () => {
+    mocks.searchParams = {
+      redirect: "/onboarding?template=google-docs-notion",
+    }
+    mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-new-2",
+        email: "social2@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/onboarding?template=google-docs-notion"
+      )
+    )
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
   })
 
   it("preserves password value and exposes visibility state accessibly", () => {

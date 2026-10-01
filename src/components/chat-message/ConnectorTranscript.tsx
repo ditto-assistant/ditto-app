@@ -12,6 +12,8 @@ import "./ConnectorTranscript.css"
 interface ConnectorTranscriptProps {
   /** Raw transcript blob from the connector memory's assistant side. */
   content?: string
+  /** Already-decoded imports must not parse colons in message prose as names. */
+  messages?: readonly TranscriptMessage[]
   platform: ConnectorPlatform
   /** Channel/chat label from the memory header, e.g. "#frontend". */
   channel?: string
@@ -56,14 +58,18 @@ function isOwn(message: TranscriptMessage, ownerName?: string): boolean {
  * a transcript read as a conversation instead of a log.
  */
 const ConnectorTranscript: Component<ConnectorTranscriptProps> = (props) => {
-  const messages = createMemo(() =>
-    parseTranscript(props.content, props.platform)
+  const messages = createMemo(
+    () => props.messages ?? parseTranscript(props.content, props.platform)
   )
 
   return (
     <Show
       when={messages().length > 0}
-      fallback={<MarkdownRenderer>{props.content}</MarkdownRenderer>}
+      fallback={
+        <Show when={!props.messages}>
+          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+        </Show>
+      }
     >
       <div
         class="connector-transcript"

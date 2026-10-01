@@ -1,3 +1,4 @@
+import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Bot,
@@ -652,6 +653,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           props.compact ? "w-full px-0 py-2" : "w-full py-1"
         )}
       >
+        <Show when={!props.compact && !searching()}>
+          <PendingOnboardingSetups sidebar />
+        </Show>
         {/* Main Agent — hidden when searching */}
         <Show when={!searching()}>
           <MainAgentItem
@@ -817,7 +821,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             <Show when={!props.compact}>
               <div class="flex items-center gap-2.5">
                 <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  <T>External</T>
+                  <T>Connected agents</T>
                 </span>
                 <div class="h-px flex-1 bg-border/45" />
               </div>

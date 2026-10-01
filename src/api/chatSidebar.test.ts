@@ -9,6 +9,88 @@ import {
 const now = "2026-09-13T18:00:00.000Z"
 
 describe("chat sidebar API adapters", () => {
+  it("keeps a page whose threads include router sessions or an unknown kind", () => {
+    const item = (id: string, threadKind: string) => ({
+      id,
+      kgID: "",
+      type: "external",
+      title: id,
+      status: "active",
+      pinned: false,
+      metadata: {},
+      createdAt: now,
+      updatedAt: now,
+      threadKind,
+    })
+    const router = ChatSidebarItemSchema.parse(item("r1", "router_session"))
+    expect(router.threadKind).toBe("router_session")
+    // A kind this build does not know reads as absent instead of rejecting
+    // the whole sidebar ("Couldn't load chats").
+    const future = ChatSidebarItemSchema.parse(item("f1", "some_future_kind"))
+    expect(future.id).toBe("f1")
+    expect(future.threadKind).toBeUndefined()
+  })
+
+  it("encodes independent directory and exact agent chat scopes", () => {
+    const directory = new URL(
+      chatSidebarListUrl("user", {
+        kgID: "space",
+        view: "agents",
+        agentLimit: 50,
+        agentCursor: "next",
+        q: "Claude Code",
+      }),
+      "https://example.test"
+    )
+    expect(Object.fromEntries(directory.searchParams)).toEqual({
+      status: "active",
+      kg: "space",
+      view: "agents",
+      agentLimit: "50",
+      agentCursor: "next",
+      q: "Claude Code",
+    })
+    const chats = new URL(
+      chatSidebarListUrl("user", {
+        kgID: "space",
+        agentId: "Agent:Case",
+        limit: 30,
+      }),
+      "https://example.test"
+    )
+    expect(chats.searchParams.get("agentId")).toBe("Agent:Case")
+    expect(chats.searchParams.get("view")).toBeNull()
+  })
+  it("loads typed Router and MCP sessions under their Ditto", () => {
+    const response = ChatSidebarListSchema.parse({
+      items: [
+        {
+          id: "router",
+          type: "external",
+          threadKind: "router_session",
+          agentId: "ditto",
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: "mcp",
+          type: "chat",
+          threadKind: "mcp_session",
+          agentId: "ditto",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    })
+
+    expect(
+      response.items.map((item) => [item.agentId, item.threadKind])
+    ).toEqual([
+      ["ditto", "router_session"],
+      ["ditto", "mcp_session"],
+    ])
+  })
+
   it.each(["recent", "pinned"])(
     "loads the %s lane when a pinned seeded chat has a compact numeric-string ID",
     (lane) => {

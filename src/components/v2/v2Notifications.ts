@@ -1,9 +1,14 @@
 import { createMemo, createSignal } from "solid-js"
+import { notificationEventData } from "@/api/notifications"
 import {
   CompactionStatusPayloadSchema,
   hasCompactedContent,
 } from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
+import {
+  isVisibleNotificationThread,
+  setVisibleNotificationThread,
+} from "@/lib/notificationPresence"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -45,6 +50,7 @@ export type V2NotificationKind =
  */
 export function v2KindFromServerKind(kind: string): V2NotificationKind {
   switch (kind) {
+    case "agent_job_awaiting_approval":
     case "agent_job_completed":
     case "agent_job_failed":
     case "turn_completed":
@@ -59,6 +65,7 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
       return "friend"
     case "file_shared":
     case "graph_transfer_requested":
+    case "agent_transfer_requested":
       return "share"
     case "folder_merge_suggested":
     case "memory_merge_pending":
@@ -91,6 +98,8 @@ export type V2Notification = {
   action?: "apply_update"
   /** Exact task destination for completed/failed agent-job notifications. */
   taskTarget?: AgentTaskTarget
+  /** Graph-scoped batch of pending file-organization proposals to review. */
+  fileSuggestionTarget?: { kgID: string }
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /**
@@ -124,6 +133,17 @@ export type V2Notification = {
   approvalId?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
+}
+
+export function fileSuggestionTargetFromNotification(data: {
+  kind?: string
+  type?: string
+  kgId?: string
+}): { kgID: string } | undefined {
+  const kind = data.kind || data.type
+  return kind === "folder_merge_suggested"
+    ? { kgID: typeof data.kgId === "string" ? data.kgId : "" }
+    : undefined
 }
 
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
@@ -196,10 +216,8 @@ export function setV2NotificationScope(scope: string): void {
  * often on a different instance than the worker running your turn. The client
  * CAN tell, exactly and cheaply, so the decision lives here.
  */
-const [visibleThread, setVisibleThread] = createSignal("")
-
 export function setV2VisibleThread(graphId: string, sessionId: string): void {
-  setVisibleThread(graphId || sessionId ? `${graphId}:${sessionId}` : "")
+  setVisibleNotificationThread(graphId, sessionId)
 }
 
 /**
@@ -210,9 +228,7 @@ export function setV2VisibleThread(graphId: string, sessionId: string): void {
  */
 function isAlreadyWitnessed(entry: V2Notification): boolean {
   if (entry.serverKind !== "turn_completed") return false
-  const thread = visibleThread()
-  if (!thread) return false
-  return entry.threadKey === thread
+  return isVisibleNotificationThread(entry.threadKey)
 }
 
 export function upsertV2Notification(entry: V2Notification): void {
@@ -417,7 +433,7 @@ export function ingestV2SocketNotification(
     return
   }
   if (event.type === "notification") {
-    const data = (event.data ?? {}) as {
+    const data = (notificationEventData(event) ?? {}) as {
       notificationId?: string
       kind?: string
       type?: string
@@ -443,6 +459,7 @@ export function ingestV2SocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
+    const graphId = data.kgId ?? ""
     upsertV2Notification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: v2KindFromServerKind(serverKind),
@@ -462,17 +479,18 @@ export function ingestV2SocketNotification(
               kgID: data.kgId,
             }
           : undefined,
+      fileSuggestionTarget: fileSuggestionTargetFromNotification(data),
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity
           : "info",
       threadKey:
         data.agentId || data.kgId
-          ? `${data.kgId ?? ""}:${data.agentId ?? ""}`
+          ? `${graphId}:${data.agentId ?? ""}`
           : undefined,
       thread:
         serverKind === "turn_completed" && data.agentId
-          ? { graphId: data.kgId ?? "", sessionId: data.agentId }
+          ? { graphId, sessionId: data.agentId }
           : undefined,
       timestamp: at,
     })
@@ -512,7 +530,7 @@ export function ingestV2SocketNotification(
 /** Test-only reset. */
 export function resetV2NotificationsForTest(): void {
   seenScope = ""
-  setVisibleThread("")
+  setVisibleNotificationThread("", "")
   readSync = null
   setEntries(new Map())
   setSeenIds(new Set<string>())

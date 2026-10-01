@@ -5,11 +5,9 @@ import {
   createEffect,
   JSX,
   lazy,
-  Match,
   onMount,
   Show,
   Suspense,
-  Switch,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
@@ -36,13 +34,7 @@ import {
   MemoryNodeViewerProvider,
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
-import { useAuth } from "@/hooks/useAuth"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
-import {
-  shouldBypassV2Access,
-  useV2Access,
-  v2DoorEmail,
-} from "@/hooks/useV2Waitlist"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -56,6 +48,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
@@ -65,7 +58,6 @@ import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
-const V2WaitlistScreen = lazy(() => import("@/components/v2/V2WaitlistScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -92,6 +84,9 @@ const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
+const OnboardingScreen = lazy(
+  () => import("@/components/onboarding/OnboardingScreen")
+)
 
 const PersonalitySkeletonModal = () => {
   const t = useT()
@@ -239,59 +234,6 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   )
 }
 
-/**
- * V2AccessGate decides which of three screens the visitor gets.
- *
- * The waitlist is now the DEFAULT — it renders before sign-in, so the door is
- * the first thing an unknown visitor meets. Order matters here:
- *
- *   signed in      -> the per-user flag decides (app, or waitlist if revoked)
- *   door cleared   -> render children, which is AuthenticatedRoute -> /login
- *   otherwise      -> the waitlist, where they type an address
- *
- * The signed-in branch keeps "resolving" distinct from "waitlisted" so a cold
- * load holds the ordinary AppSkeleton until the flag is actually known; the
- * fail-closed `useFeature` helper would flash the waitlist at granted users on
- * every load.
- *
- * The door is convenience state, NOT an entitlement. Someone who forges it
- * reaches a login form, which is public. The authenticated branch above is
- * still the real gate, and it runs against the verified account.
- */
-const V2AccessGate: Component<{ children: JSX.Element }> = (props) => {
-  const access = useV2Access()
-  const { user, isLoading: isAuthLoading } = useAuth()
-  const localDevBypass = shouldBypassV2Access()
-
-  const signedIn = () => !isAuthLoading() && !!user()
-
-  return (
-    <Suspense fallback={<AppSkeleton />}>
-      <Switch fallback={<V2WaitlistScreen />}>
-        {/* Still establishing who this is — show the ordinary skeleton rather
-          than flashing the door at someone who is already signed in. */}
-        <Match when={isAuthLoading()}>
-          <AppSkeleton />
-        </Match>
-        <Match when={signedIn() && access() === "resolving"}>
-          <AppSkeleton />
-        </Match>
-        <Match when={signedIn() && access() === "granted"}>
-          {props.children}
-        </Match>
-        <Match when={signedIn() && access() === "waitlisted"}>
-          <V2WaitlistScreen />
-        </Match>
-        {/* Not signed in, but this browser already cleared the door: let the
-          route through so AuthenticatedRoute can send them to /login. */}
-        <Match when={!signedIn() && (localDevBypass || !!v2DoorEmail())}>
-          {props.children}
-        </Match>
-      </Switch>
-    </Suspense>
-  )
-}
-
 const FullApp = () => {
   // Reaching FullApp means the app rendered past the root error boundary without
   // crashing, so any prior persisted-cache poison is gone — release the one-shot
@@ -354,6 +296,16 @@ const FullApp = () => {
                                         <Login />
                                       </Suspense>
                                     </Layout>
+                                  )}
+                                />
+                                <Route
+                                  path="/onboarding"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <AuthenticatedRoute signedOutPath="/signup">
+                                        <OnboardingScreen />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
                                   )}
                                 />
                                 <Route
@@ -592,16 +544,15 @@ const FullApp = () => {
                                   component={() => (
                                     <Suspense fallback={<AppSkeleton />}>
                                       <RegionGate>
-                                        <V2AccessGate>
-                                          <AuthenticatedRoute
-                                            preserveRedirect={false}
-                                          >
-                                            <Layout class="main-layout">
-                                              <ViewUrlSync />
-                                              <HomeScreen />
-                                            </Layout>
-                                          </AuthenticatedRoute>
-                                        </V2AccessGate>
+                                        <AuthenticatedRoute
+                                          preserveRedirect={false}
+                                        >
+                                          <Layout class="main-layout">
+                                            <ViewUrlSync />
+                                            <ErrorActionHost />
+                                            <HomeScreen />
+                                          </Layout>
+                                        </AuthenticatedRoute>
                                       </RegionGate>
                                     </Suspense>
                                   )}

@@ -55,7 +55,7 @@ The desktop sidebar and mobile floating control instantiate the same `V2CreateCo
 | New chat      | active-thread reset and real main-agent request |
 | New file      | Files surface create state                      |
 | Upload        | Files surface and existing device upload input  |
-| Invite friend | Friends Explore surface                         |
+| Invite friend | Add friend search dialog                        |
 | Connection    | Settings Apps surface                           |
 
 No file, friend, connection, or conversation data is fabricated by this sheet.

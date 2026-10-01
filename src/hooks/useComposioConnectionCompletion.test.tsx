@@ -1,0 +1,141 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import {
+  assertNoPendingComposioConnection,
+  isComposioConnectionPending,
+  releaseComposioAuthorization,
+  useComposioConnectionCompletion,
+} from "./useComposioConnectionCompletion"
+
+const mocks = vi.hoisted(() => ({
+  complete: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock("@/api/composio", () => ({
+  completeComposioConnection: mocks.complete,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
+}))
+vi.mock("sonner-solid", () => ({
+  toast: { info: mocks.info, error: mocks.error },
+}))
+const key = "apps:pending-composio:completion-user"
+let client: QueryClient
+beforeEach(() => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+})
+afterEach(() => {
+  cleanup()
+  client.clear()
+})
+function mount() {
+  let track!: (slug: string, id: string) => void
+  const Harness = () => {
+    track = useComposioConnectionCompletion()
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  return (slug: string, id: string) => track(slug, id)
+}
+it("reuses the existing account after completion and refreshes both surfaces", async () => {
+  mocks.complete.mockResolvedValueOnce({
+    ok: { status: "pending", connectedAccountId: "ca-new", reused: false },
+  })
+  const invalidate = vi.spyOn(client, "invalidateQueries")
+  const track = mount()
+  track("googledocs", "ca-new")
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-new"
+    )
+  )
+  expect(JSON.parse(localStorage.getItem(key)!)[0].id).toBe("ca-new")
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-existing", reused: true },
+  })
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(mocks.info).toHaveBeenCalledWith(
+      "This account is already connected. Use the existing account."
+    )
+  )
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["composio-apps"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["onboarding-journey"] })
+})
+it("resumes verification after remount and keeps errors retryable", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "googledocs", id: "ca-new", started: Date.now() }])
+  )
+  mocks.complete.mockResolvedValueOnce({ err: new Error("temporary") })
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1)
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-new", reused: false },
+  })
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  )
+  expect(mocks.info).not.toHaveBeenCalled()
+})
+it("never completes another Ditto user's pending connection", async () => {
+  localStorage.setItem(
+    "apps:pending-composio:another-user",
+    JSON.stringify([
+      { slug: "googledocs", id: "ca-foreign", started: Date.now() },
+    ])
+  )
+  mount()
+  await Promise.resolve()
+  expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("prevents overlapping authorization and hides pending IDs from selection", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "googledocs", id: "ca-new", started: Date.now() }])
+  )
+  expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+  expect(isComposioConnectionPending("completion-user", "ca-existing")).toBe(
+    false
+  )
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).toThrow("Finish the current account connection")
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "notion")
+  ).not.toThrow()
+})
+
+it("allows retry after popup closure without dropping verification", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "googledocs",
+        id: "ca-new",
+        started: Date.now(),
+        authorizing: true,
+      },
+    ])
+  )
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).not.toThrow()
+  expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+})

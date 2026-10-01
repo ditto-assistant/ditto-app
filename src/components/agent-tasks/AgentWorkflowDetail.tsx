@@ -81,47 +81,55 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   return (
     <div class="flex flex-col gap-4 p-4">
       {/* Header */}
-      <div class="flex items-center gap-3">
+      <div
+        data-testid="workflow-detail-header"
+        class="flex flex-wrap items-start gap-3"
+      >
         <button
           type="button"
           onClick={props.onBack}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label={t(msg("Back to tasks"))}
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex flex-1 items-center gap-2">
-          <Layers class="h-4 w-4 text-blue-400" />
+        <div class="flex min-h-11 min-w-0 flex-[1_1_180px] flex-wrap items-center gap-2">
+          <Layers class="h-4 w-4 shrink-0 text-foreground" />
           <WorkflowStatusBadge status={props.workflow.status} />
-          <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
             <T>Workflow</T>
           </span>
         </div>
-        <div class="flex items-center gap-1.5">
-          {/* Durable, refresh-proof approve for a workflow stuck awaiting
+        <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
+          <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-start">
+            {/* Durable, refresh-proof approve for a workflow stuck awaiting
               approval — server-backed so it survives a lost chat card. */}
-          <Show when={props.canMutate && isAwaitingApproval()}>
-            <button
-              type="button"
-              onClick={handleApprove}
-              disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            <Show when={props.canMutate && isAwaitingApproval()}>
+              <button
+                type="button"
+                onClick={handleApprove}
+                disabled={acting()}
+                class="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-sm! font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <Check class="h-3.5 w-3.5" />
+                <T>Approve &amp; run</T>
+              </button>
+            </Show>
+            <Show
+              when={props.canMutate && (isRunning() || isAwaitingApproval())}
             >
-              <Check class="h-3.5 w-3.5" />
-              <T>Approve &amp; run</T>
-            </button>
-          </Show>
-          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
-            >
-              <StopCircle class="h-3.5 w-3.5" />
-              <T>Cancel</T>
-            </button>
-          </Show>
-        </div>
+              <button
+                type="button"
+                onClick={handleCancel}
+                disabled={acting()}
+                class="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-sm! font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                <StopCircle class="h-3.5 w-3.5" />
+                <T>Cancel</T>
+              </button>
+            </Show>
+          </div>
+        </Show>
       </div>
 
       {/* Goal */}
@@ -170,7 +178,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                     style={{ cursor: jobId() ? "pointer" : "default" }}
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
+                      <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
                         {st.label}
                       </span>
                       <Show when={st.estimate?.costMillicents != null}>
@@ -211,12 +219,12 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Error */}
       <Show when={props.workflow.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
           </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
             {props.workflow.errorMessage}
           </p>
         </div>

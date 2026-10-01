@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
@@ -66,6 +66,15 @@ export function useFeature(key: string): Accessor<boolean> {
   // entry only. A write to another account's entry is not this flag changing.
   onCleanup(
     client.getQueryCache().subscribe((event) => {
+      // Mounting a flag consumer changes observer bookkeeping, not flag data.
+      // Forwarding those events can rebuild a parent list that mounts another
+      // flag consumer, creating an unbounded mount/unmount feedback loop.
+      if (
+        event.type !== "updated" &&
+        event.type !== "added" &&
+        event.type !== "removed"
+      )
+        return
       const eventKey = event.query?.queryKey
       if (!Array.isArray(eventKey)) return
       if (eventKey[0] !== FEATURES_QUERY_KEY) return
@@ -74,7 +83,9 @@ export function useFeature(key: string): Accessor<boolean> {
     })
   )
 
-  return () => {
+  // Expose the resolved boolean, not the cache revision. Writes to unrelated
+  // flags and same-value refetches must not recreate consumer subtrees either.
+  return createMemo(() => {
     void revision()
     // Plain store reads: tracked, never suspending.
     if (q.isLoading || q.isPending) return false
@@ -84,5 +95,5 @@ export function useFeature(key: string): Accessor<boolean> {
     if (!uid) return false
     const data = client.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
     return data?.features?.[key] === true
-  }
+  })
 }

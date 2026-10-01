@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { cleanup, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it } from "vitest"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import DittoAvatar from "@/components/brand/DittoAvatar"
 import DittoGlyph from "@/components/brand/DittoGlyph"
 import DittoLoader from "@/components/brand/DittoLoader"
@@ -16,15 +16,19 @@ const brandStyles = readFileSync(
   "utf8"
 )
 const wordmarkAsset = readFileSync(
-  resolve("public/assets/v2-onboarding/ditto-wordmark.svg"),
+  resolve("public/assets/brand-kit/svg/DITTO.svg"),
   "utf8"
 )
 const paperDittoAsset = readFileSync(
-  resolve("public/assets/v2-onboarding/ditto-glyph-static.svg"),
+  resolve("public/assets/brand-kit/svg/ditto-face.svg"),
   "utf8"
 )
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe("DittoGlyph", () => {
   it("renders an accessible image named Ditto by default", () => {
@@ -47,25 +51,26 @@ describe("DittoGlyph", () => {
     expect(svg?.classList.contains("ditto-wink")).toBe(true)
   })
 
-  it("renders the canonical Paper Ditto asset", () => {
+  it("renders the kit Live Mode face only as an avatar", () => {
     const { container } = render(() => <DittoGlyph />)
     const svg = container.querySelector("svg")
     const image = svg?.querySelector("image")
 
     expect(svg).toHaveAttribute("viewBox", "0 0 96 96")
-    expect(svg).toHaveAttribute("data-ditto-mark", "paperditto")
+    expect(svg).toHaveAttribute("data-ditto-mark", "live-mode-avatar")
     expect(svg).toHaveClass("ditto-paper-mark")
     // The static (frozen) variant: SVG <image> rasterizes at t=0, where the
     // animated source's entrance animation still hides every element.
     expect(image).toHaveAttribute(
       "href",
-      "/assets/v2-onboarding/ditto-glyph-static.svg"
+      "/assets/brand-kit/svg/ditto-face.svg"
     )
     expect(image).toHaveAttribute("aria-hidden", "true")
-    expect(paperDittoAsset).toContain('class="paperditto"')
+    expect(paperDittoAsset).toContain(
+      "Ditto Live Mode face, resting expression"
+    )
     expect(paperDittoAsset).toContain('viewBox="0 0 96 96"')
-    expect(paperDittoAsset).toContain('class="pd-eye"')
-    expect(paperDittoAsset).toContain('class="pd-smile pd-ink"')
+    expect(paperDittoAsset).not.toContain("<animate")
   })
 
   it("neutralizes the warm Paper Ditto fill in dark mode", () => {
@@ -91,9 +96,7 @@ describe("DittoGlyph", () => {
     expect(brandStyles).toMatch(
       /@keyframes dl-wink[\s\S]*?transform: scaleY\(0\.12\)/
     )
-    expect(wordmarkAsset).toContain(
-      "@keyframes wink{45%{transform:scaleY(.12)}}"
-    )
+    expect(wordmarkAsset).not.toContain("@keyframes")
   })
 
   it("marks face-mode uses without rotating Paper Ditto", () => {
@@ -113,42 +116,77 @@ describe("DittoGlyph", () => {
 })
 
 describe("DittoLogo", () => {
-  it("renders the wordmark as an accessible image named Ditto", () => {
+  it("preserves every canonical hybrid outline before the font loads", () => {
     const { container } = render(() => <DittoLogo />)
-    expect(screen.getByRole("img", { name: "Ditto" })).toBeTruthy()
-    // Every letterform part is present: 2 colon dots, then bowl, i-stem,
-    // two t-stems, two crossbars, and the o — 7 stroke parts.
-    expect(container.querySelectorAll(".ditto-dot").length).toBe(2)
-    expect(container.querySelectorAll(".ditto-stroke-part").length).toBe(7)
+    const mark = screen.getByRole("img", { name: "Ditto" })
+    expect(mark).toHaveAttribute("viewBox", "0 0 3077 732")
+    expect(mark).toHaveAttribute("data-wordmark-renderer", "outline")
+    const master = new DOMParser().parseFromString(
+      wordmarkAsset,
+      "image/svg+xml"
+    )
+    const actual = [...container.querySelectorAll("g path")].map((path) => [
+      path.getAttribute("d"),
+      path.getAttribute("transform"),
+    ])
+    const expected = [...master.querySelectorAll("g path")].map((path) => [
+      path.getAttribute("d"),
+      path.getAttribute("transform"),
+    ])
+    expect(actual).toEqual(expected)
+    expect(container.querySelector("text")).toHaveStyle({
+      visibility: "hidden",
+    })
+    expect(container.querySelector(".ditto-dot")).toBeNull()
   })
 
-  it("applies the optional wink class", () => {
+  it("never revives the colon-eye logo when an old call site requests a wink", () => {
     const { container } = render(() => <DittoLogo wink />)
-    const svg = container.querySelector("svg")
-    expect(svg?.classList.contains("ditto-wink")).toBe(true)
+    expect(container.querySelector(".ditto-wink")).toBeNull()
+    expect(container.querySelector("svg")).toHaveAttribute(
+      "data-ditto-wordmark",
+      "hybrid"
+    )
   })
 
-  it("slightly overlaps each T foot with its stem", () => {
+  it("reveals editable text only after the exact font has loaded", async () => {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load: vi.fn().mockResolvedValue([{ status: "loaded" }]) },
+    })
     const { container } = render(() => <DittoLogo />)
-    const overlap = (stemSelector: string, footSelector: string) => {
-      const stem = container.querySelector(stemSelector)
-      const foot = container.querySelector(footSelector)
-      const stemX = Number.parseFloat(
-        stem?.getAttribute("d")?.match(/M\s*([\d.]+)/)?.[1] ?? "NaN"
+    await waitFor(() =>
+      expect(container.querySelector("svg")).toHaveAttribute(
+        "data-wordmark-renderer",
+        "font"
       )
-      const strokeWidth = Number.parseFloat(
-        stem?.getAttribute("stroke-width") ?? "NaN"
-      )
-      const footX = Number.parseFloat(foot?.getAttribute("x") ?? "NaN")
-      return stemX + strokeWidth / 2 - footX
-    }
+    )
+    expect(container.querySelector("text")).toHaveTextContent("DITTO")
+    expect(container.querySelector("text")).toHaveStyle({
+      visibility: "visible",
+      "font-feature-settings": '"ss20" 1',
+    })
+    expect(container.querySelector("g")).toHaveStyle({ display: "none" })
+    Reflect.deleteProperty(document, "fonts")
+  })
 
-    expect(overlap(".ditto-t1-stem", ".ditto-t1-foot")).toBeGreaterThanOrEqual(
-      0.25
+  it("keeps the exact vector visible after font download failure", async () => {
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { load: vi.fn().mockRejectedValue(new Error("offline")) },
+    })
+    const { container } = render(() => <DittoLogo />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(container.querySelector("svg")).toHaveAttribute(
+      "data-wordmark-renderer",
+      "outline"
     )
-    expect(overlap(".ditto-t2-stem", ".ditto-t2-foot")).toBeGreaterThanOrEqual(
-      0.25
-    )
+    expect(container.querySelector("g")).not.toHaveStyle({ display: "none" })
+    expect(container.querySelector("text")).toHaveStyle({
+      visibility: "hidden",
+    })
+    Reflect.deleteProperty(document, "fonts")
   })
 })
 

@@ -6,8 +6,8 @@ import {
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
   activeGraphAlias,
+  canonicalizeActiveGraphAlias,
   graphAliasMatches,
-  setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
@@ -116,7 +116,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       ? redirected.data?.alias
       : undefined
     if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
-      setActiveGraphAlias(canonicalAlias)
+      canonicalizeActiveGraphAlias(canonicalAlias, alias())
     }
   })
   return createMemo<ActiveGraphState>(() => {
@@ -126,7 +126,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main memory",
+        label: "Main Memory",
         canWrite: true,
         ready: true,
       }
@@ -139,7 +139,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: requestedAlias,
         kgID: "",
         status: "loading",
-        label: "Loading workspace…",
+        label: "Loading Space…",
         canWrite: false,
         ready: false,
       }
@@ -152,7 +152,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           alias: requestedAlias,
           kgID: "",
           status: "loading",
-          label: "Loading workspace…",
+          label: "Loading Space…",
           canWrite: false,
           ready: false,
         }
@@ -164,7 +164,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: requestedAlias,
         kgID: "",
         status: "missing",
-        label: "Unavailable workspace",
+        label: "Unavailable Space",
         canWrite: false,
         ready: false,
       }

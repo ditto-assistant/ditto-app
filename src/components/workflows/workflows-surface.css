@@ -1,0 +1,70 @@
+/* Workflow definitions: purpose first, execution state second, actions explicit. */
+.workflow-directory-row {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.workflow-directory-open {
+  border-radius: 8px;
+}
+.workflow-directory-open:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+.workflow-directory-title {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.workflow-directory-title > span:first-of-type {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.workflow-directory-title > svg:last-child {
+  display: none;
+}
+.workflow-directory-purpose {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.workflow-directory-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.workflow-directory-configure {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.workflow-directory-actions {
+  flex-wrap: wrap;
+}
+.workflow-directory-actions button {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (max-width: 639px) {
+  .workflow-directory-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .workflow-directory-open {
+    width: 100%;
+  }
+  .workflow-directory-actions {
+    align-self: flex-end;
+  }
+}

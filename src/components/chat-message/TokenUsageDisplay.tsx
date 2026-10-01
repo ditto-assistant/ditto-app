@@ -16,7 +16,7 @@ const exactCountFormatter = new Intl.NumberFormat("en-US", {
 
 /**
  * Per-message token + cost transparency footer, fed by the terminal
- * `chat.usage` stream event. Collapsed: one muted line (turns · tokens · cost).
+ * `chat.usage` stream event. Collapsed: the cost or billing status only.
  * Expanded: exact input/cached/output/reasoning token counts, billable
  * embedding characters, and, when available, the estimated input composition.
  * Token counts are exact provider totals accumulated across every agent turn.
@@ -68,27 +68,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         title={t(msg("Token usage and billing for this message"))}
       >
         <Coins class="h-3 w-3" />
-        <span class="chat-token-usage-summary">
-          <Show when={execution()?.totalAttempts}>
-            {(count) => (
-              <>
-                {count() === 1
-                  ? t(msg("1 try"))
-                  : t(msg("{{count}} tries"), { count: count() })}{" "}
-                ·{" "}
-              </>
-            )}
-          </Show>
-          <T>
-            <Var>{formatCompactTokens(totalTokens())}</Var> tokens ·{" "}
-            <Var>{costLabel()}</Var>
-          </T>
-          <Show when={props.usage.agentTurns > 1}>
-            {" · "}
-            <T>
-              <Var>{props.usage.agentTurns}</Var> steps
-            </T>
-          </Show>
+        <span class="chat-token-usage-summary font-medium tabular-nums text-muted-foreground">
+          {costLabel()}
         </span>
         <ChevronDown
           class={cn(
@@ -171,6 +152,16 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   </For>
                 </ol>
               </section>
+            )}
+          </Show>
+          <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
+          <Show when={execution()?.totalAttempts}>
+            {(count) => (
+              <div>
+                {count() === 1
+                  ? t(msg("1 try"))
+                  : t(msg("{{count}} tries"), { count: count() })}
+              </div>
             )}
           </Show>
           <UsageRow

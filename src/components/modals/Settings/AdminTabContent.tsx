@@ -1516,8 +1516,9 @@ export const MyAppsSection: Component<{ companyId: string }> = (props) => {
         </p>
       </div>
 
-      <div class="flex gap-2">
+      <div class="flex min-w-0 flex-col gap-2 sm:flex-row">
         <Input
+          aria-label={t(msg("New app name"))}
           placeholder={t(msg("New app name"))}
           value={newAppName()}
           onInput={(e) => setNewAppName(e.currentTarget.value)}

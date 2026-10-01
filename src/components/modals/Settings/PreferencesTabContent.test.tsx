@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PreferencesTabContent from "./PreferencesTabContent"
+import { setInterfaceMotionEnabled } from "@/lib/interfaceMotion"
 
 vi.mock("./InstructionExtensionsSection", () => ({
   default: () => <div data-testid="instruction-settings-placeholder" />,
@@ -106,6 +107,7 @@ vi.mock("@/i18n", async () => {
 
 describe("PreferencesTabContent", () => {
   beforeEach(() => {
+    setInterfaceMotionEnabled(true)
     mocks.locale = "en"
     mocks.reducedMotion = false
     mocks.enterKeyPending = false
@@ -213,13 +215,12 @@ describe("PreferencesTabContent", () => {
       "tabindex",
       "0"
     )
-    expect(advanced.getByRole("radio", { name: "Sepia" })).toHaveAttribute(
-      "tabindex",
-      "0"
-    )
+    expect(
+      advanced.getByRole("radio", { name: "Carbon light" })
+    ).toHaveAttribute("tabindex", "0")
   })
 
-  it("keeps the realistic appearance preview visible at a mobile width", () => {
+  it("keeps the appearance preview mounted in an optional mobile disclosure", () => {
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       value: 390,
@@ -228,17 +229,23 @@ describe("PreferencesTabContent", () => {
       <PreferencesTabContent onTabChange={mocks.onTabChange} />
     ))
 
-    expect(screen.getByText("Appearance preview")).toBeVisible()
     const preview = container.querySelector(".v2-personalization-preview-stage")
-    expect(preview).toBeVisible()
+    const disclosure = preview?.closest("details")
+    expect(preview).toBeInTheDocument()
+    expect(preview).not.toBeVisible()
     expect(preview).toHaveAttribute("aria-hidden", "true")
-    expect(preview?.closest("details")).toBeNull()
-    expect(screen.queryByRole("heading", { level: 1 })).toBeNull()
+    expect(disclosure).not.toHaveAttribute("open")
+    disclosure!.open = true
+    expect(preview).toBeVisible()
+    disclosure!.open = false
+    expect(container.querySelector(".v2-personalization-preview-stage")).toBe(
+      preview
+    )
     expect(
-      screen.getByRole("heading", {
-        level: 2,
-        name: "Make Ditto feel like yours",
-      })
+      screen.queryByRole("heading", { name: "Make Ditto feel like yours" })
+    ).toBeNull()
+    expect(
+      screen.getByText("Appearance changes apply immediately.")
     ).toBeVisible()
   })
 
@@ -300,13 +307,26 @@ describe("PreferencesTabContent", () => {
     expect(screen.queryByText(/^tone$/i)).toBeNull()
   })
 
-  it("reports reduced motion as device-controlled read-only truth", () => {
+  it("persists the interface motion preference independently of theme", async () => {
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const control = screen.getByRole("switch", { name: "Interface motion" })
+    await fireEvent.click(control)
+    expect(control).toHaveAttribute("aria-checked", "false")
+    expect(localStorage.getItem("ditto-interface-motion")).toBe("reduced")
+    expect(document.documentElement.dataset.interfaceMotion).toBe("reduced")
+    expect(mocks.setAppearance).not.toHaveBeenCalled()
+    await fireEvent.click(control)
+    expect(control).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("never lets the app motion toggle override device reduced motion", () => {
     mocks.reducedMotion = true
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
-    expect(screen.getByText("Reduced")).toBeVisible()
-    expect(screen.getByText("Controlled by your device")).toBeVisible()
-    expect(screen.queryByRole("switch")).toBeNull()
+    const control = screen.getByRole("switch", { name: "Interface motion" })
+    expect(control).toBeDisabled()
+    expect(control).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByText(/device requests reduced motion/)).toBeVisible()
     expect(screen.queryByRole("checkbox")).toBeNull()
     expect(screen.queryByText(/^Haptics$/i)).toBeNull()
     expect(screen.queryByText(/^Sounds$/i)).toBeNull()

@@ -109,6 +109,8 @@ export interface TokenUsage {
   costAvailable: boolean
   coveredByDitto?: boolean
   byok?: boolean
+  /** The user stopped this turn; its saved output is the partial answer. */
+  stopped?: boolean
   execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
@@ -717,6 +719,7 @@ export async function prompt(opts: {
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
+  onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -801,7 +804,7 @@ export async function prompt(opts: {
     // appears hung for minutes. Card QA needs the receipt, not the scroll.
     if (opts.a2uiAction) {
       await new Promise((resolve) => setTimeout(resolve, 120))
-      const text = `Got it — noted: ${inputText.slice(0, 120)}`
+      const text = `Got it, noted: ${inputText.slice(0, 120)}`
       opts.textCallback?.(text)
       const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
@@ -816,7 +819,7 @@ export async function prompt(opts: {
         "Here's my private read on this chat: launch prep is on track. The " +
         "status page shipped, the signup-email DKIM issue is fixed and " +
         "verified, and the launch review moved to 3pm today. Nothing is on " +
-        "the blocker list — and none of this is posted to the chat."
+        "the blocker list, and none of this is posted to the chat."
       const chunks = text.match(/.{1,28}(?:\s|$)/g) ?? [text]
       for (const chunk of chunks) {
         await new Promise((resolve) => setTimeout(resolve, 45))
@@ -862,7 +865,7 @@ export async function prompt(opts: {
     if (inputText.toLowerCase().includes("usage footer race")) {
       const pairId = `sim-usage-footer-${Date.now()}`
       const text =
-        "Hey Nick — good to hear from you again. Want another story tonight?"
+        "Hey Nick, good to hear from you again. Want another story tonight?"
       const usage: TokenUsage = {
         pairID: pairId,
         model: "simulator/usage-footer-race",
@@ -963,7 +966,7 @@ export async function prompt(opts: {
     const text = Array.from(
       { length: SIMULATOR_STREAM_PARAGRAPHS },
       (_, index) =>
-        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
+        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools (__dittoSampleScroll(200)) while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
@@ -1261,11 +1264,18 @@ export async function prompt(opts: {
               break
             }
 
+            case "chat.compaction":
+              opts.onCompaction?.(eventData?.data)
+              break
+
             case "chat.done":
               break
 
             case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              // Backend sends EventContent{Message, Code, Ref, Action, Retryable}.
+              // A classified failure (code present) carries its code and ref on
+              // the error so toUserFacingError can pick copy and actions without
+              // reading the message.
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
                 approvedTextDisplay.cancel()
@@ -1273,6 +1283,20 @@ export async function prompt(opts: {
               }
               const msg: string = String(eventData?.message || message.data)
               approvedTextDisplay.cancel()
+              if (typeof eventData?.code === "string" && eventData.code) {
+                throw new DittoHTTPError(0, msg, {
+                  payload: {
+                    code: eventData.code,
+                    ref: eventData.ref,
+                    action: eventData.action,
+                    retryable: eventData.retryable,
+                  },
+                  referenceId:
+                    typeof eventData.ref === "string"
+                      ? eventData.ref
+                      : undefined,
+                })
+              }
               throw new Error(msg)
             }
 

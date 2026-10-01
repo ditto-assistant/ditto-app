@@ -100,6 +100,18 @@
   background-color: var(--connector-accent-5);
 }
 
+/* The sender's real peer photo (Telegram DM/group avatars served by the
+   backend avatar route). It fills the same 28px slot the initials do, so a
+   thread mixes photo and initials rows cleanly when only some senders have
+   a cached photo. */
+.connector-avatar-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  display: block;
+}
+
 .connector-bubble-column {
   display: flex;
   flex-direction: column;
@@ -234,6 +246,55 @@
 
 .connector-transcript[data-platform="discord"] .connector-avatar {
   border-radius: 9999px;
+}
+
+/* V2 uses one conversation material across providers; sender grouping and
+   provider identity remain in the transcript rather than choosing its skin. */
+.v2-product-shell
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed)
+  .connector-bubble {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 24px;
+  background-color: var(--v2-message-received);
+  color: var(--v2-message-received-ink);
+}
+
+.v2-product-shell
+  .connector-transcript[data-platform]
+  .connector-message.is-own
+  .connector-bubble {
+  background-color: var(--v2-message-sent);
+  color: var(--v2-message-sent-ink);
+}
+
+.v2-product-shell
+  .connector-transcript[data-platform]
+  .connector-message.is-continuation:not(.is-own)
+  .connector-bubble {
+  border-start-start-radius: 5px;
+}
+
+.v2-product-shell
+  .connector-transcript[data-platform]
+  .connector-message.is-continuation.is-own
+  .connector-bubble {
+  border-start-end-radius: 5px;
+}
+
+.v2-product-shell
+  .v2-connector-chat-stream[data-platform]
+  .connector-message:not(.is-run-end):not(.is-own)
+  .connector-bubble {
+  border-end-start-radius: 5px;
+}
+
+.v2-product-shell
+  .v2-connector-chat-stream[data-platform]
+  .connector-message.is-own:not(.is-run-end)
+  .connector-bubble {
+  border-end-end-radius: 5px;
 }
 
 @media (max-width: 640px) {

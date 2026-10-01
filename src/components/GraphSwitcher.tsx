@@ -1,4 +1,8 @@
 import {
+  deferSurfaceLeave,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import {
   Building2,
   Check,
   ChevronsUpDown,
@@ -76,7 +80,7 @@ function graphLabel(
   g: AccessibleKnowledgeGraph,
   t: ReturnType<typeof useT>
 ): string {
-  if (g.isMain) return t(msg("Main memory"))
+  if (g.isMain) return t(msg("Main Memory"))
   return g.name || g.alias
 }
 
@@ -84,7 +88,8 @@ function graphSubtitle(
   g: AccessibleKnowledgeGraph,
   t: ReturnType<typeof useT>
 ): string {
-  if (g.isMain) return t(msg("Your primary memory"))
+  if (g.isMain)
+    return t(msg("Your personal Space for agents, chats, and memories"))
   const parentPath = companyGraphParentPath(g)
   if (parentPath) return t(msg("Inside {{path}}"), { path: parentPath })
   // Subscribed graphs surface as "@handle"; otherwise the alias is informative.
@@ -96,7 +101,7 @@ function graphRowPadding(g: AccessibleKnowledgeGraph): string {
   return `${0.625 + visibleDepth * 1.125}rem`
 }
 
-// GraphSwitcher: the sidebar "Graphs" control. A trigger button shows the active
+// GraphSwitcher: the sidebar "Spaces" control. A trigger button shows the active
 // graph; clicking it (or ⌘K) opens a command-palette quick-switcher that searches
 // + groups every graph you can reach (your graphs, shared/company graphs, and
 // read-only subscriptions) and can create a new graph or company. Writes the
@@ -260,10 +265,10 @@ export default function GraphSwitcher(props: {
     const g = activeGraph()
     if (g) return graphLabel(g, t)
     const alias = activeGraphAlias()
-    if (!alias || alias === "main") return t(msg("Main memory"))
+    if (!alias || alias === "main") return t(msg("Main Memory"))
     return accessible.isLoading || accessible.isPending
-      ? t(msg("Loading workspace…"))
-      : t(msg("Unavailable workspace"))
+      ? t(msg("Loading Space…"))
+      : t(msg("Unavailable Space"))
   })
 
   const openPalette = () => {
@@ -295,6 +300,7 @@ export default function GraphSwitcher(props: {
   }
 
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
+    if (deferSurfaceLeave(() => chooseGraph(g))) return
     setActiveGraphAlias(g.isMain ? "main" : g.alias)
     track("graph_switcher", { action: "switch", readonly: !g.canWrite })
     toast.success(t(msg("Switched to {{name}}"), { name: graphLabel(g, t) }))
@@ -315,8 +321,10 @@ export default function GraphSwitcher(props: {
       track("graph_switcher", { action: "create_graph" })
       // A dedicated graph's alias is its appID (same string the accessible list
       // reports), so we can switch into it immediately.
-      if (res?.appID) setActiveGraphAlias(res.appID)
-      close()
+      runAfterSurfaceLeave(() => {
+        if (res?.appID) setActiveGraphAlias(res.appID)
+        close()
+      })
     } catch {
       // useCreateDedicatedGraph already toasts on error.
     }
@@ -395,9 +403,9 @@ export default function GraphSwitcher(props: {
     // distinguishes loading from an unavailable graph, and unmounting this
     // shell would reset both the open palette and the sidebar's fixed height.
     <>
-      {/* No visible "Graphs" heading — the network icon + active graph name in
+      {/* No visible "Spaces" heading — the network icon + active graph name in
           the trigger make it self-evident. The aria-label below carries the
-          "Graphs" semantics for screen readers, including the active graph. */}
+          "Spaces" semantics for screen readers, including the active graph. */}
       <Show
         when={props.collapsed}
         fallback={
@@ -407,10 +415,10 @@ export default function GraphSwitcher(props: {
               type="button"
               onClick={openPalette}
               aria-label={t(
-                msg("Ditto: {{name}}. Activate to switch or create a Ditto."),
+                msg("Space: {{name}}. Activate to switch or create a Space."),
                 { name: triggerLabel() }
               )}
-              title={t(msg("Switch or create a Ditto"))}
+              title={t(msg("Switch or create a Space"))}
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -442,10 +450,10 @@ export default function GraphSwitcher(props: {
           type="button"
           onClick={openPalette}
           aria-label={t(
-            msg("Ditto: {{name}}. Activate to switch or create a Ditto."),
+            msg("Space: {{name}}. Activate to switch or create a Space."),
             { name: triggerLabel() }
           )}
-          title={t(msg("Switch or create a Ditto"))}
+          title={t(msg("Switch or create a Space"))}
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -475,7 +483,7 @@ export default function GraphSwitcher(props: {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label={t(msg("Switch Ditto"))}
+              aria-label={t(msg("Switch Space"))}
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -485,12 +493,12 @@ export default function GraphSwitcher(props: {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      <T>New Ditto</T>
+                      <T>New Space</T>
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
                       <T>
-                        A sovereign multi-agent space for chats, files,
-                        memories, agents, and access controls.
+                        A Space brings your agents, chats, files, and memories
+                        together. You control who can access it.
                       </T>
                     </p>
                     <input
@@ -513,8 +521,8 @@ export default function GraphSwitcher(props: {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder={t(msg("Ditto name (e.g. engineering)"))}
-                      aria-label={t(msg("New Ditto name"))}
+                      placeholder={t(msg("Space name (e.g. engineering)"))}
+                      aria-label={t(msg("New Space name"))}
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -537,7 +545,7 @@ export default function GraphSwitcher(props: {
                         {createGraph.isPending ? (
                           <T>Creating…</T>
                         ) : (
-                          <T>Create Ditto</T>
+                          <T>Create Space</T>
                         )}
                       </button>
                     </div>
@@ -554,12 +562,12 @@ export default function GraphSwitcher(props: {
                       setQuery(e.currentTarget.value)
                       setActiveIndex(0)
                     }}
-                    placeholder={t(msg("Search Dittos…"))}
+                    placeholder={t(msg("Search Spaces…"))}
                     class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
                   <button
                     type="button"
-                    aria-label={t(msg("Close Ditto switcher"))}
+                    aria-label={t(msg("Close Space switcher"))}
                     class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     onClick={close}
                   >
@@ -574,7 +582,7 @@ export default function GraphSwitcher(props: {
                     fallback={
                       <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                         <T>
-                          No Dittos match “<Var>{query()}</Var>”
+                          No Spaces match “<Var>{query()}</Var>”
                         </T>
                       </div>
                     }
@@ -697,14 +705,17 @@ export default function GraphSwitcher(props: {
                             <span class="min-w-0 flex-1">
                               <span class="block truncate text-sm text-foreground">
                                 {it.kind === "new-graph" ? (
-                                  <T>New Ditto</T>
+                                  <T>New Space</T>
                                 ) : (
                                   <T>New company</T>
                                 )}
                               </span>
                               <span class="block truncate text-xs text-muted-foreground">
                                 {it.kind === "new-graph" ? (
-                                  <T>A standalone Ditto you own</T>
+                                  <T>
+                                    A private Space for your agents, chats, and
+                                    memories
+                                  </T>
                                 ) : locked ? (
                                   <T>
                                     Upgrade to{" "}
@@ -714,7 +725,7 @@ export default function GraphSwitcher(props: {
                                   </T>
                                 ) : (
                                   <T>
-                                    A collection of shared Dittos for your team
+                                    A collection of shared Spaces for your team
                                   </T>
                                 )}
                               </span>
@@ -749,9 +760,9 @@ export default function GraphSwitcher(props: {
                   <span>
                     {list().filter(matches).length}{" "}
                     {list().filter(matches).length === 1 ? (
-                      <T>Ditto</T>
+                      <T>Space</T>
                     ) : (
-                      <T>Dittos</T>
+                      <T>Spaces</T>
                     )}
                   </span>
                 </div>

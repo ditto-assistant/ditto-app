@@ -8,6 +8,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { msg, useT } from "@/i18n"
 
 interface CreateAction {
   id: "chat" | "agent" | "file" | "upload" | "friend" | "connection"
@@ -20,13 +21,13 @@ const createActions: CreateAction[] = [
   {
     id: "chat",
     label: "New chat",
-    description: "Start from the main Ditto prompt",
+    description: "A new conversation with Main Ditto",
     icon: "chat-plus",
   },
   {
     id: "agent",
-    label: "New agent",
-    description: "A named thread with its own context",
+    label: msg("New Ditto"),
+    description: msg("An assistant with its own context and chats"),
     icon: "bot",
   },
   {
@@ -58,10 +59,11 @@ const createActions: CreateAction[] = [
 export default function V2CreateControl(props: {
   /**
    * "sidebar" is the labelled pill the desktop and mobile sidebars carry.
-   * "compact" is the icon-only button the mobile Chats directory puts in its
-   * header, so Create is reachable without opening the sidebar at all.
+   * "compact" is the icon-only button in the mobile drawer's directory
+   * toolbar. Both entry points open the same full action sheet.
    */
   variant?: "sidebar" | "compact"
+  onNavigate?: () => void
 }) {
   const [open, setOpen] = createSignal(false)
   const [newAgentOpen, setNewAgentOpen] = createSignal(false)
@@ -97,12 +99,15 @@ export default function V2CreateControl(props: {
         files.openUploadPicker()
         break
       case "friend":
-        surfaces.openFriends("explore")
+        surfaces.openFriendSearch()
         break
       case "connection":
         surfaces.openSettings("apps")
         break
     }
+    // Agent creation owns a second sheet. Keep its drawer owner mounted until
+    // success; other actions have already navigated to their destination.
+    if (action !== "agent") props.onNavigate?.()
   }
 
   return (
@@ -121,10 +126,7 @@ export default function V2CreateControl(props: {
         aria-controls="v2-create-sheet"
         onClick={() => setOpen(true)}
       >
-        {/* Compact, the trigger sits beside the "New chat" button (same
-            chat-plus glyph) in the Chats header; a plain plus keeps the two
-            actions legible as different things at a glance. */}
-        <V2Icon name={isCompact() ? "plus" : "sidebar-create"} />
+        <V2Icon name="sidebar-create" />
         <Show when={!isCompact()}>
           <span>Create</span>
         </Show>
@@ -135,7 +137,7 @@ export default function V2CreateControl(props: {
       </Show>
 
       <Show when={newAgentOpen()}>
-        <V2NewAgentSheet onClose={closeNewAgent} />
+        <V2NewAgentSheet onClose={closeNewAgent} onCreated={props.onNavigate} />
       </Show>
     </>
   )
@@ -145,6 +147,7 @@ function V2CreateSheet(props: {
   onClose: () => void
   onChoose: (action: CreateAction["id"]) => void
 }) {
+  const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined
   // The desktop sheet is a popover anchored to the sidebar button. There is no
@@ -163,11 +166,7 @@ function V2CreateSheet(props: {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <div
-        class="v2-create-overlay v2-portal-scope"
-        data-modal-root="true"
-        data-modal-z-index="130"
-      >
+      <div class="v2-create-overlay v2-portal-scope">
         <button
           type="button"
           class="v2-create-scrim"
@@ -183,6 +182,8 @@ function V2CreateSheet(props: {
             "is-mobile": !isDesktop(),
           }}
           role="dialog"
+          data-modal-root="true"
+          data-modal-z-index="130"
           aria-modal="true"
           aria-labelledby="v2-create-title"
           tabindex="-1"
@@ -204,8 +205,8 @@ function V2CreateSheet(props: {
                     <V2Icon name={action.icon} />
                   </span>
                   <span>
-                    <strong>{action.label}</strong>
-                    <small>{action.description}</small>
+                    <strong>{t(action.label)}</strong>
+                    <small>{t(action.description)}</small>
                   </span>
                   <V2Icon name="forward" />
                 </button>

@@ -22,7 +22,7 @@ import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
   settingsSectionLabel,
-  visibleSettingsNavItems,
+  visibleNavigationSpaceItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -31,6 +31,11 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  isNavigationSpace,
+  type NavigationSpace,
+  navigationSpaceTitle,
+} from "@/lib/navigationSpaces"
 import {
   v2DestinationForSurface,
   type V2PrimaryDestination,
@@ -52,8 +57,16 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
   return (
     <div class="v2-sidebar-context">
       <Switch>
-        <Match when={props.forceSettings || mainSurface() === "settings"}>
-          <V2SettingsSidebarContext onNavigate={props.onNavigate} />
+        <Match when={props.forceSettings || isNavigationSpace(mainSurface())}>
+          <V2SettingsSidebarContext
+            space={
+              props.forceSettings
+                ? "settings"
+                : (mainSurface() as NavigationSpace)
+            }
+            onNavigate={props.onNavigate}
+            desktop={props.desktop}
+          />
         </Match>
         <Match when={activeDestination() === "chats"}>
           <V2ChatContactsSidebar onNavigate={props.onNavigate} />
@@ -79,6 +92,7 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
 }
 
 interface V2SettingsSidebarContextProps extends V2SidebarContextProps {
+  space?: NavigationSpace
   onSelectTab?: (tab: SettingsSurfaceTab) => void
   showActiveState?: boolean
 }
@@ -113,27 +127,30 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
       ])?.features[flag] === true
     )
   }
-  const visibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
+  const space = () => props.space ?? "settings"
+  const title = () => navigationSpaceTitle(space())
+  const visibleItems = createMemo(() =>
+    visibleNavigationSpaceItems(space(), featureOn)
+  )
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(
       (item) => item.id === settingsSurfaceTab()
     )
     return active?.section ?? "Account"
   })
-  const [expandedSections, setExpandedSections] = createStore<
-    Record<SettingsSection, boolean>
-  >({
-    Personalization: activeSection() === "Personalization",
-    Account: activeSection() === "Account",
-    Connections: activeSection() === "Connections",
-    Notifications: activeSection() === "Notifications",
-    "Privacy & Data": activeSection() === "Privacy & Data",
-    "Plans & Usage": activeSection() === "Plans & Usage",
-    Advanced: activeSection() === "Advanced",
-  })
+  const [expandedSections, setExpandedSections] = createStore(
+    Object.fromEntries(
+      SETTINGS_SECTION_ORDER.map((section) => [
+        section,
+        activeSection() === section,
+      ])
+    ) as Record<SettingsSection, boolean>
+  )
 
   const selectSettingsTab = (tab: SettingsSurfaceTab): void => {
     if (props.onSelectTab) props.onSelectTab(tab)
+    else if (space() === "ai") surfaces.openAI(tab)
+    else if (space() === "connections") surfaces.openConnections(tab)
     else surfaces.openSettings(tab)
     props.onNavigate?.()
   }
@@ -163,13 +180,21 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   )
 
   return (
-    <section class="v2-sidebar-section" aria-label="Settings sections">
-      <header class="v2-sidebar-section-header">
-        <span>
-          <strong>Settings</strong>
-          <small>Personalize Ditto and manage your account</small>
-        </span>
-      </header>
+    <section class="v2-sidebar-section" aria-label={`${title()} sections`}>
+      <Show when={!props.desktop}>
+        <header class="v2-sidebar-section-header">
+          <span>
+            <strong>{title()}</strong>
+            <small>
+              {space() === "ai"
+                ? "Configure your agents and intelligence"
+                : space() === "connections"
+                  ? "Manage connected services and tools"
+                  : "Personalize Ditto and manage your account"}
+            </small>
+          </span>
+        </header>
+      </Show>
 
       <div
         ref={(element) => {
@@ -177,57 +202,78 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
         }}
         class="v2-sidebar-settings-list"
       >
-        <For each={SETTINGS_SECTION_ORDER}>
-          {(section) => {
-            const items = () =>
-              visibleItems().filter((item) => item.section === section)
-            const expanded = () => expandedSections[section]
-            const sectionId = settingsSectionDomId(section)
-            return (
-              <Show when={items().length > 0}>
-                <div class="v2-sidebar-settings-group">
-                  <button
-                    type="button"
-                    class="v2-sidebar-settings-group-trigger"
-                    aria-label={t(settingsSectionLabel(section))}
-                    aria-expanded={expanded()}
-                    aria-controls={sectionId}
-                    onClick={() =>
-                      setExpandedSections(section, (isOpen) => !isOpen)
-                    }
-                  >
-                    <span>{t(settingsSectionLabel(section))}</span>
-                    <small aria-hidden="true">{items().length}</small>
-                    <V2Icon name={expanded() ? "up" : "down"} />
-                  </button>
-                  <Show when={expanded()}>
-                    <div id={sectionId} class="v2-sidebar-settings-group-items">
-                      <For each={items()}>
-                        {(item) => (
-                          <button
-                            type="button"
-                            class="v2-sidebar-settings-link"
-                            classList={{
-                              "is-active": isActiveTab(item.id),
-                              "is-danger": item.customClass === "danger",
-                            }}
-                            aria-current={
-                              isActiveTab(item.id) ? "page" : undefined
-                            }
-                            onClick={() => selectSettingsTab(item.id)}
-                          >
-                            <span aria-hidden="true">{item.icon}</span>
-                            <strong>{t(item.label)}</strong>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </div>
-              </Show>
-            )
-          }}
-        </For>
+        <Show when={space() !== "settings"}>
+          <For each={visibleItems()}>
+            {(item) => (
+              <button
+                type="button"
+                class="v2-sidebar-settings-link"
+                classList={{ "is-active": isActiveTab(item.id) }}
+                aria-current={isActiveTab(item.id) ? "page" : undefined}
+                onClick={() => selectSettingsTab(item.id)}
+              >
+                <span aria-hidden="true">{item.icon}</span>
+                <strong>{t(item.label)}</strong>
+              </button>
+            )}
+          </For>
+        </Show>
+        <Show when={space() === "settings"}>
+          <For each={SETTINGS_SECTION_ORDER}>
+            {(section) => {
+              const items = () =>
+                visibleItems().filter((item) => item.section === section)
+              const expanded = () => expandedSections[section]
+              const sectionId = settingsSectionDomId(section)
+              return (
+                <Show when={items().length > 0}>
+                  <div class="v2-sidebar-settings-group">
+                    <button
+                      type="button"
+                      class="v2-sidebar-settings-group-trigger"
+                      aria-label={t(settingsSectionLabel(section))}
+                      aria-expanded={expanded()}
+                      aria-controls={sectionId}
+                      onClick={() =>
+                        setExpandedSections(section, (isOpen) => !isOpen)
+                      }
+                    >
+                      <span>{t(settingsSectionLabel(section))}</span>
+                      <small aria-hidden="true">{items().length}</small>
+                      <V2Icon name={expanded() ? "up" : "down"} />
+                    </button>
+                    <Show when={expanded()}>
+                      <div
+                        id={sectionId}
+                        class="v2-sidebar-settings-group-items"
+                      >
+                        <For each={items()}>
+                          {(item) => (
+                            <button
+                              type="button"
+                              class="v2-sidebar-settings-link"
+                              classList={{
+                                "is-active": isActiveTab(item.id),
+                                "is-danger": item.customClass === "danger",
+                              }}
+                              aria-current={
+                                isActiveTab(item.id) ? "page" : undefined
+                              }
+                              onClick={() => selectSettingsTab(item.id)}
+                            >
+                              <span aria-hidden="true">{item.icon}</span>
+                              <strong>{t(item.label)}</strong>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
+              )
+            }}
+          </For>
+        </Show>
       </div>
     </section>
   )

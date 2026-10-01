@@ -1,13 +1,29 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
+import { createResource, createSignal, Suspense } from "solid-js"
+import { SettingsSurfaceContent } from "@/components/modals/Settings/Settings"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
+
+async function press(element: HTMLElement) {
+  await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.click(element)
+}
 
 const mocks = vi.hoisted(() => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
+  settingsTabRead: undefined as (() => string) | undefined,
+  preferencesPending: undefined as Promise<string> | undefined,
   openSidebar: vi.fn(),
   returnFromSettings: vi.fn(),
   openFiles: vi.fn(),
@@ -31,6 +47,11 @@ const mocks = vi.hoisted(() => ({
     subscriptionStatus?: string
   },
   isDesktop: true,
+  featureFlags: {
+    apps: true,
+    chat_connectors: true,
+    companies: true,
+  } as Record<string, boolean>,
   addAccount: vi.fn(),
   switchAccount: vi.fn(),
   accountSessions: [
@@ -60,10 +81,44 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }))
 
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({
+    getQueryData: () => ({ features: mocks.featureFlags }),
+  }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   returnFromSettings: mocks.returnFromSettings,
   settingsReturnSurface: () => "files",
-  settingsSurfaceTab: () => mocks.settingsTab,
+  settingsSurfaceTab: () => mocks.settingsTabRead?.() ?? mocks.settingsTab,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  requestSettings: (tab?: string) => {
+    if (tab) mocks.setSettingsSurfaceTab(tab)
+    mocks.requestSettings()
+  },
+}))
+
+vi.mock("@solidjs/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@solidjs/router")>()),
+  useNavigate: () => vi.fn(),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/simulator/useSimulatorGate", () => ({
+  useSimulatorGate: () => ({ gate: vi.fn(), isSimulator: false }),
+}))
+vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
+  default: () => {
+    const [ready] = createResource(
+      () => mocks.preferencesPending ?? Promise.resolve("ready")
+    )
+    return <div>Personalization {ready()}</div>
+  },
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -104,6 +159,13 @@ vi.mock("@/hooks/useUser", () => ({
     isLoading: false,
     isPending: false,
   }),
+}))
+
+vi.mock("@/hooks/useUserAvatar", () => ({
+  useUserAvatar: () => () => null,
+}))
+vi.mock("@/hooks/usePersistentAvatarSrc", () => ({
+  usePersistentAvatarSrc: (source: () => string | null) => source,
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
@@ -180,7 +242,8 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
-vi.mock("@/lib/brand-icons", () => ({
+vi.mock("@/lib/brand-icons", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/brand-icons")>()),
   SiGoogleColor: () => <span aria-hidden="true">Google</span>,
   SiSlackColor: () => <span aria-hidden="true">Slack</span>,
 }))
@@ -214,14 +277,75 @@ function renderAccountLanding() {
           openQuickSearch: vi.fn(),
         }}
       >
-        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+        <V2AccountSurface
+          settingsSurface={
+            <div data-testid="account-settings-hub">
+              Account settings content
+            </div>
+          }
+        />
       </V2ShellNavigationContext.Provider>
     </TranslationProvider>
   ))
 }
 
 describe("V2AccountSurface", () => {
+  it.each([true, false])(
+    "edits profile inline without stealing focus and resets changes (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      renderAccountLanding()
+      const firstName = screen.getByRole("textbox", { name: "First name" })
+      expect(firstName).toHaveValue("Rowan")
+      expect(firstName).not.toHaveFocus()
+      expect(screen.queryByRole("button", { name: "Edit profile" })).toBeNull()
+      expect(
+        screen.queryByTestId("account-settings-hub")
+      ).not.toBeInTheDocument()
+      await fireEvent.input(firstName, { target: { value: "Draft name" } })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Reset changes" })
+      )
+      expect(screen.getByRole("textbox", { name: "First name" })).toHaveValue(
+        "Rowan"
+      )
+      expect(screen.getByText("Connected services")).toBeVisible()
+    }
+  )
+
+  it.each([true, false])(
+    "keeps account controls under Account settings (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      renderAccountLanding()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Account settings" })
+      )
+      expect(screen.getByTestId("account-settings-hub")).toBeVisible()
+      expect(
+        screen.getByRole("heading", { name: "Account settings" })
+      ).toBeVisible()
+      expect(
+        screen.queryByRole("textbox", { name: "First name" })
+      ).not.toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to Account" })
+      )
+      expect(
+        screen.queryByTestId("account-settings-hub")
+      ).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Account settings" })
+        ).toHaveFocus()
+      )
+    }
+  )
+
   beforeEach(() => {
+    mocks.settingsTabRead = undefined
+    mocks.preferencesPending = undefined
+    mocks.setSettingsSurfaceTab.mockReset()
     mocks.isDesktop = true
     vi.stubGlobal(
       "matchMedia",
@@ -265,7 +389,7 @@ describe("V2AccountSurface", () => {
     vi.clearAllMocks()
   })
 
-  it("gives desktop Settings details a visible route back to Account", async () => {
+  it("lets the desktop shell own the Settings detail title and back control", () => {
     render(() => (
       <V2ShellNavigationContext.Provider
         value={{
@@ -278,21 +402,184 @@ describe("V2AccountSurface", () => {
       </V2ShellNavigationContext.Provider>
     ))
 
+    expect(screen.getByText("Storage settings")).toBeInTheDocument()
     expect(
-      screen.getByRole("heading", { name: "Private Storage" })
-    ).toHaveClass("v2-settings-depth-title")
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open settings navigation" })
-    )
-    expect(mocks.openSidebar).toHaveBeenCalledOnce()
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Account" })
-    )
-
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
-    expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      screen.queryByRole("heading", { name: "Private Storage" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
   })
+
+  it.each(["pointer", "keyboard"])(
+    "retains the real mobile picker across Account/detail and cold content (%s)",
+    async (input) => {
+      mocks.isDesktop = false
+      const [tab, setTab] = createSignal("general")
+      mocks.settingsTabRead = tab
+      mocks.setSettingsSurfaceTab.mockImplementation(setTab)
+      let resolve!: (value: string) => void
+      mocks.preferencesPending = new Promise((done) => {
+        resolve = done
+      })
+      const { container } = render(() => (
+        <Suspense fallback={<div>Outer loading</div>}>
+          <main id="main-content">
+            <textarea aria-label="Preserved draft" value="unsent draft" />
+            <div
+              data-testid="preserved-scroll"
+              style={{ overflow: "auto", height: "100px" }}
+            >
+              <V2AccountSurface
+                settingsSurface={
+                  <SettingsSurfaceContent showDesktopSidebar={false} />
+                }
+              />
+            </div>
+          </main>
+        </Suspense>
+      ))
+      const main = container.querySelector("#main-content")!
+      const draft = screen.getByRole("textbox", { name: "Preserved draft" })
+      await fireEvent.input(draft, { target: { value: "unsent draft" } })
+      let mainRemovals = 0
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.removedNodes) {
+            if (node === main || node.contains(main)) mainRemovals++
+          }
+        }
+      })
+      observer.observe(container, { childList: true, subtree: true })
+      const scroll = screen.getByTestId("preserved-scroll")
+      scroll.scrollTop = 120
+      const trigger = screen.getByRole("button", { name: "Settings section" })
+      for (const [label, value] of [
+        ["Appearance", "preferences"],
+        ["Profile", "general"],
+      ]) {
+        trigger.focus()
+        if (input === "pointer") await press(trigger)
+        else await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+        const option = await screen.findByRole("menuitemradio", { name: label })
+        const menu = screen.getByRole("menu", { name: "Settings section" })
+        await waitFor(() =>
+          expect(menu.contains(document.activeElement)).toBe(true)
+        )
+        if (input === "pointer") await press(option)
+        else {
+          await waitFor(() =>
+            expect(document.activeElement?.getAttribute("role")).toBe(
+              "menuitemradio"
+            )
+          )
+          await fireEvent.keyDown(document.activeElement!, { key: "Home" })
+          if (value === "preferences")
+            await fireEvent.keyDown(document.activeElement!, { key: "a" })
+          await waitFor(() => expect(option).toHaveFocus())
+          await fireEvent.keyDown(option, { key: "Enter" })
+        }
+        expect(tab()).toBe(value)
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("menu", { name: "Settings section" })
+          ).toBeNull()
+        )
+        expect(trigger.isConnected).toBe(true)
+        expect(
+          screen.getAllByRole("button", { name: "Settings section" })
+        ).toEqual([trigger])
+        await waitFor(() => expect(trigger).toHaveFocus())
+        expect(main.isConnected).toBe(true)
+        expect(container.querySelector("#main-content")).toBe(main)
+        expect(draft).toHaveValue("unsent draft")
+        expect(scroll.scrollTop).toBe(120)
+        expect(screen.queryByText("Outer loading")).toBeNull()
+        if (value === "preferences") {
+          expect(
+            screen.getByRole("status", { name: "Loading settings" })
+          ).toBeVisible()
+          resolve("ready")
+          await screen.findByText("Personalization ready")
+          expect(trigger).toHaveFocus()
+        }
+      }
+      await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      await screen.findByRole("menu")
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+      await waitFor(() => expect(trigger).toHaveFocus())
+      expect(tab()).toBe("general")
+      expect(mainRemovals).toBe(0)
+      observer.disconnect()
+    }
+  )
+
+  it("keeps personal Settings sections reachable from mobile Account", async () => {
+    mocks.isDesktop = false
+    mocks.settingsTab = "general"
+    render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const selector = screen.getByRole("button", { name: "Settings section" })
+    expect(selector).toHaveTextContent("Profile")
+    for (const [value, label] of [
+      ["companies", "Companies"],
+      ["preferences", "Appearance"],
+      ["usage", "Plans & usage"],
+    ]) {
+      await press(selector)
+      for (const moved of [
+        "Apps & services",
+        "Models",
+        "Agents",
+        "Workflows",
+        "Spaces",
+        "MCP servers & tools",
+        "Friends",
+        "Archived",
+      ]) {
+        expect(screen.queryByRole("menuitemradio", { name: moved })).toBeNull()
+      }
+      await press(await screen.findByRole("menuitemradio", { name: label }))
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith(value)
+    }
+    expect(mocks.openSidebar).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])(
+    "routes Account's settings-navigation action to its local mobile picker or desktop sidebar (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      mocks.settingsTab = "general"
+      render(() => (
+        <V2ShellNavigationContext.Provider
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+        </V2ShellNavigationContext.Provider>
+      ))
+      if (desktop) {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Open settings navigation" })
+        )
+        expect(mocks.openSidebar).toHaveBeenCalledOnce()
+        expect(
+          screen.queryByRole("button", { name: "Settings section" })
+        ).toBeNull()
+      } else {
+        expect(
+          screen.getByRole("button", { name: "Settings section" })
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByRole("button", { name: "Open settings navigation" })
+        ).toBeNull()
+        expect(mocks.openSidebar).not.toHaveBeenCalled()
+      }
+    }
+  )
 
   it("shows only the settings page's own header on mobile", () => {
     mocks.isDesktop = false
@@ -324,7 +611,7 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
 
-  it("renders truthful usage summaries without inventing missing totals", () => {
+  it("keeps usage controls in one scroll area without an extra overview", () => {
     mocks.settingsTab = "usage"
 
     render(() => (
@@ -339,64 +626,9 @@ describe("V2AccountSurface", () => {
       </V2ShellNavigationContext.Provider>
     ))
 
-    expect(
-      screen.getByRole("heading", { name: "Usage overview" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByText("$2.50").length).toBeGreaterThan(0)
-    expect(screen.getByText("private-files")).toBeInTheDocument()
-    expect(
-      screen.getByText("Detailed usage history isn’t available yet.")
-    ).toBeInTheDocument()
+    expect(document.querySelectorAll(".v2-usage-page")).toHaveLength(1)
     expect(screen.getByText("Billing controls")).toBeInTheDocument()
-  })
-
-  it("surfaces storage credentials that must be reconnected", () => {
-    mocks.settingsTab = "usage"
-    mocks.storageStatus = {
-      configured: true,
-      enabled: true,
-      bucket: "private-files",
-      credentialState: "reconnect_required",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
-  })
-
-  it("shows disabled storage as paused even when its credentials are stale", () => {
-    mocks.settingsTab = "usage"
-    mocks.storageStatus = {
-      configured: true,
-      enabled: false,
-      bucket: "private-files",
-      credentialState: "reconnect_required",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText("Connected · Paused")).toBeInTheDocument()
-    expect(screen.queryByText("Reconnect required")).not.toBeInTheDocument()
+    expect(screen.queryByText("private-files")).not.toBeInTheDocument()
   })
 
   it("returns Account to the surface that opened Settings", async () => {
@@ -440,7 +672,9 @@ describe("V2AccountSurface", () => {
     expect(
       screen.getByRole("heading", { name: "Rowan Ellis" })
     ).toBeInTheDocument()
-    expect(screen.getByText("@rowan")).toBeInTheDocument()
+    expect(
+      within(document.querySelector(".v2-profile-card")!).getByText("@rowan")
+    ).toBeInTheDocument()
     expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
       "href",
@@ -647,6 +881,43 @@ describe("V2AccountSurface", () => {
     )
   })
 
+  it("hands demo visitors off instead of leaving for sign-in", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    mocks.settingsTab = "general"
+    const navigateToAccountLogin = vi.fn()
+    const handoff = vi.fn()
+    window.addEventListener("ditto:demo:handoff", handoff)
+
+    try {
+      render(() => (
+        <V2ShellNavigationContext.Provider
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <V2AccountSurface
+            settingsSurface={<div>Account settings</div>}
+            navigateToAccountLogin={navigateToAccountLogin}
+          />
+        </V2ShellNavigationContext.Provider>
+      ))
+      const trigger = screen.getByRole("button", { name: /switch account/i })
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        screen.getByRole("menuitem", { name: "Add another account" })
+      )
+      await waitFor(() => expect(handoff).toHaveBeenCalledOnce())
+      expect(mocks.addAccount).not.toHaveBeenCalled()
+      expect(navigateToAccountLogin).not.toHaveBeenCalled()
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    } finally {
+      window.removeEventListener("ditto:demo:handoff", handoff)
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("keeps the chooser open and reports add-account failures", async () => {
     mocks.settingsTab = "general"
     mocks.addAccount.mockRejectedValueOnce(new Error("offline"))
@@ -705,7 +976,7 @@ describe("V2AccountSurface", () => {
     )
   })
 
-  it("labels Account quick links by their real Settings destinations", async () => {
+  it("leaves settings destinations to the shared sidebar without duplicate Account shortcuts", async () => {
     mocks.settingsTab = "general"
 
     render(() => (
@@ -727,16 +998,24 @@ describe("V2AccountSurface", () => {
       screen.queryByRole("button", { name: "Proactive Suggestions" })
     ).not.toBeInTheDocument()
 
+    expect(
+      screen.queryByRole("button", { name: "Appearance" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Workflows" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Connectors" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Account settings" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "First name" })).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "Appearance" })).toBeNull()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Personalization" })
+      screen.getByRole("button", { name: "Open settings navigation" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Workflows" }))
-
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(
-      1,
-      "preferences"
-    )
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenNthCalledWith(2, "workflows")
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
   })
 
   it("offers every app language on Account, labeled by its own endonym", () => {
@@ -758,4 +1037,48 @@ describe("V2AccountSurface", () => {
     await waitFor(() => expect(localStorage.getItem("ditto:locale")).toBe("ja"))
     expect(select.value).toBe("ja")
   })
+  it.each([false, true])(
+    "keeps the account chooser and principal until leaving is allowed (%s)",
+    async (allowed) => {
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      mocks.settingsTab = "general"
+      mocks.switchAccount.mockClear()
+      render(() => (
+        <V2ShellNavigationContext.Provider
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+        </V2ShellNavigationContext.Provider>
+      ))
+      const trigger = screen.getByRole("button", { name: /switch account/i })
+      fireEvent.click(trigger)
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      try {
+        fireEvent.click(
+          screen.getByRole("menuitem", { name: /switch to work account/i })
+        )
+        expect(mocks.switchAccount).not.toHaveBeenCalled()
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        resolve(allowed)
+        await pending
+        await Promise.resolve()
+        expect(mocks.switchAccount).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        expect(trigger).toHaveAttribute("aria-expanded", String(!allowed))
+      } finally {
+        unregister()
+      }
+    }
+  )
 })

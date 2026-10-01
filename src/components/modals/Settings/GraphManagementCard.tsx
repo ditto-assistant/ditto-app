@@ -151,16 +151,16 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       title: t(msg("Delete {{name}}?"), { name: props.name || props.appID }),
       content: (
         <span>
-          <T>This permanently deletes the workspace</T>{" "}
+          <T>This permanently deletes the Space</T>{" "}
           <span class="font-mono">{props.appID}</span>
           <T>
             , including all of its memories and content plus its CI/agent keys.
-            This can't be undone. Your other workspaces (including your main
-            Memories) are unaffected.
+            This can't be undone. Your other Spaces (including your Main Memory)
+            are unaffected.
           </T>
         </span>
       ),
-      confirmLabel: t(msg("Delete workspace")),
+      confirmLabel: t(msg("Delete Space")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => deleteApp.mutate(props.appID),
@@ -366,7 +366,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             size="sm"
             disabled={mintKey.isPending}
             onClick={onMint}
-            title={t(msg("Generate a CI/agent key scoped to this workspace"))}
+            title={t(msg("Generate a CI/agent key scoped to this Space"))}
           >
             <KeyRound class="h-3.5 w-3.5" />
             <T>Generate key</T>
@@ -379,8 +379,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             onClick={() => setKeysOpen((open) => !open)}
             title={
               keysOpen()
-                ? t(msg("Hide this group's existing keys"))
-                : t(msg("Show this group's existing keys"))
+                ? t(msg("Hide this Space's existing keys"))
+                : t(msg("Show this Space's existing keys"))
             }
           >
             <ChevronDown
@@ -397,7 +397,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={transferOpen()}
               onClick={toggleTransfer}
-              title={t(msg("Transfer this workspace to another Ditto account"))}
+              title={t(msg("Transfer this Space to another Ditto account"))}
             >
               <ArrowLeftRight class="h-3.5 w-3.5" />
               <T>Transfer</T>
@@ -410,10 +410,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={newGraphOpen()}
               onClick={toggleNewGraph}
-              title={t(msg("Create a nested group"))}
+              title={t(msg("Create a nested Space"))}
             >
               <Plus class="h-3.5 w-3.5" />
-              <T>New group</T>
+              <T>New Space</T>
             </Button>
           </Show>
           {/* Only a standalone graph can be turned into an app (additive —
@@ -426,7 +426,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               onClick={togglePromote}
               title={t(
                 msg(
-                  "Give this workspace app powers while it stays a workspace, owns more workspaces, and can be published"
+                  "Give this Space app powers while it stays a Space, owns more Spaces, and can be published"
                 )
               )}
             >
@@ -447,8 +447,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               }
               title={
                 props.archived
-                  ? t(msg("Unarchive workspace"))
-                  : t(msg("Archive workspace"))
+                  ? t(msg("Unarchive Space"))
+                  : t(msg("Archive Space"))
               }
             >
               <Archive class="h-3.5 w-3.5" />
@@ -462,8 +462,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               class="text-muted-foreground hover:text-destructive"
               disabled={deleteApp.isPending}
               onClick={confirmDelete}
-              aria-label={t(msg("Delete workspace"))}
-              title={t(msg("Permanently delete this workspace"))}
+              aria-label={t(msg("Delete Space"))}
+              title={t(msg("Permanently delete this Space"))}
             >
               <Trash2 class="h-3.5 w-3.5" />
             </Button>
@@ -507,7 +507,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </div>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            <T>The agent's memories write only to this workspace.</T>
+            <T>The agent's memories write only to this Space.</T>
           </p>
           <div class="mt-3 border-t border-border/60 pt-3">
             <CIInstructions
@@ -590,15 +590,15 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               when={transferMode() === "company"}
               fallback={
                 <T>
-                  They'll get an approve/deny request in their Ditto (and an
-                  email). On approval, this workspace's memories + ownership
+                  They'll get an approve/deny request in their Ditto account
+                  (and an email). On approval, this Space's memories + ownership
                   move to them and your keys for it stop working.
                 </T>
               }
             >
               <T>
                 A company manager approves it in Settings → Companies. On
-                approval the company co-owns this workspace (no data moves; your
+                approval the company co-owns this Space (no data moves; your
                 keys keep working).
               </T>
             </Show>
@@ -608,7 +608,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
             onClick={cancelTransfer}
           >
-            <T>Cancel any pending transfer for this workspace</T>
+            <T>Cancel any pending transfer for this Space</T>
           </button>
         </div>
       </Show>
@@ -617,7 +617,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={newGraphOpen()}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">
-            New workspace in {props.name || props.appID}
+            New Space in {props.name || props.appID}
           </p>
           <form
             class="flex gap-2"
@@ -627,11 +627,11 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             }}
           >
             <Input
-              placeholder="Workspace name (e.g. incidents)"
+              placeholder="Space name (e.g. incidents)"
               value={newGraphName()}
               onInput={(e) => setNewGraphName(e.currentTarget.value)}
               class="h-8 text-xs"
-              aria-label="New workspace name"
+              aria-label="New Space name"
             />
             <Button
               type="submit"
@@ -643,7 +643,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </form>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            Its own workspace with its own scoped keys, owned by this app.
+            A nested Space with its own scoped keys.
           </p>
         </div>
       </Show>
@@ -651,13 +651,11 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       {/* Promote into an existing company. app_id/kg_id stay unchanged. */}
       <Show when={promoteOpen()}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
-          <p class="mb-1.5 text-xs font-medium">
-            Give this workspace app powers
-          </p>
+          <p class="mb-1.5 text-xs font-medium">Give this Space app powers</p>
           <p class="mb-2 text-[11px] text-muted-foreground">
-            It stays right here as a workspace and additionally becomes an app
-            you can publish that can own more workspaces. Nothing is moved or
-            lost; its memories and keys are untouched.
+            It stays right here as a Space and additionally becomes an app you
+            can publish that can own more Spaces. Nothing is moved or lost; its
+            memories and keys are untouched.
           </p>
           <form
             class="space-y-2"

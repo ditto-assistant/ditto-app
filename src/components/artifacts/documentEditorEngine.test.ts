@@ -1,0 +1,531 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Editor } from "@tiptap/core"
+import { closeHistory } from "@tiptap/pm/history"
+import {
+  clearDocumentEditorSearch,
+  createDocumentEditor,
+  DocumentEditorCompatibilityError,
+  documentEditorHTML,
+  documentEditorMarkdown,
+  type DocumentEditorOptions,
+  findDocumentEditorMatches,
+  hydrateDocumentEditorImages,
+  replaceAllDocumentEditorMatches,
+  replaceDocumentEditorContent,
+  replaceDocumentEditorMatch,
+  selectDocumentEditorMatch,
+  setDocumentEditorLineHeight,
+} from "./documentEditorEngine"
+import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+}))
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
+}))
+
+const editors: Editor[] = []
+const mount = (
+  markdown: string,
+  options: Partial<DocumentEditorOptions> = {}
+) => {
+  const element = document.createElement("div")
+  document.body.append(element)
+  const editor = createDocumentEditor({
+    element,
+    markdown,
+    editable: true,
+    onUpdate: vi.fn(),
+    onSelectionUpdate: vi.fn(),
+    onSave: vi.fn(),
+    ...options,
+  })
+  editors.push(editor)
+  return editor
+}
+const textPosition = (editor: Editor, text: string): number => {
+  let result = -1
+  editor.state.doc.descendants((node, position) => {
+    if (result < 0 && node.isText && node.text?.includes(text))
+      result = position + node.text.indexOf(text)
+  })
+  if (result < 0) throw new Error(`Text not found: ${text}`)
+  return result
+}
+const select = (editor: Editor, text: string) => {
+  const from = textPosition(editor, text)
+  editor.commands.setTextSelection({ from, to: from + text.length })
+}
+const roundtrip = (editor: Editor) => mount(documentEditorMarkdown(editor))
+
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor.destroy()
+  document.body.replaceChildren()
+})
+
+describe("document editor engine", () => {
+  it("names the editable document without exposing its storage format", () => {
+    const editor = mount("Text")
+    expect(editor.view.dom.getAttribute("role")).toBe("textbox")
+    expect(editor.view.dom.getAttribute("aria-label")).toBe("Document content")
+    expect(editor.view.dom.getAttribute("aria-multiline")).toBe("true")
+  })
+
+  it("keeps read-only content focusable after search transactions", () => {
+    const editor = mount("Text", { editable: false })
+    selectDocumentEditorMatch(editor, "text")
+    clearDocumentEditorSearch(editor)
+    expect(editor.view.dom.getAttribute("tabindex")).toBe("0")
+    editor.view.dom.focus({ preventScroll: true })
+    expect(document.activeElement).toBe(editor.view.dom)
+  })
+
+  it("finds literal case-insensitive text across marks without crossing structural boundaries", () => {
+    const editor = mount(
+      '<p>😀 <strong>Al</strong><em>pha</em> ALPHA [a+b].* İ Alpha</p><p>Al<br>pha Al<a href="ditto://memory/id-1">Reference</a>pha</p>'
+    )
+    const matches = findDocumentEditorMatches(editor, "alpha")
+    expect(matches).toHaveLength(3)
+    expect(
+      matches.map(({ from, to }) => editor.state.doc.textBetween(from, to))
+    ).toEqual(["Alpha", "ALPHA", "Alpha"])
+    expect(matches[0]!.from).toBe(4)
+    expect(findDocumentEditorMatches(editor, "[A+B].*")).toHaveLength(1)
+    expect(findDocumentEditorMatches(editor, "Reference")).toHaveLength(0)
+    expect(findDocumentEditorMatches(editor, "")).toHaveLength(0)
+    expect(findDocumentEditorMatches(mount("Al\n\npha"), "Alpha")).toHaveLength(
+      0
+    )
+  })
+
+  it("navigates matches in both directions with wraparound without editing or stealing focus", () => {
+    const onUpdate = vi.fn()
+    const editor = mount("Alpha then ALPHA", { onUpdate })
+    const input = document.createElement("input")
+    document.body.append(input)
+    input.focus()
+    expect(selectDocumentEditorMatch(editor, "alpha")).toBe(0)
+    expect(selectDocumentEditorMatch(editor, "alpha")).toBe(1)
+    expect(selectDocumentEditorMatch(editor, "alpha")).toBe(0)
+    expect(selectDocumentEditorMatch(editor, "alpha", -1)).toBe(1)
+    expect(selectDocumentEditorMatch(editor, "missing")).toBe(-1)
+    expect(document.activeElement).toBe(input)
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(editor.can().undo()).toBe(false)
+  })
+
+  it("scrolls a distant match below the search panel without moving the shell or input focus", () => {
+    const editor = mount("Before\n\nDistant match")
+    const shell = document.createElement("div")
+    shell.className = "v2-document-editor"
+    shell.scrollTop = 77
+    const canvas = document.createElement("div")
+    canvas.className = "v2-document-content-scroll"
+    Object.defineProperty(canvas, "clientHeight", { value: 400 })
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 500,
+    } as DOMRect)
+    const panel = document.createElement("section")
+    panel.className = "v2-doc-search-panel"
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({
+      bottom: 240,
+    } as DOMRect)
+    const input = document.createElement("input")
+    panel.append(input)
+    canvas.append(editor.view.dom.parentElement!)
+    shell.append(panel, canvas)
+    document.body.append(shell)
+    input.focus()
+    vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({
+      top: 3000,
+      bottom: 3018,
+      left: 20,
+      right: 30,
+    })
+    expect(selectDocumentEditorMatch(editor, "distant")).toBe(0)
+    expect(canvas.scrollTop).toBe(2624)
+    expect(shell.scrollTop).toBe(77)
+    expect(input).toHaveFocus()
+  })
+
+  it("highlights matches independently of focus without persisting decoration or undo history", () => {
+    const onUpdate = vi.fn()
+    const source = "**Al**pha"
+    const editor = mount(source, { onUpdate })
+    selectDocumentEditorMatch(editor, "alpha")
+    expect(
+      Array.from(editor.view.dom.querySelectorAll(".v2-doc-search-match"))
+        .map((node) => node.textContent)
+        .join("")
+    ).toBe("Alpha")
+    expect(documentEditorMarkdown(editor)).toBe(source)
+    expect(editor.getHTML()).not.toContain("v2-doc-search-match")
+    clearDocumentEditorSearch(editor)
+    expect(editor.view.dom.querySelector(".v2-doc-search-match")).toBeNull()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(editor.can().undo()).toBe(false)
+  })
+
+  it("replaces a match spanning marked runs while preserving its surrounding rich content", () => {
+    const source =
+      '<p><strong>Al</strong><em>pha</em> and <a href="https://example.com">Alpha</a>.</p>'
+    const editor = mount(source)
+    selectDocumentEditorMatch(editor, "alpha")
+    expect(replaceDocumentEditorMatch(editor, "alpha", "<Beta> $&")).toBe(true)
+    expect(editor.getHTML()).toContain("<strong>&lt;Beta&gt; $&amp;</strong>")
+    expect(editor.view.dom.querySelector("a")?.textContent).toBe("Alpha")
+    expect(editor.view.dom.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.com"
+    )
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+    expect(editor.commands.redo()).toBe(true)
+    expect(editor.getHTML()).toContain("&lt;Beta&gt; $&amp;")
+  })
+
+  it("replaces all matches once across rich blocks and restores the whole operation with one undo", () => {
+    const source =
+      "# Alpha\n\n- **Al**pha\n- [Alpha](https://example.com)\n\n| Name |\n| --- |\n| Alpha |\n\n```js\nAlpha\n```\n\n![Alpha image](https://example.com/image.png)\n\n[Alpha reference](ditto://artifact/main/id-1)"
+    const editor = mount(source)
+    expect(
+      replaceAllDocumentEditorMatches(editor, "alpha", "Alpha Alpha")
+    ).toBe(5)
+    expect(findDocumentEditorMatches(editor, "alpha")).toHaveLength(10)
+    expect(editor.view.dom.querySelector("h1")?.textContent).toBe("Alpha Alpha")
+    expect(editor.view.dom.querySelector("strong")?.textContent).toBe(
+      "Alpha Alpha"
+    )
+    expect(editor.view.dom.querySelector("a")?.textContent).toBe("Alpha Alpha")
+    expect(editor.view.dom.querySelector("img")?.getAttribute("alt")).toBe(
+      "Alpha image"
+    )
+    expect(
+      editor.view.dom.querySelector("[data-document-ditto]")?.textContent
+    ).toBe("Alpha reference")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+    expect(editor.can().undo()).toBe(false)
+    expect(editor.commands.redo()).toBe(true)
+    expect(findDocumentEditorMatches(editor, "alpha")).toHaveLength(10)
+  })
+
+  it("keeps replace operations separate from preceding and following typing", () => {
+    const editor = mount("Alpha")
+    editor.commands.setTextSelection(6)
+    editor.commands.insertContent("!")
+    expect(replaceDocumentEditorMatch(editor, "alpha", "Beta")).toBe(true)
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    editor.commands.insertContent("?")
+    editor.commands.undo()
+    expect(editor.state.doc.textContent).toBe("Beta!")
+    editor.commands.undo()
+    expect(editor.state.doc.textContent).toBe("Alpha!")
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe("Alpha")
+  })
+
+  it("supports deletion and literal multiline replacement without changing block structure", () => {
+    const editor = mount("Alpha then Alpha\n\n```txt\nAlpha\n```")
+    expect(replaceAllDocumentEditorMatches(editor, "alpha", "A\nB")).toBe(3)
+    expect(editor.getHTML()).toContain("A<br>B then A<br>B")
+    expect(editor.view.dom.querySelector("code")?.textContent).toBe("A\nB")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(replaceAllDocumentEditorMatches(editor, "then ", "")).toBe(1)
+    expect(editor.state.doc.textContent).not.toContain("then")
+  })
+
+  it("does not mutate for empty queries, unchanged replacements or read-only documents", () => {
+    const onUpdate = vi.fn()
+    const editor = mount("**Alpha**", { onUpdate })
+    expect(replaceAllDocumentEditorMatches(editor, "", "Beta")).toBe(0)
+    expect(replaceDocumentEditorMatch(editor, "alpha", "Alpha")).toBe(false)
+    editor.setEditable(false, false)
+    expect(replaceAllDocumentEditorMatches(editor, "alpha", "Beta")).toBe(0)
+    expect(replaceDocumentEditorMatch(editor, "alpha", "Beta")).toBe(false)
+    expect(documentEditorMarkdown(editor)).toBe("**Alpha**")
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  it("roundtrips paragraph line spacing, alignment and marks through edits and undo", () => {
+    const editor = mount("# Heading\n\n**Rich** body\n\n- List text")
+    editor.commands.selectAll()
+    expect(setDocumentEditorLineHeight(editor, "1.5")).toBe(true)
+    editor.commands.setTextAlign("center")
+    expect(editor.getHTML()).toContain("line-height: 1.5")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    select(editor, "Rich")
+    expect(setDocumentEditorLineHeight(editor, null)).toBe(true)
+    expect(editor.getAttributes("paragraph").lineHeight).toBe(null)
+    expect(editor.getAttributes("paragraph").textAlign).toBe("center")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    editor.commands.undo()
+    expect(editor.getAttributes("paragraph").lineHeight).toBe("1.5")
+  })
+
+  it("retains line spacing on an empty paragraph and rejects unsupported spacing", () => {
+    const editor = mount("")
+    expect(setDocumentEditorLineHeight(editor, "2")).toBe(true)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(setDocumentEditorLineHeight(editor, "0")).toBe(false)
+    expect(setDocumentEditorLineHeight(editor, "4")).toBe(false)
+    expect(setDocumentEditorLineHeight(editor, "24px")).toBe(false)
+    editor.setEditable(false)
+    expect(setDocumentEditorLineHeight(editor, "1.5")).toBe(false)
+    expect(() =>
+      mount('<span style="line-height: 2">Inline spacing</span>')
+    ).toThrow(DocumentEditorCompatibilityError)
+  })
+
+  it("rejects unsupported paragraph spacing transactions before they can dirty the document", () => {
+    const onUpdate = vi.fn()
+    const editor = mount("Original", { onUpdate })
+    select(editor, "Original")
+    editor.commands.updateAttributes("paragraph", { lineHeight: "120%" })
+    expect(documentEditorMarkdown(editor)).toBe("Original")
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  it("uses real transactions for formatting and undo/redo", () => {
+    const editor = mount("A document")
+    select(editor, "document")
+    editor.commands.toggleBold()
+    expect(documentEditorMarkdown(editor)).toContain("**document**")
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe("A document")
+    expect(editor.commands.redo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toContain("**document**")
+  })
+
+  it("does not dirty a document on focus and restores exact original source on undo", () => {
+    const onUpdate = vi.fn()
+    const source = "# Brief\n\n| A | B |\n| --- | --- |\n| First | Second |"
+    const editor = mount(source, { onUpdate })
+    editor.view.dom.focus()
+    expect(onUpdate).not.toHaveBeenCalled()
+    // jsdom has no layout rectangles; browser QA covers scroll-to-selection.
+    editor.view.dom.blur()
+    select(editor, "Brief")
+    editor.commands.insertContent("Updated")
+    expect(onUpdate).toHaveBeenCalled()
+    editor.commands.undo()
+    expect(onUpdate).toHaveBeenLastCalledWith(source, editor)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+  })
+
+  it("preserves nested lists across editing, save and reopen", () => {
+    const editor = mount("- Parent\n  - Child\n    1. Grandchild\n- Sibling")
+    expect(editor.getHTML()).toMatch(/<li><p>Parent<\/p><ul>/)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    select(editor, "Sibling")
+    editor.commands.sinkListItem("listItem")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.getHTML()).toContain("<p>Sibling</p>")
+  })
+
+  it("preserves checked task lists and nested tasks", () => {
+    const editor = mount("- [x] Finished\n  - [ ] Follow up\n- [ ] Next")
+    const reopened = roundtrip(editor)
+    expect(reopened.getHTML()).toBe(editor.getHTML())
+    expect(documentEditorMarkdown(editor)).toContain("- [x] Finished")
+    expect(documentEditorMarkdown(editor)).toContain("- [ ] Follow up")
+  })
+
+  it("retains arbitrary font sizes, font family, alignment and combined marks", () => {
+    const editor = mount("Formatted text")
+    select(editor, "Formatted")
+    editor
+      .chain()
+      .setFontSize("21px")
+      .setFontFamily("Georgia")
+      .toggleUnderline()
+      .toggleBold()
+      .setTextAlign("center")
+      .run()
+    const reopened = roundtrip(editor)
+    expect(reopened.getHTML()).toContain("21px")
+    expect(reopened.getHTML()).toContain("Georgia")
+    expect(reopened.getHTML()).toContain("text-align: center")
+    expect(reopened.getHTML()).toBe(editor.getHTML())
+  })
+
+  it("keeps ordinary hyperlinks editable while retaining Ditto identity", () => {
+    const editor = mount(
+      "[Site](https://example.com) and [Report](ditto://artifact/agent-1/report-1)"
+    )
+    const anchor = editor.view.dom.querySelector("a")!
+    expect(anchor.getAttribute("contenteditable")).not.toBe("false")
+    const reference = editor.view.dom.querySelector<HTMLElement>(
+      "[data-document-ditto]"
+    )!
+    expect(reference.dataset.dittoId).toBe("report-1")
+    expect(reference.dataset.agentid).toBe("agent-1")
+    select(editor, "Site")
+    editor.commands.insertContent("Website")
+    expect(documentEditorMarkdown(editor)).toContain(
+      "[Website](https://example.com)"
+    )
+    expect(documentEditorMarkdown(roundtrip(editor))).toContain(
+      "ditto://artifact/agent-1/report-1"
+    )
+  })
+
+  it("preserves fenced code language, content and fence length", () => {
+    const markdown =
+      "````typescript title=test\nconst example = `value`\n```\n````"
+    const editor = mount(markdown)
+    expect(documentEditorMarkdown(editor)).toBe(markdown)
+    expect(documentEditorMarkdown(roundtrip(editor))).toBe(markdown)
+  })
+
+  it("edits table rows through transactions and retains data on reopening", () => {
+    const editor = mount("| Name | Value |\n| --- | --- |\n| Alpha | One |")
+    select(editor, "Alpha")
+    editor.commands.addRowAfter()
+    expect(editor.getHTML().match(/<tr>/g)).toHaveLength(3)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    expect(editor.commands.undo()).toBe(true)
+    expect(editor.getHTML().match(/<tr>/g)).toHaveLength(2)
+  })
+
+  it("pastes safe rich HTML with formatting and provides one undoable edit", () => {
+    const editor = mount("Before")
+    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
+    editor.view.dispatch(closeHistory(editor.state.tr))
+    editor.view.pasteHTML(
+      '<p><strong>Rich paste</strong> with <a href="https://example.com">link</a></p>',
+      new Event("paste") as ClipboardEvent
+    )
+    expect(editor.getHTML()).toContain("<strong>Rich paste</strong>")
+    expect(documentEditorMarkdown(roundtrip(editor))).toContain(
+      "[link](https://example.com)"
+    )
+    expect(editor.commands.undo()).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe("Before")
+  })
+
+  it("hydrates artifact images without persisting a signed URL or dirtying content", async () => {
+    const onUpdate = vi.fn()
+    const editor = mount('![Chart](ditto://artifact/main/image-1 "Original")', {
+      onUpdate,
+    })
+    hydrateDocumentEditorImages(
+      editor,
+      () => "https://example.com/signed?token=temporary"
+    )
+    expect(editor.view.dom.querySelector("img")?.src).toContain("signed?token=")
+    expect(documentEditorMarkdown(editor)).toBe(
+      '![Chart](ditto://artifact/main/image-1 "Original")'
+    )
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    await Promise.resolve()
+  })
+
+  it("restores an external revision with fresh undo history", () => {
+    const editor = mount("Original")
+    select(editor, "Original")
+    editor.commands.insertContent("Draft")
+    expect(editor.can().undo()).toBe(true)
+    replaceDocumentEditorContent(editor, "Server revision")
+    expect(documentEditorMarkdown(editor)).toBe("Server revision")
+    expect(editor.can().undo()).toBe(false)
+  })
+
+  it("fails closed for unsupported existing styling", () => {
+    expect(() =>
+      documentEditorHTML(
+        '<span style="background: linear-gradient(red, blue); background-clip: text">Gradient</span>'
+      )
+    ).toThrow(DocumentEditorCompatibilityError)
+    expect(() =>
+      documentEditorHTML("<p><mark>Preserve this highlight</mark></p>")
+    ).toThrow(DocumentEditorCompatibilityError)
+  })
+
+  it("rejects merged-cell paste before it can change or dirty the document", () => {
+    const onUpdate = vi.fn()
+    const editor = mount("Original", { onUpdate })
+    select(editor, "Original")
+    editor.view.pasteHTML(
+      '<table><tr><td colspan="2">Merged</td></tr></table>',
+      new Event("paste") as ClipboardEvent
+    )
+    expect(documentEditorMarkdown(editor)).toBe("Original")
+    expect(onUpdate).not.toHaveBeenCalled()
+  })
+
+  it("shows failed artifact image loading without changing its stored identity", async () => {
+    const original = "![Chart](ditto://artifact/main/image-1)"
+    const editor = mount(original, {
+      loadArtifactImageURL: async () => {
+        throw new Error("Unavailable")
+      },
+    })
+    await vi.waitFor(() =>
+      expect(editor.view.dom.textContent).toContain(
+        "Image artifact preview is unavailable"
+      )
+    )
+    expect(documentEditorMarkdown(editor)).toBe(original)
+  })
+
+  it("keeps literal Markdown punctuation literal after editing and reopening", () => {
+    const editor = mount("Plain text")
+    select(editor, "Plain text")
+    editor.commands.insertContent({
+      type: "text",
+      text: "# literal **stars** [brackets] <angle> `ticks`",
+    })
+    expect(roundtrip(editor).getHTML()).toBe(editor.getHTML())
+  })
+
+  it("refreshes command state for stored mark transactions and respects current read-only state", () => {
+    const onSelectionUpdate = vi.fn()
+    const onSave = vi.fn()
+    const editor = mount("Text", { onSelectionUpdate, onSave })
+    editor.commands.setTextSelection(2)
+    onSelectionUpdate.mockClear()
+    editor.commands.toggleBold()
+    expect(onSelectionUpdate).toHaveBeenCalled()
+    editor.setEditable(false)
+    const event = new KeyboardEvent("keydown", {
+      key: "s",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    editor.view.dom.dispatchEvent(event)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+// ditto-app#3084: the compatibility probes inspect unsanitized token.raw before
+// DOMPurify runs, so they must parse it somewhere images cannot load.
+describe("document editor probe parsing", () => {
+  it.each([
+    ["an HTML block", `<img src=x onerror="window.__xss=1">`],
+    ["an inline paragraph", `Hello <img src=x onerror="window.__xss=1"> world`],
+    [
+      "a styled block",
+      `<p style="color: red"><img src=x onerror="window.__xss=1"></p>`,
+    ],
+  ])("never parses %s into a live-document element", (_case, markdown) => {
+    const parses = liveDocumentHandlerParses(() => {
+      try {
+        documentEditorHTML(markdown)
+      } catch (error) {
+        if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+      }
+    })
+
+    expect(parses).toEqual([])
+  })
+})

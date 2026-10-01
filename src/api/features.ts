@@ -32,13 +32,6 @@ export const FLAG_NOTIFICATIONS = "notifications"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
-// Gates the V2 shell itself. Off = the V2 early-access waitlist screen replaces
-// the app. Only this (V2) build reads the flag, so the backend row is inert for
-// prod clients. Backroom owns rollout; verified staff get it via the staff
-// bypass. NOTE: unlike other flags this one must NOT be read through
-// useFeature() — that helper collapses "still loading" into false, which would
-// flash the waitlist at someone who does have access. See useV2Access.
-export const FLAG_V2 = "v2"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

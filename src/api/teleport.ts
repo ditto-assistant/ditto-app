@@ -116,11 +116,28 @@ export const TeleportCloudSessionResponseSchema = z.object({
   sessionId: z.string().default(""),
   agentId: z.string().default(""),
   threadId: z.string().default(""),
+  threadUrl: z.string().default(""),
+  // The ?graph= alias of the graph holding threadId; the thread is only
+  // readable with that graph selected. Older backends send only threadUrl.
+  graphAlias: z.string().default(""),
   endpointId: z.string().default(""),
   harness: z.string().default(""),
   harnessSessionId: z.string().default(""),
   generation: z.number().int().default(0),
 })
+
+/** The graph alias a launched cloud session's thread lives in ("" = unknown). */
+export function teleportSessionGraphAlias(session: {
+  graphAlias: string
+  threadUrl: string
+}): string {
+  if (session.graphAlias) return session.graphAlias
+  try {
+    return new URL(session.threadUrl).searchParams.get("graph") ?? ""
+  } catch {
+    return ""
+  }
+}
 
 export type TeleportCapsule = z.infer<typeof TeleportCapsuleSchema>
 export type TeleportMirror = z.infer<typeof TeleportMirrorSchema>

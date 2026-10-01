@@ -99,6 +99,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useCompanies } from "@/hooks/useCompanies"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import { EndpointHealthPanel } from "./EndpointHealthPanel"
 import InferenceIntegrations from "./InferenceIntegrations"
 import ToolPicker from "./ToolPicker"
 
@@ -1939,11 +1940,11 @@ const EndpointCard: Component<{
       setLiveKeyRecords("items", reconcile(next.keys, { key: "id" }))
   })
   const liveKeys = () => liveKeyRecords.items.filter((key) => !key.revokedAt)
-  const [tab, setTab] = createSignal<"settings" | "keys" | "traces" | null>(
-    props.initiallyOpen ? "keys" : props.highlighted ? "settings" : null
-  )
+  const [tab, setTab] = createSignal<
+    "settings" | "keys" | "traces" | "health" | null
+  >(props.initiallyOpen ? "keys" : props.highlighted ? "settings" : null)
   const [freshKey, setFreshKey] = createSignal<string | null>(null)
-  const toggleTab = (next: "settings" | "keys" | "traces") =>
+  const toggleTab = (next: "settings" | "keys" | "traces" | "health") =>
     setTab(tab() === next ? null : next)
   const pending = () => !isInferenceEndpointActive(props.endpoint)
   // Org-owned endpoints (backend#2442): only owners/admins of the org edit
@@ -2038,7 +2039,7 @@ const EndpointCard: Component<{
         return t(msg("Send one request through this endpoint first"))
       case "other-graph":
         return t(
-          msg("Switch to the Ditto this endpoint records into to manage it")
+          msg("Switch to the Space this endpoint records into to manage it")
         )
       default:
         return undefined
@@ -2253,6 +2254,13 @@ const EndpointCard: Component<{
         >
           <T>Traces</T>
         </Button>
+        <Button
+          size="sm"
+          variant={tab() === "health" ? "secondary" : "ghost"}
+          onClick={() => toggleTab("health")}
+        >
+          <T>Health</T>
+        </Button>
       </div>
       <Show when={tab() === "keys"}>
         <EndpointKeys endpoint={props.endpoint} onCreated={setFreshKey} />
@@ -2271,8 +2279,8 @@ const EndpointCard: Component<{
         >
           <p class="text-xs text-muted-foreground">
             <T>
-              The Ditto this endpoint records into follows its agent: use the
-              agent menu's "Move to another Ditto" to change it.
+              The Space this endpoint records into follows its agent: use the
+              agent menu's "Move to another Space" to change it.
             </T>
           </p>
           <EndpointEditor endpoint={props.endpoint} />
@@ -2291,6 +2299,9 @@ const EndpointCard: Component<{
       </Show>
       <Show when={tab() === "traces"}>
         <EndpointTraces endpoint={props.endpoint} />
+      </Show>
+      <Show when={tab() === "health"}>
+        <EndpointHealthPanel endpointId={props.endpoint.id} />
       </Show>
       <Show when={liveKeys().length > 0 || freshKey()}>
         <InferenceIntegrations

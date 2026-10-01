@@ -83,7 +83,7 @@ export function useRegionStatus() {
   // solid-query resource resolves, so a tracked first-render read registers
   // RegionGate's position with the boundary wrapping the whole shell, and any
   // later observer emission on this query would flash that boundary and remount
-  // #main-content — the same mechanism documented on useV2Access.
+  // #main-content.
   const settled = () => !query.isPending
   const data = () => {
     if (query.isPending) return undefined

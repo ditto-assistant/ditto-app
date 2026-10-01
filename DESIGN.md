@@ -7,6 +7,12 @@ platforms: mobile, tablet, desktop, light theme, dark theme
 
 # Ditto V2 design system
 
+The user's September 14, 2026 brand-kit integration supersedes this document's
+older monochrome palette, system-font-only, avatar-as-logo, and blinking-wordmark
+guidance. Use [the current brand integration](docs/brand/brand-kit-integration-2026-09-14.md)
+for asset roles, exact palettes, typography, and wavegrid motion. The interaction,
+geometry, accessibility, and platform contracts below still apply.
+
 ## 1. Purpose and source of truth
 
 Ditto V2 is a prompt-first communication surface in which conversation is the stable center and useful context appears around it. It should feel quiet, direct, native, and alive: a familiar message surface, a persistent command bar, and a finite stack of cards that asks for attention without becoming a dashboard.
@@ -167,7 +173,7 @@ Keep the same command composer and primary dock unless the product is in an expl
 
 ### Desktop: 1024 px and wider
 
-Use one left sidebar, 264–304 px wide, and one main working canvas. The sidebar carries the same primary destinations and profile entry as the mobile dock/menu. The main content uses the same header, rows, bubbles, cards, and composer; do not invent a second desktop-only information architecture.
+Use one left sidebar and one main working canvas. The sidebar defaults to `clamp(360px, 32vw, 480px)`, including its navigation rail. Its visible trailing-edge grip lets desktop users resize it from 264 to 800 px while retaining at least 480 px for the main canvas. Save the chosen width; double-clicking the grip restores the responsive default. A narrower window temporarily clamps the width without discarding the preference. Mobile and tablet drawers do not expose resizing or use this desktop width. The sidebar carries the same primary destinations and profile entry as the mobile dock/menu. The main content uses the same header, rows, bubbles, cards, and composer; do not invent a second desktop-only information architecture.
 
 The command composer remains attached to the bottom of the main canvas. The mobile dock is absent because the sidebar owns primary navigation. The composer content maxes out at the message rail rather than stretching across the whole window. Settings may use a narrow settings sub-navigation inside the main canvas, but never a second global sidebar.
 

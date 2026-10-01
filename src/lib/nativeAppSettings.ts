@@ -12,7 +12,7 @@ const DittoAppSettings =
 function showSettingsFallback(): void {
   toast.error("Unable to open Settings", {
     description:
-      "Open Settings → Apps → Ditto to update camera or microphone access.",
+      "Open Settings → Apps → Ditto to update notification, camera, or microphone access.",
   })
 }
 

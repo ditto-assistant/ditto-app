@@ -3,14 +3,17 @@ import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
+  type ChatCardStatus,
   createRecipe,
   deleteRecipe,
   getRecipeByKey,
   type PendingRecipeAction,
   PendingRecipeActionsResponseSchema,
   PERSONAL_MAIN_RECIPE_KG_ID,
+  preauthorizeRecipeStep,
   type Recipe,
   RecipeListResponseSchema,
+  type RecipeProposedAction,
   type RecipeRun,
   RecipeRunSchema,
   RecipeRunsResponseSchema,
@@ -18,10 +21,12 @@ import {
   type RecipeWriteSpec,
   rejectRecipeAction,
   runRecipeNow,
+  setChatCardStatus,
   updateRecipe,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -176,14 +181,39 @@ export function useRecipeByKey(
   })
 }
 
+/**
+ * Record the user's decision on an in-chat workflow card so it is written into
+ * the stored chat history. Best-effort: the workflow itself is already saved,
+ * so a failure here is logged, never surfaced as a failed Apply.
+ */
+export function useRecordChatCardDecision() {
+  const { user } = useAuth()
+  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const res = await setChatCardStatus(uid, toolCallId, body)
+    if (res.err)
+      console.warn("could not record workflow card decision", res.err)
+  }
+}
+
 export function useCreateRecipe() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
     mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
-    onSuccess: (r) => {
+    onSuccess: (r, spec) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null for this proposal. Without this, the
+        // same card open on another surface keeps its Apply button until the
+        // by-key query happens to refetch.
+        queryClient.setQueryData(
+          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
+          r
+        )
+      }
       // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
@@ -215,6 +245,31 @@ export function useUpdateRecipe() {
         toast.error(e.message || t(msg("Failed to update workflow"))),
     })
   )
+}
+
+/** Let a step run approval-gated tools unattended (the workflow fix-it). */
+export function usePreauthorizeRecipeStep() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    Recipe,
+    Error,
+    { recipeId: string; stepId: string; tools: string[] }
+  >(() => ({
+    mutationFn: async ({ recipeId, stepId, tools }) =>
+      unwrap(
+        await preauthorizeRecipeStep(user()!.uid, recipeId, stepId, tools)
+      ),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
+      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      toast.success(t(msg("Step can now run on its own")))
+    },
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to update workflow"))),
+  }))
 }
 
 export function useDeleteRecipe() {
@@ -259,17 +314,63 @@ export function useResolveRecipeAction() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<
-    unknown,
+    RecipeProposedAction,
     Error,
-    { actionId: string; apply: boolean; runId?: string }
+    { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply }) =>
+    mutationFn: async ({ actionId, apply, always }) =>
       unwrap(
         await (apply
-          ? applyRecipeAction(user()!.uid, actionId)
+          ? applyRecipeAction(user()!.uid, actionId, { always })
           : rejectRecipeAction(user()!.uid, actionId))
       ),
-    onSuccess: (_r, vars) => {
+    onSuccess: (action, vars) => {
+      track("recipes", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
+      // The tool ran and refused the call (a file that no longer exists). The
+      // backend closed the action and resumed the run with that error, so it
+      // is not a failed request — but it is not "applied" either.
+      if (action.status === "failed") {
+        toast.warning(
+          t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
+          {
+            description: vars.always
+              ? t(
+                  msg(
+                    "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
+                  )
+                )
+              : t(
+                  msg(
+                    "The app reported an error, so nothing was changed. The workflow continued without it."
+                  )
+                ),
+          }
+        )
+        return
+      }
+      toast.success(
+        !vars.apply
+          ? t(msg("Action rejected"))
+          : vars.always
+            ? t(msg("Approved. This step won't ask again"))
+            : t(msg("Action applied"))
+      )
+    },
+    onError: (e, vars) => {
+      notifyError(e, t, {
+        operation: vars.apply
+          ? t(msg("Couldn't apply this action"))
+          : t(msg("Couldn't reject this action")),
+        where: "Workflows › approval",
+      })
+    },
+    // Refetch after an error too. A failed Apply can still have changed the
+    // action (closed it, or another tab resolved it), and keeping the cached
+    // list meant the card stayed on screen inviting the same click.
+    onSettled: (_r, _e, vars) => {
       if (vars.runId) {
         queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
@@ -277,15 +378,6 @@ export function useResolveRecipeAction() {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       // Drop it from the approvals inbox badge as well as the run view.
       queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
-      track("recipes", {
-        action: vars.apply ? "apply_action" : "reject_action",
-        context: vars.runId ?? "",
-      })
-      toast.success(
-        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
-      )
     },
-    onError: (e) =>
-      toast.error(e.message || t(msg("Failed to resolve action"))),
   }))
 }

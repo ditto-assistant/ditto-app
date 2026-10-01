@@ -1,0 +1,92 @@
+[
+  {
+    "file": "wavegrids/ditto-wavegrid-carbon-light.png",
+    "theme": "carbon",
+    "mode": "light",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-carbon-dark.png",
+    "theme": "carbon",
+    "mode": "dark",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-parchment-light.png",
+    "theme": "parchment",
+    "mode": "light",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-parchment-dark.png",
+    "theme": "parchment",
+    "mode": "dark",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-signal-light.png",
+    "theme": "signal",
+    "mode": "light",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-signal-dark.png",
+    "theme": "signal",
+    "mode": "dark",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-vermilion-light.png",
+    "theme": "vermilion",
+    "mode": "light",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-vermilion-dark.png",
+    "theme": "vermilion",
+    "mode": "dark",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-tide-light.png",
+    "theme": "tide",
+    "mode": "light",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  },
+  {
+    "file": "wavegrids/ditto-wavegrid-tide-dark.png",
+    "theme": "tide",
+    "mode": "dark",
+    "width": 1920,
+    "height": 640,
+    "loopDurationMs": 8000,
+    "posterTimeMs": 5544
+  }
+]

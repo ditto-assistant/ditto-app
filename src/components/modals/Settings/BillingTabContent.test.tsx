@@ -68,7 +68,9 @@ vi.mock("./NativeRevenueCatBillingCard", () => ({
 }))
 
 vi.mock("./CreditTopUpCard", () => ({
-  default: () => <div>Credit top-up</div>,
+  default: (props: { showBalance?: boolean }) => (
+    <div data-show-balance={String(props.showBalance)}>Credit top-up</div>
+  ),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -138,6 +140,20 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("hides both embedded balance copies while preserving billing controls", () => {
+    render(() => <BillingTabContent embedded showBalance={false} />)
+
+    expect(screen.queryByText("Balance")).toBeNull()
+    expect(screen.getByText("Credit top-up")).toHaveAttribute(
+      "data-show-balance",
+      "false"
+    )
+    expect(screen.getByText("Status")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Set up Ditto billing/ })
+    ).toBeInTheDocument()
   })
 
   it("preserves major currency units for $100 monthly plans", () => {

@@ -10,7 +10,19 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-scroll-harness.ts
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
+import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
+import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
+import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
+import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
+import {
+  navigateMobilePrimary,
+  openAgentChatDirectory,
+  openMobileAppMenu,
+  runAgentChatHierarchy,
+  selectChatFilter,
+  selectMobileSettingsSection,
+} from "./simulator-agent-chats"
 
 type ScrollReading =
   | {
@@ -131,6 +143,319 @@ async function setScrollFraction(
   return reading
 }
 
+async function verifyHeaderSearchPreservesReading(
+  page: Page,
+  options: {
+    checkLeftEdge?: boolean
+    query?: string
+    triggerViaAppMenu?: boolean
+  } = {}
+) {
+  const header = page.locator(".v2-shell-header")
+  const isStudio = (await page.locator(".v2-studio-shell").count()) > 0
+  const isDesktop = (await header.getAttribute("data-device")) === "desktop"
+  const viaAppMenu = options.triggerViaAppMenu || (isStudio && !isDesktop)
+  const searchTrigger = viaAppMenu
+    ? header.getByRole("button", { name: "Open app menu", exact: true })
+    : isStudio
+      ? page.locator(".v2-studio-panel-search")
+      : header.getByRole("button", { name: "Search everything", exact: true })
+  await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
+  const openSearch = async () => {
+    if (viaAppMenu) {
+      await openMobileAppMenu(page)
+      const appMenu = page.getByRole("dialog", {
+        name: "App menu",
+        exact: true,
+      })
+      await (
+        isStudio
+          ? appMenu.locator(".v2-studio-nav-search")
+          : appMenu.getByRole("button", {
+              name: "Search everything",
+              exact: true,
+            })
+      ).click()
+      await appMenu.waitFor({ state: "detached", timeout: 15_000 })
+      await page.waitForFunction(
+        () => {
+          const shell = document.querySelector(".v2-product-shell")
+          const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+          return (
+            !shell?.classList.contains("is-mobile-sidebar-open") &&
+            Math.abs(stage?.getBoundingClientRect().left ?? 0) <= 1
+          )
+        },
+        undefined,
+        { timeout: 15_000 }
+      )
+    } else {
+      await searchTrigger.click()
+    }
+  }
+  const returnFocusSelector = viaAppMenu
+    ? '.v2-shell-header button[aria-label="Open app menu"]'
+    : isStudio
+      ? ".v2-studio-panel-search"
+      : '.v2-shell-header button[aria-label="Search everything"]'
+  if (
+    !isStudio &&
+    (await page
+      .locator(".v2-desktop-global-rail")
+      .getByRole("button", { name: "Search everything", exact: true })
+      .count())
+  ) {
+    throw new Error("desktop Search still appears in the rail")
+  }
+
+  await setScrollFraction(page, 0.45)
+  const before = await readScroll(page)
+  if (!before.anchor || before.wasAtBottom || before.wasAtTop) {
+    throw new Error("header search needs a visible mid-history anchor")
+  }
+  const identity = await page.evaluateHandle(() => {
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    const main = document.querySelector<HTMLElement>("#main-content")
+    const scroller = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    if (!header || !main || !scroller) {
+      throw new Error("header search identity nodes are missing")
+    }
+    const box = (element: HTMLElement) => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    const removed: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (!(node instanceof Element)) continue
+          for (const [name, element] of [
+            ["header", header],
+            ["main", main],
+            ["scroller", scroller],
+          ] as const) {
+            if (node === element || node.contains(element)) {
+              removed.push(name)
+            }
+          }
+        }
+      }
+    })
+    observer.observe(document.getElementById("root")!, {
+      childList: true,
+      subtree: true,
+    })
+    return {
+      header,
+      main,
+      scroller,
+      headerBox: box(header),
+      mainBox: box(main),
+      removed,
+      observer,
+    }
+  })
+
+  const readings: Record<string, number> = {}
+  const assertStable = async (stage: string, searchOpen: boolean) => {
+    const geometry = await page.evaluate(
+      ({ snapshot, stage, searchOpen }) => {
+        const { header, main, scroller } = snapshot
+        if (
+          document.querySelector(".v2-shell-header") !== header ||
+          document.querySelector("#main-content") !== main ||
+          document.querySelector(".messages-scroll-view") !== scroller ||
+          snapshot.removed.length
+        ) {
+          throw new Error(
+            `${stage}: search replaced stable shell nodes (${snapshot.removed.join(", ")})`
+          )
+        }
+        const delta = (
+          element: HTMLElement,
+          baseline: {
+            x: number
+            y: number
+            width: number
+            height: number
+          }
+        ) => {
+          const rect = element.getBoundingClientRect()
+          return Math.max(
+            Math.abs(rect.x - baseline.x),
+            Math.abs(rect.y - baseline.y),
+            Math.abs(rect.width - baseline.width),
+            Math.abs(rect.height - baseline.height)
+          )
+        }
+        if (header.classList.contains("is-search-open") !== searchOpen) {
+          throw new Error(`${stage}: header search state did not update`)
+        }
+        return {
+          headerDelta: delta(header, snapshot.headerBox),
+          mainDelta: delta(main, snapshot.mainBox),
+        }
+      },
+      { snapshot: identity, stage, searchOpen }
+    )
+    if (geometry.headerDelta > 1 || geometry.mainDelta > 1) {
+      throw new Error(
+        `${stage}: search moved the shell ${JSON.stringify(geometry)}`
+      )
+    }
+    const current = await readScroll(page)
+    if (current.anchor?.messageId !== before.anchor!.messageId) {
+      throw new Error(`${stage}: search changed the visible message anchor`)
+    }
+    assertScrollTopStable(before, current, 2)
+    assertAnchorPreserved(before, current, 2)
+    readings[stage] = current.scrollTop - before.scrollTop
+  }
+
+  try {
+    // Legacy uses a left-aligned header Search control; Studio intentionally
+    // keeps the breadcrumb there and opens Search from primary navigation.
+    const leftControl = isStudio
+      ? null
+      : await searchTrigger.evaluate((element) => {
+          const header = element.closest(".v2-shell-header")!
+          const headerBox = header.getBoundingClientRect()
+          const buttonBox = element.getBoundingClientRect()
+          const visibleTitle = Array.from(
+            header.querySelectorAll(".v2-header-title.is-desktop")
+          ).some((title) => {
+            const box = title.getBoundingClientRect()
+            return box.width > 1 && box.height > 1
+          })
+          return {
+            leftGap: buttonBox.left - headerBox.left,
+            verticalDelta: Math.abs(
+              buttonBox.top +
+                buttonBox.height / 2 -
+                (headerBox.top + headerBox.height / 2)
+            ),
+            visibleTitle,
+          }
+        })
+    if (
+      options.checkLeftEdge &&
+      leftControl &&
+      (leftControl.leftGap < 0 ||
+        leftControl.leftGap > 24 ||
+        leftControl.verticalDelta > 1 ||
+        leftControl.visibleTitle)
+    ) {
+      throw new Error(
+        `desktop header Search placement is wrong: ${JSON.stringify(leftControl)}`
+      )
+    }
+
+    for (const closeWith of ["Escape", "Close search"] as const) {
+      await openSearch()
+      const search = header.locator(".v2-quick-search.is-header")
+      const input = search.getByRole("textbox", {
+        name: "Search Ditto",
+        exact: true,
+      })
+      await input.waitFor({ state: "visible", timeout: 15_000 })
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") === "Search Ditto",
+        undefined,
+        { timeout: 15_000 }
+      )
+      await assertStable(`${closeWith}-open`, true)
+      await input.fill(options.query ?? "Research")
+      await search.locator("[data-quick-search-result]").first().waitFor({
+        state: "visible",
+        timeout: 15_000,
+      })
+      const panel = await search.evaluate((element) => {
+        const header = element.closest(".v2-shell-header")!
+        const input = element.querySelector("input")!
+        const results = element.querySelector(".v2-quick-search-results")!
+        const headerBox = header.getBoundingClientRect()
+        const inputBox = input.getBoundingClientRect()
+        const resultsBox = results.getBoundingClientRect()
+        const closeBox = element
+          .querySelector('button[aria-label="Close search"]')!
+          .getBoundingClientRect()
+        const viewportBottom = window.visualViewport
+          ? window.visualViewport.offsetTop + window.visualViewport.height
+          : window.innerHeight
+        return {
+          role: element.getAttribute("role"),
+          modal: element.getAttribute("aria-modal"),
+          backdropCount: element.querySelectorAll(".v2-quick-search-backdrop")
+            .length,
+          inputInsideHeader:
+            inputBox.top >= headerBox.top &&
+            inputBox.bottom <= headerBox.bottom,
+          resultsBelowHeader: resultsBox.top >= headerBox.bottom - 1,
+          resultsVisible: resultsBox.height > 0,
+          resultsInsideViewport:
+            resultsBox.left >= -1 &&
+            resultsBox.right <= window.innerWidth + 1 &&
+            resultsBox.bottom <= viewportBottom + 1,
+          closeInsideHeader:
+            closeBox.left >= headerBox.left &&
+            closeBox.right <= headerBox.right &&
+            closeBox.top >= headerBox.top &&
+            closeBox.bottom <= headerBox.bottom,
+          closeTouchTarget: closeBox.width >= 43.5 && closeBox.height >= 43.5,
+          closeSize: { width: closeBox.width, height: closeBox.height },
+          focused: document.activeElement === input,
+        }
+      })
+      if (
+        panel.role === "dialog" ||
+        panel.modal === "true" ||
+        panel.backdropCount ||
+        !panel.inputInsideHeader ||
+        !panel.resultsBelowHeader ||
+        !panel.resultsVisible ||
+        !panel.resultsInsideViewport ||
+        !panel.closeInsideHeader ||
+        !panel.closeTouchTarget ||
+        !panel.focused
+      ) {
+        throw new Error(
+          `search is not attached to the header: ${JSON.stringify(panel)}`
+        )
+      }
+      await assertStable(`${closeWith}-typed`, true)
+      if (closeWith === "Escape") await page.keyboard.press("Escape")
+      else
+        await search
+          .getByRole("button", { name: closeWith, exact: true })
+          .click()
+      await search.waitFor({ state: "hidden", timeout: 15_000 })
+      await page.waitForFunction(
+        (selector) => document.activeElement?.matches(selector),
+        returnFocusSelector,
+        { timeout: 15_000 }
+      )
+      await header
+        .locator(".v2-workspace-trigger")
+        .waitFor({ state: "visible" })
+      await header
+        .locator(".v2-card-indicator-toggle")
+        .waitFor({ state: "visible" })
+      await assertStable(`${closeWith}-closed`, false)
+    }
+    return {
+      ...leftControl,
+      scrollDeltas: readings,
+      sameAnchor: before.anchor.messageId,
+    }
+  } finally {
+    await page.evaluate((snapshot) => snapshot.observer.disconnect(), identity)
+    await identity.dispose()
+  }
+}
+
 const { version: APP_VERSION } = await import("../../package.json")
 
 async function prepareSimulatorContext(page: Page) {
@@ -140,6 +465,9 @@ async function prepareSimulatorContext(page: Page) {
       JSON.stringify([dismissedVersion])
     )
     localStorage.removeItem("show-whats-new-version")
+    // The studio rail remembers its organization; every scenario starts from
+    // the default rather than whatever the previous scenario selected.
+    localStorage.removeItem("ditto.v2.studioRail")
   }, APP_VERSION)
 }
 
@@ -373,16 +701,104 @@ async function sendMessage(page: Page, text: string) {
 }
 
 /**
- * Click one of the V2 primary destinations (the mobile dock / desktop rail).
- * Both devices render the same `.v2-tab-button`s, and the inactive layout keeps
- * its copy in the DOM, so the visible one is the one to drive.
+ * Leave and return through primary navigation without explicitly selecting a
+ * thread (which intentionally resets its reader position). Studio exposes the
+ * same Folders/Chats links in the desktop sidebar and the narrow app menu.
  */
-async function openV2PrimaryTab(page: Page, label: "Chats" | "Folders") {
+async function navigateChatSurfaceRoundTrip(
+  page: Page,
+  direction: "away" | "return"
+) {
+  const label = direction === "away" ? "Library" : "Chats"
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await menu
+      .getByRole("navigation", { name: "Primary navigation", exact: true })
+      .getByRole("link", { name: label, exact: true })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    return
+  }
+  const exitSettings = page.getByRole("button", {
+    name: "Exit settings",
+    exact: true,
+  })
+  if (direction === "return" && (await exitSettings.isVisible())) {
+    await exitSettings.click()
+    return
+  }
   const tab = page
-    .locator(`button.v2-tab-button[aria-label="${label}"]:visible`)
-    .first()
+    .getByRole("navigation", { name: "Primary navigation", exact: true })
+    .getByRole("link", { name: label, exact: true })
+    .filter({ visible: true })
   await tab.waitFor({ state: "visible", timeout: 15_000 })
   await tab.click()
+}
+
+/** Studio app groups start collapsed; select Recents when testing the flat list. */
+/** Organize the studio rail as one Recents list (Organize sidebar ▸ One list). */
+async function selectStudioRecents(page: Page, sidebar: Locator) {
+  await sidebar
+    .getByRole("button", { name: "Chat navigation options", exact: true })
+    .click()
+  await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
+  const recents = page.getByRole("menuitemradio", {
+    name: "One list",
+    exact: true,
+  })
+  await recents.click()
+  await recents.waitFor({ state: "hidden" })
+}
+
+/**
+ * The studio rail shows Chats, Folders and Customize directly; Agents & AI
+ * and Connections are the two halves of Customize, and Friends lives under
+ * More. Settings is the footer gear.
+ */
+async function clickStudioDestination(
+  page: Page,
+  navigation: Locator,
+  label: string
+) {
+  if (label === "Settings") {
+    await navigation
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+    return
+  }
+  if (label === "Friends" || label === "Temporary") {
+    await navigation.getByRole("button", { name: "More", exact: true }).click()
+    await page
+      .getByRole("menuitem", {
+        name: label === "Friends" ? "Friends" : "Temporary chat",
+        exact: true,
+      })
+      .click()
+    return
+  }
+  if (label === "Agents & AI" || label === "Connections") {
+    await navigation
+      .getByRole("link", { name: "Customize", exact: true })
+      .click()
+    if (label === "Connections") {
+      // Desktop lists both halves of Customize in the sidebar panel; the
+      // mobile section picker lists them too.
+      const panelNav = page.locator(".v2-studio-customize-nav")
+      if (await panelNav.isVisible().catch(() => false))
+        await panelNav
+          .getByRole("tab", { name: "Apps & services", exact: true })
+          .click()
+      else
+        await selectMobileSettingsSection(
+          page,
+          "Apps & services",
+          "Agents & AI section"
+        )
+    }
+    return
+  }
+  await navigation.getByRole("link", { name: label, exact: true }).click()
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -750,6 +1166,62 @@ function assertAnchorPreserved(
   }
 }
 
+async function readSettingsSidebarHeader(page: Page) {
+  const header = await page
+    .locator(".v2-mobile-utility-header, .v2-mobile-settings-header")
+    .evaluate((element) => {
+      const back = element.querySelector<HTMLElement>(
+        'button[aria-label="Back to Chats"]'
+      )
+      const close = element.querySelector<HTMLElement>(".v2-sidebar-close")
+      const title = element.querySelector<HTMLElement>(":scope > span")
+      if (!back || !close || !title) {
+        throw new Error("Settings header is missing its title, Back, or Close")
+      }
+      const bounds = element.getBoundingClientRect()
+      const backBox = back.getBoundingClientRect()
+      const closeBox = close.getBoundingClientRect()
+      return {
+        width: window.innerWidth,
+        headerLeft: bounds.left,
+        headerRight: bounds.right,
+        titleRight: title.getBoundingClientRect().right,
+        backLeft: backBox.left,
+        backRight: backBox.right,
+        backTop: backBox.top,
+        backWidth: backBox.width,
+        backHeight: backBox.height,
+        closeLeft: closeBox.left,
+        closeRight: closeBox.right,
+        closeTop: closeBox.top,
+        closeWidth: closeBox.width,
+        closeHeight: closeBox.height,
+        rightPadding: Number.parseFloat(getComputedStyle(element).paddingRight),
+        controlsAdjacent: back.nextElementSibling === close,
+      }
+    })
+  if (
+    !header.controlsAdjacent ||
+    header.titleRight > header.backLeft + 1 ||
+    header.backRight > header.closeLeft + 1 ||
+    Math.abs(header.backTop - header.closeTop) > 1 ||
+    Math.abs(header.headerLeft) > 1 ||
+    Math.abs(header.headerRight - header.width) > 1 ||
+    Math.abs(header.closeRight - (header.width - header.rightPadding)) > 1 ||
+    Math.min(
+      header.backWidth,
+      header.backHeight,
+      header.closeWidth,
+      header.closeHeight
+    ) < 43.5
+  ) {
+    throw new Error(
+      `Settings Back/Close layout regressed: ${JSON.stringify(header)}`
+    )
+  }
+  return header
+}
+
 async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
@@ -792,6 +1264,241 @@ async function runScenario(
   }
 }
 
+/** Real navigation buttons; route canonicalization is tested by ViewUrlSync.test. */
+async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
+  await page.evaluate(async () => {
+    const pulse = window.__SOLID_PULSE__
+    if (!pulse) return
+    await pulse.run("features.set", { name: "flash", on: false })
+    await pulse.run("features.set", { name: "queryOverlay", on: false })
+  })
+  const desktop = viewportId === "desktop"
+  if (!desktop && (await page.locator(".v2-tab-bar").count()) > 0)
+    throw new Error("Persistent bottom navigation returned")
+  const main = await page.locator("#main-content").elementHandle()
+  if (!main) throw new Error("Missing main-content")
+  const removals = await page.evaluateHandle(() => {
+    const element = document.getElementById("main-content")!
+    const removed: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.removedNodes) {
+          if (
+            node === element ||
+            (node instanceof Element && node.contains(element))
+          )
+            removed.push("main-content")
+        }
+    })
+    observer.observe(document.getElementById("root")!, {
+      subtree: true,
+      childList: true,
+    })
+    return { removed, observer }
+  })
+  const openMobileMenu = async () => {
+    await openMobileAppMenu(page)
+    return page.getByRole("dialog", { name: "App menu", exact: true })
+  }
+  const openPrimary = async (label: string) => {
+    const studioShell = (await page.locator(".v2-studio-shell").count()) > 0
+    if (desktop) {
+      const exitSettings = page.getByRole("button", {
+        name: "Exit settings",
+        exact: true,
+      })
+      if (label !== "Settings" && (await exitSettings.isVisible()))
+        await exitSettings.click()
+      const navigation =
+        label === "Settings"
+          ? page.locator(".v2-studio-rail")
+          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
+      await clickStudioDestination(page, navigation, label)
+    } else {
+      const drawer = await openMobileMenu()
+      const navigation =
+        label === "Settings"
+          ? studioShell
+            ? page.locator(".v2-studio-rail")
+            : drawer.locator(".v2-mobile-app-menu__footer")
+          : drawer.getByRole("navigation", {
+              name: "Primary navigation",
+              exact: true,
+            })
+      await clickStudioDestination(page, navigation, label)
+      await drawer.waitFor({ state: "detached" })
+    }
+  }
+  const visits: string[] = []
+  for (const group of [
+    {
+      space: "ai",
+      label: "Agents & AI",
+      sectionLabel: "Agents & AI section",
+      tabs: [
+        ["agents", "Agents"],
+        ["workflows", "Workflows"],
+        ["groups", "Memory settings"],
+        ["models", "Models"],
+        ["endpoints", "Model routing"],
+      ],
+    },
+    {
+      space: "connections",
+      label: "Connections",
+      sectionLabel: "Connections section",
+      tabs: [
+        ["apps", "Apps & services"],
+        ["mcp", "MCP servers & tools"],
+        ["ditto-code", "Ditto Code"],
+        ["teleport", "Teleport"],
+        ["storage", "Private storage"],
+      ],
+    },
+  ] as const) {
+    await openPrimary(group.label)
+    for (const [tab, label] of group.tabs) {
+      if (desktop) {
+        await page
+          .locator(".v2-studio-settings-nav")
+          .getByRole("tab", { name: label, exact: true })
+          .click()
+      } else {
+        await selectMobileSettingsSection(page, label, group.sectionLabel)
+      }
+      const panel = page.locator(
+        `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${group.space}"]`
+      )
+      await panel.waitFor({ state: "visible", timeout: 30_000 })
+      // Models' narrow section picker owns the visible title; its duplicate
+      // navigation heading is deliberately clipped for screen readers.
+      const compactTitle = page.locator(
+        ".v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span"
+      )
+      const title = (await compactTitle.isVisible())
+        ? compactTitle
+        : page.locator(".v2-navigation-space-header h1")
+      if (await title.count()) {
+        const titleLayout = await title.evaluate((node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return {
+            text: node.textContent,
+            scrollWidth: node.scrollWidth,
+            clientWidth: node.clientWidth,
+            width: node.getBoundingClientRect().width,
+            textWidth: range.getBoundingClientRect().width,
+            font: getComputedStyle(node).font,
+            letterSpacing: getComputedStyle(node).letterSpacing,
+            parentWidth: node.parentElement?.getBoundingClientRect().width,
+          }
+        })
+        if (titleLayout.scrollWidth > titleLayout.clientWidth + 1)
+          throw new Error(
+            `${group.space}/${tab} title clipped: ${JSON.stringify(titleLayout)}`
+          )
+      }
+      if (await page.getByTestId("chat-composer-textarea").isVisible())
+        throw new Error(`${group.space}/${tab} retained chat composer`)
+      if (
+        !(await page.evaluate(
+          (original) => original === document.getElementById("main-content"),
+          main
+        ))
+      )
+        throw new Error(`${group.space}/${tab} replaced main-content`)
+      if (tab === "agents" || tab === "apps") {
+        await page.evaluate(async () => {
+          const pulse = window.__SOLID_PULSE__
+          if (!pulse) return
+          await pulse.run("features.set", { name: "flash", on: false })
+          await pulse.run("features.set", { name: "queryOverlay", on: false })
+        })
+        await page.waitForTimeout(700)
+        await page.screenshot({
+          path: `/private/tmp/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
+        })
+      }
+      visits.push(`${group.space}/${tab}`)
+    }
+  }
+  // Settings owns personal preferences only. Moving here must not reopen AI.
+  await openPrimary("Settings")
+  if (!desktop) await selectMobileSettingsSection(page, "Account")
+  await page
+    .locator(
+      '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+    )
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+  if (desktop) {
+    const nav = page.locator(".v2-studio-settings-nav")
+    if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
+      throw new Error("AI page duplicated in Settings")
+    await openPrimary("Chats")
+    await page
+      .getByRole("button", { name: "Chat navigation options", exact: true })
+      .first()
+      .click()
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
+  } else {
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
+      exact: true,
+    })
+    await contacts.getByRole("button", { name: /^Filter chats:/ }).click()
+    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
+  }
+  await page
+    .locator('[data-main-surface="archived"]')
+    .waitFor({ state: "visible" })
+  visits.push("chats/archive")
+  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
+  await openPrimary("Library")
+  await page
+    .locator('[data-main-surface="files"]')
+    .waitFor({ state: "visible" })
+  const taskFolder = page
+    .getByRole("button", { name: "Open Tasks folder", exact: true })
+    .first()
+  if (!desktop) {
+    // A phone reaches Tasks from the Library's Folders tab.
+    await page
+      .locator("#main-content")
+      .getByRole("tab", { name: "Folders" })
+      .click()
+  }
+  await taskFolder.click()
+  await page
+    .locator('[data-main-surface="agent-tasks"]')
+    .waitFor({ state: "visible" })
+  const taskNavigation = desktop
+    ? primary
+    : (await openMobileMenu()).getByRole("navigation", {
+        name: "Primary navigation",
+        exact: true,
+      })
+  const selected = await taskNavigation
+    .locator('a[aria-current="page"]')
+    .getAttribute("aria-label")
+  if (selected !== "Library")
+    throw new Error(`Tasks left Folders navigation: ${selected}`)
+  visits.push("folders/tasks")
+  await openPrimary("Friends")
+  await page
+    .locator('[data-main-surface="friends"]')
+    .waitFor({ state: "visible" })
+  visits.push("social")
+  const removed = await removals.evaluate((probe) => {
+    probe.observer.disconnect()
+    return probe.removed
+  })
+  if (removed.length)
+    throw new Error(`Navigation detached main-content ${removed.length} times`)
+  return { visits, mainContentRemovals: removed.length }
+}
+
 async function main() {
   if (VIEWPORTS.length === 0) {
     throw new Error(
@@ -810,9 +1517,17 @@ async function main() {
 
   for (const viewport of VIEWPORTS) {
     let page: Page
-    const createScenarioPage = async () => {
+    const createScenarioPage = async (android = false) => {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
+        ...(android
+          ? {
+              userAgent:
+                "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+              isMobile: true,
+              hasTouch: true,
+            }
+          : {}),
       })
       const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
       if (throttle > 1) {
@@ -866,9 +1581,162 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      android?: boolean
       prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
+      {
+        id: "v2-six-destination-hierarchy-keeps-shell",
+        run: () => runNavigationSpaceHierarchy(page, viewport.id),
+      },
+      {
+        id: "visible-chat-completion-stays-quiet",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const emit = async (
+            id: string,
+            sessionId: string,
+            kind = "turn_completed",
+            envelopeGraph?: string
+          ) => {
+            const emitted = await page.evaluate(
+              ({ id, sessionId, kind, envelopeGraph }) =>
+                window.__dittoSimulator!.emitChatFrame({
+                  type: "notification",
+                  topic: "user:simulator-user",
+                  eventID: id,
+                  graphID: envelopeGraph,
+                  data: {
+                    notificationId: id,
+                    type: kind,
+                    kind,
+                    ...(envelopeGraph === undefined ? { kgId: "" } : {}),
+                    agentId: sessionId,
+                    title: id,
+                    body: "QA completion",
+                    createdAt: new Date().toISOString(),
+                  },
+                }),
+              { id, sessionId, kind, envelopeGraph }
+            )
+            if (!emitted) throw new Error("Notification socket was not ready")
+          }
+          await emit("qa-visible-completion", "sim-history-long")
+          // A positive control on the same transport establishes delivery before
+          // checking the absent alert; do not pass on an unconnected socket.
+          await emit("qa-other-completion", "unattended-thread")
+          await emit(
+            "qa-other-graph-completion",
+            "sim-history-long",
+            "turn_completed",
+            "company-graph"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-graph-completion" })
+            .waitFor()
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-completion" })
+            .waitFor()
+          if (
+            await page
+              .locator("[data-sonner-toast]")
+              .filter({ hasText: "qa-visible-completion" })
+              .count()
+          ) {
+            throw new Error("Visible chat completion raised a toast")
+          }
+          await emit(
+            "qa-background-task",
+            "sim-history-long",
+            "agent_job_completed"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-background-task" })
+            .waitFor()
+          assertAnchorPreserved(before, await readScroll(page))
+          return {
+            visibleChatQuiet: true,
+            otherChatNotifies: true,
+            otherGraphNotifies: true,
+            backgroundTaskNotifies: true,
+            anchorPreserved: true,
+          }
+        },
+      },
+      {
+        id: "v2-android-keyboard-keeps-composer-visible",
+        android: true,
+        run: async () => {
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this Android keyboard draft"
+          await composer.fill(draft)
+          await page.waitForTimeout(200)
+          const initialHeight = await page.evaluate(
+            () => window.visualViewport!.height
+          )
+          const metrics: Record<string, unknown> = {}
+          // Android Chrome resizes only the visual viewport when its keyboard
+          // opens. Resizing the Playwright layout viewport would hide this bug.
+          // This deterministic geometry test does not emulate a physical IME.
+          for (const [index, height] of [
+            initialHeight - 350,
+            initialHeight,
+            initialHeight - 400,
+            initialHeight,
+          ].entries()) {
+            await page.evaluate((height) => {
+              const visualViewport = window.visualViewport!
+              Object.defineProperty(visualViewport, "height", {
+                configurable: true,
+                get: () => height,
+              })
+              visualViewport.dispatchEvent(new Event("resize"))
+            }, height)
+            await page.waitForTimeout(250)
+            const measured = await composer.evaluate((node) => {
+              const input = node as HTMLTextAreaElement
+              const rect = input.getBoundingClientRect()
+              const shell = document
+                .querySelector(".v2-product-shell")!
+                .getBoundingClientRect()
+              return {
+                android: document.body.classList.contains("platform-android"),
+                keyboardOpen: document.body.classList.contains("kb-open"),
+                viewportHeight: window.visualViewport!.height,
+                layoutHeight: window.innerHeight,
+                shellHeight: shell.height,
+                top: rect.top,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+                focused: document.activeElement === input,
+                draft: input.value,
+              }
+            })
+            metrics[String(index)] = measured
+            if (
+              !measured.android ||
+              measured.keyboardOpen !== height < initialHeight ||
+              measured.layoutHeight !== initialHeight ||
+              Math.abs(measured.shellHeight - height) > 1 ||
+              measured.width <= 0 ||
+              measured.height <= 0 ||
+              measured.top < 0 ||
+              measured.bottom > height + 1 ||
+              !measured.focused ||
+              measured.draft !== draft
+            ) {
+              throw new Error(
+                `Android keyboard covers or resets composer: ${JSON.stringify(measured)}`
+              )
+            }
+          }
+          return metrics
+        },
+      },
       {
         id: "compaction-summary-routes-to-notifications-bell",
         run: async () => {
@@ -966,249 +1834,1622 @@ async function main() {
         },
       },
       {
-        // One-list is the compatibility default. Opt into By agent here so the
-        // hierarchy itself remains covered: an agent row opens its detail and
-        // the chevron beside it expands that agent's threads in place. A busy
-        // agent stays collapsed so it cannot bury the rest of the rail.
-        id: "v2-desktop-chats-agent-hierarchy",
+        id: "v2-contact-detail-linked-agents-layout",
         run: async () => {
-          if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
-          await page
-            .getByRole("button", { name: "Chats sidebar options" })
-            .click()
-          await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
-          await page.getByRole("menuitemradio", { name: "By agent" }).click()
-          // Kobalte keeps the submenu and its parent menu open after a radio
-          // choice. Close both overlays before asserting on the rail behind it.
-          await page.keyboard.press("Escape")
-          await page.keyboard.press("Escape")
-          const research = page.getByRole("button", {
-            name: "Research agent threads",
-            exact: true,
+          // Exercise measurement during a slow sidebar close: the detail is
+          // visible before its ancestor stage has finished scaling back to 1.
+          await page.addStyleTag({
+            content:
+              ".v2-shell-stage { transition-duration: 1500ms !important; }",
           })
-          await research.waitFor({ state: "visible", timeout: 45_000 })
-
-          // The rail loads bounded recent pages, and the first one stops
-          // partway through Ops' incidents — which is all a real user sees
-          // until they page. The default must follow the agent's
-          // authoritative threadCount, so judge it on that partial group
-          // BEFORE paging, then again once all 11 threads are loaded.
-          const ops = page.getByRole("button", {
-            name: "Ops agent threads",
-            exact: true,
+          await page.evaluate(() => {
+            const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
+              (id, index) => ({
+                id,
+                name: `Layout agent ${index + 1}`,
+                kind: "chat",
+                mainThreadId: index
+                  ? "sim-agent-ops-main"
+                  : "sim-agent-research-main",
+                connections: [
+                  {
+                    id: `layout-link-${index}`,
+                    agentId: id,
+                    kind: "mcp_key",
+                    refId: "layout-shared-key",
+                    name: "Layout shared tools",
+                    isWriteOwner: index === 0,
+                    createdAt: "2026-09-15T00:00:00Z",
+                  },
+                ],
+              })
+            )
+            window.__dittoSimulator!.setEndpointOverride(
+              /\/chat-sidebar\?.*view=agents/,
+              {
+                method: "GET",
+                status: 200,
+                body: { agents },
+              }
+            )
+            window.__dittoSimulator!.openNewChat()
           })
-          await ops.waitFor({ state: "attached", timeout: 15_000 })
-          // A collapsed toggle announces how many threads it holds.
-          const opsLoadedThreads = async () =>
-            Number((await ops.locator(".sr-only").textContent())?.trim())
-          if ((await ops.getAttribute("aria-expanded")) !== "false") {
-            throw new Error(
-              "an 11-thread agent should start collapsed on the first recent page"
-            )
-          }
-          const opsThreadsOnFirstPage = await opsLoadedThreads()
-          if (!(opsThreadsOnFirstPage > 0 && opsThreadsOnFirstPage < 11)) {
-            throw new Error(
-              `expected a partial Ops group on the first recent page, got ${opsThreadsOnFirstPage} of 11 threads`
-            )
-          }
-
-          const loadMoreRecent = page
-            .locator("[data-infinite-sentinel=chats]")
-            .getByRole("button", { name: /^Load(ing)? (older )?chats/ })
-          let recentPagesLoaded = 0
-          while ((await loadMoreRecent.count()) > 0) {
-            if (recentPagesLoaded >= 10) {
-              throw new Error("recent sidebar pages never ran out")
-            }
-            // The V2 rail renders its sentinels `quiet` (visually hidden but
-            // focusable, #2758), so a visibility-gated click would wait forever.
-            await loadMoreRecent.first().dispatchEvent("click")
-            recentPagesLoaded += 1
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
+          )
+          await page.evaluate(() =>
+            window.__dittoSimulator!.refetchChatSidebar()
+          )
+          const measurements = []
+          for (const [name, expectedLinks] of [
+            ["Layout agent 1", 0],
+            ["Layout shared tools", 2],
+          ] as const) {
+            await page
+              .getByRole("button", {
+                name: `Open ${name} details`,
+                exact: true,
+              })
+              .click()
+            const detail =
+              viewport.id === "desktop"
+                ? page.locator(".v2-chat-contact-detail")
+                : page
+                    .locator('[data-main-surface="chat-contact"]')
+                    .locator(".v2-chat-contact-detail")
+            await detail
+              .getByRole("tablist", { name: `${name} resources`, exact: true })
+              .waitFor()
+            // Visibility alone permits a 44px control to measure below 44px
+            // while the mobile shell's closing transform is still running.
+            // Keep the actual size assertion strict and wait for settled layout.
             await page.waitForFunction(
               () =>
-                ![
-                  ...document.querySelectorAll(
-                    "[data-infinite-sentinel] button"
+                !document
+                  .querySelector(".v2-shell-stage")
+                  ?.getAnimations()
+                  .some(
+                    (animation) =>
+                      animation.playState === "running" || animation.pending
                   ),
-                ].some((button) => button.textContent?.includes("Loading")),
               undefined,
               { timeout: 15_000 }
             )
+            const geometry = await detail.evaluate((element) => {
+              const tabs = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-tabs"
+              )!
+              const panel = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-panel"
+              )!
+              const r = element.getBoundingClientRect()
+              const t = tabs.getBoundingClientRect()
+              const p = panel.getBoundingClientRect()
+              return {
+                links: element.querySelectorAll(
+                  ".v2-chat-contact-linked-agents > button"
+                ).length,
+                tabsHeight: t.height,
+                panelHeight: p.height,
+                overlap: t.bottom - p.top,
+                bottomGap: r.bottom - p.bottom,
+                tabLabels: [...tabs.querySelectorAll("button")].map((button) =>
+                  button.textContent?.trim()
+                ),
+                buttonHeights: [...tabs.querySelectorAll("button")].map(
+                  (button) => button.getBoundingClientRect().height
+                ),
+              }
+            })
+            if (
+              geometry.links !== expectedLinks ||
+              geometry.tabsHeight > 70 ||
+              geometry.panelHeight < 80 ||
+              Math.abs(geometry.overlap) > 1 ||
+              Math.abs(geometry.bottomGap) > 1 ||
+              geometry.tabLabels.join(",") !== "Chats,Files,Images" ||
+              geometry.buttonHeights.length !== 3 ||
+              // DOMRect can report 43.99994 for a 44px control at fractional
+              // layout coordinates. Keep subpixel noise below the threshold.
+              geometry.buttonHeights.some(
+                (height) => height < 44 - 0.01 || height > 60 + 0.01
+              )
+            ) {
+              throw new Error(
+                `Contact detail layout failed for ${name}: ${JSON.stringify(geometry)}`
+              )
+            }
+            measurements.push({ name, ...geometry })
+            if (viewport.id === "desktop") {
+              await page
+                .getByRole("button", {
+                  name: "Back to chat contacts",
+                  exact: true,
+                })
+                .click()
+            } else {
+              const thread = detail
+                .locator("button[data-chat-thread-id]")
+                .first()
+              await thread.waitFor({ state: "visible", timeout: 15_000 })
+              await thread.click()
+              await detail.waitFor({ state: "detached", timeout: 15_000 })
+              await openAgentChatDirectory(page)
+              await selectChatFilter(
+                page,
+                page.getByRole("region", {
+                  name: "Dittos and chats",
+                  exact: true,
+                }),
+                "Dittos"
+              )
+            }
           }
-
-          if ((await research.getAttribute("aria-expanded")) !== "true") {
-            throw new Error("a 3-thread agent should start expanded")
+          if (viewport.id !== "desktop") {
+            await page
+              .getByRole("button", { name: "Close app menu", exact: true })
+              .click()
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .waitFor({ state: "detached", timeout: 15_000 })
           }
-          const researchList = page.locator(
-            `[id="${(await research.getAttribute("aria-controls"))!}"]`
+          return { measurements }
+        },
+      },
+      {
+        id: "v2-contact-scoped-query-keeps-search-focus",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only contact detail contract" }
+          }
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+            window.__dittoSimulator!.setEndpointOverride(
+              /\/chat-sidebar\?.*agentId=sim-chat-agent(?:&|$)/,
+              {
+                method: "GET",
+                status: 200,
+                delayMs: 600,
+                body: {
+                  items: [
+                    {
+                      id: "sim-scoped-focus-old-thread",
+                      title: "Historical scope focus result",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: true,
+                      unreadMessages: 1,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                    {
+                      id: "sim-scoped-focus-read-thread",
+                      title: "Historical scope focus result read",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: false,
+                      unreadMessages: 0,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                  ],
+                },
+              }
+            )
+          })
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
           )
-          await researchList
-            .getByText("Literature pass 1", { exact: true })
-            .waitFor({ state: "visible", timeout: 15_000 })
-
-          if ((await ops.getAttribute("aria-expanded")) !== "false") {
-            throw new Error(
-              "an 11-thread agent should stay collapsed with every page loaded"
+          await page
+            .getByRole("searchbox", { name: "Search Dittos", exact: true })
+            .fill("Research agent")
+          await page
+            .getByRole("button", {
+              name: "Open Research agent details",
+              exact: true,
+            })
+            .click()
+          const input = page.getByRole("searchbox", {
+            name: "Search Research agent",
+            exact: true,
+          })
+          const identity = await input.evaluateHandle((input) => {
+            const main = document.querySelector("#main-content")
+            const ancestorsRemoved: string[] = []
+            let mainRemoved = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  if (node === input || node.contains(input)) {
+                    ancestorsRemoved.push(node.className || node.tagName)
+                  }
+                  if (main && (node === main || node.contains(main)))
+                    mainRemoved++
+                }
+              }
+            })
+            observer.observe(document.querySelector("#root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return {
+              input,
+              main,
+              ancestorsRemoved,
+              observer,
+              get mainRemoved() {
+                return mainRemoved
+              },
+            }
+          })
+          try {
+            await input.fill("Historical scope focus result")
+            await page
+              .locator('[data-chat-thread-id="sim-scoped-focus-old-thread"]')
+              .waitFor({ state: "visible" })
+            const metrics = await page.evaluate(
+              (identity) => ({
+                inputSame:
+                  identity.input ===
+                  document.querySelector(
+                    'input[aria-label="Search Research agent"]'
+                  ),
+                inputFocused: identity.input === document.activeElement,
+                value: (identity.input as HTMLInputElement).value,
+                ancestorsRemoved: identity.ancestorsRemoved,
+                mainSame:
+                  identity.main === document.querySelector("#main-content"),
+                mainRemoved: identity.mainRemoved,
+                fetchedUnread: !!document.querySelector(
+                  ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                ),
+                unreadGeometry: (() => {
+                  const dot = document.querySelector<HTMLElement>(
+                    ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                  )
+                  const row = dot?.closest("button")
+                  const copy = row?.querySelector("strong")?.parentElement
+                  if (!dot || !row || !copy)
+                    throw new Error("Missing scoped unread row")
+                  const d = dot.getBoundingClientRect()
+                  const c = copy.getBoundingClientRect()
+                  const r = row.getBoundingClientRect()
+                  const readRow = document.querySelector<HTMLElement>(
+                    '.v2-chat-contact-conversations [data-chat-thread-id="sim-scoped-focus-read-thread"]'
+                  )
+                  if (
+                    !readRow ||
+                    readRow.querySelector(".v2-chat-contact-row__unread")
+                  )
+                    throw new Error("Missing unmarked read-row control")
+                  return {
+                    rowsMeasured: 2,
+                    readHeight: readRow.getBoundingClientRect().height,
+                    unreadHeight: r.height,
+                    width: d.width,
+                    height: d.height,
+                    centerOffset: d.top + d.height / 2 - (c.top + c.height / 2),
+                    textGap: d.left - c.right,
+                    rightInset: r.right - d.right,
+                  }
+                })(),
+              }),
+              identity
             )
-          }
-          const opsThreadsAfterPaging = await opsLoadedThreads()
-          if (opsThreadsAfterPaging !== 11) {
-            throw new Error(
-              `expected all 11 Ops threads after paging, got ${opsThreadsAfterPaging}`
+            if (
+              !metrics.inputSame ||
+              !metrics.inputFocused ||
+              metrics.ancestorsRemoved.length ||
+              !metrics.mainSame ||
+              metrics.mainRemoved ||
+              !metrics.fetchedUnread
+            ) {
+              throw new Error(
+                `scoped query detached sidebar focus: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              metrics.unreadGeometry.readHeight <= 0 ||
+              Math.abs(
+                metrics.unreadGeometry.readHeight -
+                  metrics.unreadGeometry.unreadHeight
+              ) > 1 ||
+              metrics.unreadGeometry.width !== 8 ||
+              metrics.unreadGeometry.height !== 8 ||
+              Math.abs(metrics.unreadGeometry.centerOffset) > 1 ||
+              metrics.unreadGeometry.textGap < 0 ||
+              metrics.unreadGeometry.rightInset < 0
             )
-          }
-          await ops.click()
-          await page
-            .getByText("Incident 01", { exact: true })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          await ops.click()
-          await page
-            .getByText("Incident 01", { exact: true })
-            .waitFor({ state: "detached", timeout: 15_000 })
-
-          // A standalone agent has no session, so no loaded row brings it into
-          // the rail; like the backend, only server search reaches it. Found
-          // that way, an agent with no other thread IS its row — no chevron.
-          const search = page.locator("#v2-chat-contacts-search")
-          await search.fill("Scratch")
-          await page
-            .getByRole("button", { name: "Open Scratch agent details" })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          if (
-            (await page
-              .getByRole("button", { name: "Scratch agent threads" })
-              .count()) !== 0
-          ) {
-            throw new Error("a thread-less agent must not render an expander")
-          }
-          await page.getByRole("button", { name: "Clear chat search" }).click()
-          await page
-            .getByRole("button", { name: "Open Scratch agent details" })
-            .waitFor({ state: "detached", timeout: 15_000 })
-          return {
-            recentPagesLoaded,
-            researchExpanded: true,
-            opsCollapsedByDefault: true,
-            opsThreadsOnFirstPage,
-            opsThreadsAfterPaging,
-            standaloneAgentFoundBySearch: true,
+              throw new Error(
+                `Scoped unread marker wraps or overlaps: ${JSON.stringify(metrics.unreadGeometry)}`
+              )
+            return metrics
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
           }
         },
       },
       {
-        // The Codex-style header menu: organize by agent or flatten, and pick
-        // the sort. Both choices must survive a reload.
+        id: "v2-desktop-sidebar-resize-preserves-reader",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop resize" }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const handle = page.getByRole("separator", { name: "Resize sidebar" })
+          await handle.waitFor({ state: "visible" })
+          const dragTo = async (width: number) => {
+            const panel = await sidebar.boundingBox()
+            const edge = await handle.boundingBox()
+            if (!panel || !edge)
+              throw new Error("sidebar resize bounds missing")
+            const x = edge.x + edge.width / 2
+            const y = edge.y + edge.height / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + width - panel.width, y, { steps: 12 })
+            await page.mouse.up()
+            await page.waitForTimeout(250)
+            const actual = (await sidebar.boundingBox())?.width
+            if (actual === undefined || Math.abs(actual - width) > 2)
+              throw new Error(
+                `sidebar drag requested ${width}px, got ${actual}`
+              )
+          }
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")
+            const composer = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            if (!main || !composer)
+              throw new Error("shell identity nodes missing")
+            const ancestors = new Set<Node>()
+            for (const element of [main, composer])
+              for (
+                let node: Node | null = element;
+                node;
+                node = node.parentNode
+              )
+                ancestors.add(node)
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes)
+                  if (
+                    ancestors.has(node) ||
+                    node.contains(main) ||
+                    node.contains(composer)
+                  )
+                    removals += 1
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
+            return { main, composer, removals: () => removals, observer }
+          })
+          let midBefore: GoodScrollReading
+          let midAfter: GoodScrollReading
+          let bottomAfter: GoodScrollReading
+          try {
+            await dragTo(360)
+            await setScrollFraction(page, 0.45)
+            await page.waitForTimeout(150)
+            midBefore = await readScroll(page)
+            if (
+              !midBefore.anchor ||
+              midBefore.wasAtBottom ||
+              midBefore.wasAtTop
+            )
+              throw new Error(
+                "resize fixture did not establish a mid-history reader"
+              )
+            await dragTo(800)
+            midAfter = await readScroll(page)
+            if (midAfter.anchor?.messageId !== midBefore.anchor.messageId)
+              throw new Error(
+                `resize changed reading anchor: ${JSON.stringify({ midBefore, midAfter })}`
+              )
+            assertAnchorPreserved(midBefore, midAfter, 3)
+
+            await dragTo(360)
+            await setScrollFraction(page, 1)
+            await page.waitForTimeout(150)
+            const bottomBefore = await readScroll(page)
+            if (bottomBefore.distanceFromBottom > 3)
+              throw new Error(
+                "resize fixture did not establish a bottom-pinned reader"
+              )
+            await dragTo(800)
+            bottomAfter = await readScroll(page)
+            if (bottomAfter.distanceFromBottom > 3)
+              throw new Error(
+                `resize stranded bottom reader ${bottomAfter.distanceFromBottom}px above bottom`
+              )
+            const stable = await identity.evaluate((probe) => ({
+              main: document.querySelector("#main-content") === probe.main,
+              composer:
+                document.querySelector(
+                  '[data-testid="chat-composer-textarea"]'
+                ) === probe.composer,
+              removals: probe.removals(),
+            }))
+            if (!stable.main || !stable.composer || stable.removals !== 0)
+              throw new Error(
+                `resize detached shell: ${JSON.stringify(stable)}`
+              )
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+
+          try {
+            const storedWidth = await page.evaluate(() =>
+              localStorage.getItem("ditto.v2.desktopSidebarWidth")
+            )
+            if (storedWidth !== "800")
+              throw new Error(`resize saved ${storedWidth}`)
+            // Reload is deliberate and outside the drag identity invariant.
+            await page.reload()
+            await waitForSimulator(page)
+            await openLongThread(page)
+            await handle.waitFor({ state: "visible" })
+            const reloadedWidth = (await sidebar.boundingBox())?.width
+            if (
+              reloadedWidth === undefined ||
+              Math.abs(reloadedWidth - 800) > 2
+            )
+              throw new Error(
+                `saved sidebar width not restored: ${reloadedWidth}`
+              )
+            return {
+              anchor: midBefore.anchor,
+              anchorOffsetDelta:
+                midAfter.anchor!.offsetTop - midBefore.anchor!.offsetTop,
+              bottomDistance: bottomAfter.distanceFromBottom,
+              storedWidth,
+              reloadedWidth,
+            }
+          } finally {
+            await page.evaluate(() =>
+              localStorage.removeItem("ditto.v2.desktopSidebarWidth")
+            )
+          }
+        },
+      },
+      {
+        id: "v2-desktop-sidebar-width-follows-chat-history",
+        run: async () => {
+          if (viewport.id !== "desktop")
+            return { skipped: "desktop sidebar surface widths" }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const handle = page.getByRole("separator", { name: "Resize sidebar" })
+          await handle.waitFor({ state: "visible" })
+          const panelBox = await sidebar.boundingBox()
+          const handleBox = await handle.boundingBox()
+          if (!panelBox || !handleBox)
+            throw new Error("sidebar resize bounds missing")
+          const dragX = handleBox.x + handleBox.width / 2
+          const dragY = handleBox.y + handleBox.height / 2
+          await page.mouse.move(dragX, dragY)
+          await page.mouse.down()
+          await page.mouse.move(dragX + 373 - panelBox.width, dragY, {
+            steps: 8,
+          })
+          await page.mouse.up()
+
+          const measure = () =>
+            sidebar.evaluate((element) => {
+              const logo = element
+                .querySelector(".v2-studio-brand")!
+                .getBoundingClientRect()
+              const toggle = element
+                .querySelector(".v2-studio-sidebar-toggle")!
+                .getBoundingClientRect()
+              return {
+                width: element.getBoundingClientRect().width,
+                storedWidth: localStorage.getItem(
+                  "ditto.v2.desktopSidebarWidth"
+                ),
+                logo: { x: logo.x, y: logo.y },
+                toggle: { x: toggle.x, y: toggle.y },
+              }
+            })
+          const waitForWidth = async (width: number) => {
+            await page.waitForFunction((width) => {
+              const sidebar = document.querySelector(".v2-desktop-sidebar")
+              return (
+                !!sidebar &&
+                Math.abs(sidebar.getBoundingClientRect().width - width) <= 1
+              )
+            }, width)
+            const state = await measure()
+            if (state.storedWidth !== "373")
+              throw new Error(
+                `navigation replaced the chat width: ${JSON.stringify(state)}`
+              )
+            return state
+          }
+          const chat = await waitForWidth(373)
+          const appGroups = sidebar.locator(".v2-studio-app-group-toggle")
+          await appGroups.first().waitFor({ state: "visible" })
+          if (
+            (await appGroups.count()) < 2 ||
+            !(await appGroups.evaluateAll((groups) =>
+              groups.every(
+                (group) => group.getAttribute("aria-expanded") === "false"
+              )
+            ))
+          )
+            throw new Error(
+              "Apps must start with at least two collapsed fixture groups"
+            )
+          const waitForArrow = (expanded: boolean) =>
+            page.waitForFunction(
+              (expanded) => {
+                const toggle = document.querySelector(
+                  ".v2-desktop-sidebar .v2-studio-app-group-toggle"
+                )
+                const arrow = toggle?.querySelector('[data-v2-icon="down"]')
+                if (
+                  !arrow ||
+                  toggle?.getAttribute("aria-expanded") !== String(expanded)
+                )
+                  return false
+                const transform = getComputedStyle(arrow).transform
+                const matrix = new DOMMatrixReadOnly(
+                  transform === "none" ? undefined : transform
+                )
+                const expected = expanded ? [1, 0, 0, 1] : [0, -1, 1, 0]
+                return [matrix.a, matrix.b, matrix.c, matrix.d].every(
+                  (value, index) => Math.abs(value - expected[index]) < 0.01
+                )
+              },
+              expanded,
+              { timeout: 5_000 }
+            )
+          await waitForArrow(false)
+          await appGroups.nth(0).click()
+          await waitForArrow(true)
+          await appGroups.nth(0).click()
+          await waitForArrow(false)
+          await appGroups.nth(0).click()
+          await waitForArrow(true)
+          await appGroups.nth(1).click()
+          const appGroupState = await sidebar.evaluateHandle((element) =>
+            [
+              ...element.querySelectorAll<HTMLElement>(
+                ".v2-studio-app-group-toggle"
+              ),
+            ]
+              .slice(0, 2)
+              .map((toggle) => {
+                const content = document.getElementById(
+                  toggle.getAttribute("aria-controls")!
+                )!
+                const row = content.querySelector<HTMLButtonElement>(
+                  "button[data-chat-thread-id]"
+                )!
+                if (!row)
+                  throw new Error("Expanded app group has no fixture chat")
+                return { toggle, content, row }
+              })
+          )
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this draft while the navigation becomes compact"
+          await textarea.fill(draft)
+          await setScrollFraction(page, 0.45)
+          await page.waitForTimeout(150)
+          const before = await readScroll(page)
+          if (!before.anchor || before.wasAtBottom || before.wasAtTop)
+            throw new Error("surface width fixture needs a mid-history reader")
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")!
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes)
+                  if (node === main || node.contains(main)) removals += 1
+            })
+            observer.observe(document.getElementById("root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return { main, removals: () => removals, observer }
+          })
+          const visits: Array<Record<string, unknown>> = []
+          try {
+            for (const destination of ["Settings", "Library"] as const) {
+              if (destination === "Settings") {
+                await sidebar
+                  .getByRole("button", { name: "Settings", exact: true })
+                  .click()
+                await page
+                  .locator(
+                    '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+                  )
+                  .first()
+                  .waitFor({ state: "visible" })
+                await sidebar
+                  .getByRole("tab", { name: "Appearance", exact: true })
+                  .click()
+                await page
+                  .locator(
+                    '.settings-surface-scroll[data-settings-tab="preferences"]'
+                  )
+                  .waitFor({ state: "visible" })
+                if (await appGroups.filter({ visible: true }).count())
+                  throw new Error("Settings left the Apps chat groups visible")
+              } else {
+                await navigateChatSurfaceRoundTrip(page, "away")
+                await page
+                  .locator('[data-main-surface="files"]')
+                  .waitFor({ state: "visible" })
+              }
+              const compact = await waitForWidth(224)
+              if (await handle.count())
+                throw new Error(
+                  `${destination} retained a nonfunctional resize handle`
+                )
+              await sidebar
+                .getByRole("button", { name: "Collapse sidebar", exact: true })
+                .click()
+              const rail = await waitForWidth(56)
+              await sidebar
+                .getByRole("button", { name: "Expand sidebar", exact: true })
+                .click()
+              const reopened = await waitForWidth(224)
+              for (const state of [compact, rail, reopened]) {
+                if (
+                  Math.abs(state.logo.x - chat.logo.x) > 1 ||
+                  Math.abs(state.logo.y - chat.logo.y) > 1 ||
+                  Math.abs(state.toggle.x - chat.toggle.x) > 1 ||
+                  Math.abs(state.toggle.y - chat.toggle.y) > 1
+                )
+                  throw new Error(
+                    `surface width moved the logo or toggle: ${JSON.stringify({ chat, state })}`
+                  )
+              }
+              await navigateChatSurfaceRoundTrip(page, "return")
+              await page
+                .locator('[data-message-id="sim-long-40"]')
+                .waitFor({ state: "attached" })
+              const restored = await waitForWidth(373)
+              await handle.waitFor({ state: "visible" })
+              await page.waitForTimeout(400)
+              const after = await readScroll(page)
+              if (after.anchor?.messageId !== before.anchor.messageId)
+                throw new Error(
+                  `${destination} return changed the reading anchor`
+                )
+              assertAnchorPreserved(before, after, 3)
+              if ((await textarea.inputValue()) !== draft)
+                throw new Error(`${destination} return lost the draft`)
+              const restoredGroups = await appGroupState.evaluate((groups) =>
+                groups.map(({ toggle, content, row }) => ({
+                  name: toggle.getAttribute("aria-label"),
+                  sameNodes:
+                    toggle.isConnected &&
+                    document.getElementById(content.id) === content &&
+                    content.contains(row),
+                  expanded: toggle.getAttribute("aria-expanded") === "true",
+                  rowVisible:
+                    row.getClientRects().length > 0 && !content.hidden,
+                }))
+              )
+              if (
+                restoredGroups.some(
+                  (group) =>
+                    !group.sameNodes || !group.expanded || !group.rowVisible
+                )
+              )
+                throw new Error(
+                  `${destination} return reset Apps groups: ${JSON.stringify(restoredGroups)}`
+                )
+              visits.push({
+                restoredAppGroups: restoredGroups,
+                destination,
+                compactWidth: compact.width,
+                railWidth: rail.width,
+                restoredWidth: restored.width,
+                anchorOffsetDelta:
+                  after.anchor!.offsetTop - before.anchor.offsetTop,
+              })
+            }
+            const stable = await identity.evaluate((probe) => ({
+              sameMain: document.querySelector("#main-content") === probe.main,
+              removals: probe.removals(),
+            }))
+            if (!stable.sameMain || stable.removals)
+              throw new Error(
+                `surface width navigation detached main-content: ${JSON.stringify(stable)}`
+              )
+            return {
+              chatWidth: chat.width,
+              visits,
+              ...stable,
+              draftPreserved: true,
+            }
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+            await appGroupState.dispose()
+            await page.evaluate(() =>
+              localStorage.removeItem("ditto.v2.desktopSidebarWidth")
+            )
+          }
+        },
+      },
+      {
+        id: "v2-desktop-compact-shell-continuous-edge",
+        run: async () => {
+          if (viewport.id !== "desktop")
+            return { skipped: "desktop compact shell geometry" }
+          if ((await page.locator(".v2-studio-shell").count()) === 0)
+            return { skipped: "Studio desktop shell geometry" }
+          await page.evaluate(async () => {
+            const pulse = window.__SOLID_PULSE__
+            if (!pulse) return
+            await pulse.run("features.set", { name: "flash", on: false })
+            await pulse.run("features.set", { name: "queryOverlay", on: false })
+          })
+
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const header = page.locator(".v2-shell-header")
+          const resizer = page.getByRole("separator", {
+            name: "Resize sidebar",
+          })
+          const memory = header.locator(".v2-workspace-trigger")
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this draft through compact desktop shell changes"
+          await textarea.fill(draft)
+          await textarea.focus()
+          const expand = sidebar.getByRole("button", {
+            name: "Expand sidebar",
+            exact: true,
+          })
+          if (await expand.isVisible()) await expand.click()
+          await resizer.waitFor({ state: "visible" })
+          await setScrollFraction(page, 0.45)
+          await page.waitForTimeout(400)
+          const before = await readScroll(page)
+          if (!before.anchor || before.wasAtBottom || before.wasAtTop)
+            throw new Error("compact shell requires a mid-history reader")
+
+          const probe = await page.evaluateHandle(() => {
+            const sidebar = document.querySelector(".v2-desktop-sidebar")!
+            const header = document.querySelector(".v2-shell-header")!
+            const main = document.querySelector<HTMLElement>("#main-content")!
+            const feed = document.querySelector(".messages-scroll-view")!
+            const field = document.querySelector<HTMLTextAreaElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )!
+            if (!sidebar || !header || !main || !feed || !field)
+              throw new Error("compact shell probe nodes missing")
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const removed of record.removedNodes)
+                  if (
+                    [main, feed, field].some((node) => removed.contains(node))
+                  )
+                    removals += 1
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
+            const measure = () => {
+              const sidebarBox = sidebar.getBoundingClientRect()
+              const toggle = sidebar.querySelector<HTMLButtonElement>(
+                ".v2-studio-sidebar-toggle"
+              )
+              if (!toggle) throw new Error("sidebar toggle is missing")
+              const toggleBox = toggle.getBoundingClientRect()
+              const logo =
+                sidebar.querySelector<HTMLElement>(".v2-studio-brand")
+              if (!logo) throw new Error("sidebar logo is missing")
+              const logoBox = logo.getBoundingClientRect()
+              const headerBox = header.getBoundingClientRect()
+              const backing = header.querySelector(".v2-studio-header-card")
+              const backingBox = backing?.getBoundingClientRect()
+              const headerStyle = getComputedStyle(header)
+              const backingStyle = backing ? getComputedStyle(backing) : null
+              const stage = header.closest(".v2-shell-stage")!
+              const stageBox = stage.getBoundingClientRect()
+              const edge = getComputedStyle(stage, "::before")
+              const shell = stage.closest(".v2-product-shell")!
+              const shellStyle = getComputedStyle(shell)
+              const outerCorner = getComputedStyle(shell, "::after")
+              const composerLayer = field.closest(
+                ".v2-primary-compose-shell, .chat-compose-boundary"
+              )
+              return {
+                sidebarState: sidebar.getAttribute("data-sidebar-state"),
+                sidebarWidth: sidebarBox.width,
+                toggle: {
+                  x: toggleBox.x,
+                  y: toggleBox.y,
+                  width: toggleBox.width,
+                  height: toggleBox.height,
+                },
+                logo: {
+                  x: logoBox.x,
+                  y: logoBox.y,
+                  width: logoBox.width,
+                  height: logoBox.height,
+                  visible:
+                    logoBox.width > 0 &&
+                    logoBox.height > 0 &&
+                    logoBox.left >= sidebarBox.left &&
+                    logoBox.right <= sidebarBox.right &&
+                    logoBox.top >= sidebarBox.top &&
+                    logoBox.bottom <= sidebarBox.bottom &&
+                    logo.contains(
+                      document.elementFromPoint(
+                        logoBox.x + logoBox.width / 2,
+                        logoBox.y + logoBox.height / 2
+                      )
+                    ),
+                },
+                headerHeight: headerBox.height,
+                joinDelta: headerBox.left - sidebarBox.right,
+                headerTop: headerBox.top,
+                headerRight: headerBox.right,
+                viewportWidth: document.documentElement.clientWidth,
+                drawerLayout: header.getAttribute("data-header-drawer-layout"),
+                cardVisible: header.getAttribute("data-studio-card-visible"),
+                cardHeight: backingBox?.height ?? 0,
+                cardJoinDelta: backingBox
+                  ? backingBox.left - headerBox.left
+                  : null,
+                cardTopDelta: backingBox
+                  ? backingBox.top - headerBox.bottom
+                  : null,
+                cardBottomDelta: backingBox
+                  ? backingBox.bottom - headerBox.bottom
+                  : null,
+                headerLeftBorder: Number.parseFloat(
+                  headerStyle.borderLeftWidth
+                ),
+                cardLeftBorder: backingStyle
+                  ? Number.parseFloat(backingStyle.borderLeftWidth)
+                  : null,
+                headerLeftRadius: Number.parseFloat(
+                  headerStyle.borderBottomLeftRadius
+                ),
+                cardLeftRadius: backingStyle
+                  ? Number.parseFloat(backingStyle.borderBottomLeftRadius)
+                  : null,
+                opaqueCover:
+                  headerStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+                  backingStyle?.backgroundColor === headerStyle.backgroundColor,
+                outerCorner: {
+                  radius: Number.parseFloat(
+                    shellStyle.getPropertyValue("--v2-shell-corner-radius")
+                  ),
+                  sidebarRadius: Number.parseFloat(
+                    getComputedStyle(sidebar).borderBottomRightRadius
+                  ),
+                  width: Number.parseFloat(outerCorner.width),
+                  height: Number.parseFloat(outerCorner.height),
+                  gridColumnStart: outerCorner.gridColumnStart,
+                  gridColumnEnd: outerCorner.gridColumnEnd,
+                  right: Number.parseFloat(outerCorner.right),
+                  bottom: Number.parseFloat(outerCorner.bottom),
+                },
+                edge: {
+                  position: edge.position,
+                  left: Number.parseFloat(edge.left),
+                  top: Number.parseFloat(edge.top),
+                  bottom: Number.parseFloat(edge.bottom),
+                  width: Number.parseFloat(edge.width),
+                  height: Number.parseFloat(edge.height),
+                  stageHeight: stageBox.height,
+                  color: edge.backgroundColor,
+                  matchesHeaderStroke:
+                    edge.backgroundColor === headerStyle.borderRightColor,
+                  zIndex: Number.parseFloat(edge.zIndex),
+                  headerZIndex: Number.parseFloat(headerStyle.zIndex),
+                  composerZIndex: composerLayer
+                    ? Number.parseFloat(getComputedStyle(composerLayer).zIndex)
+                    : null,
+                  pointerEvents: edge.pointerEvents,
+                },
+              }
+            }
+            const samples: ReturnType<typeof measure>[] = []
+            let running = true
+            let frame = 0
+            const channel = new MessageChannel()
+            // Capture painted geometry, including the frame where a drawer
+            // reverses direction, rather than only its settled endpoints.
+            channel.port1.onmessage = () => {
+              if (!running) return
+              samples.push(measure())
+              frame = requestAnimationFrame(() => channel.port2.postMessage(0))
+            }
+            frame = requestAnimationFrame(() => channel.port2.postMessage(0))
+            return {
+              measure,
+              samples,
+              continuity: () => ({
+                sameMain: document.querySelector("#main-content") === main,
+                sameFeed:
+                  document.querySelector(".messages-scroll-view") === feed,
+                sameField:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === field,
+                draft: field.value,
+                hidden: !!main.closest('[inert], [aria-hidden="true"]'),
+                removals,
+              }),
+              stop: () => {
+                running = false
+                cancelAnimationFrame(frame)
+                channel.port1.close()
+                channel.port2.close()
+                observer.disconnect()
+              },
+            }
+          })
+          const assertStable = async (stage: string) => {
+            const state = await probe.evaluate((probe) => probe.continuity())
+            if (
+              !state.sameMain ||
+              !state.sameFeed ||
+              !state.sameField ||
+              state.draft !== draft ||
+              state.hidden ||
+              state.removals
+            )
+              throw new Error(
+                `${stage}: compact shell replaced chat ${JSON.stringify(state)}`
+              )
+            const after = await readScroll(page)
+            if (after.anchor?.messageId !== before.anchor!.messageId)
+              throw new Error(
+                `${stage}: compact shell changed the reading anchor`
+              )
+            assertAnchorPreserved(before, after, 3)
+          }
+          const settle = async () => {
+            await header.evaluate(async (element) => {
+              const animations = element
+                .getAnimations({ subtree: true })
+                .filter((animation) =>
+                  Number.isFinite(animation.effect?.getComputedTiming().endTime)
+                )
+              await Promise.allSettled(
+                animations.map((animation) => animation.finished)
+              )
+            })
+            await page.waitForTimeout(80)
+          }
+          const collapse = () =>
+            sidebar
+              .getByRole("button", {
+                name: "Collapse sidebar",
+                exact: true,
+              })
+              .click()
+          const metrics: Record<string, unknown> = {}
+          try {
+            const original = await probe.evaluate((probe) => probe.measure())
+            const logoDelta = (logo: typeof original.logo) =>
+              Math.max(
+                Math.abs(logo.x - original.logo.x),
+                Math.abs(logo.y - original.logo.y),
+                Math.abs(logo.height - original.logo.height)
+              )
+            const toggleDelta = (toggle: typeof original.toggle) =>
+              Math.max(
+                Math.abs(toggle.x - original.toggle.x),
+                Math.abs(toggle.y - original.toggle.y),
+                Math.abs(toggle.width - original.toggle.width),
+                Math.abs(toggle.height - original.toggle.height)
+              )
+            if (
+              original.toggle.x < 0 ||
+              original.toggle.y < 0 ||
+              original.toggle.width < 44 ||
+              original.toggle.height < 44
+            )
+              throw new Error(
+                `sidebar toggle is clipped or too small: ${JSON.stringify(original.toggle)}`
+              )
+            // Keep the pointer fixed across both actions: opening or closing the
+            // sidebar must leave its reverse action under the same pointer.
+            const toggleAtSamePosition = () =>
+              page.mouse.click(
+                original.toggle.x + original.toggle.width / 2,
+                original.toggle.y + original.toggle.height / 2
+              )
+            const edge = original.edge
+            const corner = original.outerCorner
+            const cornerExtent = corner.radius + 1
+            if (
+              !Number.isFinite(corner.radius) ||
+              corner.radius <= 0 ||
+              corner.sidebarRadius !== corner.radius ||
+              corner.width !== cornerExtent ||
+              corner.height !== cornerExtent ||
+              corner.gridColumnStart !== "1" ||
+              corner.gridColumnEnd !== "2" ||
+              corner.right !== -1 ||
+              corner.bottom !== 0 ||
+              edge.position !== "absolute" ||
+              edge.left !== 0 ||
+              edge.top !== 0 ||
+              edge.bottom !== cornerExtent ||
+              edge.width !== 1 ||
+              Math.abs(edge.height + cornerExtent - edge.stageHeight) > 1 ||
+              edge.color === "rgba(0, 0, 0, 0)" ||
+              !edge.matchesHeaderStroke ||
+              edge.composerZIndex === null ||
+              !Number.isFinite(edge.composerZIndex) ||
+              edge.zIndex <= edge.composerZIndex ||
+              edge.headerZIndex <= edge.zIndex ||
+              edge.pointerEvents !== "none"
+            )
+              throw new Error(
+                `desktop stage edge does not meet its rounded outer corner: ${JSON.stringify({ edge, corner })}`
+              )
+            await toggleAtSamePosition()
+            await expand.waitFor({ state: "visible" })
+            const collapsed = await probe.evaluate((probe) => probe.measure())
+            if (toggleDelta(collapsed.toggle) > 1)
+              throw new Error(
+                `collapsing moved or resized the sidebar toggle: ${JSON.stringify({ original: original.toggle, collapsed: collapsed.toggle })}`
+              )
+            if (Math.abs(collapsed.sidebarWidth - 56) > 1)
+              throw new Error(
+                `collapsed desktop rail is ${collapsed.sidebarWidth}px, expected 56px`
+              )
+            await assertStable("collapsed")
+            await toggleAtSamePosition()
+            await resizer.waitFor({ state: "visible" })
+            const expanded = await probe.evaluate((probe) => probe.measure())
+            if (toggleDelta(expanded.toggle) > 1)
+              throw new Error(
+                `expanding moved or resized the sidebar toggle: ${JSON.stringify({ original: original.toggle, expanded: expanded.toggle })}`
+              )
+            if (Math.abs(expanded.sidebarWidth - original.sidebarWidth) > 1)
+              throw new Error("expanding discarded the original sidebar width")
+            await assertStable("expanded")
+
+            const resizeBox = await resizer.boundingBox()
+            if (!resizeBox) throw new Error("sidebar resize edge missing")
+            const x = resizeBox.x + resizeBox.width / 2
+            const y = resizeBox.y + resizeBox.height / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + 420 - expanded.sidebarWidth, y, {
+              steps: 12,
+            })
+            await page.mouse.up()
+            await page.waitForTimeout(100)
+            const resized = await probe.evaluate((probe) => probe.measure())
+            if (Math.abs(resized.sidebarWidth - 420) > 1)
+              throw new Error(
+                `desktop sidebar did not resize to 420px: ${JSON.stringify(resized)}`
+              )
+            await assertStable("resized")
+            await collapse()
+            await expand.click()
+            const restored = await probe.evaluate((probe) => probe.measure())
+            if (Math.abs(restored.sidebarWidth - 420) > 1)
+              throw new Error(
+                "collapse/expand discarded the chosen sidebar width"
+              )
+            await assertStable("resized-expanded")
+
+            await memory.click()
+            await header
+              .locator('.v2-header-memory-drawer[data-active="true"]')
+              .waitFor({ state: "visible" })
+            await settle()
+            await assertStable("memory-open")
+            const open = await probe.evaluate((probe) => probe.measure())
+            if (open.cardVisible !== "true" || open.cardHeight < 80)
+              throw new Error(
+                `Memory did not expand its header card: ${JSON.stringify(open)}`
+              )
+            await page.keyboard.press("Escape")
+            await settle()
+            if (
+              !(await memory.evaluate(
+                (element) => document.activeElement === element
+              ))
+            )
+              throw new Error("Escape did not restore the Memory trigger")
+            await assertStable("memory-closed")
+
+            // Trigger through the pointer to retain normal motion, then reverse
+            // before it settles. Locator actionability must not wait out motion.
+            const memoryBox = await memory.boundingBox()
+            if (!memoryBox) throw new Error("Memory trigger bounds missing")
+            const toggleMemory = () =>
+              page.mouse.click(
+                memoryBox.x + memoryBox.width / 2,
+                memoryBox.y + memoryBox.height / 2
+              )
+            await toggleMemory()
+            await page.waitForTimeout(70)
+            await toggleMemory()
+            await page.waitForTimeout(70)
+            await toggleMemory()
+            await settle()
+            if ((await memory.getAttribute("aria-expanded")) !== "true")
+              throw new Error("Memory reversal did not finish open")
+            await assertStable("memory-reversed")
+            const screenshot =
+              "/private/tmp/ditto-desktop-compact-shell-memory.png"
+            await page.screenshot({ path: screenshot })
+            await toggleMemory()
+            await settle()
+            await assertStable("memory-final-closed")
+
+            const samples = await probe.evaluate((probe) => probe.samples)
+            const brokenLogos = [
+              original,
+              collapsed,
+              expanded,
+              ...samples,
+            ].filter(
+              (sample) =>
+                !sample.logo.visible ||
+                logoDelta(sample.logo) > 1 ||
+                sample.logo.y + sample.logo.height > sample.toggle.y + 1
+            )
+            if (brokenLogos.length)
+              throw new Error(
+                `sidebar logo moved, clipped, or lost its position above the toggle: ${JSON.stringify({ original: original.logo, samples: brokenLogos.slice(0, 3).map((sample) => sample.logo) })}`
+              )
+            const movedToggles = samples.filter(
+              (sample) => toggleDelta(sample.toggle) > 1
+            )
+            if (movedToggles.length)
+              throw new Error(
+                `sidebar toggle moved on ${movedToggles.length} painted frames: ${JSON.stringify({ original: original.toggle, samples: movedToggles.slice(0, 3).map((sample) => sample.toggle) })}`
+              )
+            const broken = samples.filter(
+              (sample) =>
+                Math.abs(sample.joinDelta) > 1 ||
+                Math.abs(sample.headerHeight - 48) > 1 ||
+                Math.abs(sample.headerTop) > 1 ||
+                Math.abs(sample.headerRight - sample.viewportWidth) > 1 ||
+                sample.headerLeftBorder !== 0 ||
+                sample.headerLeftRadius !== 0 ||
+                (sample.cardVisible === "true" &&
+                  (sample.cardJoinDelta === null ||
+                    Math.abs(sample.cardJoinDelta) > 1 ||
+                    sample.cardTopDelta === null ||
+                    sample.cardTopDelta > 1 ||
+                    sample.cardBottomDelta === null ||
+                    sample.cardBottomDelta < -2 ||
+                    sample.cardLeftBorder !== 0 ||
+                    sample.cardLeftRadius !== 0 ||
+                    !sample.opaqueCover))
+            )
+            if (broken.length)
+              throw new Error(
+                `desktop shell edges separated on ${broken.length} painted frames: ${JSON.stringify(broken.slice(0, 3))}`
+              )
+            if (
+              !samples.some((sample) => sample.sidebarState === "collapsed") ||
+              !samples.some((sample) => sample.cardVisible === "true")
+            )
+              throw new Error(
+                "compact shell sampler missed the rail or open Memory drawer"
+              )
+            const movingFrames = samples.filter(
+              (sample) =>
+                sample.cardVisible === "true" &&
+                sample.cardBottomDelta !== null &&
+                sample.cardBottomDelta > 2 &&
+                sample.cardBottomDelta < open.cardHeight - 3
+            ).length
+            if (movingFrames < 1)
+              throw new Error(
+                `compact shell sampler missed Memory drawer motion: ${JSON.stringify({ movingFrames, paintedFrames: samples.length, cardBottomDeltas: samples.filter((sample) => sample.cardVisible === "true").map((sample) => sample.cardBottomDelta) })}`
+              )
+            Object.assign(metrics, {
+              original,
+              collapsed,
+              resized,
+              restored,
+              open,
+              paintedFrames: samples.length,
+              movingFrames,
+              maximumToggleDelta: Math.max(
+                ...samples.map((sample) => toggleDelta(sample.toggle))
+              ),
+              maximumLogoDelta: Math.max(
+                ...samples.map((sample) => logoDelta(sample.logo))
+              ),
+              maximumJoinDelta: Math.max(
+                ...samples.map((sample) => Math.abs(sample.joinDelta))
+              ),
+              screenshot,
+            })
+          } finally {
+            await probe.evaluate((probe) => probe.stop())
+            await probe.dispose()
+          }
+          const fullViewport = page.viewportSize()!
+          try {
+            await page.setViewportSize({
+              width: fullViewport.width,
+              height: 450,
+            })
+            await sidebar.locator(".v2-studio-primary-nav").hover()
+            await page.mouse.wheel(0, 300)
+            await page.waitForFunction(() => {
+              const panel = document.querySelector(
+                ".v2-desktop-sidebar .v2-studio-sidebar"
+              )
+              return !!panel && panel.scrollTop > 0
+            })
+            const account = sidebar.locator(".v2-studio-account")
+            await sidebar.locator(".v2-studio-footer-settings").focus()
+            await page.keyboard.press("Tab")
+            const shortViewport = await account.evaluate((element) => {
+              const panel = element.closest(".v2-studio-sidebar")!
+              const bounds = panel.getBoundingClientRect()
+              const footer = element.closest("footer")!.getBoundingClientRect()
+              const account = element.getBoundingClientRect()
+              return {
+                expanded: !panel.classList.contains("is-collapsed"),
+                scrollTop: panel.scrollTop,
+                footerVisible:
+                  footer.top >= bounds.top &&
+                  footer.bottom <= Math.min(bounds.bottom, window.innerHeight),
+                accountFocused: document.activeElement === element,
+                accountReachable: element.contains(
+                  document.elementFromPoint(
+                    account.x + account.width / 2,
+                    account.y + account.height / 2
+                  )
+                ),
+              }
+            })
+            if (
+              !shortViewport.expanded ||
+              !shortViewport.footerVisible ||
+              !shortViewport.accountFocused ||
+              !shortViewport.accountReachable
+            )
+              throw new Error(
+                `short desktop sidebar footer is unreachable: ${JSON.stringify(shortViewport)}`
+              )
+            metrics.shortViewport = shortViewport
+          } finally {
+            await page.setViewportSize(fullViewport)
+          }
+          return metrics
+        },
+      },
+      {
+        // Grouped mode is the Stage 2 default. Select it explicitly so the
+        // hierarchy is covered independently of saved preferences: a row opens its main and detail, and
+        // the chevron beside it expands that agent's threads in place. A busy
+        // agent stays collapsed so it cannot bury the rest of the rail.
+        id: "v2-sidebar-create-actions",
+        run: () => runSidebarCreateActions(page),
+      },
+      {
+        // Folding the panel changes only the panel: the rail and the page's
+        // vertical layout stay put on every desktop destination.
+        id: "v2-desktop-sidebar-fold-keeps-layout",
+        run: () => runSidebarFoldLayout(page, viewport.id),
+      },
+      {
+        id: "v2-desktop-chats-agent-hierarchy",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          return runAgentChatHierarchy(page)
+        },
+      },
+      {
+        id: "v2-desktop-sidebar-minimum-header-layout",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop sidebar minimum-width contract" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only desktop sidebar contract" }
+          }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const resizer = page.getByRole("separator", {
+            name: "Resize sidebar",
+          })
+          await resizer.waitFor({ state: "visible" })
+          await page.evaluate(() => document.fonts.ready)
+          const originalWidth = await sidebar.evaluate(
+            (element) => element.getBoundingClientRect().width
+          )
+          const minimumWidth = Number(
+            await resizer.getAttribute("aria-valuemin")
+          )
+          const header = sidebar.locator(".v2-studio-brand-row")
+          let metrics: Record<string, unknown> = {}
+          try {
+            // Exercise the real separator's supported Home action rather than
+            // writing its CSS variable or a stored preference from the test.
+            await resizer.focus()
+            await page.keyboard.press("Home")
+            await page.waitForFunction(() => {
+              const separator = document.querySelector(
+                '[data-testid="v2-desktop-sidebar-resizer"]'
+              )
+              return (
+                separator?.getAttribute("aria-valuenow") ===
+                separator?.getAttribute("aria-valuemin")
+              )
+            })
+            const layout = await header.evaluate((element) => {
+              const title = element.querySelector(".v2-wordmark")
+              if (!title) throw new Error("Ditto wordmark is missing")
+              const bounds = element.getBoundingClientRect()
+              const titleBox = title.getBoundingClientRect()
+              const sidebar = element.closest(".v2-desktop-sidebar")!
+              return {
+                sidebarWidth: sidebar.getBoundingClientRect().width,
+                headerLeft: bounds.left,
+                headerRight: bounds.right,
+                headerTop: bounds.top,
+                headerBottom: bounds.bottom,
+                titleWidth: titleBox.width,
+                titleLeft: titleBox.left,
+                titleRight: titleBox.right,
+                buttons: [...element.querySelectorAll("button")].map(
+                  (button) => {
+                    const box = button.getBoundingClientRect()
+                    return {
+                      label: button.getAttribute("aria-label"),
+                      left: box.left,
+                      right: box.right,
+                      top: box.top,
+                      bottom: box.bottom,
+                      width: box.width,
+                      height: box.height,
+                    }
+                  }
+                ),
+                destinations: [
+                  ...sidebar.querySelectorAll(
+                    ".v2-studio-primary-nav .v2-sidebar-nav-button"
+                  ),
+                ].map((link) => {
+                  const label = link.querySelector<HTMLElement>("strong")!
+                  const box = link.getBoundingClientRect()
+                  const text = document.createRange()
+                  text.selectNodeContents(label)
+                  const textBox = text.getBoundingClientRect()
+                  return {
+                    label: link.getAttribute("aria-label"),
+                    left: box.left,
+                    right: box.right,
+                    labelLeft: textBox.left,
+                    labelRight: textBox.right,
+                    labelWidth: textBox.width,
+                  }
+                }),
+              }
+            })
+            if (Math.abs(layout.sidebarWidth - minimumWidth) > 1) {
+              throw new Error(
+                `Sidebar did not reach its minimum: ${JSON.stringify(layout)}`
+              )
+            }
+            if (
+              layout.titleWidth <= 0 ||
+              layout.titleLeft < layout.headerLeft - 1 ||
+              layout.titleRight > layout.headerRight + 1
+            ) {
+              throw new Error(
+                `Ditto wordmark is clipped at minimum sidebar width: ${JSON.stringify(layout)}`
+              )
+            }
+            const labels = ["Ditto home", "Collapse sidebar"]
+            if (
+              layout.buttons.length !== labels.length ||
+              layout.buttons.some(
+                (button, index) => button.label !== labels[index]
+              )
+            ) {
+              throw new Error(
+                `Sidebar header actions changed: ${JSON.stringify(layout)}`
+              )
+            }
+            for (const [index, button] of layout.buttons.entries()) {
+              const previousRight =
+                index === 0
+                  ? layout.headerLeft
+                  : layout.buttons[index - 1].right
+              if (
+                button.left < Math.max(previousRight, layout.headerLeft) - 1 ||
+                button.right > layout.headerRight + 1 ||
+                button.width <= 0 ||
+                button.height <= 0 ||
+                (index === 1 &&
+                  (button.width < 27.5 || button.height < 31.5)) ||
+                button.top < layout.headerTop - 1 ||
+                button.bottom > layout.headerBottom + 1 ||
+                Math.abs(
+                  button.top +
+                    button.height / 2 -
+                    (layout.buttons[0].top + layout.buttons[0].height / 2)
+                ) > 1
+              ) {
+                throw new Error(
+                  `Sidebar actions overlap or escape the minimum header: ${JSON.stringify(layout)}`
+                )
+              }
+            }
+            if (
+              !layout.destinations.length ||
+              layout.destinations.some(
+                (link) =>
+                  !link.label ||
+                  link.labelWidth <= 0 ||
+                  link.labelLeft < link.left - 1 ||
+                  link.labelRight > link.right + 1 ||
+                  link.left < 0 ||
+                  link.right > layout.sidebarWidth + 1
+              )
+            )
+              throw new Error(
+                `Primary destinations are clipped at minimum sidebar width: ${JSON.stringify(layout.destinations)}`
+              )
+            await sidebar
+              .getByRole("button", {
+                name: "Chat navigation options",
+                exact: true,
+              })
+              .click()
+            await page
+              .getByRole("menuitem", { name: "All chats", exact: true })
+              .waitFor({ state: "visible" })
+            metrics = { ...layout, menuOpened: true }
+          } finally {
+            await page.keyboard.press("Escape")
+            // Scenarios start in an isolated browser context. Enter restores
+            // the default responsive width and removes the test's preference.
+            await resizer.focus()
+            await page.keyboard.press("Enter")
+            await page.waitForFunction(
+              (width) =>
+                Math.abs(
+                  (document
+                    .querySelector(".v2-desktop-sidebar")
+                    ?.getBoundingClientRect().width ?? 0) - width
+                ) <= 1,
+              originalWidth
+            )
+          }
+          return { ...metrics, widthRestored: true }
+        },
+      },
+      {
+        // Studio keeps By app / One list in the chats section menu; All chats opens Chats home.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
-          const openMenu = async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-agent-ops-main")
+          )
+          const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
+          const options = sidebar.getByRole("button", {
+            name: "Chat navigation options",
+            exact: true,
+          })
+          await options.waitFor({ state: "visible", timeout: 15_000 })
+          const organize = async (name: "By app" | "One list") => {
+            await options.click()
             await page
-              .getByRole("button", { name: "Chats sidebar options" })
+              .getByRole("menuitem", { name: /Organize sidebar/ })
               .click()
-            await page
-              .getByRole("menu")
-              .first()
-              .waitFor({ state: "visible", timeout: 15_000 })
+            const choice = page.getByRole("menuitemradio", {
+              name,
+              exact: true,
+            })
+            await choice.waitFor({ state: "visible" })
+            return choice
           }
-          const choose = async (group: string, option: string) => {
-            await openMenu()
-            await page.getByRole("menuitem", { name: group }).click()
-            await page
-              .getByRole("menuitemradio", { name: option, exact: true })
-              .click()
-            await page.keyboard.press("Escape")
-          }
-
-          await choose("Sort chats by", "Priority")
-          await choose("Organize sidebar", "In one list")
+          const apps = await organize("By app")
+          if ((await apps.getAttribute("aria-checked")) !== "true")
+            throw new Error("By app is not the default rail organization")
           await page
-            .getByRole("button", { name: "Research agent threads" })
-            .waitFor({ state: "detached", timeout: 15_000 })
-          const flatRows = await page
-            .locator(".v2-chat-contacts__directory .v2-chat-contact-row")
-            .count()
-          if (flatRows === 0) throw new Error("one-list mode emptied the rail")
-
-          await page.reload({ waitUntil: "domcontentloaded" })
-          await waitForSimulator(page)
-          await page
-            .getByRole("button", { name: "Chats sidebar options" })
-            .waitFor({ state: "visible", timeout: 45_000 })
+            .getByRole("menuitemradio", { name: "One list", exact: true })
+            .click()
+          await sidebar
+            .getByRole("region", { name: "Recents", exact: true })
+            .waitFor({ state: "visible" })
+          await (await organize("By app")).click()
+          await sidebar
+            .locator(".v2-studio-app-group-toggle")
+            .first()
+            .waitFor({ state: "visible" })
           if (
-            (await page
-              .getByRole("button", { name: "Research agent threads" })
-              .count()) !== 0
-          ) {
-            throw new Error("one-list choice did not survive a reload")
-          }
-
-          await choose("Organize sidebar", "By agent")
+            await sidebar
+              .getByRole("region", { name: "Recents", exact: true })
+              .count()
+          )
+            throw new Error("By app did not replace the flat Recents view")
+          await options.click()
           await page
-            .getByRole("button", { name: "Research agent threads" })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          return { flatRows }
+            .getByRole("menuitem", { name: "All chats", exact: true })
+            .click()
+          await page
+            .getByRole("region", { name: "Chats home", exact: true })
+            .waitFor({ state: "visible" })
+          return { allChatsMenu: true, filterChoices: ["By app", "One list"] }
         },
       },
       {
         id: "v2-desktop-dm-sidebar-scroll",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
-          await page
-            .getByRole("button", {
-              name: "Open Main Ditto details",
-              exact: true,
-            })
-            .click()
-          const panel = page.locator(".v2-chat-contact-panel")
-          const header = page.locator(".v2-chat-contact-detail__topbar")
-          const headerBefore = await header.boundingBox()
-          const bounds = await panel.boundingBox()
-          if (!bounds) throw new Error("DM list has no viewport")
-          await page.mouse.move(
-            bounds.x + bounds.width / 2,
-            bounds.y + bounds.height / 2
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
-          await page.mouse.wheel(0, 10000)
-          await page.waitForFunction(
-            () => {
-              const list = document.querySelector(".v2-chat-contact-panel")
-              return (
-                !!list &&
-                list.scrollTop > 0 &&
-                list.scrollTop + list.clientHeight >= list.scrollHeight - 1
-              )
-            },
-            undefined,
-            { timeout: 5_000 }
-          )
-          const metrics = await panel.evaluate((list) => {
-            const last = list.querySelector(
-              ".v2-chat-contact-conversations > button:last-child"
-            )
+          const trigger = page.getByRole("button", {
+            name: "Show chat details",
+            exact: true,
+          })
+          await trigger.waitFor({ state: "visible", timeout: 15_000 })
+          await trigger.click()
+          const drawer = page.getByRole("region", {
+            name: "Chat details",
+            exact: true,
+          })
+          await drawer.waitFor({ state: "visible", timeout: 15_000 })
+          const overview = drawer.getByRole("region", {
+            name: "Chat details overview",
+            exact: true,
+          })
+          await overview.waitFor({ state: "visible", timeout: 15_000 })
+          const metrics = await drawer.evaluate((element) => {
+            const bounds = element.getBoundingClientRect()
+            const header = document.querySelector(".v2-shell-header")!
+            const headerBounds = header.getBoundingClientRect()
             return {
-              scrollTop: list.scrollTop,
-              bottom: list.getBoundingClientRect().bottom,
-              lastBottom: last?.getBoundingClientRect().bottom ?? Infinity,
-              outerScrollTop: list.closest(".v2-desktop-context-scroll")
-                ?.scrollTop,
+              top: bounds.top,
+              headerBottom: headerBounds.bottom,
+              right: bounds.right,
+              viewportWidth: document.documentElement.clientWidth,
+              attached: Math.abs(bounds.top - headerBounds.bottom) <= 1,
+              hasChatDirectory: !!element.querySelector(
+                ".v2-chat-contacts__directory, .v2-chat-contact-panel"
+              ),
             }
           })
-          const headerAfter = await header.boundingBox()
           if (
-            metrics.lastBottom > metrics.bottom + 1 ||
-            metrics.outerScrollTop !== 0 ||
-            headerBefore?.y !== headerAfter?.y
+            !metrics.attached ||
+            metrics.right > metrics.viewportWidth + 1 ||
+            metrics.hasChatDirectory
           ) {
             throw new Error(
-              `DM list clips rows or scrolls its header: ${JSON.stringify(metrics)}`
+              `chat details drawer is detached, overflowing, or repeats other chats: ${JSON.stringify(metrics)}`
             )
           }
-          await page.mouse.wheel(0, -10000)
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".v2-chat-contact-panel")?.scrollTop === 0
-          )
+          await drawer
+            .getByRole("button", { name: "Close chat details", exact: true })
+            .click()
+          await drawer.waitFor({ state: "hidden", timeout: 15_000 })
+          if ((await trigger.getAttribute("aria-expanded")) !== "false")
+            throw new Error("closing chat details did not restore its trigger")
           return metrics
         },
       },
@@ -1328,6 +3569,10 @@ async function main() {
           )
           const modelExpandedBefore =
             await modelContext.getAttribute("aria-expanded")
+          const modelLabelBefore = await modelContext.getAttribute("aria-label")
+          const draftBefore = await textarea.inputValue()
+          const deck = page.locator(".v2-composer-context-deck")
+          const contextBox = await deck.boundingBox()
           const modelBox = await modelContext.boundingBox()
           if (!modelBox) throw new Error("Model context has no touch target")
 
@@ -1344,17 +3589,499 @@ async function main() {
             )
           }
 
+          const drawer = deck.getByRole("menu", {
+            name: "Model context options",
+          })
+          await drawer.waitFor({ state: "visible", timeout: 15_000 })
+          await page
+            .waitForFunction(
+              () => {
+                const form = document.querySelector(".composer-form-body")
+                return (
+                  !!form &&
+                  !form
+                    .getAnimations({ subtree: true })
+                    .some(
+                      (animation) =>
+                        animation.playState === "running" &&
+                        Number.isFinite(
+                          Number(animation.effect?.getComputedTiming().endTime)
+                        )
+                    )
+                )
+              },
+              undefined,
+              { timeout: 5000 }
+            )
+            .catch(async (error) => {
+              const animations = await page.evaluate(() =>
+                document
+                  .querySelector(".composer-form-body")
+                  ?.getAnimations({ subtree: true })
+                  .map((animation) => ({
+                    state: animation.playState,
+                    timing: animation.effect?.getComputedTiming(),
+                    name: (animation as CSSAnimation).animationName,
+                    property: (animation as CSSTransition).transitionProperty,
+                    target: (animation.effect as KeyframeEffect)?.target
+                      ?.className,
+                  }))
+              )
+              throw new Error(
+                `model drawer did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
+              )
+            })
+          const drawerMetrics = await page.evaluate(() => {
+            const command = document.querySelector(".v2-mobile-command-region")
+            const form = command?.querySelector(".composer-form-body")
+            const deck = form?.querySelector(".v2-composer-context-deck")
+            const drawer = deck?.querySelector(
+              ".v2-composer-model-drawer-panel"
+            )
+            const context = deck?.querySelector(".v2-composer-context-panel")
+            if (!command || !form || !deck || !drawer || !context) {
+              throw new Error("mobile model drawer is incomplete")
+            }
+            const bounds = (element: Element) => {
+              const box = element.getBoundingClientRect()
+              return {
+                top: box.top,
+                right: box.right,
+                bottom: box.bottom,
+                left: box.left,
+                width: box.width,
+                height: box.height,
+              }
+            }
+            const deckStyle = getComputedStyle(deck)
+            return {
+              command: bounds(command),
+              form: bounds(form),
+              deck: bounds(deck),
+              drawer: bounds(drawer),
+              context: bounds(context),
+              position: deckStyle.position,
+              borderWidth: deckStyle.borderWidth,
+              layout: deck.getAttribute("data-layout"),
+              owned: form.contains(drawer) && command.contains(deck),
+              horizontalOverflow: drawer.scrollWidth - drawer.clientWidth,
+              optionTargets: Array.from(drawer.querySelectorAll("button")).map(
+                bounds
+              ),
+              portalCount: document.querySelectorAll(
+                ".v2-composer-context-menu, .v2-composer-context-submenu"
+              ).length,
+              viewportWidth: innerWidth,
+              viewportHeight: innerHeight,
+            }
+          })
+          if (
+            !drawerMetrics.owned ||
+            drawerMetrics.layout !== "model" ||
+            drawerMetrics.portalCount !== 0 ||
+            drawerMetrics.position !== "static" ||
+            drawerMetrics.borderWidth !== "0px" ||
+            !contextBox ||
+            Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
+          ) {
+            throw new Error(
+              `model settings escaped the attached mobile drawer: ${JSON.stringify(drawerMetrics)}`
+            )
+          }
+          if (
+            [
+              drawerMetrics.command,
+              drawerMetrics.form,
+              drawerMetrics.deck,
+              drawerMetrics.drawer,
+              drawerMetrics.context,
+            ].some(
+              (box) =>
+                box.top < -1 ||
+                box.left < -1 ||
+                box.right > drawerMetrics.viewportWidth + 1 ||
+                box.bottom > drawerMetrics.viewportHeight + 1
+            ) ||
+            drawerMetrics.drawer.top < drawerMetrics.deck.top - 1 ||
+            drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
+            Math.abs(drawerMetrics.context.bottom - drawerMetrics.deck.bottom) >
+              1 ||
+            drawerMetrics.deck.bottom > drawerMetrics.form.bottom + 1 ||
+            drawerMetrics.horizontalOverflow > 1
+          ) {
+            throw new Error(
+              `mobile model drawer clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
+            )
+          }
+          if (
+            drawerMetrics.optionTargets.length < 2 ||
+            drawerMetrics.optionTargets.some(
+              (box) => box.width < 44 || box.height < 44
+            )
+          ) {
+            throw new Error(
+              `model options lost their 44px touch targets: ${JSON.stringify(drawerMetrics.optionTargets)}`
+            )
+          }
+          const lastOption = drawer.locator("button").last()
+          await lastOption.scrollIntoViewIfNeeded()
+          const lastBox = await lastOption.boundingBox()
+          const drawerBox = await drawer.boundingBox()
+          if (
+            !lastBox ||
+            !drawerBox ||
+            lastBox.y < drawerBox.y - 1 ||
+            lastBox.y + lastBox.height > drawerBox.y + drawerBox.height + 1
+          ) {
+            throw new Error(
+              "the last model option cannot be reached inside the drawer"
+            )
+          }
+
+          // Exercise dismissal without changing the account's model preferences.
+          await lastOption.focus()
+          await page.keyboard.press("Escape")
+          await drawer.waitFor({ state: "hidden", timeout: 15_000 })
+          await page
+            .waitForFunction(
+              () => document.activeElement?.matches(".v2-composer-model-chip"),
+              undefined,
+              { timeout: 5000 }
+            )
+            .catch(async (error) => {
+              const focus = await page.evaluate(() => ({
+                active: document.activeElement?.tagName,
+                modelExpanded: document
+                  .querySelector(".v2-composer-model-chip")
+                  ?.getAttribute("aria-expanded"),
+                layout: document
+                  .querySelector(".v2-composer-context-deck")
+                  ?.getAttribute("data-layout"),
+              }))
+              throw new Error(
+                `model drawer did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
+              )
+            })
+          const afterClose = await page.evaluate(() => ({
+            mainStable:
+              document.querySelector<HTMLElement>("#main-content")?.dataset
+                .imperfectTapProbe === "main",
+            composerStable:
+              document.querySelector<HTMLElement>(
+                '[data-testid="chat-composer-textarea"]'
+              )?.dataset.imperfectTapProbe === "composer",
+            composerFocusEvents: Number(
+              document.documentElement.dataset.imperfectTapFocusEvents ?? "0"
+            ),
+          }))
+          if (
+            !afterClose.mainStable ||
+            !afterClose.composerStable ||
+            afterClose.composerFocusEvents !== 0 ||
+            (await modelContext.getAttribute("aria-expanded")) !== "false" ||
+            (await modelContext.getAttribute("aria-label")) !==
+              modelLabelBefore ||
+            (await textarea.inputValue()) !== draftBefore
+          ) {
+            throw new Error(
+              `model drawer dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
+            )
+          }
+
           return {
             expandedBefore,
             expandedAfter,
             modelExpandedBefore,
             modelExpandedAfter,
             ...metrics,
+            drawer: `${drawerMetrics.deck.width}×${drawerMetrics.deck.height}`,
+            optionCount: drawerMetrics.optionTargets.length,
+            minOptionHeight: Math.min(
+              ...drawerMetrics.optionTargets.map((box) => box.height)
+            ),
+            focusReturned: true,
+            ...afterClose,
           }
         },
       },
       {
-        id: "v2-mobile-chat-directory-meets-command-drawer",
+        id: "v2-mobile-full-model-picker-in-composer",
+        run: async () => {
+          if (viewport.id === "desktop")
+            return { skipped: "desktop retains the Models dialog" }
+          const originalViewport = page.viewportSize()!
+          await page.setViewportSize({
+            width: originalViewport.width,
+            height: Math.min(originalViewport.height, 620),
+          })
+          await page.evaluate(async () => {
+            const pulse = window.__SOLID_PULSE__
+            if (!pulse) return
+            await pulse.run("features.set", { name: "flash", on: false })
+            await pulse.run("features.set", { name: "queryOverlay", on: false })
+          })
+          const composer = page.getByTestId("chat-composer-textarea")
+          const trigger = page.locator(".v2-composer-model-chip")
+          const panel = page.locator(".v2-composer-model-picker-panel")
+          const draft = "Keep this draft while browsing the full model catalog"
+          await composer.fill(draft)
+          await composer.focus()
+          // The model chip belongs to the focused composer at the latest
+          // message; mid-history correctly shows the Jump to latest shelf.
+          await setScrollFraction(page, 1)
+          await page.waitForTimeout(350)
+          const before = await readScroll(page)
+          if (!before.wasAtBottom || before.distanceFromBottom > 2)
+            throw new Error(
+              "Full model picker needs the composer pinned to the latest message"
+            )
+          const modelLabel = await trigger.getAttribute("aria-label")
+          const identity = await page.evaluateHandle(() => {
+            const main = document.getElementById("main-content")!
+            const feed = document.querySelector(".messages-scroll-view")!
+            const textarea = document.querySelector<HTMLTextAreaElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )!
+            const removed: string[] = []
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  for (const [name, element] of [
+                    ["main", main],
+                    ["feed", feed],
+                    ["textarea", textarea],
+                  ] as const)
+                    if (node === element || node.contains(element))
+                      removed.push(name)
+                }
+            })
+            observer.observe(document.getElementById("root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return { main, feed, textarea, removed, observer }
+          })
+          const bottomGaps: Record<string, number> = {}
+          const assertStable = async (stage: string) => {
+            const state = await page.evaluate(
+              ({ snapshot, draft }) => ({
+                sameMain:
+                  document.getElementById("main-content") === snapshot.main,
+                sameFeed:
+                  document.querySelector(".messages-scroll-view") ===
+                  snapshot.feed,
+                sameTextarea:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === snapshot.textarea,
+                removed: snapshot.removed,
+                draftPreserved: snapshot.textarea.value === draft,
+                mainHidden: !!snapshot.main.closest(
+                  '[inert], [aria-hidden="true"]'
+                ),
+              }),
+              { snapshot: identity, draft }
+            )
+            if (
+              !state.sameMain ||
+              !state.sameFeed ||
+              !state.sameTextarea ||
+              state.removed.length ||
+              !state.draftPreserved ||
+              state.mainHidden
+            )
+              throw new Error(
+                `${stage}: model picker replaced the conversation ${JSON.stringify(state)}`
+              )
+            const after = await readScroll(page)
+            if (!after.wasAtBottom || after.distanceFromBottom > 2)
+              throw new Error(
+                `${stage}: model picker left the latest message ${after.distanceFromBottom.toFixed(1)}px away`
+              )
+            bottomGaps[stage] = after.distanceFromBottom
+          }
+          try {
+            await trigger.click()
+            await page
+              .getByRole("menu", { name: "Model context options" })
+              .getByRole("menuitem", { name: /^Choose model/ })
+              .click()
+            await panel.waitFor({ state: "visible" })
+            const search = panel.getByPlaceholder("Search models", {
+              exact: true,
+            })
+            await search.waitFor({ state: "visible" })
+            await page.waitForFunction(
+              () => {
+                const form = document.querySelector(".composer-form-body")
+                return (
+                  !!form &&
+                  !form
+                    .getAnimations({ subtree: true })
+                    .some(
+                      (animation) =>
+                        animation.playState === "running" &&
+                        Number.isFinite(
+                          Number(animation.effect?.getComputedTiming().endTime)
+                        )
+                    )
+                )
+              },
+              undefined,
+              { timeout: 5000 }
+            )
+            const geometry = await panel.evaluate((element) => {
+              const form = element.closest(".composer-form-body")
+              const command = element.closest(".v2-mobile-command-region")
+              const box = element.getBoundingClientRect()
+              const viewport = window.visualViewport
+              return {
+                ownedByForm: !!form,
+                ownedByCommand: !!command,
+                layout: form?.getAttribute("data-v2-composer-layout"),
+                insideViewport:
+                  box.top >= (viewport?.offsetTop ?? 0) - 1 &&
+                  box.bottom <=
+                    (viewport?.offsetTop ?? 0) +
+                      (viewport?.height ?? innerHeight) +
+                      1 &&
+                  box.left >= -1 &&
+                  box.right <= innerWidth + 1,
+                horizontalOverflow: element.scrollWidth - element.clientWidth,
+                backdropCount: document.querySelectorAll(
+                  '[data-slot="dialog-overlay"]'
+                ).length,
+                modalCount: document.querySelectorAll(
+                  '[role="dialog"][aria-modal="true"]'
+                ).length,
+                height: box.height,
+                viewportHeight: innerHeight,
+              }
+            })
+            if (
+              !geometry.ownedByForm ||
+              !geometry.ownedByCommand ||
+              geometry.layout !== "picker" ||
+              !geometry.insideViewport ||
+              geometry.horizontalOverflow > 1 ||
+              geometry.backdropCount ||
+              geometry.modalCount ||
+              (await page
+                .getByRole("dialog", { name: "Models", exact: true })
+                .count())
+            )
+              throw new Error(
+                `Full model catalog escaped the composer drawer ${JSON.stringify(geometry)}`
+              )
+            await panel.locator(".model-family-row").first().waitFor()
+            await assertStable("opened")
+            await search.fill("zzzz-no-simulator-model-matches")
+            await panel
+              .getByText("No matching models.", { exact: true })
+              .waitFor()
+            if (await panel.locator(".model-family-row").count())
+              throw new Error("Model search retained unrelated results")
+            await search.fill("Gemini")
+            await panel.locator(".model-family-row").first().waitFor()
+            const searchedNames = await panel
+              .locator(".model-family-name")
+              .allTextContents()
+            if (
+              !searchedNames.length ||
+              searchedNames.some((name) => !/gemini/i.test(name))
+            )
+              throw new Error(
+                `Model search did not filter Gemini results ${JSON.stringify(searchedNames)}`
+              )
+            await assertStable("searched")
+            await search.fill("")
+            const providers = panel.locator(
+              '[aria-label="Filter models by provider"]'
+            )
+            const openAI = providers.getByRole("button", { name: /^OpenAI\b/ })
+            await openAI.click()
+            if ((await openAI.getAttribute("aria-pressed")) !== "true")
+              throw new Error("OpenAI provider filter did not activate")
+            const providerNames = await panel
+              .locator(".model-family-name")
+              .allTextContents()
+            if (
+              !providerNames.length ||
+              providerNames.some((name) => !/gpt/i.test(name))
+            )
+              throw new Error(
+                `OpenAI filter showed other provider models ${JSON.stringify(providerNames)}`
+              )
+            await providers
+              .getByRole("button", { name: /^OpenRouter\b/ })
+              .click()
+            const results = panel.locator(".v2-model-picker")
+            await page.waitForFunction(() => {
+              const list = document.querySelector(
+                ".v2-composer-model-picker-panel .v2-model-picker"
+              )
+              return (
+                !!list &&
+                list.clientHeight > 0 &&
+                list.scrollHeight > list.clientHeight + 20
+              )
+            })
+            const listBox = await results.boundingBox()
+            if (!listBox)
+              throw new Error("Inline model results have no scroll viewport")
+            await page.mouse.move(
+              listBox.x + listBox.width / 2,
+              listBox.y + listBox.height / 2
+            )
+            await page.mouse.wheel(0, 600)
+            await page.waitForFunction(
+              () =>
+                (document.querySelector(
+                  ".v2-composer-model-picker-panel .v2-model-picker"
+                )?.scrollTop ?? 0) > 20
+            )
+            await assertStable("provider-and-inner-scroll")
+            const innerScrollTop = await results.evaluate(
+              (element) => element.scrollTop
+            )
+            const screenshot = `/private/tmp/ditto-composer-model-picker-${viewport.id}.png`
+            await page.screenshot({ path: screenshot })
+            await search.focus()
+            await page.keyboard.press("Escape")
+            await panel.waitFor({ state: "hidden" })
+            await page.waitForFunction(() =>
+              document.activeElement?.matches(".v2-composer-model-chip")
+            )
+            await assertStable("escaped")
+            if ((await trigger.getAttribute("aria-label")) !== modelLabel)
+              throw new Error(
+                "Browsing the model catalog changed model preferences"
+              )
+            return {
+              geometry,
+              searchedNames,
+              providerNames,
+              innerScrollTop,
+              bottomGaps,
+              screenshot,
+            }
+          } catch (error) {
+            throw new Error(
+              error instanceof Error ? error.stack : String(error)
+            )
+          } finally {
+            await page.evaluate(
+              (snapshot) => snapshot.observer.disconnect(),
+              identity
+            )
+            await identity.dispose()
+            await page.setViewportSize(originalViewport)
+          }
+        },
+      },
+      {
+        id: "v2-mobile-chat-directory-fills-available-height",
         run: async () => {
           if (viewport.id === "desktop") {
             return { skipped: "mobile chat directory geometry" }
@@ -1363,68 +4090,164 @@ async function main() {
             return { skipped: "V2-only directory geometry" }
           }
 
-          await page.locator(".v2-header-back").click()
-          const directory = page.locator(".v2-mobile-chat-directory")
+          await openAgentChatDirectory(page)
+          const directory = page.locator(
+            '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
+          )
           await directory.waitFor({ state: "visible", timeout: 45_000 })
 
-          const metrics = await page.evaluate(async () => {
-            const home = document.querySelector(".v2-home-surface")
-            const directory = document.querySelector(
-              ".v2-mobile-chat-directory"
-            ) as HTMLElement | null
-            const command = document.querySelector(".v2-mobile-command-region")
-            if (!home || !directory || !command) {
-              throw new Error("mobile Chats shell is incomplete")
-            }
-
-            directory.scrollTop = directory.scrollHeight
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve())
+          const measureDirectoryBottom = () =>
+            page.evaluate(async () => {
+              const main = document.querySelector<HTMLElement>("#main-content")
+              const contacts = document.querySelector<HTMLElement>(
+                '.v2-chat-contacts[aria-label="Dittos and chats"]'
               )
-            )
+              const directory = contacts?.querySelector<HTMLElement>(
+                ".v2-chat-contacts__directory"
+              )
+              if (!main || !contacts || !directory) {
+                throw new Error("mobile Chats surface is incomplete")
+              }
 
-            const rows = directory.querySelectorAll(".v2-thread-row")
-            const finalRow = rows.item(rows.length - 1)
-            if (!finalRow) throw new Error("Chats directory has no rows")
+              // The directory pages as it is scrolled, so "the bottom" moves
+              // while older chats land. Settle it — scroll, let a page arrive,
+              // repeat until the list stops growing — before measuring, or the
+              // final row is measured mid-append and reads as clipped.
+              let settledHeight = -1
+              for (
+                let attempt = 0;
+                attempt < 12 && settledHeight !== directory.scrollHeight;
+                attempt += 1
+              ) {
+                settledHeight = directory.scrollHeight
+                directory.scrollTop = directory.scrollHeight
+                await new Promise<void>((resolve) => setTimeout(resolve, 250))
+              }
+              directory.scrollTop = directory.scrollHeight
+              await new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve())
+                )
+              )
 
-            const homeBox = home.getBoundingClientRect()
-            const directoryBox = directory.getBoundingClientRect()
-            const commandBox = command.getBoundingClientRect()
-            const finalRowBox = finalRow.getBoundingClientRect()
-            return {
-              homeBottom: homeBox.bottom,
-              directoryBottom: directoryBox.bottom,
-              commandTop: commandBox.top,
-              finalRowBottom: finalRowBox.bottom,
-              homePaddingBottom: getComputedStyle(home).paddingBottom,
-              directoryScrollTop: directory.scrollTop,
-              directoryMaxScroll:
-                directory.scrollHeight - directory.clientHeight,
+              const rows = directory.querySelectorAll(".v2-chat-contact-row")
+              const finalRow = rows.item(rows.length - 1)
+              if (!finalRow) throw new Error("Chats directory has no rows")
+              const pager = directory.querySelector<HTMLElement>(
+                '.v2-chat-contacts__sentinel button[aria-label="Load older Dittos"]'
+              )
+              // Messaging apps now precede Agents. The explicit agent pager is
+              // the terminal flow block until exhausted, not the final row.
+              const terminal =
+                pager?.closest<HTMLElement>(".v2-chat-contacts__sentinel") ??
+                finalRow
+              const terminalBox = terminal.getBoundingClientRect()
+              const pagerBox = pager?.getBoundingClientRect()
+
+              const mainBox = main.getBoundingClientRect()
+              const contactsBox = contacts.getBoundingClientRect()
+              const directoryBox = directory.getBoundingClientRect()
+              const finalRowBox = finalRow.getBoundingClientRect()
+              return {
+                mainBottom: mainBox.bottom,
+                contactsBottom: contactsBox.bottom,
+                directoryBottom: directoryBox.bottom,
+                directoryBottomPadding: parseFloat(
+                  getComputedStyle(directory).paddingBottom
+                ),
+                pageDirectoryCount: document.querySelectorAll(
+                  ".v2-mobile-chat-directory"
+                ).length,
+                outerScrollRange:
+                  document.documentElement.scrollHeight -
+                  document.documentElement.clientHeight,
+                finalRowBottom: finalRowBox.bottom,
+                terminalBottom: terminalBox.bottom,
+                pagerBottom: pagerBox?.bottom ?? null,
+                pagerInset: pagerBox ? terminalBox.bottom - pagerBox.bottom : 0,
+                directoryScrollTop: directory.scrollTop,
+                directoryMaxScroll:
+                  directory.scrollHeight - directory.clientHeight,
+              }
+            })
+
+          const measurements = []
+          for (const phase of ["with-pager", "exhausted"] as const) {
+            if (phase === "exhausted") {
+              const pager = directory.getByRole("button", {
+                name: "Load older Dittos",
+                exact: true,
+              })
+              await pager.click()
+              await directory
+                .getByRole("button", {
+                  name: "Open Archive assistant 01 details",
+                  exact: true,
+                })
+                .waitFor()
+              await pager.waitFor({ state: "detached" })
+              const names = await directory
+                .getByRole("button", {
+                  name: /^Open Archive assistant \d+ details$/,
+                })
+                .allTextContents()
+              if (names.length !== 55 || new Set(names).size !== 55)
+                throw new Error(
+                  "Explicit directory pagination lost/duplicated an archive agent"
+                )
             }
-          })
+            const metrics = await measureDirectoryBottom()
+            if (phase === "with-pager" && metrics.pagerBottom === null)
+              throw new Error(
+                "Expected a reachable explicit agent pager before exhaustion"
+              )
+            if (
+              metrics.pagerInset > 2.5 ||
+              (metrics.pagerBottom !== null &&
+                metrics.pagerBottom > metrics.directoryBottom + 1)
+            )
+              throw new Error(
+                `Agent pager is clipped or adds unauthored trailing space: ${JSON.stringify(metrics)}`
+              )
+            const shellGap = metrics.mainBottom - metrics.contactsBottom
+            if (
+              metrics.pageDirectoryCount !== 0 ||
+              metrics.outerScrollRange > 1
+            )
+              throw new Error(
+                "Chats surface duplicated the directory or scrolled the page"
+              )
+            if (Math.abs(shellGap) > 1) {
+              throw new Error(
+                `Chats directory stops ${shellGap.toFixed(1)}px above its footer`
+              )
+            }
+            if (metrics.finalRowBottom > metrics.directoryBottom + 1) {
+              throw new Error(
+                "final Chats row is clipped below its scroll viewport"
+              )
+            }
+            // scrollHeight/clientHeight are integers; row geometry is fractional.
+            // Allow only authored padding plus one pixel, with the original 16px
+            // budget still capped so growing padding cannot hide a real gap.
+            if (
+              metrics.directoryBottom - metrics.terminalBottom >
+              Math.min(16, metrics.directoryBottomPadding) + 1
+            ) {
+              throw new Error(
+                `terminal Chats content leaves ${(metrics.directoryBottom - metrics.terminalBottom).toFixed(1)}px of unused space at the available bottom edge`
+              )
+            }
 
-          const shellGap = metrics.commandTop - metrics.directoryBottom
-          if (Math.abs(shellGap) > 1) {
-            throw new Error(
-              `Chats directory stops ${shellGap.toFixed(1)}px above the command drawer`
+            if (
+              Math.abs(
+                metrics.directoryScrollTop - metrics.directoryMaxScroll
+              ) > 1
             )
+              throw new Error("Directory did not reach its real scroll bottom")
+            measurements.push({ phase, ...metrics, shellGap })
           }
-          if (Math.abs(metrics.commandTop - metrics.homeBottom) > 1) {
-            throw new Error("Chats surface does not meet the command drawer")
-          }
-          if (metrics.finalRowBottom > metrics.directoryBottom + 1) {
-            throw new Error(
-              "final Chats row is clipped below its scroll viewport"
-            )
-          }
-          if (metrics.directoryBottom - metrics.finalRowBottom > 16) {
-            throw new Error(
-              `final Chats row leaves ${(metrics.directoryBottom - metrics.finalRowBottom).toFixed(1)}px of unused space above the command drawer`
-            )
-          }
-
-          return { ...metrics, shellGap }
+          return { measurements }
         },
       },
       {
@@ -1523,14 +4346,10 @@ async function main() {
         // Search used to live in the composer beside Send; #2472 repurposed it
         // into Temporary Chats, so the composer no longer owns a search
         // control and there is no "search" surface to land on. What still
-        // matters — and what regressed before — is that the composer card and
-        // the header card read as one surface: same width, same background,
-        // matching corner radii.
-        id: "v2-desktop-composer-card-matches-header",
+        // matters on desktop is shared card styling with the global header.
+        // On every viewport, the composer follows the visible message edges.
+        id: "v2-composer-aligns-with-conversation",
         run: async () => {
-          if (viewport.id !== "desktop") {
-            return { skipped: "desktop composer ownership" }
-          }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only composer ownership" }
           }
@@ -1543,17 +4362,29 @@ async function main() {
             const header = document.querySelector(".v2-shell-header")
             const sendSlot = document.querySelector(".v2-composer-send-slot")
             const sidebar = document.querySelector(".v2-desktop-sidebar")
+            const studioSidebar = document.querySelector(
+              ".v2-studio-sidebar:not(.is-mobile)"
+            )
             if (!form || !header || !sendSlot) {
-              throw new Error("desktop composer card is incomplete")
+              throw new Error("composer card is incomplete")
             }
 
             const formBox = form.getBoundingClientRect()
             const headerBox = header.getBoundingClientRect()
+            // The list includes gutters; compare the visible message rail.
+            const messageBox = document
+              .querySelector(".chat-message-row")
+              ?.getBoundingClientRect()
+            if (!messageBox) throw new Error("conversation has no message row")
             const sendBox = sendSlot.getBoundingClientRect()
             const formStyle = getComputedStyle(form)
             const headerStyle = getComputedStyle(header)
             return {
+              studio: Boolean(header.closest(".v2-studio-shell")),
               formWidth: formBox.width,
+              formCenter: formBox.left + formBox.width / 2,
+              conversationWidth: messageBox.width,
+              conversationCenter: messageBox.left + messageBox.width / 2,
               headerWidth: headerBox.width,
               formRadius: formStyle.borderRadius,
               headerRadius: headerStyle.borderRadius,
@@ -1563,25 +4394,51 @@ async function main() {
               headerBottomRightRadius: headerStyle.borderBottomRightRadius,
               formBackground: formStyle.backgroundColor,
               headerBackground: headerStyle.backgroundColor,
+              studioSidebarBackground: studioSidebar
+                ? getComputedStyle(studioSidebar).backgroundColor
+                : null,
               sendHeight: sendBox.height,
-              // Search now belongs to the rail, and only there.
+              // Search belongs to the main header, not the composer or rail.
               composerSearchCount: form.querySelectorAll(
-                'button[aria-label="Search everything"]'
+                'button[aria-label="Search Ditto"]'
+              ).length,
+              headerSearchCount: header.querySelectorAll(
+                'button[aria-label="Search Ditto"]'
               ).length,
               sidebarSearchCount:
-                sidebar?.querySelectorAll(
-                  'button[aria-label="Search everything"]'
-                ).length ?? 0,
+                sidebar?.querySelectorAll('button[aria-label="Search Ditto"]')
+                  .length ?? 0,
             }
           })
 
-          if (Math.abs(metrics.formWidth - metrics.headerWidth) > 1) {
-            throw new Error("desktop header and composer widths do not match")
-          }
           if (
-            metrics.formBackground !== metrics.headerBackground ||
-            metrics.formBottomLeftRadius !== metrics.headerBottomLeftRadius ||
-            metrics.formBottomRightRadius !== metrics.headerBottomRightRadius
+            metrics.conversationWidth !== null &&
+            metrics.conversationCenter !== null &&
+            (Math.abs(metrics.formWidth - metrics.conversationWidth) > 1 ||
+              Math.abs(metrics.formCenter - metrics.conversationCenter) > 1)
+          ) {
+            throw new Error(
+              `composer does not align with the conversation: ${JSON.stringify(metrics)}`
+            )
+          }
+          if (metrics.sendHeight < 44) {
+            throw new Error(`Send target is too small: ${metrics.sendHeight}`)
+          }
+          if (viewport.id !== "desktop") return metrics
+          if (
+            (metrics.studio
+              ? metrics.headerBackground !== metrics.formBackground ||
+                metrics.headerBackground === metrics.studioSidebarBackground
+              : metrics.formBackground !== metrics.headerBackground) ||
+            (metrics.studio
+              ? metrics.headerBottomLeftRadius !== "0px" ||
+                metrics.headerBottomRightRadius !== "16px" ||
+                metrics.formBottomLeftRadius !== "28px" ||
+                metrics.formBottomRightRadius !== "28px"
+              : metrics.formBottomLeftRadius !==
+                  metrics.headerBottomLeftRadius ||
+                metrics.formBottomRightRadius !==
+                  metrics.headerBottomRightRadius)
           ) {
             throw new Error(
               `desktop composer does not match the header card: ${JSON.stringify(metrics)}`
@@ -1590,7 +4447,8 @@ async function main() {
           if (
             metrics.sendHeight < 44 ||
             metrics.composerSearchCount !== 0 ||
-            metrics.sidebarSearchCount !== 1
+            metrics.headerSearchCount !== 1 ||
+            metrics.sidebarSearchCount !== 0
           ) {
             throw new Error(
               `desktop Search ownership or Send geometry is wrong: ${JSON.stringify(metrics)}`
@@ -1609,6 +4467,26 @@ async function main() {
 
           const textarea = page.getByTestId("chat-composer-textarea")
           const deck = page.locator(".v2-composer-context-deck")
+          const settleDrawer = () =>
+            page.waitForFunction(
+              () => {
+                const form = document.querySelector(".composer-form-body")
+                return (
+                  !!form &&
+                  !form
+                    .getAnimations({ subtree: true })
+                    .some(
+                      (animation) =>
+                        animation.playState === "running" &&
+                        Number.isFinite(
+                          Number(animation.effect?.getComputedTiming().endTime)
+                        )
+                    )
+                )
+              },
+              undefined,
+              { timeout: 15_000 }
+            )
           await textarea.focus()
           await page
             .locator('.v2-composer-context-deck[data-layout="context"]')
@@ -1619,6 +4497,7 @@ async function main() {
             )
             .waitFor({ state: "visible", timeout: 15_000 })
 
+          await settleDrawer()
           const modelShelfBox = await deck.boundingBox()
           if (!modelShelfBox) throw new Error("model context shelf is missing")
 
@@ -1629,9 +4508,7 @@ async function main() {
           await setScrollFraction(page, 0.35)
 
           const jumpControl = page.getByTestId("composer-scroll-to-bottom")
-          if (await jumpControl.isVisible()) {
-            throw new Error("jump to latest appeared while scrolling up")
-          }
+          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
 
           await page
             .locator(".messages-scroll-view")
@@ -1649,6 +4526,7 @@ async function main() {
             { timeout: 15_000 }
           )
 
+          await settleDrawer()
           const metrics = await page.evaluate(() => {
             const shelf = document.querySelector(
               '.v2-composer-context-deck[data-layout="scroll"]'
@@ -1660,10 +4538,22 @@ async function main() {
               '[data-testid="chat-composer-textarea"]'
             )
             const form = document.querySelector(".composer-form-body")
+            const header = document.querySelector(".v2-shell-header")
+            const commandRegion = document.querySelector(
+              ".v2-mobile-command-region"
+            )
             const contextPanel = document.querySelector(
               ".v2-composer-context-panel"
             )
-            if (!shelf || !jump || !message || !form || !contextPanel) {
+            if (
+              !shelf ||
+              !jump ||
+              !message ||
+              !form ||
+              !header ||
+              !commandRegion ||
+              !contextPanel
+            ) {
               throw new Error("composer scroll shelf is incomplete")
             }
 
@@ -1676,6 +4566,22 @@ async function main() {
             const formStyle = getComputedStyle(form)
             const contextStyle = getComputedStyle(contextPanel)
             const jumpStyle = getComputedStyle(jump)
+            const headerStyle = getComputedStyle(header)
+            const outerEdges = (element: Element, sides: string[]) => {
+              const style = getComputedStyle(element)
+              return sides.map((side) => ({
+                side,
+                width: Number.parseFloat(
+                  style.getPropertyValue(`border-${side}-width`)
+                ),
+                style: style.getPropertyValue(`border-${side}-style`),
+                color: style.getPropertyValue(`border-${side}-color`),
+              }))
+            }
+            const desktop = innerWidth >= 1024
+            const perimeterElements = desktop
+              ? [header, form, shelf]
+              : [header, commandRegion]
             const colorAlpha = (color: string) => {
               const legacyAlpha = color.match(
                 /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/
@@ -1687,6 +4593,35 @@ async function main() {
             }
 
             return {
+              studio: Boolean(header.closest(".v2-studio-shell")),
+              headerRadius: headerStyle.borderRadius,
+              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
+              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
+              commandBottomBorder: Number.parseFloat(
+                getComputedStyle(commandRegion).borderBottomWidth
+              ),
+              perimeterWithinViewport: perimeterElements.every((element) => {
+                const box = element.getBoundingClientRect()
+                return (
+                  box.left >= -0.5 &&
+                  box.top >= -0.5 &&
+                  box.right <= innerWidth + 0.5 &&
+                  box.bottom <= innerHeight + 0.5
+                )
+              }),
+              outerEdges: [
+                ...outerEdges(
+                  header,
+                  desktop ? ["right", "bottom"] : ["right", "bottom", "left"]
+                ),
+                ...(desktop
+                  ? [
+                      ...outerEdges(form, ["right", "bottom", "left"]),
+                      ...outerEdges(shelf, ["top", "right", "left"]),
+                    ]
+                  : outerEdges(commandRegion, ["top", "right", "left"])),
+              ],
+              commandShadow: getComputedStyle(commandRegion).boxShadow,
               shelf: {
                 left: shelfBox.left,
                 top: shelfBox.top,
@@ -1695,7 +4630,21 @@ async function main() {
               },
               shelfBottom: shelfBox.bottom,
               formTop: formBox.top,
+              formLeft: formBox.left,
+              formBottom: formBox.bottom,
+              formHeight: formBox.height,
               formWidth: formBox.width,
+              formFirstRowHeight: Number.parseFloat(formStyle.gridTemplateRows),
+              formRowGap: Number.parseFloat(formStyle.rowGap),
+              shelfPosition: shelfStyle.position,
+              shelfContentWidth:
+                shelfBox.width -
+                Number.parseFloat(shelfStyle.paddingLeft) -
+                Number.parseFloat(shelfStyle.paddingRight) -
+                Number.parseFloat(shelfStyle.borderLeftWidth) -
+                Number.parseFloat(shelfStyle.borderRightWidth),
+              viewportWidth: innerWidth,
+              viewportHeight: innerHeight,
               shelfBottomBorder: Number.parseFloat(
                 shelfStyle.borderBottomWidth
               ),
@@ -1715,6 +4664,7 @@ async function main() {
               jumpBottom: jumpBox.bottom,
               jump: {
                 left: jumpBox.left,
+                top: jumpBox.top,
                 width: jumpBox.width,
                 height: jumpBox.height,
                 minHeight: Number.parseFloat(jumpStyle.minHeight),
@@ -1737,9 +4687,37 @@ async function main() {
               floatingJumpCount:
                 document.querySelectorAll(".follow-button").length,
               jumpOwnedByShelf: shelf.contains(jump),
+              shelfOwnedByComposer: form.contains(shelf),
+              hasFloatingPillClass:
+                jump.classList.contains("chat-history-pill"),
             }
           })
 
+          if (metrics.studio) {
+            const expectedHeaderRadius =
+              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
+            const borderColor = metrics.outerEdges[0].color
+            if (
+              metrics.headerRadius !== expectedHeaderRadius ||
+              metrics.headerTopBorder !== 0 ||
+              (viewport.id === "desktop" && metrics.headerLeftBorder !== 0) ||
+              (viewport.id !== "desktop" &&
+                metrics.commandBottomBorder !== 0) ||
+              !metrics.perimeterWithinViewport ||
+              metrics.outerEdges.some(
+                (edge) =>
+                  edge.width !== 1 ||
+                  edge.style !== "solid" ||
+                  edge.color !== borderColor ||
+                  edge.color === "rgba(0, 0, 0, 0)"
+              ) ||
+              (viewport.id !== "desktop" && metrics.commandShadow !== "none")
+            ) {
+              throw new Error(
+                `bar perimeter is uneven or clipped: ${JSON.stringify({ headerRadius: metrics.headerRadius, withinViewport: metrics.perimeterWithinViewport, edges: metrics.outerEdges, commandShadow: metrics.commandShadow })}`
+              )
+            }
+          }
           if (metrics.contextActive || metrics.modelVisible) {
             throw new Error(
               "model context remained visible with jump to latest"
@@ -1753,64 +4731,86 @@ async function main() {
           if (!metrics.jumpOwnedByShelf) {
             throw new Error("jump to latest is not owned by the composer shelf")
           }
-          const jumpGap = metrics.formTop - metrics.jumpBottom
+          if (!metrics.shelfOwnedByComposer || metrics.hasFloatingPillClass) {
+            throw new Error("Jump to latest did not join the composer drawer")
+          }
           if (
-            metrics.shelf.width > metrics.jump.width + 1 ||
-            metrics.shelf.height > metrics.jump.height + 1 ||
-            metrics.shelf.width >= modelShelfBox.width * 0.75 ||
-            metrics.shelfTopBorder !== 0 ||
-            metrics.shelfBottomBorder !== 0 ||
-            metrics.shelfBackgroundAlpha > 0.01 ||
-            jumpGap < 6 ||
-            jumpGap > 10
+            Math.abs(metrics.shelf.width - modelShelfBox.width) > 1 ||
+            Math.abs(metrics.shelf.width - metrics.formWidth) > 2
           ) {
             throw new Error(
-              `jump control still owns a backing shelf: ${JSON.stringify({
-                modelShelfWidth: modelShelfBox.width,
-                shelf: metrics.shelf,
-                jump: metrics.jump,
-                jumpGap,
-                shelfTopBorder: metrics.shelfTopBorder,
-                shelfBottomBorder: metrics.shelfBottomBorder,
-                shelfBackground: metrics.shelfBackground,
-                shelfComputedHeight: metrics.shelfComputedHeight,
-                shelfPaddingTop: metrics.shelfPaddingTop,
-                shelfPaddingBottom: metrics.shelfPaddingBottom,
-                shelfBoxSizing: metrics.shelfBoxSizing,
-              })}`
+              `jump drawer does not retain the composer width: ${JSON.stringify({ shelf: metrics.shelf, modelShelf: modelShelfBox, formWidth: metrics.formWidth })}`
+            )
+          }
+          if (Math.abs(metrics.jump.width - metrics.shelfContentWidth) > 1) {
+            throw new Error(
+              `jump target does not fill the drawer: ${JSON.stringify({ jump: metrics.jump, contentWidth: metrics.shelfContentWidth })}`
             )
           }
           const jumpCenter = metrics.jump.left + metrics.jump.width / 2
           const shelfCenter = metrics.shelf.left + metrics.shelf.width / 2
           if (Math.abs(jumpCenter - shelfCenter) > 1) {
             throw new Error(
-              `jump pill is not centered in its floating wrapper: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
-            )
-          }
-          if (
-            metrics.jump.paddingInlineStart > 8 ||
-            metrics.jump.paddingInlineEnd > 8
-          ) {
-            throw new Error(
-              `jump pill still has excessive side padding: ${metrics.jump.paddingInlineStart}px / ${metrics.jump.paddingInlineEnd}px`
+              `jump action is not centered in the composer drawer: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
             )
           }
           if (metrics.jump.minHeight < 44 || metrics.jump.height < 43.5) {
             throw new Error(
-              `jump pill touch target is ${metrics.jump.height.toFixed(1)}px high with ${metrics.jump.minHeight}px CSS min-height`
+              `jump target is ${metrics.jump.height.toFixed(1)}px high with ${metrics.jump.minHeight}px CSS min-height`
             )
           }
-          if (metrics.jump.borderRadius < metrics.jump.height / 2) {
+          if (
+            metrics.jumpBottom > metrics.messageTop + 1 ||
+            metrics.jump.top < metrics.shelf.top - 1 ||
+            metrics.jumpBottom > metrics.shelfBottom + 1
+          ) {
             throw new Error(
-              `jump control is not pill-shaped: radius ${metrics.jump.borderRadius}px for ${metrics.jump.height}px height`
+              `jump action escapes its drawer or overlaps the composer: ${JSON.stringify(metrics)}`
             )
           }
-          if (metrics.jump.backgroundColor === "rgba(0, 0, 0, 0)") {
-            throw new Error("jump pill has no raised history-pill background")
-          }
-          if (metrics.jumpBottom > metrics.messageTop + 1) {
+          if (
+            metrics.shelf.left < -1 ||
+            metrics.shelf.left + metrics.shelf.width >
+              metrics.viewportWidth + 1 ||
+            metrics.shelf.top < -1 ||
+            metrics.formBottom > metrics.viewportHeight + 1
+          ) {
             throw new Error(
-              `jump control overlaps the composer by ${(metrics.jumpBottom - metrics.messageTop).toFixed(1)}px`
+              `composer drawer escapes the viewport: ${JSON.stringify(metrics)}`
+            )
+          }
+          if (viewport.id === "desktop") {
+            if (
+              Math.abs(metrics.shelfBottom - metrics.formTop - 1) > 1 ||
+              metrics.shelf.height > 45.5 ||
+              metrics.shelfBottomBorder !== 0 ||
+              metrics.shelfTopBorder !== 1 ||
+              metrics.shelfTopRadius !== "28px" ||
+              metrics.formTopRadius !== "0px" ||
+              metrics.formBottomRadius !== "28px" ||
+              metrics.formTopBorderAlpha > 0.01 ||
+              metrics.shelfBackground !== metrics.formBackground
+            ) {
+              throw new Error(
+                `jump drawer is not attached to the desktop composer edge: ${JSON.stringify(metrics)}`
+              )
+            }
+          } else if (
+            metrics.shelfPosition !== "static" ||
+            metrics.shelf.top < metrics.formTop - 1 ||
+            Math.abs(
+              metrics.shelfBottom - metrics.formTop - metrics.formFirstRowHeight
+            ) > 1 ||
+            metrics.formFirstRowHeight < metrics.shelf.height ||
+            metrics.formFirstRowHeight > 44.5 ||
+            metrics.formRowGap !== 0 ||
+            Math.abs(
+              metrics.messageTop - metrics.shelfBottom - metrics.formRowGap
+            ) > 1 ||
+            metrics.formHeight < 91.5
+          ) {
+            throw new Error(
+              `mobile jump drawer does not reserve its inline controls row: ${JSON.stringify(metrics)}`
             )
           }
 
@@ -1852,122 +4852,166 @@ async function main() {
             )
           }
 
+          await settleDrawer()
+          const afterJump = await readScroll(page)
+          if (!afterJump.wasAtBottom)
+            throw new Error(
+              "jump lost the latest message when the drawer settled"
+            )
           return {
             shelf: `${metrics.shelf.width}×${metrics.shelf.height}`,
-            jumpPill: `${metrics.jump.width}×${metrics.jump.height}`,
-            jumpAboveComposer: jumpGap >= 6,
-            floating: metrics.shelfBackgroundAlpha <= 0.01,
+            jumpTarget: `${metrics.jump.width}×${metrics.jump.height}`,
+            attached: true,
+            headerRadius: metrics.headerRadius,
+            outerStroke: metrics.outerEdges[0].color,
             centered: Math.abs(jumpCenter - shelfCenter) <= 1,
             mutuallyExclusive: !metrics.contextActive && !metrics.modelVisible,
+            atBottomAfterDrawerSettled: afterJump.wasAtBottom,
           }
         },
       },
       {
-        id: "v2-primary-dock-respects-surface-composer-contract",
+        id: "v2-drawer-primary-navigation-respects-surface-composer-contract",
         run: async () => {
-          if (viewport.id === "desktop") {
+          if (viewport.id === "desktop")
             return {
               skipped: "desktop keeps primary navigation in the sidebar",
             }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only command ordering" }
-          }
-
-          // The dock's destinations, and whether each owns the composer.
-          // Search was repurposed into Temporary Chats (#2472); a temporary
-          // chat IS a chat, so it still carries the composer. Chats lands on
-          // the active thread (openPrimary), which carries it too.
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("Main surface is missing")
           const destinations = [
-            { label: "Folders", expectsComposer: false },
-            { label: "Social", expectsComposer: false },
+            { label: "Library", expectsComposer: false },
+            { label: "Friends", expectsComposer: false },
             { label: "Temporary", expectsComposer: true },
-            { label: "Chats", expectsComposer: true },
-          ]
-          const surfaceMetrics: Record<
-            string,
-            { composerCount: number; dockTop: number; gap: number | null }
-          > = {}
-
+          ] as const
+          const surfaceMetrics: Record<string, unknown> = {}
           for (const destination of destinations) {
-            await page
-              .getByRole("button", { name: destination.label, exact: true })
-              .last()
-              .click()
-            await page
-              .locator(".v2-tab-bar")
-              .waitFor({ state: "visible", timeout: 45_000 })
+            await navigateMobilePrimary(page, destination.label)
             await page.waitForTimeout(250)
-
-            const metrics = await page.evaluate(() => {
-              const commandRegion = document.querySelector(
+            const metrics = await page.evaluate((originalMain) => {
+              const command = document.querySelector(
                 ".v2-mobile-command-region"
               )
               const form = document.querySelector(".composer-form-body")
-              const dock = document.querySelector(".v2-tab-bar")
               const textarea = document.querySelector(
                 '[data-testid="chat-composer-textarea"]'
               )
-              if (!commandRegion || !dock) {
-                throw new Error("primary dock owner is incomplete")
+              const safeArea = document.createElement("div")
+              safeArea.style.cssText =
+                "position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom)"
+              document.body.append(safeArea)
+              const safeBottom =
+                innerHeight -
+                parseFloat(getComputedStyle(safeArea).paddingBottom)
+              safeArea.remove()
+              // The active footer must end at the actual composer plus its
+              // authored padding, not an orphaned former navigation grid row.
+              let composerBottomPadding = 0
+              for (
+                let ancestor = form?.parentElement;
+                ancestor && command?.contains(ancestor);
+                ancestor = ancestor.parentElement
+              ) {
+                const style = getComputedStyle(ancestor)
+                composerBottomPadding +=
+                  parseFloat(style.paddingBottom) +
+                  parseFloat(style.borderBottomWidth)
+                if (ancestor === command) break
               }
-              const dockBox = dock.getBoundingClientRect()
-              const formBox = form?.getBoundingClientRect()
               return {
-                dockTop: dockBox.top,
-                gap: formBox ? dockBox.top - formBox.bottom : null,
+                sameMain:
+                  originalMain.isConnected &&
+                  originalMain === document.querySelector("#main-content"),
+                primaryTabs: document.querySelectorAll(
+                  '.v2-tab-bar, [aria-label="Primary tabs"]'
+                ).length,
                 composerCount: document.querySelectorAll(
                   '[data-testid="chat-composer-textarea"]'
                 ).length,
                 formPresent: !!form,
                 textareaPresent: !!textarea,
-                sameOwner:
-                  commandRegion.contains(dock) &&
-                  (!form || commandRegion.contains(form)),
+                sameOwner: !form || !!command?.contains(form),
+                commandHeight: command?.getBoundingClientRect().height ?? 0,
+                commandBottom: command?.getBoundingClientRect().bottom ?? null,
+                commandRows: command
+                  ? getComputedStyle(command).gridTemplateRows
+                  : null,
+                composerBottomPadding,
+                viewportBottom: innerHeight,
+                mainBottom: originalMain.getBoundingClientRect().bottom,
+                safeBottom,
+                formBottom: form?.getBoundingClientRect().bottom ?? null,
+                hamburgerVisible:
+                  (document
+                    .querySelector('[aria-label="Open app menu"]')
+                    ?.getBoundingClientRect().width ?? 0) >= 44,
               }
-            })
-
+            }, main)
             const expectedCount = destination.expectsComposer ? 1 : 0
-            if (metrics.composerCount !== expectedCount) {
-              throw new Error(
-                `${destination.label} rendered ${metrics.composerCount} composers; expected ${expectedCount}`
-              )
-            }
             if (
+              metrics.composerCount !== expectedCount ||
               metrics.formPresent !== destination.expectsComposer ||
               metrics.textareaPresent !== destination.expectsComposer
-            ) {
+            )
               throw new Error(
-                `${destination.label} composer shell does not match its surface contract`
+                destination.label +
+                  " violates its composer ownership: " +
+                  JSON.stringify(metrics)
               )
-            }
-            if (!metrics.sameOwner) {
+            if (
+              !metrics.sameMain ||
+              !metrics.sameOwner ||
+              !metrics.hamburgerVisible ||
+              metrics.primaryTabs !== 0
+            )
               throw new Error(
-                `${destination.label} split its command controls across separate owners`
+                destination.label +
+                  " lost unified drawer/main ownership: " +
+                  JSON.stringify(metrics)
               )
-            }
+            if (
+              !destination.expectsComposer &&
+              (metrics.commandHeight > 1 ||
+                Math.abs(metrics.mainBottom - metrics.safeBottom) > 1)
+            )
+              throw new Error(
+                destination.label +
+                  " reserves an empty bottom dock: " +
+                  JSON.stringify(metrics)
+              )
             if (
               destination.expectsComposer &&
-              metrics.gap !== null &&
-              (metrics.gap < -1 || metrics.gap > 14)
-            ) {
+              (metrics.formBottom === null ||
+                metrics.formBottom > metrics.safeBottom + 1)
+            )
               throw new Error(
-                `${destination.label} dock is ${metrics.gap.toFixed(1)}px from the composer instead of directly below it`
+                destination.label + " clips its retained composer"
               )
-            }
-
-            surfaceMetrics[destination.label] = {
-              composerCount: metrics.composerCount,
-              dockTop: metrics.dockTop,
-              gap: metrics.gap,
-            }
+            if (
+              destination.expectsComposer &&
+              (metrics.commandBottom === null ||
+                metrics.formBottom === null ||
+                metrics.commandRows?.trim().split(/\s+/).length !== 1 ||
+                Math.abs(metrics.commandBottom - metrics.viewportBottom) > 1 ||
+                Math.abs(
+                  metrics.commandBottom -
+                    metrics.formBottom -
+                    metrics.composerBottomPadding
+                ) > 1)
+            )
+              throw new Error(
+                destination.label +
+                  " reserves a dock track or unauthored gap below the active composer: " +
+                  JSON.stringify(metrics)
+              )
+            surfaceMetrics[destination.label] = metrics
           }
-
+          await main.dispose()
           return surfaceMetrics
         },
       },
       {
-        id: "v2-narrow-chat-directory-keeps-last-row-above-command-region",
+        id: "v2-narrow-chat-directory-keeps-last-row-reachable",
         run: async () => {
           if (viewport.id !== "tablet") {
             return { skipped: "one responsive pass covers narrow and mobile" }
@@ -1988,34 +5032,37 @@ async function main() {
                 width: size.width,
                 height: size.height,
               })
-              await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-              await page
-                .getByRole("region", { name: "Chats home", exact: true })
-                .waitFor({ state: "visible", timeout: 45_000 })
+              await openAgentChatDirectory(page)
 
-              const directory = page.locator(".v2-mobile-chat-directory")
-              const lastRow = directory.locator(".v2-thread-row").last()
+              const directory = page.locator(
+                '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
+              )
+              const lastRow = directory.locator(".v2-chat-contact-row").last()
               await directory.waitFor({ state: "visible", timeout: 45_000 })
               await lastRow.scrollIntoViewIfNeeded()
               await lastRow.focus()
 
               const metrics = await page.evaluate(() => {
-                const commandRegion = document.querySelector(
-                  ".v2-mobile-command-region"
+                const contacts = document.querySelector<HTMLElement>(
+                  '.v2-chat-contacts[aria-label="Dittos and chats"]'
                 )
-                const directoryElement = document.querySelector(
-                  ".v2-mobile-chat-directory"
+                const directoryElement = contacts?.querySelector<HTMLElement>(
+                  ".v2-chat-contacts__directory"
                 )
-                const rows =
-                  directoryElement?.querySelectorAll<HTMLElement>(
-                    ".v2-thread-row"
-                  )
+                const rows = directoryElement?.querySelectorAll<HTMLElement>(
+                  ".v2-chat-contact-row"
+                )
                 const lastRowElement = rows?.item(rows.length - 1) ?? null
-                if (!commandRegion || !directoryElement || !lastRowElement) {
+                if (!directoryElement || !lastRowElement) {
                   throw new Error("narrow Chats directory is incomplete")
                 }
 
-                const commandBox = commandRegion.getBoundingClientRect()
+                const main =
+                  document.querySelector<HTMLElement>("#main-content")
+                if (!contacts || !main) {
+                  throw new Error("narrow Chats surface is incomplete")
+                }
+                const availableBottom = main.getBoundingClientRect().bottom
                 const directoryBox = directoryElement.getBoundingClientRect()
                 const rowBox = lastRowElement.getBoundingClientRect()
                 const composers = Array.from(
@@ -2035,7 +5082,13 @@ async function main() {
                       box.height > 0
                     )
                   }).length,
-                  commandTop: commandBox.top,
+                  availableBottom,
+                  underlyingInert: !!document.querySelector(
+                    '.v2-shell-stage[inert][aria-hidden="true"]'
+                  ),
+                  pageDirectoryCount: document.querySelectorAll(
+                    ".v2-mobile-chat-directory"
+                  ).length,
                   directoryBottom: directoryBox.bottom,
                   directoryScrollable:
                     directoryElement.scrollHeight >
@@ -2050,19 +5103,21 @@ async function main() {
               })
 
               if (
-                metrics.mountedComposerCount !== 1 ||
-                metrics.visibleComposerCount !== 0
+                metrics.mountedComposerCount !== 0 ||
+                metrics.visibleComposerCount !== 0 ||
+                metrics.underlyingInert
               ) {
                 throw new Error(
-                  `${size.label} Chats directory did not preserve exactly one hidden composer`
+                  `${size.label} Chats surface unexpectedly retained a chat composer or inerted the main surface`
                 )
               }
               if (
-                metrics.directoryBottom > metrics.commandTop + 1 ||
-                metrics.rowBottom > metrics.commandTop + 1
+                metrics.directoryBottom > metrics.availableBottom + 1 ||
+                metrics.rowBottom > metrics.availableBottom + 1 ||
+                metrics.pageDirectoryCount !== 0
               ) {
                 throw new Error(
-                  `${size.label} Chats content overlaps the persistent command region`
+                  `${size.label} Chats is clipped or reserves an empty bottom command region`
                 )
               }
               if (
@@ -2103,6 +5158,9 @@ async function main() {
                 ".v2-desktop-sidebar"
               )
               const mobileDock = document.querySelector(".v2-tab-bar")
+              const navigation = document.querySelectorAll(
+                '.v2-studio-header-leading button[aria-label="Open app menu"]'
+              )
               return {
                 width: window.innerWidth,
                 desktopSidebarVisible:
@@ -2111,13 +5169,22 @@ async function main() {
                 mobileDockVisible:
                   mobileDock !== null &&
                   getComputedStyle(mobileDock).display !== "none",
+                navigationCount: navigation.length,
+                navigationVisible:
+                  navigation.length === 1 &&
+                  navigation[0]!.getBoundingClientRect().width >= 44,
               }
             })
 
           await page.setViewportSize({ width: 1023, height: 900 })
           await page.waitForTimeout(250)
           const tablet = await readShellMode()
-          if (tablet.desktopSidebarVisible || !tablet.mobileDockVisible) {
+          if (
+            tablet.desktopSidebarVisible ||
+            tablet.mobileDockVisible ||
+            !tablet.navigationVisible ||
+            tablet.navigationCount !== 1
+          ) {
             throw new Error(
               `1023px should keep the mobile shell: ${JSON.stringify(tablet)}`
             )
@@ -2129,7 +5196,11 @@ async function main() {
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(250)
           const desktop = await readShellMode()
-          if (!desktop.desktopSidebarVisible || desktop.mobileDockVisible) {
+          if (
+            !desktop.desktopSidebarVisible ||
+            desktop.mobileDockVisible ||
+            desktop.navigationCount !== 0
+          ) {
             throw new Error(
               `1024px should enter the desktop shell: ${JSON.stringify(desktop)}`
             )
@@ -2233,7 +5304,8 @@ async function main() {
             throw new Error("The Files Sort controls are not reachable")
           }
           await page.keyboard.press("Escape")
-          await page.getByRole("button", { name: "Expand plans" }).click()
+          // The studio library lists files directly after filtering. Folder
+          // paths remain available as filters, without an extra expansion step.
           await page
             .getByRole("button", { name: "Open Launch Partner Checklist" })
             .waitFor({ state: "visible", timeout: 45_000 })
@@ -2291,8 +5363,7 @@ async function main() {
               const result: {
                 sameHeader: boolean
                 sameMain: boolean
-                titleEdgeGap?: number
-                memoryOffset?: number
+                memoryBellGap?: number
                 bellEdgeGap?: number
                 verticalDelta?: number
               } = {
@@ -2301,38 +5372,27 @@ async function main() {
               }
 
               if (!desktop || !currentHeader) return result
-              const title = currentHeader.querySelector<HTMLElement>(
-                ".v2-header-title.is-desktop"
-              )
               const memory = currentHeader.querySelector<HTMLElement>(
                 ".v2-workspace-trigger"
               )
               const bell = currentHeader.querySelector<HTMLElement>(
                 ".v2-card-indicator-toggle"
               )
-              if (!title || !memory || !bell) {
+              if (!memory || !bell) {
                 throw new Error("desktop Folders header assets are incomplete")
               }
-              const titleBox = title.getBoundingClientRect()
               const memoryBox = memory.getBoundingClientRect()
               const bellBox = bell.getBoundingClientRect()
               const headerBox = currentHeader.getBoundingClientRect()
-              const titleRange = document.createRange()
-              titleRange.selectNodeContents(title)
-              const titleContentBox = titleRange.getBoundingClientRect()
               const center = (box: DOMRect) => ({
                 x: box.left + box.width / 2,
                 y: box.top + box.height / 2,
               })
-              const titleCenter = center(titleBox)
               const memoryCenter = center(memoryBox)
               const bellCenter = center(bellBox)
-              result.titleEdgeGap = titleContentBox.left - headerBox.left
-              result.memoryOffset =
-                memoryCenter.x - (headerBox.left + headerBox.width / 2)
+              result.memoryBellGap = bellBox.left - memoryBox.right
               result.bellEdgeGap = headerBox.right - bellBox.right
               result.verticalDelta = Math.max(
-                Math.abs(titleCenter.y - memoryCenter.y),
                 Math.abs(bellCenter.y - memoryCenter.y)
               )
               return result
@@ -2347,19 +5407,17 @@ async function main() {
           }
           if (
             viewport.id === "desktop" &&
-            (state.titleEdgeGap === undefined ||
-              state.memoryOffset === undefined ||
+            (state.memoryBellGap === undefined ||
               state.bellEdgeGap === undefined ||
               state.verticalDelta === undefined ||
-              state.titleEdgeGap < 12 ||
-              state.titleEdgeGap > 24 ||
-              Math.abs(state.memoryOffset) > 1 ||
+              state.memoryBellGap < 4 ||
+              state.memoryBellGap > 48 ||
               state.bellEdgeGap < 8 ||
               state.bellEdgeGap > 20 ||
               state.verticalDelta > 1)
           ) {
             throw new Error(
-              `desktop header assets are not anchored to the pill edges: ${JSON.stringify(state)}`
+              `desktop memory and notification controls are misaligned: ${JSON.stringify(state)}`
             )
           }
 
@@ -2374,16 +5432,54 @@ async function main() {
           }
 
           await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          const memoriesFolder = page.getByRole("button", {
+            name: "Open Memories folder",
+          })
+          // Desktop lists Memories in the Library's sidebar panel; a phone
+          // reaches it from the Library's Folders tab.
+          if (!(await memoriesFolder.first().isVisible())) {
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
+          }
+          await memoriesFolder.first().click()
+          await page.getByRole("button", { name: "Open Main Memory" }).click()
           await page
-            .getByRole("button", { name: "Open Memories folder" })
+            .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
+            .first()
             .click()
-          await page.getByRole("button", { name: "Open Your Graph" }).click()
           await page
             .getByRole("application", {
               name: /Interactive memory graph grouped into topic regions/,
             })
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(250)
+
+          if (
+            (await page.locator(".v2-storage-folders").count()) > 0 ||
+            (await page.locator("#main-content .v2-library").count()) > 0 ||
+            (await page.getByRole("button", { name: "Add files" }).count()) > 0
+          ) {
+            throw new Error(
+              "Library browsing controls remain in the graph workspace"
+            )
+          }
+          if (viewport.id === "desktop") {
+            await page
+              .locator(".v2-desktop-sidebar")
+              .getByRole("navigation", { name: "File folders" })
+              .waitFor({ state: "visible" })
+          }
+          for (const name of ["Zoom in", "Zoom out", "Reset view"]) {
+            if (
+              !(await page
+                .getByRole("button", { name, exact: true })
+                .isVisible())
+            ) {
+              throw new Error(`${name} is not visible in the graph workspace`)
+            }
+          }
 
           const geometry = await page.evaluate(() => {
             const graph = document.querySelector<HTMLElement>(
@@ -2395,13 +5491,66 @@ async function main() {
             const heading = document.querySelector<HTMLElement>(
               ".v2-storage-file-heading"
             )
-            if (!graph || !stage || !heading) {
+            const main = document.querySelector<HTMLElement>("#main-content")
+            const workspace = document.querySelector<HTMLElement>(
+              ".v2-files-workspace"
+            )
+            const zoom = document.querySelector<HTMLElement>(
+              ".v2-memory-map-zoom"
+            )
+            if (!graph || !stage || !heading || !main || !workspace || !zoom) {
               throw new Error("Files knowledge graph layout is incomplete")
+            }
+            const rect = (element: HTMLElement) => {
+              const bounds = element.getBoundingClientRect()
+              return {
+                left: bounds.left,
+                right: bounds.right,
+                top: bounds.top,
+                bottom: bounds.bottom,
+                width: bounds.width,
+                height: bounds.height,
+              }
             }
             const graphRect = graph.getBoundingClientRect()
             const stageRect = stage.getBoundingClientRect()
             const headingRect = heading.getBoundingClientRect()
             return {
+              bounds: {
+                main: rect(main),
+                workspace: rect(workspace),
+                graph: rect(graph),
+                stage: rect(stage),
+                zoom: rect(zoom),
+              },
+              viewport: { width: innerWidth, height: innerHeight },
+              zoomButtons: Array.from(
+                zoom.querySelectorAll<HTMLButtonElement>("button")
+              ).map((button) => {
+                const bounds = rect(button)
+                const hit = document.elementFromPoint(
+                  bounds.left + bounds.width / 2,
+                  bounds.top + bounds.height / 2
+                )
+                return {
+                  name: button.getAttribute("aria-label"),
+                  ...bounds,
+                  clickable: !!hit && button.contains(hit),
+                }
+              }),
+              overflow: Array.from(
+                document.querySelectorAll<HTMLElement>(
+                  "#main-content, .v2-files-surface, .v2-files-workspace, .v2-files-library-pane, .v2-files-surface .v2-depth-scroll, .v2-storage-overview, .v2-storage-files-tray, .v2-memory-files-graph, .v2-memory-canvas-stage"
+                )
+              ).map((element) => ({
+                selector: element.id || element.className,
+                horizontal: element.scrollWidth - element.clientWidth,
+                vertical: element.scrollHeight - element.clientHeight,
+              })),
+              pageOverflow: {
+                horizontal: document.documentElement.scrollWidth - innerWidth,
+                vertical: document.documentElement.scrollHeight - innerHeight,
+              },
               graphTop: graphRect.top,
               graphBottom: graphRect.bottom,
               graphHeight: graphRect.height,
@@ -2429,7 +5578,77 @@ async function main() {
             )
           }
 
-          return geometry
+          const { bounds } = geometry
+          for (const [name, rect] of Object.entries(bounds)) {
+            if (name === "main" || name === "workspace") continue
+            if (
+              rect.left < Math.max(0, bounds.main.left) - 1 ||
+              rect.right >
+                Math.min(geometry.viewport.width, bounds.main.right) + 1 ||
+              rect.top < Math.max(0, bounds.main.top) - 1 ||
+              rect.bottom >
+                Math.min(geometry.viewport.height, bounds.main.bottom) + 1
+            ) {
+              throw new Error(
+                `${name} escaped the visible Files workspace: ${JSON.stringify(geometry)}`
+              )
+            }
+          }
+          if (
+            Math.abs(bounds.graph.left - bounds.workspace.left) > 1 ||
+            Math.abs(bounds.graph.right - bounds.workspace.right) > 1 ||
+            Math.abs(bounds.stage.left - bounds.graph.left) > 1 ||
+            Math.abs(bounds.stage.right - bounds.graph.right) > 1
+          ) {
+            throw new Error(
+              `knowledge graph does not fill the workspace width: ${JSON.stringify(geometry)}`
+            )
+          }
+          if (
+            geometry.zoomButtons.length !== 3 ||
+            geometry.zoomButtons.some((button) => !button.clickable)
+          ) {
+            throw new Error(
+              `knowledge graph zoom controls are clipped or covered: ${JSON.stringify(geometry.zoomButtons)}`
+            )
+          }
+          if (
+            geometry.overflow.some(
+              (element) => element.horizontal > 1 || element.vertical > 1
+            ) ||
+            geometry.pageOverflow.horizontal > 1 ||
+            geometry.pageOverflow.vertical > 1
+          ) {
+            throw new Error(
+              `knowledge graph introduces scroll overflow: ${JSON.stringify(geometry)}`
+            )
+          }
+
+          await page
+            .getByRole("button", { name: "Back to memories list" })
+            .click()
+          await page
+            .getByRole("region", { name: "Memories and subjects" })
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("button", { name: "Open Main Memory" })
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("button", { name: "Back to Library" })
+            .waitFor({ state: "visible" })
+          if (viewport.id === "desktop") {
+            await page
+              .locator(".v2-desktop-sidebar")
+              .getByRole("navigation", { name: "File folders" })
+              .waitFor({ state: "visible" })
+          }
+          if ((await page.locator(".v2-memory-files-graph").count()) > 0) {
+            throw new Error(
+              "Back to memories list left the knowledge graph open"
+            )
+          }
+
+          return { ...geometry, libraryRestored: true }
         },
       },
       {
@@ -2442,79 +5661,468 @@ async function main() {
             return { skipped: "V2-only shell invariant" }
           }
 
-          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
-          await page.waitForFunction(
-            () => !document.querySelector(".messages-scroll-view")
-          )
-          await page.evaluate(() =>
-            window.__dittoSimulator!.openThread("sim-history-long")
-          )
-          await page
-            .locator('[data-message-id="sim-long-40"]')
-            .waitFor({ state: "attached", timeout: 45_000 })
-
-          const mainContent = await page
-            .locator("#main-content")
-            .elementHandle()
-          const textarea = await page
-            .getByTestId("chat-composer-textarea")
-            .elementHandle()
-          if (!mainContent || !textarea) {
-            throw new Error("shell identity nodes are missing")
-          }
-
-          await sendMessage(page, `surface-finalize ${viewport.id}`)
-          await page.getByTestId("chat-composer-textarea").focus()
-          await page
-            .getByText(/Simulator streamed response paragraph 1/)
-            .waitFor({ state: "visible", timeout: 45_000 })
-          await page.waitForTimeout(1200)
-
-          const identity = await page.evaluate(
-            ({ main, composer }) => ({
-              sameMain: document.querySelector("#main-content") === main,
-              sameComposer:
-                document.querySelector(
-                  '[data-testid="chat-composer-textarea"]'
-                ) === composer,
-              focused: document.activeElement === composer,
-            }),
-            { main: mainContent, composer: textarea }
-          )
-          if (!identity.sameMain || !identity.sameComposer) {
-            throw new Error(
-              `shell identity changed: ${JSON.stringify(identity)}`
+          // Record who moved focus without changing the input sequence or
+          // waiting out a possible close-autofocus race before the assertion.
+          const focusProbe = await page.evaluateHandle(() => {
+            const started = performance.now()
+            const events: Array<Record<string, unknown>> = []
+            let composer = document.querySelector<HTMLElement>(
+              '[data-testid="chat-composer-textarea"]'
             )
+            let guardedComposer: HTMLElement | null = null
+            let guardedMain: Element | null = null
+            let frame = 0
+            const continuity = {
+              focusouts: 0,
+              composerRemovals: 0,
+              mainRemovals: 0,
+              unfocusedFrames: 0,
+              disconnectedFrames: 0,
+            }
+            let firstRemoval: Record<string, unknown> | undefined
+            let firstFocusOut: Record<string, unknown> | undefined
+            let pendingAtFocusLoss: unknown[] | undefined
+            const nodeIDs = new WeakMap<Element, number>()
+            let nextNodeID = 1
+            const describe = (target: EventTarget | null) => {
+              if (!(target instanceof Element)) return String(target)
+              if (!nodeIDs.has(target)) nodeIDs.set(target, nextNodeID++)
+              return {
+                nodeID: nodeIDs.get(target),
+                tag: target.tagName,
+                id: target.id,
+                class: target.getAttribute("class"),
+                label: target.getAttribute("aria-label"),
+                testid: target.getAttribute("data-testid"),
+                connected: target.isConnected,
+              }
+            }
+            const record = (
+              type: string,
+              target: EventTarget | null,
+              stack?: string,
+              detail?: Record<string, unknown>
+            ) => {
+              events.push({
+                type,
+                elapsed: Math.round(performance.now() - started),
+                target: describe(target),
+                active: describe(document.activeElement),
+                modal: document
+                  .querySelector('[data-modal-root="true"], [role="dialog"]')
+                  ?.getAttribute("aria-label"),
+                stack,
+                ...detail,
+              })
+              if (events.length > 200) events.shift()
+              return events[events.length - 1]!
+            }
+            const originalFocus = HTMLElement.prototype.focus
+            const originalBlur = HTMLElement.prototype.blur
+            function tracedFocus(this: HTMLElement, options?: FocusOptions) {
+              record("focus-call", this, new Error().stack)
+              originalFocus.call(this, options)
+            }
+            function tracedBlur(this: HTMLElement) {
+              record("blur-call", this, new Error().stack)
+              originalBlur.call(this)
+            }
+            const onFocus = (event: FocusEvent) => {
+              if (
+                event.target instanceof HTMLElement &&
+                event.target.matches('[data-testid="chat-composer-textarea"]')
+              )
+                composer = event.target
+              const ancestors = []
+              if (event.type === "focusout") {
+                for (let node = composer; node; node = node.parentElement) {
+                  const style = getComputedStyle(node)
+                  ancestors.push({
+                    ...(describe(node) as Record<string, unknown>),
+                    display: style.display,
+                    visibility: style.visibility,
+                    inert: node.inert,
+                    hidden: node.hidden,
+                    ariaHidden: node.getAttribute("aria-hidden"),
+                    disabled: node.hasAttribute("disabled"),
+                  })
+                }
+              }
+              const entry = record(
+                event.type,
+                event.target,
+                new Error().stack,
+                {
+                  relatedTarget: describe(event.relatedTarget),
+                  ancestors,
+                }
+              )
+              if (
+                guardedComposer &&
+                event.type === "focusout" &&
+                event.target === guardedComposer
+              ) {
+                continuity.focusouts++
+                firstFocusOut ??= entry
+                pendingAtFocusLoss ??= (
+                  window.__dittoSimulator?.queryStates() ?? []
+                )
+                  .filter(
+                    (query) =>
+                      query.status === "pending" ||
+                      query.fetchStatus === "fetching"
+                  )
+                  .map(({ queryKey, status, fetchStatus, hasData }) => ({
+                    queryKey,
+                    status,
+                    fetchStatus,
+                    hasData,
+                  }))
+              }
+            }
+            const observer = new MutationObserver((records) => {
+              for (const mutation of records) {
+                if (mutation.type === "attributes") {
+                  if (composer && mutation.target.contains(composer))
+                    record("ancestor-attribute", mutation.target, undefined, {
+                      attribute: mutation.attributeName,
+                      old: mutation.oldValue,
+                      value: (mutation.target as Element).getAttribute(
+                        mutation.attributeName!
+                      ),
+                    })
+                } else {
+                  for (const [type, nodes] of [
+                    ["removed", mutation.removedNodes],
+                    ["added", mutation.addedNodes],
+                  ] as const) {
+                    for (const node of nodes)
+                      if (
+                        (guardedComposer ?? composer) &&
+                        node.contains(guardedComposer ?? composer)
+                      ) {
+                        const entry = record(
+                          "composer-ancestor-" + type,
+                          node,
+                          undefined,
+                          {
+                            parent: describe(mutation.target),
+                            composer: describe(composer),
+                            addedNodes: [...mutation.addedNodes].map(describe),
+                            removedNodes: [...mutation.removedNodes].map(
+                              describe
+                            ),
+                          }
+                        )
+                        if (
+                          type === "removed" &&
+                          guardedComposer &&
+                          node.contains(guardedComposer)
+                        ) {
+                          continuity.composerRemovals++
+                          firstRemoval ??= entry
+                        }
+                      }
+                    if (type === "removed" && guardedMain)
+                      for (const node of nodes)
+                        if (node.contains(guardedMain))
+                          continuity.mainRemovals++
+                  }
+                }
+              }
+            })
+            observer.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeOldValue: true,
+              attributeFilter: [
+                "class",
+                "style",
+                "hidden",
+                "inert",
+                "aria-hidden",
+                "disabled",
+                "readonly",
+              ],
+            })
+            HTMLElement.prototype.focus = tracedFocus
+            HTMLElement.prototype.blur = tracedBlur
+            document.addEventListener("focusin", onFocus, true)
+            document.addEventListener("focusout", onFocus, true)
+            record("start", document.activeElement)
+            return {
+              arm: () => {
+                const target = document.querySelector<HTMLElement>(
+                  '[data-testid="chat-composer-textarea"]'
+                )
+                if (!target || document.activeElement !== target)
+                  throw new Error(
+                    "Composer must own focus before continuity observation"
+                  )
+                guardedComposer = target
+                guardedMain = document.querySelector("#main-content")
+                record("continuity-start", target)
+                const sample = () => {
+                  if (document.activeElement !== target)
+                    continuity.unfocusedFrames++
+                  if (!target.isConnected) continuity.disconnectedFrames++
+                  frame = requestAnimationFrame(sample)
+                }
+                frame = requestAnimationFrame(sample)
+              },
+              snapshot: () => ({
+                continuity,
+                firstRemoval,
+                pendingAtFocusLoss,
+                firstFocusOut,
+                events,
+              }),
+              dispose: () => {
+                cancelAnimationFrame(frame)
+                if (HTMLElement.prototype.focus === tracedFocus)
+                  HTMLElement.prototype.focus = originalFocus
+                if (HTMLElement.prototype.blur === tracedBlur)
+                  HTMLElement.prototype.blur = originalBlur
+                observer.disconnect()
+                document.removeEventListener("focusin", onFocus, true)
+                document.removeEventListener("focusout", onFocus, true)
+              },
+            }
+          })
+          try {
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openFilesSurface()
+            )
+            await page.waitForFunction(
+              () => !document.querySelector(".messages-scroll-view")
+            )
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openThread("sim-history-long")
+            )
+            await page
+              .locator('[data-message-id="sim-long-40"]')
+              .waitFor({ state: "attached", timeout: 45_000 })
+
+            const mainContent = await page
+              .locator("#main-content")
+              .elementHandle()
+            const textarea = await page
+              .getByTestId("chat-composer-textarea")
+              .elementHandle()
+            if (!mainContent || !textarea) {
+              throw new Error("shell identity nodes are missing")
+            }
+
+            await sendMessage(page, `surface-finalize ${viewport.id}`)
+            await page.getByTestId("chat-composer-textarea").focus()
+            await focusProbe.evaluate((probe) => probe.arm())
+            await page
+              .getByText(/Simulator streamed response paragraph 1/)
+              .waitFor({ state: "visible", timeout: 45_000 })
+            await page.waitForTimeout(1200)
+
+            const identity = await page.evaluate(
+              ({ main, composer }) => ({
+                sameMain: document.querySelector("#main-content") === main,
+                sameComposer:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === composer,
+                focused: document.activeElement === composer,
+              }),
+              { main: mainContent, composer: textarea }
+            )
+            if (!identity.sameMain || !identity.sameComposer) {
+              throw new Error(
+                `shell identity changed: ${JSON.stringify(identity)}`
+              )
+            }
+            if (!identity.focused) {
+              throw new Error("composer lost focus during stream finalization")
+            }
+            const { continuity } = await focusProbe.evaluate((probe) =>
+              probe.snapshot()
+            )
+            if (Object.values(continuity).some((count) => count !== 0)) {
+              throw new Error(
+                `composer lost continuous focus/connectivity during stream finalization: ${JSON.stringify(continuity)}`
+              )
+            }
+            return { ...identity, continuity }
+          } catch (error) {
+            const focusTrace = await focusProbe.evaluate((probe) =>
+              probe.snapshot()
+            )
+            throw new Error(
+              `${String(error)}; focusTrace=${JSON.stringify(focusTrace)}`
+            )
+          } finally {
+            await focusProbe.evaluate((probe) => probe.dispose())
+            await focusProbe.dispose()
           }
-          if (!identity.focused) {
-            throw new Error("composer lost focus during stream finalization")
-          }
-          return identity
         },
       },
       {
-        id: "v2-settings-drawers-toggle-independently",
+        id: "v2-personal-settings-layout",
+        run: () => runPersonalSettingsLayout(page, viewport.id),
+      },
+      {
+        id: "v2-desktop-settings-sidebar-owns-navigation",
+        run: () => runDesktopSettingsSidebar(page, viewport.id),
+      },
+      {
+        id: "v2-settings-back-preserves-active-chat",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Settings return contract" }
+          }
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+          const before = await setScrollFraction(page, 0.45)
+          let header: Awaited<
+            ReturnType<typeof readSettingsSidebarHeader>
+          > | null = null
+          let sameDrawer: boolean | null = null
+          let settingsFocused: boolean | null = null
+
+          if (viewport.id === "desktop") {
+            const sidebar = page.locator(".v2-studio-sidebar")
+            await sidebar
+              .getByRole("button", { name: "Settings", exact: true })
+              .click()
+            await sidebar
+              .getByRole("button", { name: "Exit settings", exact: true })
+              .click()
+          } else {
+            await openMobileAppMenu(page)
+            const menu = page.getByRole("dialog", {
+              name: "App menu",
+              exact: true,
+            })
+            await menu
+              .getByRole("button", { name: "Settings", exact: true })
+              .click()
+            await menu.waitFor({ state: "detached" })
+            await selectMobileSettingsSection(page, "Appearance")
+            await openMobileAppMenu(page)
+            await menu
+              .getByRole("navigation", {
+                name: "Primary navigation",
+                exact: true,
+              })
+              .getByRole("link", { name: "Chats", exact: true })
+              .click()
+            await menu.waitFor({ state: "detached" })
+          }
+
+          // The same thread must return, not a new chat or the Main Agent.
+          await page
+            .locator('[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached" })
+          await page.waitForTimeout(300)
+          const after = await readScroll(page)
+          assertAnchorPreserved(before, after)
+          const sameMain = await page.evaluate(
+            (node) => document.getElementById("main-content") === node,
+            main
+          )
+          if (!sameMain)
+            throw new Error("Settings return replaced #main-content")
+          return {
+            sameMain,
+            sameDrawer,
+            settingsFocused,
+            anchor: after.anchor?.messageId,
+            header,
+          }
+        },
+      },
+      {
+        id: "v2-mobile-settings-section-controls",
+        run: async () => {
+          if (viewport.id === "desktop")
+            return { skipped: "mobile section picker" }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2 settings" }
+          const main = await page.locator("#main-content").elementHandle()
+          await openMobileAppMenu(page)
+          const menu = page.getByRole("dialog", {
+            name: "App menu",
+            exact: true,
+          })
+          await menu
+            .getByRole("button", { name: "Settings", exact: true })
+            .click()
+          await menu.waitFor({ state: "detached" })
+          await selectMobileSettingsSection(page, "Appearance")
+          const appearance = page.locator(
+            '.settings-surface-scroll[data-settings-tab="preferences"]'
+          )
+          await appearance.waitFor({ state: "visible" })
+          const bounds = await appearance.boundingBox()
+          if (!bounds) throw new Error("Appearance scroll panel is missing")
+          await page.mouse.move(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2
+          )
+          await page.mouse.wheel(0, 450)
+          await page.waitForFunction(
+            () =>
+              (document.querySelector<HTMLElement>(
+                '.settings-surface-scroll[data-settings-tab="preferences"]'
+              )?.scrollTop ?? 0) > 100
+          )
+          await page.waitForTimeout(250)
+          const appearanceOffset = await appearance.evaluate(
+            (element) => element.scrollTop
+          )
+          await selectMobileSettingsSection(page, "Keyboard")
+          const keyboardOffset = await page
+            .locator('.settings-surface-scroll[data-settings-tab="keyboard"]')
+            .evaluate((element) => element.scrollTop)
+          if (keyboardOffset > 1)
+            throw new Error(
+              `First Keyboard visit inherited scroll offset ${keyboardOffset}`
+            )
+          await selectMobileSettingsSection(page, "Appearance")
+          await page.waitForFunction((expected) => {
+            const panel = document.querySelector<HTMLElement>(
+              '.settings-surface-scroll[data-settings-tab="preferences"]'
+            )
+            return !!panel && Math.abs(panel.scrollTop - expected) <= 2
+          }, appearanceOffset)
+          const restoredOffset = await appearance.evaluate(
+            (element) => element.scrollTop
+          )
+          const sameMain = await page.evaluate(
+            (node) => document.getElementById("main-content") === node,
+            main
+          )
+          if (!sameMain)
+            throw new Error("Settings section navigation replaced the shell")
+          return {
+            sameMain,
+            sectionSelectionAndFocus: true,
+            appearanceOffset,
+            keyboardOffset,
+            restoredOffset,
+          }
+        },
+      },
+      {
+        id: "v2-settings-navigation-keeps-shell-mounted",
         run: async () => {
           if (viewport.id !== "desktop") {
-            return { skipped: "desktop-only Settings drawer contract" }
+            return { skipped: "desktop-only Settings section navigation" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only Settings drawer contract" }
+            return { skipped: "V2-only Settings section navigation" }
           }
 
           await page.evaluate(() =>
             window.__dittoSimulator!.openSettingsTab("general")
           )
-          const expandSidebar = page.getByRole("button", {
-            name: "Expand sidebar",
-          })
-          if (
-            (await expandSidebar.count()) > 0 &&
-            (await expandSidebar.isVisible())
-          ) {
-            await expandSidebar.click()
-          }
-
           const sidebar = await page
             .locator(".v2-desktop-sidebar")
             .elementHandle()
@@ -2523,51 +6131,29 @@ async function main() {
             throw new Error("desktop shell identity nodes are missing")
           }
 
-          const account = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Account"]'
-          )
-          await account.waitFor({ state: "visible", timeout: 45_000 })
-          const privacyAndData = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Privacy & Data"]'
-          )
-
-          await account.click()
-          const closedState = await page
-            .locator(".v2-sidebar-settings-group-trigger")
-            .evaluateAll((triggers) =>
-              triggers.map((trigger) => ({
-                label: trigger.getAttribute("aria-label"),
-                expanded: trigger.getAttribute("aria-expanded"),
-              }))
-            )
-          const closed = closedState.every(
-            (drawer) => drawer.expanded === "false"
-          )
-          if (!closed) {
-            throw new Error(
-              `Settings drawers cannot all be closed: ${JSON.stringify(closedState)}`
-            )
-          }
-
-          await account.click()
-          await privacyAndData.click()
-          if (
-            (await account.getAttribute("aria-expanded")) !== "true" ||
-            (await privacyAndData.getAttribute("aria-expanded")) !== "true"
-          ) {
-            throw new Error("Settings drawers do not stay independently open")
-          }
-
-          // One row from each independently-open drawer. Privacy & Data lost
-          // its Memory tab when Memory settings were removed (#2573), so this
-          // reads Import — the point is that both drawers stay open, not which
-          // row is in them.
+          const navigation = page.getByRole("tablist", {
+            name: "Settings sections",
+            exact: true,
+          })
+          const appearance = navigation.getByRole("tab", {
+            name: "Appearance",
+            exact: true,
+          })
+          const account = navigation.getByRole("tab", {
+            name: "Profile",
+            exact: true,
+          })
+          await appearance.waitFor({ state: "visible", timeout: 45_000 })
+          await appearance.click()
           await page
-            .getByRole("button", { name: "Friends", exact: true })
-            .waitFor({ state: "visible" })
+            .locator(
+              '.settings-surface-scroll[data-settings-tab="preferences"]'
+            )
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await account.click()
           await page
-            .getByRole("button", { name: "Import", exact: true })
-            .waitFor({ state: "visible" })
+            .locator(".v2-account-scroll input[name=handle]")
+            .waitFor({ state: "visible", timeout: 15_000 })
 
           const state = await page.evaluate(
             ({ sidebar, main }) => ({
@@ -2583,7 +6169,7 @@ async function main() {
             )
           }
 
-          return { ...state, allClosed: closed, multiOpen: true }
+          return { ...state, sectionNavigation: true }
         },
       },
       {
@@ -2729,91 +6315,867 @@ async function main() {
         },
       },
       {
-        id: "desktop-task-context-pane-preserves-chat-continuity",
+        id: "desktop-tasks-folder-navigation",
         run: async () => {
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          const main = await page.locator("#main-content").elementHandle()
+          // Desktop: the Library's sidebar panel. Phone: the Library's Folders
+          // tab, and on Tasks the folder carousel above the task list.
+          const folders = page.locator(
+            viewport.id === "desktop"
+              ? ".v2-desktop-sidebar .v2-files-sidebar-directory"
+              : "#main-content :is(.v2-library-folders, .v2-storage-folders)"
+          )
           if (viewport.id !== "desktop") {
-            return { skipped: "desktop-only task context pane" }
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
           }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only task context pane" }
+          if (viewport.id === "desktop") {
+            if (
+              (await page
+                .getByRole("navigation", { name: "File folders" })
+                .count()) !== 1 ||
+              (await page
+                .locator("#main-content .v2-storage-folders")
+                .count()) !== 0
+            ) {
+              throw new Error(
+                "Desktop Files must have one folder directory in the sidebar"
+              )
+            }
+            await page
+              .locator("#main-content")
+              .getByRole("button", { name: "New", exact: true })
+              .waitFor({ state: "visible" })
           }
+          const openFolder = async (name: string) => {
+            const folder = folders.getByRole("button", {
+              name: `Open ${name} folder`,
+              exact: true,
+            })
+            const carousel = folders.getByRole("region", {
+              name: "Folders carousel",
+            })
+            if (await carousel.count()) {
+              for (let step = 0; step < 7; step += 1) {
+                if ((await folder.getAttribute("data-v2-folder-slot")) === "0")
+                  break
+                await folders
+                  .getByRole("button", { name: "Previous folder" })
+                  .click()
+                await carousel
+                  .and(page.locator('[data-v2-carousel-moving="false"]'))
+                  .waitFor({ state: "visible" })
+              }
+              if ((await folder.getAttribute("data-v2-folder-slot")) !== "0") {
+                throw new Error(`${name} could not be centered in the carousel`)
+              }
+            }
+            await folder.click()
+          }
+          // A phone makes one round trip: its Library folder cards carry no
+          // selection state, and the Tasks carousel is covered by unit tests.
+          const destinations =
+            viewport.id === "desktop"
+              ? ["Docs", "Memories", "Projects"]
+              : ["Docs"]
+          for (const destination of destinations) {
+            await openFolder("Tasks")
+            await page
+              .locator('[data-main-surface="agent-tasks"]')
+              .waitFor({ state: "visible" })
+            await folders.waitFor({ state: "visible" })
+            const tasks = folders.getByRole("button", {
+              name: "Open Tasks folder",
+            })
+            if ((await tasks.getAttribute("aria-current")) !== "page") {
+              throw new Error("Tasks was not selected in the folder browser")
+            }
+            if (
+              viewport.id === "mobile" &&
+              (await tasks.getAttribute("data-v2-folder-slot")) !== "0"
+            ) {
+              throw new Error("Tasks was not centered in the mobile carousel")
+            }
+            await openFolder(destination)
+            await page
+              .locator('[data-main-surface="files"]')
+              .waitFor({ state: "visible" })
+            if (
+              await page
+                .getByRole("button", { name: "Back to tasks", exact: true })
+                .count()
+            ) {
+              throw new Error(
+                `Tasks became the parent of ordinary ${destination} navigation`
+              )
+            }
+            if (
+              viewport.id === "desktop" &&
+              (await folders
+                .getByRole("button", { name: `Open ${destination} folder` })
+                .getAttribute("aria-current")) !== "page"
+            ) {
+              throw new Error(
+                `${destination} was not selected after leaving Tasks`
+              )
+            }
+          }
+          if (viewport.id !== "desktop") {
+            // Back out of the Docs folder to the Library's folder cards.
+            await page
+              .locator("#main-content")
+              .getByRole("tab", { name: "Folders" })
+              .click()
+          }
+          await openFolder("Tasks")
+          await page
+            .locator('[data-main-surface="agent-tasks"]')
+            .waitFor({ state: "visible" })
+          if (viewport.id !== "desktop") await openMobileAppMenu(page)
+          await page
+            .getByRole("navigation", {
+              name: "Primary navigation",
+              exact: true,
+            })
+            .getByRole("link", { name: "Library", exact: true })
+            .click()
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          if (
+            await page
+              .getByRole("button", { name: "Back to tasks", exact: true })
+              .count()
+          ) {
+            throw new Error(
+              "Primary Folders navigation retained the task return link"
+            )
+          }
+          const sameMain = await page.evaluate(
+            (original) => original === document.getElementById("main-content"),
+            main
+          )
+          if (!sameMain)
+            throw new Error("Tasks/folder navigation replaced #main-content")
+          return { destinations, primaryFolders: true, sameMain }
+        },
+      },
+      {
+        id: "scroll-preservation-yields-to-tab-focus",
+        run: async () => {
+          if (viewport.id !== "desktop")
+            return { skipped: "desktop native keyboard focus reveal" }
+          const movements: Record<string, unknown>[] = []
+          for (const backwards of [false, true]) {
+            await openLongThread(page)
+            const before = await page.evaluate(async (backwards) => {
+              const simulator = window.__dittoSimulator
+              if (!simulator)
+                throw new Error("Simulator scroll controls are unavailable")
+              const scroll = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              if (!scroll) throw new Error("Missing transcript for Tab test")
+              const controls = Array.from(
+                scroll.querySelectorAll<HTMLElement>(
+                  "button, a[href], input, textarea, select, [tabindex]"
+                )
+              ).filter((element) => {
+                const box = element.getBoundingClientRect()
+                return (
+                  element.tabIndex >= 0 &&
+                  !element.hasAttribute("disabled") &&
+                  !element.closest("[inert]") &&
+                  getComputedStyle(element).visibility === "visible" &&
+                  box.width > 0 &&
+                  box.height > 0
+                )
+              })
+              const bounds = scroll.getBoundingClientRect()
+              const candidates = controls.flatMap((target, index) => {
+                const origin = controls[index + (backwards ? 1 : -1)]
+                if (!origin) return []
+                const a = origin.getBoundingClientRect()
+                const b = target.getBoundingClientRect()
+                const gap = backwards ? a.top - b.bottom : b.top - a.bottom
+                const desired =
+                  scroll.scrollTop +
+                  (backwards
+                    ? b.bottom - (bounds.top - 24)
+                    : b.top - (bounds.bottom + 24))
+                return gap > 40 &&
+                  gap < scroll.clientHeight - 100 &&
+                  desired > 50 &&
+                  desired < scroll.scrollHeight - scroll.clientHeight - 50
+                  ? [{ origin, target, desired }]
+                  : []
+              })
+              const selected = candidates[Math.floor(candidates.length / 2)]
+              if (!selected)
+                throw new Error(
+                  "No real transcript Tab pair spans the viewport"
+                )
+              scroll.scrollTop = selected.desired
+              scroll.dispatchEvent(new Event("scroll"))
+              selected.origin.focus({ preventScroll: true })
+              selected.target.setAttribute("data-tab-reveal-target", "true")
+              await new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve())
+                )
+              )
+              const origin = selected.origin.getBoundingClientRect()
+              if (origin.top < bounds.top || origin.bottom > bounds.bottom)
+                throw new Error(
+                  "Tab origin was not visible before preservation"
+                )
+              const top = scroll.scrollTop
+              // Exercise the actual browser module against real transcript
+              // controls, without adding a product-only testing hook.
+              simulator.holdScrollPreservationForTabReveal(800)
+              return { top, backwards }
+            }, backwards)
+            await page.keyboard.press(backwards ? "Shift+Tab" : "Tab")
+            const readFocusReveal = () =>
+              page.evaluate(() => {
+                const scroll = document.querySelector<HTMLElement>(
+                  ".messages-scroll-view"
+                )!
+                const target = document.querySelector<HTMLElement>(
+                  '[data-tab-reveal-target="true"]'
+                )!
+                const box = target.getBoundingClientRect()
+                const bounds = scroll.getBoundingClientRect()
+                return {
+                  focused: document.activeElement === target,
+                  revealed:
+                    box.top >= bounds.top - 1 &&
+                    box.bottom <= bounds.bottom + 1,
+                  top: scroll.scrollTop,
+                }
+              })
+            const afterTab = await readFocusReveal()
+            if (
+              !afterTab.focused ||
+              !afterTab.revealed ||
+              Math.abs(afterTab.top - before.top) < 10
+            )
+              throw new Error(
+                `Tab did not reveal the real target: ${JSON.stringify({ before, afterTab })}`
+              )
+            await page.waitForTimeout(900)
+            const afterSettle = await readFocusReveal()
+            if (
+              !afterSettle.focused ||
+              !afterSettle.revealed ||
+              Math.abs(afterSettle.top - afterTab.top) > 3
+            )
+              throw new Error(
+                `Preservation undid Tab focus reveal: ${JSON.stringify({ before, afterTab, afterSettle })}`
+              )
+            await page
+              .locator('[data-tab-reveal-target="true"]')
+              .evaluateAll((nodes) =>
+                nodes.forEach((node) =>
+                  node.removeAttribute("data-tab-reveal-target")
+                )
+              )
+            movements.push({ before, afterTab, afterSettle })
+          }
+          return { movements }
+        },
+      },
+      {
+        id: "chat-details-header-drawer",
+        run: async () => {
+          await page.evaluate(async () => {
+            const pulse = window.__SOLID_PULSE__
+            if (!pulse) return
+            await pulse.run("features.set", { name: "flash", on: false })
+            await pulse.run("features.set", { name: "queryOverlay", on: false })
+          })
+          const header = page.locator(".v2-shell-header")
+          const trigger = header.locator(".v2-studio-context-toggle")
+          const drawer = header.locator(".v2-header-context-drawer")
+          const activeDrawers = header.locator(
+            ".v2-header-context-drawer[data-active='true'], .v2-header-memory-drawer[data-active='true'], .v2-header-notifications-drawer[data-active='true']"
+          )
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = `Keep this ${viewport.id} draft through header details`
+          await composer.fill(draft)
+          await setScrollFraction(page, 0.45)
+          await page.waitForTimeout(350)
+          const before = await readScroll(page)
+          if (!before.anchor || before.wasAtTop || before.wasAtBottom)
+            throw new Error("Chat details needs a visible mid-history anchor")
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector<HTMLElement>("#main-content")!
+            const feed = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )!
+            const field = document.querySelector<HTMLTextAreaElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )!
+            const bounds = (element: HTMLElement) => {
+              const { x, y, width, height } = element.getBoundingClientRect()
+              return { x, y, width, height }
+            }
+            const removed: string[] = []
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  for (const [name, element] of [
+                    ["main", main],
+                    ["feed", feed],
+                    ["composer", field],
+                  ] as const)
+                    if (node === element || node.contains(element))
+                      removed.push(name)
+                }
+            })
+            observer.observe(document.getElementById("root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return {
+              main,
+              feed,
+              field,
+              mainBounds: bounds(main),
+              feedBounds: bounds(feed),
+              removed,
+              observer,
+            }
+          })
+          const scrollDeltas: Record<string, number> = {}
+          const assertStable = async (stage: string) => {
+            const state = await page.evaluate(
+              ({ snapshot, draft }) => {
+                const delta = (
+                  element: HTMLElement,
+                  baseline: typeof snapshot.mainBounds
+                ) => {
+                  const rect = element.getBoundingClientRect()
+                  return Math.max(
+                    Math.abs(rect.x - baseline.x),
+                    Math.abs(rect.y - baseline.y),
+                    Math.abs(rect.width - baseline.width),
+                    Math.abs(rect.height - baseline.height)
+                  )
+                }
+                return {
+                  sameMain:
+                    document.getElementById("main-content") === snapshot.main,
+                  sameFeed:
+                    document.querySelector(".messages-scroll-view") ===
+                    snapshot.feed,
+                  sameComposer:
+                    document.querySelector(
+                      '[data-testid="chat-composer-textarea"]'
+                    ) === snapshot.field,
+                  removed: snapshot.removed,
+                  mainHidden:
+                    !!snapshot.main.closest('[inert], [aria-hidden="true"]') ||
+                    getComputedStyle(snapshot.main).visibility === "hidden" ||
+                    getComputedStyle(snapshot.main).display === "none",
+                  mainDelta: delta(snapshot.main, snapshot.mainBounds),
+                  feedDelta: delta(snapshot.feed, snapshot.feedBounds),
+                  draftPreserved: snapshot.field.value === draft,
+                }
+              },
+              { snapshot: identity, draft }
+            )
+            if (
+              !state.sameMain ||
+              !state.sameFeed ||
+              !state.sameComposer ||
+              state.removed.length ||
+              state.mainHidden ||
+              state.mainDelta > 2 ||
+              state.feedDelta > 2 ||
+              !state.draftPreserved
+            )
+              throw new Error(
+                `${stage}: chat details changed the conversation ${JSON.stringify(state)}`
+              )
+            const after = await readScroll(page)
+            if (after.anchor?.messageId !== before.anchor!.messageId)
+              throw new Error(
+                `${stage}: chat details changed the reading anchor`
+              )
+            assertAnchorPreserved(before, after, 2)
+            assertScrollTopStable(before, after, 2)
+            scrollDeltas[stage] = after.scrollTop - before.scrollTop
+          }
+          const openDetails = async () => {
+            await header
+              .getByRole("button", { name: "Show chat details", exact: true })
+              .click()
+            await header
+              .locator('.v2-header-context-drawer[data-active="true"]')
+              .waitFor({ state: "visible" })
+            await drawer.locator(".v2-context-overview").waitFor({
+              state: "visible",
+            })
+            await page.waitForTimeout(350)
+            if ((await activeDrawers.count()) !== 1)
+              throw new Error(
+                "Chat details overlaps another active header drawer"
+              )
+          }
+          try {
+            await openDetails()
+            const geometry = await drawer.evaluate((element) => {
+              const header = element.closest(".v2-shell-header")!
+              const a = header.getBoundingClientRect()
+              const b = element.getBoundingClientRect()
+              return {
+                leftDelta: Math.abs(a.left - b.left),
+                rightDelta: Math.abs(a.right - b.right),
+                seam: b.top - a.bottom,
+                layout: header.getAttribute("data-header-drawer-layout"),
+                role: element.getAttribute("role"),
+                paneCount: document.querySelectorAll("#v2-context-right-pane")
+                  .length,
+              }
+            })
+            if (
+              geometry.leftDelta > 2 ||
+              geometry.rightDelta > 2 ||
+              Math.abs(geometry.seam + 6) > 1 ||
+              geometry.layout !== "context" ||
+              geometry.role !== "region" ||
+              geometry.paneCount !== 1
+            )
+              throw new Error(
+                `Chat details is not attached to the header: ${JSON.stringify(geometry)}`
+              )
+            await assertStable("opened")
+            const screenshot = `/private/tmp/ditto-chat-details-header-${viewport.id}.png`
+            await page.screenshot({ path: screenshot })
+            await page.keyboard.press("Escape")
+            await drawer.waitFor({ state: "detached" })
+            if (
+              !(await trigger.evaluate(
+                (element) => document.activeElement === element
+              ))
+            )
+              throw new Error("Escape did not restore the chat details trigger")
+            await assertStable("escape")
+
+            await openDetails()
+            await trigger.click()
+            await drawer.waitFor({ state: "detached" })
+            await assertStable("toggle-closed")
+            await openDetails()
+            await assertStable("toggle-reopened")
+
+            for (const [name, selector] of [
+              ["memory", ".v2-workspace-trigger"],
+              ["notifications", ".v2-card-indicator-toggle"],
+            ] as const) {
+              await header.locator(selector).click()
+              await page.waitForFunction(
+                (layout) =>
+                  document
+                    .querySelector(".v2-shell-header")
+                    ?.getAttribute("data-header-drawer-layout") === layout,
+                name
+              )
+              if (
+                (await activeDrawers.count()) !== 1 ||
+                (await trigger.getAttribute("aria-expanded")) !== "false"
+              )
+                throw new Error(
+                  `${name} did not exclusively replace chat details`
+                )
+              await assertStable(name)
+              await openDetails()
+              await assertStable(`${name}-to-details`)
+            }
+            await page.keyboard.press("Escape")
+            await drawer.waitFor({ state: "detached" })
+            await assertStable("closed")
+            return {
+              geometry,
+              scrollDeltas,
+              anchor: before.anchor.messageId,
+              screenshot,
+            }
+          } finally {
+            await page.evaluate(
+              (snapshot) => snapshot.observer.disconnect(),
+              identity
+            )
+            await identity.dispose()
+          }
+        },
+      },
+      {
+        id: "v2-chat-details-preview-preserves-chat-continuity",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2-only chat details" }
 
           await openLongThread(page)
+          const composer = page.getByTestId("chat-composer-textarea")
+          const chatDraft = "Keep this chat draft through the inspector"
+          await composer.fill(chatDraft)
           const before = await setScrollFraction(page, 0.45)
-          const textarea = page.getByTestId("chat-composer-textarea")
-          await textarea.fill("Task context draft")
-          await textarea.focus()
-          await page.evaluate(() => {
-            const main = document.getElementById("main-content")
-            if (!main) throw new Error("#main-content is missing")
-            main.setAttribute("data-task-context-owner", "original")
+          const main = await page.locator("#main-content").elementHandle()
+          const feed = await page
+            .locator(".messages-scroll-view")
+            .elementHandle()
+          const field = await composer.elementHandle()
+          if (!main || !feed || !field)
+            throw new Error("Chat continuity nodes missing")
+
+          const trigger = page.getByRole("button", {
+            name: "Show chat details",
+            exact: true,
           })
+          if ((await trigger.count()) !== 1)
+            throw new Error("Chat must expose one details trigger")
+          if (
+            (await trigger.getAttribute("aria-expanded")) !== "false" ||
+            (await trigger.getAttribute("aria-controls")) !==
+              "v2-context-right-pane"
+          )
+            throw new Error(
+              "Chat details trigger has incorrect closed semantics"
+            )
+          await trigger.click()
+          const pane = page.getByRole("region", {
+            name: "Chat details",
+            exact: true,
+          })
+          await pane.waitFor({ state: "visible" })
+          // The lazy loading fallback has the same landmark label. Wait for
+          // the real overview before measuring the settled inspector geometry.
+          const overview = pane.locator(".v2-context-overview")
+          await overview.waitFor({ state: "visible" })
+          await overview
+            .locator("summary", { hasText: /^Assistant files$/ })
+            .waitFor()
+          const overviewNode = await overview.elementHandle()
+          if (!overviewNode) throw new Error("Chat details overview is missing")
+          if ((await pane.getByRole("tablist").count()) !== 0)
+            throw new Error(
+              "Top-level tabs returned to the chat details overview"
+            )
+          {
+            await pane.evaluate(async (node) => {
+              await Promise.allSettled(
+                node.getAnimations().map((animation) => animation.finished)
+              )
+            })
+            const geometry = await page.evaluate(() => {
+              const stage =
+                document.querySelector<HTMLElement>(".v2-shell-stage")!
+              const header =
+                document.querySelector<HTMLElement>(".v2-shell-header")!
+              const pane = document.querySelector<HTMLElement>(
+                "#v2-context-right-pane"
+              )!
+              return {
+                stageWidth: stage.getBoundingClientRect().width,
+                headerWidth: header.getBoundingClientRect().width,
+                paneWidth: pane.getBoundingClientRect().width,
+                paneLeft: pane.getBoundingClientRect().left,
+                headerLeft: header.getBoundingClientRect().left,
+                headerSeam:
+                  pane.getBoundingClientRect().top -
+                  header.getBoundingClientRect().bottom,
+                attachedToHeader: pane.parentElement === header,
+                stageScrollWidth: stage.scrollWidth,
+                stageClientWidth: stage.clientWidth,
+                pageScrollWidth: document.documentElement.scrollWidth,
+                viewportWidth: window.innerWidth,
+              }
+            })
+            if (
+              Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
+              Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
+              Math.abs(geometry.headerSeam + 6) > 1 ||
+              !geometry.attachedToHeader ||
+              geometry.stageScrollWidth > geometry.stageClientWidth + 2 ||
+              geometry.pageScrollWidth > geometry.viewportWidth + 2
+            )
+              throw new Error(
+                `Inspector is not attached to its header: ${JSON.stringify(geometry)}`
+              )
+          }
+          const openTrigger = page.getByRole("button", {
+            name: "Hide chat details",
+            exact: true,
+          })
+          if ((await openTrigger.getAttribute("aria-expanded")) !== "true")
+            throw new Error(
+              "Chat details trigger did not report its open state"
+            )
+          if (
+            (await pane.getByRole("button", { name: /^About / }).count()) !== 0
+          )
+            throw new Error("A separate About screen returned to chat details")
+          if (
+            (await pane
+              .locator("summary", { hasText: /^Other chats$/ })
+              .count()) !== 0 ||
+            (await pane.locator("[data-chat-thread-id]").count()) !== 0
+          )
+            throw new Error("Chat navigation returned inside the inspector")
+          const context = overview.locator(
+            ".v2-conversation-context:not(.v2-context-memories)"
+          )
+          await context.waitFor({ state: "visible" })
+          const contextNode = await context.elementHandle()
+          const contextText = await context.innerText()
+          const disclosure = overview
+            .locator("details.v2-contact-resource-disclosure")
+            .filter({
+              has: page.locator("summary", { hasText: /^Assistant files$/ }),
+            })
+          const summary = disclosure.locator(":scope > summary")
+          await summary.click()
+          const resources = disclosure.locator(".v2-contact-resource-content")
+          await resources.waitFor({ state: "visible" })
+          const resourcesNode = await resources.elementHandle()
+          if (
+            !(await overview.isVisible()) ||
+            !(await context.isVisible()) ||
+            !(await overview.evaluate(
+              (node, original) => node === original,
+              overviewNode
+            )) ||
+            !(await context.evaluate(
+              (node, original) => node === original,
+              contextNode
+            )) ||
+            (await context.innerText()) !== contextText
+          )
+            throw new Error(
+              "Expanding Assistant files replaced or hid the current conversation context"
+            )
+          if ((await pane.getByRole("tablist").count()) !== 0)
+            throw new Error(
+              "Expanding resources introduced embedded navigation tabs"
+            )
+          await summary.click()
+          if (
+            (await disclosure.getAttribute("open")) !== null ||
+            !(await context.isVisible()) ||
+            !resourcesNode ||
+            !(await resourcesNode.evaluate((node) => node.isConnected))
+          )
+            throw new Error(
+              "Collapsing Assistant files detached resources or hid conversation context"
+            )
+
+          // The existing by-id bridge publishes the same request as an artifact
+          // action. An already-open inspector must retain the conversation and
+          // host the real editable simulator file, including its leave guard.
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview(
+              "sim-artifact-short",
+              "sim-history-long"
+            )
+          })
+          await pane
+            .getByRole("textbox", {
+              name: "Document content",
+              exact: true,
+            })
+            .waitFor({ state: "visible" })
+          await pane
+            .getByRole("button", {
+              name: "More file actions for Launch Partner Checklist",
+              exact: true,
+            })
+            .click()
+          await page
+            .getByRole("menuitem", { name: "Show file source", exact: true })
+            .click()
+          const editor = pane.getByRole("textbox", {
+            name: "Edit Launch Partner Checklist",
+            exact: true,
+          })
+          await editor.waitFor({ state: "visible" })
+          const fileDraft = "# Inspector draft\n\nKeep this unsaved file edit."
+          await editor.fill(fileDraft)
+          await pane
+            .getByRole("button", { name: "Close chat details", exact: true })
+            .click()
+          const leave = page.getByRole("dialog", {
+            name: "Save changes before leaving?",
+            exact: true,
+          })
+          await leave.waitFor({ state: "visible" })
+          await leave.getByRole("button", { name: "Stay", exact: true }).click()
+          await leave.waitFor({ state: "detached" })
+          if (
+            (await editor.inputValue()) !== fileDraft ||
+            !(await pane.isVisible())
+          )
+            throw new Error(
+              "Cancelling inspector close lost the file draft or preview"
+            )
+
+          await pane
+            .getByRole("button", { name: "Close file preview", exact: true })
+            .click()
+          await leave.waitFor({ state: "visible" })
+          await leave
+            .getByRole("button", { name: "Discard", exact: true })
+            .click()
+          await leave.waitFor({ state: "detached" })
+          await overview.waitFor({ state: "visible" })
+          await summary.waitFor({ state: "visible" })
+          if (
+            !(await overview.evaluate(
+              (node, original) => node === original,
+              overviewNode
+            ))
+          )
+            throw new Error("Closing a file replaced the details overview")
+          if (
+            (await pane
+              .getByRole("textbox", {
+                name: "Edit Launch Partner Checklist",
+                exact: true,
+              })
+              .count()) !== 0
+          )
+            throw new Error(
+              "Discard did not return to the chat details overview"
+            )
+
+          await pane
+            .getByRole("button", { name: "Close chat details", exact: true })
+            .click()
+          await pane.waitFor({ state: "detached" })
+          await page.waitForTimeout(600)
+          const continuity = await page.evaluate(
+            ({ main, feed, field }) => ({
+              main:
+                main.isConnected &&
+                document.getElementById("main-content") === main,
+              feed:
+                feed.isConnected &&
+                document.querySelector(".messages-scroll-view") === feed,
+              composer:
+                field.isConnected &&
+                document.querySelector(
+                  '[data-testid="chat-composer-textarea"]'
+                ) === field,
+              mainInert: (main as HTMLElement).inert,
+              mainHidden: main.getAttribute("aria-hidden"),
+            }),
+            { main, feed, field }
+          )
+          if (
+            !continuity.main ||
+            !continuity.feed ||
+            !continuity.composer ||
+            continuity.mainInert ||
+            continuity.mainHidden === "true"
+          )
+            throw new Error(
+              `Inspector did not preserve the usable conversation: ${JSON.stringify(continuity)}`
+            )
+          if ((await composer.inputValue()) !== chatDraft)
+            throw new Error("Inspector changed the chat draft")
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertAnchorPreserved(before, after, 3)
+          return {
+            continuity,
+            draft: chatDraft,
+            anchor: before.anchor?.messageId,
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            inlineResources:
+              "same overview and conversation context through expand/collapse",
+            dirtyGuard: "Stay preserves; Discard returns to chat details",
+          }
+        },
+      },
+      {
+        id: "v2-task-folder-return-preserves-chat-continuity",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2-only Tasks folder return" }
+
+          await openLongThread(page)
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this draft while reviewing Tasks"
+          await composer.fill(draft)
+          const before = await setScrollFraction(page, 0.45)
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+
+          // A task link retains its exact job, but global task management now
+          // belongs to Folders on every width rather than the chat inspector.
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTask("sim-job-001")
           })
-          const pane = page.getByRole("complementary", { name: "Context pane" })
-          await pane.waitFor({ state: "visible", timeout: 45_000 })
-          await pane.getByRole("button", { name: "Back to tasks" }).waitFor({
-            state: "visible",
-            timeout: 45_000,
-          })
-          const continuity = await page.evaluate(() => {
-            const main = document.getElementById("main-content")
-            const field = document.querySelector<HTMLTextAreaElement>(
-              '[data-testid="chat-composer-textarea"]'
-            )
-            return {
-              mainPreserved:
-                main?.getAttribute("data-task-context-owner") === "original",
-              draft: field?.value ?? null,
-              focused: document.activeElement === field,
-              chatMounted: !!main?.querySelector(".messages-scroll-view"),
-            }
-          })
-          if (!continuity.mainPreserved) {
-            throw new Error("#main-content was replaced while opening Tasks")
-          }
-          if (continuity.draft !== "Task context draft") {
-            throw new Error(`composer draft changed: ${continuity.draft}`)
-          }
-          if (!continuity.focused) {
-            throw new Error("composer focus was lost while opening Tasks")
-          }
-          if (!continuity.chatMounted) {
-            throw new Error("chat transcript was detached while opening Tasks")
-          }
-          await page.waitForTimeout(500)
+          const tasks = page.locator('[data-main-surface="agent-tasks"]')
+          await tasks.waitFor({ state: "visible", timeout: 45_000 })
+          await tasks
+            .getByRole("button", { name: "Back to tasks", exact: true })
+            .waitFor()
+          await tasks
+            .getByRole("button", {
+              name: /^Add retry \+ error states to the agent tasks list/,
+            })
+            .waitFor()
+          if (
+            (await page
+              .getByRole("complementary", { name: "Chat details", exact: true })
+              .count()) !== 0
+          )
+            throw new Error("Global Tasks opened inside chat details")
+          if (
+            !(await main.evaluate(
+              (node) =>
+                node.isConnected &&
+                document.getElementById("main-content") === node
+            ))
+          )
+            throw new Error("Opening Tasks replaced #main-content")
+
+          await navigateChatSurfaceRoundTrip(page, "return")
+          await page
+            .locator('[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+          await composer.waitFor({ state: "visible" })
+          await page.waitForTimeout(1_000)
+          if (
+            !(await main.evaluate(
+              (node) =>
+                node.isConnected &&
+                document.getElementById("main-content") === node
+            ))
+          )
+            throw new Error("Returning from Tasks replaced #main-content")
+          if ((await composer.inputValue()) !== draft)
+            throw new Error("Returning from Tasks lost the conversation draft")
           const after = await readScroll(page)
           assertNotTopReset(before, after)
-          assertScrollTopStable(before, after, 120)
-          assertAnchorPreserved(before, after, 140)
-
-          await pane.getByRole("button", { name: "Close context pane" }).click()
-          await pane.waitFor({ state: "detached", timeout: 15_000 })
-          const closeContinuity = await page.evaluate(() => ({
-            mainPreserved:
-              document
-                .getElementById("main-content")
-                ?.getAttribute("data-task-context-owner") === "original",
-            draft:
-              document.querySelector<HTMLTextAreaElement>(
-                '[data-testid="chat-composer-textarea"]'
-              )?.value ?? null,
-          }))
-          if (!closeContinuity.mainPreserved) {
-            throw new Error("#main-content was replaced while closing Tasks")
-          }
-          if (closeContinuity.draft !== "Task context draft") {
-            throw new Error(
-              `composer draft changed after close: ${closeContinuity.draft}`
-            )
-          }
+          assertAnchorPreserved(before, after, 3)
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
             selectedJob: "sim-job-001",
-            draft: closeContinuity.draft,
+            draft,
+            sameMain: true,
           }
         },
       },
@@ -2859,6 +7221,53 @@ async function main() {
         },
       },
       {
+        // The New Chat -> first turn transition used to schedule a delayed
+        // scroll-to-bottom that overrode the send-time prompt lift.
+        id: "new-chat-send-lifts-prompt-to-top",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            await page.getByRole("button", { name: "New chat" }).click()
+          } else {
+            await openMobileAppMenu(page)
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .getByRole("button", { name: "New chat", exact: true })
+              .click()
+          }
+          await page
+            .getByRole("region", { name: "Chats home" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await sendMessage(page, `new-chat lift ${viewport.id}`)
+          await page.waitForTimeout(1400)
+          const promptTop = await readPromptTop(page)
+          assertPromptLifted("after first send", promptTop)
+          await page
+            .locator('[data-streaming="true"]')
+            .waitFor({ state: "hidden", timeout: 15_000 })
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+          await page.waitForTimeout(800)
+          const afterThreadSwitch = await readScroll(page)
+          if (
+            !afterThreadSwitch.wasAtBottom &&
+            afterThreadSwitch.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after switching away from the completed New Chat turn, got fraction ${afterThreadSwitch.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            promptTop,
+            switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
+            switchedThreadFraction: afterThreadSwitch.fractionFromTop,
+          }
+        },
+      },
+      {
         // The ChatGPT-style send: the just-sent prompt is lifted to the top of
         // the feed so the whole viewport below it is free for the reply. This
         // regressed silently on the V2 shell when its list padding overwrote
@@ -2898,6 +7307,73 @@ async function main() {
         },
       },
       {
+        id: "remote-stream-preserves-existing-reader-position",
+        run: async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-history-long")
+          )
+          await page.locator('[data-message-id="sim-long-40"]').waitFor()
+          const before = await setScrollFraction(page, 0.3)
+          const streamID = `scroll-reader-${viewport.id}`
+          const frame = {
+            topic: `thread:sim-user-001${String.fromCharCode(0)}sim-history-long`,
+            graphID: "",
+            threadID: "sim-history-long",
+            agentID: "sim-history-long",
+            streamID,
+            turnID: streamID,
+          }
+          const emit = (type: string, content = "") =>
+            page.evaluate(
+              ({ type, content, frame }) =>
+                window.__dittoSimulator?.emitChatFrame({
+                  ...frame,
+                  type,
+                  content,
+                  data: { content },
+                }) ?? false,
+              { type, content, frame }
+            )
+
+          if (!(await emit("stream.start", "Remote reply"))) {
+            throw new Error("simulator chat socket did not accept stream.start")
+          }
+          await page.getByTestId("composer-scroll-to-bottom").waitFor({
+            state: "visible",
+            timeout: 5_000,
+          })
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            const list =
+              scrollView?.querySelector<HTMLElement>(".messages-list")
+            if (!scrollView || !list) throw new Error("missing message list")
+            scrollView.style.overflowAnchor = "none"
+            list.style.paddingTop = "240px"
+          })
+          await emit("chat.content", "A new streamed paragraph below history.")
+          await page.waitForTimeout(200)
+          const during = await readScroll(page)
+          assertAnchorPreserved(before, during)
+          await emit("stream.done")
+          await page.evaluate(() => {
+            const scrollView = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            scrollView?.style.removeProperty("overflow-anchor")
+            scrollView
+              ?.querySelector<HTMLElement>(".messages-list")
+              ?.style.removeProperty("padding-top")
+          })
+          return {
+            beforeTop: before.scrollTop,
+            duringTop: during.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
         id: "stream-end-reader-position",
         run: async () => {
           await sendMessage(page, `stream-end ${viewport.id}`)
@@ -2933,7 +7409,7 @@ async function main() {
         id: "usage-footer-late-delta-order",
         run: async () => {
           const expectedResponse =
-            "Hey Nick — good to hear from you again. Want another story tonight?"
+            "Hey Nick, good to hear from you again. Want another story tonight?"
           await sendMessage(page, "usage footer race")
 
           const latestPair = page.locator(".message-pair").last()
@@ -2945,7 +7421,7 @@ async function main() {
 
           const rendered = await latestPair.evaluate((pair, expected) => {
             const messageParts = pair.querySelector<HTMLElement>(
-              ".chat-text-agent > .mb-2.space-y-2"
+              ".chat-text-agent .chat-message-parts"
             )
             const children = Array.from(messageParts?.children ?? [])
             return {
@@ -2954,11 +7430,21 @@ async function main() {
               ).length,
               footerIsLast:
                 children.length > 0 &&
-                !!children
-                  .at(-1)
-                  ?.querySelector(
-                    'button[title="Token usage and billing for this message"]'
-                  ),
+                !!children.at(-1)?.matches(".chat-token-usage"),
+              answerBeforePricing: (() => {
+                const answer = pair.querySelector(".markdown-content")
+                const pricing = pair.querySelector(".chat-token-usage")
+                return (
+                  !!answer &&
+                  !!pricing &&
+                  !!(
+                    answer.compareDocumentPosition(pricing) &
+                    Node.DOCUMENT_POSITION_FOLLOWING
+                  )
+                )
+              })(),
+              detailsCount: pair.querySelectorAll(".chat-response-details")
+                .length,
               continuousTextBlock: children.some(
                 (child) => child.textContent?.trim() === expected
               ),
@@ -2973,7 +7459,12 @@ async function main() {
           }
           if (!rendered.footerIsLast) {
             throw new Error(
-              `usage footer was not last: ${JSON.stringify(rendered.parts)}`
+              `pricing did not appear once beneath the answer: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+          if (!rendered.answerBeforePricing || rendered.detailsCount !== 0) {
+            throw new Error(
+              "a plain reply should lead to pricing without empty Details"
             )
           }
           if (!rendered.continuousTextBlock) {
@@ -2983,6 +7474,119 @@ async function main() {
           }
 
           return rendered
+        },
+      },
+      {
+        id: "v2-attached-header-notifications-drawer",
+        run: async () => {
+          const header = page.locator(".v2-shell-header")
+          const bell = header.locator(".v2-card-indicator-toggle")
+          const memory = header.locator(".v2-workspace-trigger")
+          const drawer = header.locator(".v2-header-notifications-drawer")
+          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const before = await readScroll(page)
+          const main = await page.locator("#main-content").elementHandle()
+          await memory.click()
+          await bell.click()
+          await drawer.waitFor({ state: "visible" })
+          const metrics = await drawer.evaluate((element) => {
+            const header = element.closest(".v2-shell-header")!
+            const a = header.getBoundingClientRect()
+            const b = element.getBoundingClientRect()
+            return {
+              leftDelta: Math.abs(a.left - b.left),
+              rightDelta: Math.abs(a.right - b.right),
+              seam: a.bottom - b.top,
+              sameBackground:
+                getComputedStyle(header).backgroundColor ===
+                getComputedStyle(element).backgroundColor,
+              layout: header.getAttribute("data-header-drawer-layout"),
+              memoryOpen: header
+                .querySelector(".v2-workspace-trigger")
+                ?.getAttribute("aria-expanded"),
+            }
+          })
+          if (
+            metrics.leftDelta > 1 ||
+            metrics.rightDelta > 1 ||
+            Math.abs(metrics.seam - 6) > 1 ||
+            !metrics.sameBackground ||
+            metrics.layout !== "notifications" ||
+            metrics.memoryOpen !== "false"
+          ) {
+            throw new Error(
+              `Notifications are not attached to the header: ${JSON.stringify(metrics)}`
+            )
+          }
+          assertScrollTopStable(before, await readScroll(page), 2)
+          await page.keyboard.press("Escape")
+          await drawer.waitFor({ state: "attached" })
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
+          if (
+            !(await bell.evaluate(
+              (element) => document.activeElement === element
+            ))
+          )
+            throw new Error("Escape did not return focus to the bell")
+          await bell.click()
+          await memory.click()
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
+          if ((await memory.getAttribute("aria-expanded")) !== "true")
+            throw new Error("Memory did not replace notifications")
+          await bell.click()
+          if (viewport.id === "desktop") {
+            await header.locator(".v2-header-search-trigger").click()
+          } else {
+            await header
+              .getByRole("button", { name: "Open app menu", exact: true })
+              .click()
+            const appMenu = page.getByRole("dialog", {
+              name: "App menu",
+              exact: true,
+            })
+            await appMenu.waitFor({ state: "visible", timeout: 15_000 })
+            const search =
+              (await page.locator(".v2-studio-shell").count()) > 0
+                ? appMenu.locator(".v2-studio-nav-search")
+                : appMenu.getByRole("button", {
+                    name: "Search everything",
+                    exact: true,
+                  })
+            await search.click()
+            await appMenu.waitFor({ state: "detached", timeout: 15_000 })
+          }
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
+          await page.keyboard.press("Escape")
+          if (
+            !(await page.evaluate(
+              (node) => document.querySelector("#main-content") === node,
+              main
+            ))
+          )
+            throw new Error("Notifications remounted the main surface")
+          assertScrollTopStable(before, await readScroll(page), 2)
+          return metrics
         },
       },
       {
@@ -3087,9 +7691,297 @@ async function main() {
         },
       },
       {
+        id: "v2-connected-provider-layout",
+        run: async () => {
+          const providers = [
+            {
+              id: "external:telegram-sim-1",
+              provider: "telegram",
+              name: "Telegram",
+            },
+            {
+              id: "external:slack-sim-frontend",
+              provider: "slack",
+              name: "Slack",
+            },
+            {
+              id: "external:discord-sim-general",
+              provider: "discord",
+              name: "Discord",
+            },
+          ]
+          const results: Record<string, unknown> = {}
+          for (const fixture of providers) {
+            await page.evaluate(
+              (id) => window.__dittoSimulator!.openThread(id),
+              fixture.id
+            )
+            const surface = page.getByTestId("v2-connector-chat")
+            const stream = surface.locator(
+              `.v2-connector-chat-stream[data-platform="${fixture.provider}"]`
+            )
+            await stream.locator(".connector-message").first().waitFor({
+              state: "visible",
+              timeout: 45_000,
+            })
+            if (fixture.provider === "telegram")
+              await stream
+                .locator(".is-own .v2-connector-attachment-image")
+                .waitFor({
+                  state: "visible",
+                  timeout: 15_000,
+                })
+            await page.waitForTimeout(250)
+            const layout = await surface.evaluate((element, providerName) => {
+              const rail = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-stream"
+              )!
+              const scroll = element.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              const railBox = rail.getBoundingClientRect()
+              const scrollBox = scroll.getBoundingClientRect()
+              const rows = [
+                ...rail.querySelectorAll<HTMLElement>(".connector-message"),
+              ]
+              const columns = rows.map((row) => ({
+                own: row.classList.contains("is-own"),
+                left: row
+                  .querySelector(".connector-bubble-column")!
+                  .getBoundingClientRect().left,
+              }))
+              const bodies = [
+                ...rail.querySelectorAll(".connector-bubble .markdown-content"),
+              ]
+              const bodySizes = bodies.map((body) =>
+                parseFloat(getComputedStyle(body).fontSize)
+              )
+              const blockEdges = bodies.flatMap((body) => {
+                const first = body.firstElementChild
+                const last = body.lastElementChild
+                if (!first || !last) return []
+                return [
+                  {
+                    firstMargin: parseFloat(
+                      getComputedStyle(first).marginBlockStart
+                    ),
+                    lastMargin: parseFloat(
+                      getComputedStyle(last).marginBlockEnd
+                    ),
+                  },
+                ]
+              })
+              if (
+                !blockEdges.length ||
+                blockEdges.some(
+                  ({ firstMargin, lastMargin }) =>
+                    firstMargin !== 0 || lastMargin !== 0
+                )
+              )
+                throw new Error(
+                  `Markdown adds leading/trailing space to channel rows: ${JSON.stringify(blockEdges)}`
+                )
+              const attachments = [
+                ...rail.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment, .v2-connector-attachment-image, .v2-connector-attachment-video, .v2-connector-attachment-audio, .v2-connector-attachment-chip"
+                ),
+              ].map((attachment) => {
+                const column = attachment.closest(".connector-bubble-column")!
+                const row = attachment.closest(".connector-message")!
+                // Collage tiles occupy different positions within one message
+                // attachment. Align the collage as a whole with the channel.
+                const alignedElement =
+                  attachment.closest<HTMLElement>(".v2-image-collage") ??
+                  attachment
+                const box = alignedElement.getBoundingClientRect()
+                const leftDelta = box.left - column.getBoundingClientRect().left
+                if (box.width <= 0 || Math.abs(leftDelta) > 1)
+                  throw new Error(
+                    `${row.getAttribute("data-message-id")}: ${attachment.className} is not aligned with its channel column (${leftDelta}px)`
+                  )
+                return {
+                  own: row.classList.contains("is-own"),
+                  image: attachment.matches(".v2-connector-attachment-image"),
+                  leftDelta,
+                }
+              })
+              if (
+                !attachments.length ||
+                (providerName === "Telegram" &&
+                  !attachments.some(
+                    (attachment) => attachment.own && attachment.image
+                  ))
+              )
+                throw new Error(
+                  `${providerName}: attachment alignment fixture is missing`
+                )
+              const labels = [
+                ["composer-mode-thread", `Reply in ${providerName}`],
+                ["composer-mode-ditto", "Ask Ditto privately"],
+              ].map(([testId, expected]) => {
+                const buttons = [
+                  ...document.querySelectorAll<HTMLButtonElement>(
+                    `[data-testid="${testId}"]`
+                  ),
+                ].filter((button) => button.getBoundingClientRect().width > 0)
+                if (buttons.length !== 1)
+                  throw new Error(
+                    `${testId}: expected one visible destination, got ${buttons.length}`
+                  )
+                const button = buttons[0]
+                const label = button.querySelector<HTMLElement>(
+                  ".v2-connector-mode-label"
+                )!
+                const box = button.getBoundingClientRect()
+                const labelBox = label.getBoundingClientRect()
+                const style = getComputedStyle(label)
+                if (
+                  label.textContent?.trim() !== expected ||
+                  button.getAttribute("aria-label") !== expected ||
+                  labelBox.width <= 0 ||
+                  labelBox.height <= 0 ||
+                  style.visibility !== "visible" ||
+                  Number(style.opacity) === 0 ||
+                  label.scrollWidth > label.clientWidth + 1 ||
+                  box.width < 43.5 ||
+                  box.height < 43.5 ||
+                  box.left < -1 ||
+                  box.right > innerWidth + 1 ||
+                  box.top < -1 ||
+                  box.bottom > innerHeight + 1 ||
+                  labelBox.left < box.left - 1 ||
+                  labelBox.right > box.right + 1
+                )
+                  throw new Error(
+                    `${testId}: destination is clipped, hidden, or too small (${box.width}x${box.height}, ${label.textContent})`
+                  )
+                return {
+                  label: expected,
+                  width: box.width,
+                  height: box.height,
+                  disabled: button.disabled,
+                }
+              })
+              const lefts = columns.map((column) => column.left)
+              const own = columns.filter((column) => column.own).length
+              const incoming = columns.length - own
+              if (
+                element.getAttribute("data-conversation-layout") !== "channel"
+              )
+                throw new Error(
+                  "Declared group/channel did not use author-led layout"
+                )
+              if (
+                !own ||
+                !incoming ||
+                Math.max(...lefts) - Math.min(...lefts) > 1
+              )
+                throw new Error(
+                  `Own/incoming message columns do not align: ${JSON.stringify(columns)}`
+                )
+              if (
+                !bodySizes.length ||
+                bodySizes.some((size) => !Number.isFinite(size) || size < 16)
+              )
+                throw new Error(
+                  `Default message type is below 16px: ${JSON.stringify(bodySizes)}`
+                )
+              if (
+                railBox.width <= 0 ||
+                railBox.left < scrollBox.left - 1 ||
+                railBox.right > scrollBox.right + 1 ||
+                railBox.left < -1 ||
+                railBox.right > innerWidth + 1 ||
+                document.documentElement.scrollWidth > innerWidth + 1
+              )
+                throw new Error(
+                  `Transcript rail or page overflows the viewport: ${railBox.left}..${railBox.right}/${innerWidth}`
+                )
+              return {
+                rows: rows.length,
+                own,
+                incoming,
+                bodyMin: Math.min(...bodySizes),
+                blockEdges,
+                attachments,
+                railWidth: railBox.width,
+                labels,
+              }
+            }, fixture.name)
+
+            const row = stream
+              .locator(
+                '.connector-message.is-own:has([data-testid="action-more"])'
+              )
+              .last()
+            let keyboardMenu = false
+            if (await row.count()) {
+              await page.mouse.move(0, 0)
+              await row.focus()
+              const more = row.getByTestId("action-more")
+              for (let step = 0; step < 16; step++) {
+                if (
+                  await more.evaluate(
+                    (button) => button === document.activeElement
+                  )
+                )
+                  break
+                await page.keyboard.press("Tab")
+              }
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: keyboard cannot reach More actions`
+                )
+              await page.waitForTimeout(150)
+              const visible = await more.evaluate((button) => {
+                const box = button.getBoundingClientRect()
+                const bar = button.closest(".v2-connector-message-actions")!
+                return (
+                  Number(getComputedStyle(bar).opacity) === 1 &&
+                  box.width > 1 &&
+                  box.height > 1 &&
+                  box.left >= 0 &&
+                  box.right <= innerWidth &&
+                  box.top >= 0 &&
+                  box.bottom <= innerHeight
+                )
+              })
+              if (!visible)
+                throw new Error(
+                  `${fixture.name}: focused toolbar is not visible`
+                )
+              await page.keyboard.press("Enter")
+              const menu = page.getByTestId("message-menu")
+              await menu.waitFor({ state: "visible" })
+              await page.keyboard.press("Escape")
+              await menu.waitFor({ state: "hidden" })
+              if (
+                !(await more.evaluate(
+                  (button) => button === document.activeElement
+                ))
+              )
+                throw new Error(
+                  `${fixture.name}: closing More did not restore focus`
+                )
+              keyboardMenu = true
+            } else if (fixture.provider !== "slack") {
+              throw new Error(
+                `${fixture.name}: own-message toolbar fixture is missing`
+              )
+            }
+            results[fixture.provider] = { ...layout, keyboardMenu }
+          }
+          return results
+        },
+      },
+      {
         id: "v2-mobile-connector-header-keeps-context-and-controls",
         run: async () => {
-          if (viewport.id !== "mobile") {
+          if (viewport.id === "desktop") {
             return { skipped: "mobile connector header composition" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -3140,7 +8032,10 @@ async function main() {
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-header-back[aria-label="Back to chats"]'
+                  '.v2-studio-back[aria-label^="Back to "][aria-label$=" chats"]'
+                )
+                const appMenu = header?.querySelector<HTMLElement>(
+                  '.v2-studio-header-leading button[aria-label="Open app menu"]'
                 )
                 const memory = header?.querySelector<HTMLElement>(
                   ".v2-workspace-trigger"
@@ -3148,12 +8043,17 @@ async function main() {
                 const notifications = header?.querySelector<HTMLElement>(
                   ".v2-card-indicator-toggle"
                 )
+                const memoryLabel = memory?.querySelector<HTMLElement>(
+                  ".v2-workspace-trigger-label"
+                )
+                const memoryCaret = memory?.querySelector<SVGElement>(
+                  ".v2-workspace-trigger-caret"
+                )
                 const identity = header?.querySelector<HTMLElement>(
                   ".v2-header-connector-identity"
                 )
-                const heading = identity?.querySelector<HTMLElement>("h1")
-                const providerLabel = identity?.querySelector<HTMLElement>(
-                  ".v2-header-connector-provider"
+                const heading = header?.querySelector<HTMLElement>(
+                  "[data-header-page-title]"
                 )
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
@@ -3166,20 +8066,20 @@ async function main() {
                 )
                 if (
                   !header ||
-                  !back ||
+                  !appMenu ||
+                  back ||
                   !memory ||
+                  !memoryLabel ||
+                  !memoryCaret ||
                   !notifications ||
-                  !identity ||
                   !heading ||
-                  !providerLabel ||
-                  !innerHeader ||
                   !scroll ||
                   !composer
                 ) {
                   throw new Error("mobile connector header is incomplete")
                 }
 
-                const controls = [back, memory, notifications]
+                const controls = [appMenu, memory, notifications]
                 const controlRects = controls.map((control) => {
                   const box = control.getBoundingClientRect()
                   return {
@@ -3200,6 +8100,7 @@ async function main() {
                     element.textContent?.trim() === title &&
                     style.display !== "none" &&
                     style.visibility !== "hidden" &&
+                    style.clip !== "rect(0px, 0px, 0px, 0px)" &&
                     box.width > 0 &&
                     box.height > 0
                   )
@@ -3223,9 +8124,35 @@ async function main() {
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
-                  provider: providerLabel.textContent?.trim(),
+                  hasConnectorIdentity: !!identity,
+                  memoryLabelVisible:
+                    memoryLabel.getBoundingClientRect().width > 0 &&
+                    memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1,
+                  memoryScopeAccessible:
+                    !!memoryLabel.textContent?.trim() &&
+                    memory
+                      .getAttribute("aria-label")
+                      ?.includes(memoryLabel.textContent.trim()),
+                  memoryLabelAccommodated:
+                    (getComputedStyle(memoryLabel).display === "none" &&
+                      !!memory
+                        .getAttribute("aria-label")
+                        ?.includes(memoryLabel.textContent?.trim() ?? "")) ||
+                    (memoryLabel.getBoundingClientRect().width > 0 &&
+                      (memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1 ||
+                        getComputedStyle(memoryLabel).textOverflow ===
+                          "ellipsis")),
+                  memoryCaretVisible:
+                    memoryCaret.getBoundingClientRect().width > 0,
+                  memoryCenterOffset: Math.abs(
+                    memory.getBoundingClientRect().left +
+                      memory.getBoundingClientRect().width / 2 -
+                      (header.getBoundingClientRect().left +
+                        header.getBoundingClientRect().width / 2)
+                  ),
+                  memoryShouldBeCentered: window.innerWidth >= 1024,
                   visibleMatchingTitles,
-                  innerHeaderDisplay: getComputedStyle(innerHeader).display,
+                  hasInnerHeader: !!innerHeader,
                   controlsInsideViewport: controlRects.every(
                     (box) =>
                       box.left >= 0 &&
@@ -3248,16 +8175,13 @@ async function main() {
             }
             if (
               metrics.title !== connector.title ||
-              metrics.provider !== connector.provider
+              metrics.hasConnectorIdentity
             ) {
               throw new Error(
-                `${connector.provider} identity is incomplete: ${JSON.stringify(metrics)}`
+                `${connector.provider} accessible title or simplified header is incorrect: ${JSON.stringify(metrics)}`
               )
             }
-            if (
-              metrics.visibleMatchingTitles !== 1 ||
-              metrics.innerHeaderDisplay !== "none"
-            ) {
+            if (metrics.visibleMatchingTitles !== 1 || metrics.hasInnerHeader) {
               throw new Error(
                 `${connector.provider} rendered duplicate mobile headers: ${JSON.stringify(metrics)}`
               )
@@ -3265,6 +8189,11 @@ async function main() {
             if (
               !metrics.controlsInsideViewport ||
               !metrics.controlsMeetTouchTarget ||
+              !metrics.memoryScopeAccessible ||
+              !metrics.memoryLabelAccommodated ||
+              !metrics.memoryCaretVisible ||
+              (metrics.memoryShouldBeCentered &&
+                metrics.memoryCenterOffset > 1) ||
               !metrics.composerFocused
             ) {
               throw new Error(
@@ -3291,12 +8220,264 @@ async function main() {
             results[connector.provider] = metrics
           }
 
-          await page.locator(".v2-header-back").click()
+          if (viewport.id === "mobile") {
+            try {
+              await page.setViewportSize({ width: 320, height: 568 })
+              await page.waitForTimeout(200)
+              results.narrowHeader = await page
+                .locator(".v2-shell-header")
+                .evaluate((header) => {
+                  const selectors = [
+                    '.v2-studio-header-leading button[aria-label="Open app menu"]',
+                    ".v2-workspace-trigger",
+                    ".v2-card-indicator-toggle",
+                  ]
+                  const bounds = selectors.map((selector) => {
+                    const control = header.querySelector<HTMLElement>(selector)
+                    if (!control)
+                      throw new Error(
+                        `Missing narrow header control: ${selector}`
+                      )
+                    return control.getBoundingClientRect()
+                  })
+                  const title = header.querySelector<HTMLElement>(
+                    ".v2-studio-header-title"
+                  )
+                  if (!title || title.getBoundingClientRect().width < 32)
+                    throw new Error("320px header hides the chat title")
+                  const label = header.querySelector<HTMLElement>(
+                    ".v2-workspace-trigger-label"
+                  )
+                  const memory = header.querySelector<HTMLElement>(
+                    ".v2-workspace-trigger"
+                  )
+                  if (
+                    !label ||
+                    !label.textContent?.trim() ||
+                    !memory
+                      ?.getAttribute("aria-label")
+                      ?.includes(label.textContent.trim()) ||
+                    (label.clientWidth > 0 &&
+                      label.scrollWidth > label.clientWidth + 1 &&
+                      getComputedStyle(label).textOverflow !== "ellipsis") ||
+                    bounds.some(
+                      (box, index) =>
+                        box.width < 44 ||
+                        box.height < 44 ||
+                        box.left < 0 ||
+                        box.right > innerWidth ||
+                        (index > 0 && box.left < bounds[index - 1].right - 1)
+                    )
+                  ) {
+                    throw new Error(
+                      `320px header clips a control or the default Memory label: ${JSON.stringify(
+                        {
+                          bounds: bounds.map((box) => ({
+                            left: box.left,
+                            right: box.right,
+                            width: box.width,
+                            height: box.height,
+                          })),
+                          label: label
+                            ? {
+                                width: label.clientWidth,
+                                scrollWidth: label.scrollWidth,
+                              }
+                            : null,
+                        }
+                      )}`
+                    )
+                  }
+                  return {
+                    controls: bounds.length,
+                    labelWidth: label.clientWidth,
+                    labelScrollWidth: label.scrollWidth,
+                  }
+                })
+            } finally {
+              await page.setViewportSize({
+                width: viewport.width,
+                height: viewport.height,
+              })
+            }
+          }
+
           await page
-            .getByRole("region", { name: "Chats", exact: true })
+            .getByRole("button", { name: "Open app menu", exact: true })
+            .click()
+          await page
+            .getByRole("dialog", { name: "App menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
+          if (
+            (await page.locator('[data-main-surface="chat-contact"]').count()) >
+            0
+          ) {
+            throw new Error(
+              "mobile connector menu opened the retired agent contact surface"
+            )
+          }
 
           return results
+        },
+      },
+      {
+        id: "v2-desktop-header-search-preserves-reading",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop inline header search" }
+          }
+          return verifyHeaderSearchPreservesReading(page, {
+            checkLeftEdge: true,
+          })
+        },
+      },
+      {
+        id: "v2-mobile-header-search-preserves-reading",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet inline header search" }
+          }
+          const sizes =
+            viewport.id === "mobile"
+              ? [
+                  { width: 390, height: 844 },
+                  { width: 320, height: 844 },
+                ]
+              : [{ width: viewport.width, height: viewport.height }]
+          const metrics: Record<string, unknown> = {}
+          try {
+            for (const size of sizes) {
+              await page.setViewportSize(size)
+              await page.waitForTimeout(200)
+              metrics[`${size.width}px`] =
+                await verifyHeaderSearchPreservesReading(page, {
+                  triggerViaAppMenu: true,
+                })
+            }
+            // Exercise the app's VisualViewport resize handling deterministically.
+            // This does not claim a physical-device keyboard was tested.
+            if (viewport.id === "mobile") {
+              const viewportState = await page.evaluateHandle(() => {
+                const viewport = window.visualViewport
+                if (!viewport) throw new Error("VisualViewport is unavailable")
+                const descriptor = Object.getOwnPropertyDescriptor(
+                  viewport,
+                  "height"
+                )
+                Object.defineProperty(viewport, "height", {
+                  configurable: true,
+                  get: () => 380,
+                })
+                viewport.dispatchEvent(new Event("resize"))
+                return { viewport, descriptor }
+              })
+              try {
+                await page.waitForTimeout(200)
+                metrics["320px-short-visual-viewport"] =
+                  await verifyHeaderSearchPreservesReading(page, {
+                    query: "a",
+                    triggerViaAppMenu: true,
+                  })
+              } finally {
+                await page.evaluate(({ viewport, descriptor }) => {
+                  if (descriptor)
+                    Object.defineProperty(viewport, "height", descriptor)
+                  else
+                    delete (viewport as unknown as { height?: number }).height
+                  viewport.dispatchEvent(new Event("resize"))
+                }, viewportState)
+                await viewportState.dispose()
+              }
+            }
+          } finally {
+            await page.setViewportSize({
+              width: viewport.width,
+              height: viewport.height,
+            })
+          }
+          return metrics
+        },
+      },
+      {
+        id: "v2-mobile-sidebar-search-navigates-from-header",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet sidebar search entry" }
+          }
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          const header = page.locator(".v2-shell-header")
+          const isStudio = (await page.locator(".v2-studio-shell").count()) > 0
+          await page
+            .getByRole("button", { name: "Open app menu", exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          const main = await page.locator("#main-content").elementHandle()
+          const headerNode = await header.elementHandle()
+          if (!main || !headerNode)
+            throw new Error("sidebar search shell is missing")
+          try {
+            await page
+              .getByRole("button", { name: "Open app menu", exact: true })
+              .click()
+            const sidebar = page.getByRole("dialog", { name: "App menu" })
+            await sidebar.waitFor({ state: "visible", timeout: 15_000 })
+            await sidebar
+              .getByRole("button", {
+                name: isStudio ? "Search" : "Search Ditto",
+                exact: true,
+              })
+              .click()
+            await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
+            const search = header.locator(".v2-quick-search.is-header")
+            const input = search.getByRole("textbox", {
+              name: "Search Ditto",
+              exact: true,
+            })
+            await input.waitFor({ state: "visible", timeout: 15_000 })
+            await page.waitForFunction(
+              () =>
+                document.activeElement?.getAttribute("aria-label") ===
+                "Search Ditto",
+              undefined,
+              { timeout: 15_000 }
+            )
+            if (
+              await page
+                .getByRole("dialog", { name: "Quick search", exact: true })
+                .count()
+            )
+              throw new Error("sidebar Search still opens a modal")
+            await input.fill("Models")
+            const result = search.locator("#quick-search-settings-models")
+            await result.waitFor({ state: "visible", timeout: 15_000 })
+            await result.click()
+            // The simulator navigates Solid surfaces without mirroring their
+            // state into the browser pathname. Assert the rendered destination.
+            await page
+              .locator('.settings-surface-scroll[data-settings-tab="models"]')
+              .waitFor({ state: "visible", timeout: 15_000 })
+            await search.waitFor({ state: "hidden", timeout: 15_000 })
+            // Studio restores the menu entry point that owns mobile Search.
+            await header
+              .getByRole("button", {
+                name: isStudio ? "Open app menu" : "Search Ditto",
+                exact: true,
+              })
+              .waitFor({ state: "visible", timeout: 15_000 })
+            const sameShell = await page.evaluate(
+              ({ main, header }) =>
+                document.querySelector("#main-content") === main &&
+                document.querySelector(".v2-shell-header") === header,
+              { main, header: headerNode }
+            )
+            if (!sameShell)
+              throw new Error(
+                "sidebar search result navigation replaced shell nodes"
+              )
+            return { sameShell, destination: "settings/models" }
+          } finally {
+            await main.dispose()
+            await headerNode.dispose()
+          }
         },
       },
       {
@@ -3556,7 +8737,61 @@ async function main() {
       {
         id: "pagination-load-older",
         run: async () => {
-          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const textarea = page.getByTestId("chat-composer-textarea")
+          const draft = await textarea.inputValue()
+          const clearanceProbe = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")
+            const scroller = document.querySelector(".messages-scroll-view")
+            const header = document.querySelector(".v2-shell-header")
+            const backing = header?.querySelector(".v2-studio-header-card")
+            const samples: { layout: string | null; clearance: number }[] = []
+            let sameMain = true
+            let sameScroller = true
+            let running = true
+            let frame = 0
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              if (!running) return
+              sameMain &&=
+                main === document.querySelector("#main-content") &&
+                !!main?.isConnected
+              sameScroller &&=
+                scroller === document.querySelector(".messages-scroll-view") &&
+                !!scroller?.isConnected
+              if (
+                header &&
+                backing &&
+                scroller &&
+                header.getAttribute("data-studio-card-visible") === "true"
+              ) {
+                samples.push({
+                  layout: header.getAttribute("data-history-layout"),
+                  clearance:
+                    scroller.getBoundingClientRect().top -
+                    backing.getBoundingClientRect().bottom,
+                })
+              }
+              frame = requestAnimationFrame(() =>
+                channel.port2.postMessage(null)
+              )
+            }
+            frame = requestAnimationFrame(() => channel.port2.postMessage(null))
+            return {
+              stop: () => {
+                running = false
+                cancelAnimationFrame(frame)
+                channel.port1.close()
+                channel.port2.close()
+                return { samples, sameMain, sameScroller }
+              },
+            }
+          })
+          await page.locator(".messages-scroll-view").hover()
+          await page.mouse.wheel(0, -20_000)
+          await page.waitForFunction(() => {
+            const reading = window.__dittoReadChatScroll?.()
+            return reading && !("error" in reading) && reading.scrollTop <= 1
+          })
           const loadOlder = page.getByTestId("header-load-older-messages")
           await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(
@@ -3571,6 +8806,21 @@ async function main() {
             undefined,
             { timeout: 15_000 }
           )
+          await page.waitForFunction(() => {
+            const header = document.querySelector(".v2-shell-header")
+            return (
+              !!header &&
+              !header
+                .getAnimations({ subtree: true })
+                .some(
+                  (animation) =>
+                    animation.playState === "running" &&
+                    Number.isFinite(
+                      Number(animation.effect?.getComputedTiming().endTime)
+                    )
+                )
+            )
+          })
           const headerMetrics = await loadOlder.evaluate((button) => {
             const header = button.closest(".v2-shell-header")
             const shelf = button.closest(".v2-header-history-deck")
@@ -3584,12 +8834,81 @@ async function main() {
             const buttonBox = button.getBoundingClientRect()
             const headerStyle = getComputedStyle(header)
             const buttonStyle = getComputedStyle(button)
+            const backing = header.querySelector(".v2-studio-header-card")
+            const outerEdges = (element: Element, sides: string[]) => {
+              const style = getComputedStyle(element)
+              return sides.map((side) => ({
+                side,
+                width: Number.parseFloat(
+                  style.getPropertyValue(`border-${side}-width`)
+                ),
+                style: style.getPropertyValue(`border-${side}-style`),
+                color: style.getPropertyValue(`border-${side}-color`),
+              }))
+            }
+            const backingStyle = backing ? getComputedStyle(backing) : null
+            const desktop = innerWidth >= 1024
+            const firstMessage = scrollView.querySelector(
+              ".message-pair[data-message-id]"
+            )
+            const scrollBox = scrollView.getBoundingClientRect()
+            const firstMessageTop =
+              firstMessage?.getBoundingClientRect().top ?? null
             return {
+              outerEdges: backing
+                ? [
+                    ...outerEdges(
+                      header,
+                      desktop ? ["right"] : ["right", "left"]
+                    ),
+                    ...outerEdges(
+                      backing,
+                      desktop
+                        ? ["right", "bottom"]
+                        : ["right", "bottom", "left"]
+                    ),
+                  ]
+                : [],
+              perimeterWithinViewport:
+                !!backing &&
+                [header, backing].every((element) => {
+                  const box = element.getBoundingClientRect()
+                  return (
+                    box.left >= -0.5 &&
+                    box.top >= -0.5 &&
+                    box.right <= innerWidth + 0.5 &&
+                    box.bottom <= innerHeight + 0.5
+                  )
+                }),
+              seamHidden:
+                headerStyle.borderBottomColor === "rgba(0, 0, 0, 0)" &&
+                backingStyle?.borderTopWidth === "0px",
+              backingRadius: backingStyle?.borderRadius,
+              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
+              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
+              backingLeftBorder: backingStyle
+                ? Number.parseFloat(backingStyle.borderLeftWidth)
+                : null,
+              backingLeftDelta: backing
+                ? backing.getBoundingClientRect().left - headerBox.left
+                : null,
+              scrollTop: scrollView.scrollTop,
+              transcriptTop: scrollBox.top,
+              shelfBottom: shelfBox.bottom,
+              firstMessageTop,
+              firstMessageVisible:
+                firstMessageTop !== null &&
+                firstMessageTop >= scrollBox.top - 1 &&
+                firstMessageTop < scrollBox.bottom,
+              studio: Boolean(header.closest(".v2-studio-shell")),
               headerHeight: headerBox.height,
               headerBackground: headerStyle.backgroundColor,
               headerRadius: headerStyle.borderRadius,
               headerLayout: header.getAttribute("data-history-layout"),
               shelfHeight: shelfBox.height,
+              buttonWithinShelf:
+                buttonBox.top >= shelfBox.top - 1 &&
+                buttonBox.bottom <= shelfBox.bottom + 1,
               centered:
                 Math.abs(
                   buttonBox.left +
@@ -3605,7 +8924,9 @@ async function main() {
           })
 
           if (headerMetrics.headerLayout !== "history") {
-            throw new Error("Load older messages did not expand the header")
+            throw new Error(
+              `Load older messages did not expand the header: ${JSON.stringify(headerMetrics)}; scroll=${JSON.stringify(await readScroll(page))}`
+            )
           }
           if (!headerMetrics.ownedByHeader || headerMetrics.ownedByTranscript) {
             throw new Error(
@@ -3626,11 +8947,61 @@ async function main() {
           if (headerMetrics.buttonRadius < headerMetrics.buttonHeight / 2) {
             throw new Error("Load older messages is not pill-shaped")
           }
-          if (
-            headerMetrics.headerBackground === "rgba(0, 0, 0, 0)" ||
-            headerMetrics.headerRadius === "0px"
-          ) {
+          if (headerMetrics.headerBackground === "rgba(0, 0, 0, 0)") {
+            throw new Error("the chat header has no surface background")
+          }
+          if (headerMetrics.studio) {
+            const borderColor = headerMetrics.outerEdges[0]?.color
+            const expectedRadius =
+              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
+            if (
+              !headerMetrics.perimeterWithinViewport ||
+              !headerMetrics.seamHidden ||
+              headerMetrics.backingRadius !== expectedRadius ||
+              headerMetrics.headerTopBorder !== 0 ||
+              (viewport.id === "desktop" &&
+                (headerMetrics.headerLeftBorder !== 0 ||
+                  headerMetrics.backingLeftBorder !== 0 ||
+                  headerMetrics.backingLeftDelta === null ||
+                  Math.abs(headerMetrics.backingLeftDelta) > 0.5)) ||
+              headerMetrics.outerEdges.length !==
+                (viewport.id === "desktop" ? 3 : 5) ||
+              headerMetrics.outerEdges.some(
+                (edge) =>
+                  edge.width !== 1 ||
+                  edge.style !== "solid" ||
+                  edge.color !== borderColor ||
+                  edge.color === "rgba(0, 0, 0, 0)"
+              )
+            ) {
+              throw new Error(
+                `history perimeter is uneven, clipped, or has an internal seam: ${JSON.stringify(headerMetrics)}`
+              )
+            }
+            if (headerMetrics.shelfHeight > 45.5) {
+              throw new Error(
+                `history drawer is not compact: ${headerMetrics.shelfHeight}px`
+              )
+            }
+            if (!headerMetrics.buttonWithinShelf) {
+              throw new Error("Load older messages escapes its header shelf")
+            }
+          } else if (headerMetrics.headerRadius === "0px") {
             throw new Error("the chat header does not read as a card")
+          }
+
+          if (
+            Math.abs(headerMetrics.scrollTop) > 1 ||
+            !headerMetrics.firstMessageVisible
+          ) {
+            throw new Error(
+              `oldest loaded message is clipped at scroll zero: ${JSON.stringify(headerMetrics)}`
+            )
+          }
+          if (headerMetrics.transcriptTop < headerMetrics.shelfBottom - 1) {
+            throw new Error(
+              `history shelf overlaps the transcript: ${JSON.stringify(headerMetrics)}`
+            )
           }
 
           const before = await readScroll(page)
@@ -3648,19 +9019,85 @@ async function main() {
           const collapsedHeaderHeight = await page
             .locator(".v2-shell-header")
             .evaluate((header) => header.getBoundingClientRect().height)
-          if (collapsedHeaderHeight >= headerMetrics.headerHeight - 20) {
+          if (headerMetrics.studio) {
+            if (
+              Math.abs(collapsedHeaderHeight - headerMetrics.headerHeight) > 1
+            ) {
+              throw new Error(
+                "Studio header shifted while its history shelf retracted"
+              )
+            }
+            const shelfState = await loadOlder.evaluate((button) => {
+              const shelf = button.closest(".v2-header-history-deck")
+              return {
+                visibility: shelf ? getComputedStyle(shelf).visibility : null,
+                hidden: shelf?.getAttribute("aria-hidden") === "true",
+                disabled: (button as HTMLButtonElement).disabled,
+                tabIndex: (button as HTMLButtonElement).tabIndex,
+              }
+            })
+            if (
+              shelfState.visibility !== "hidden" ||
+              !shelfState.hidden ||
+              !shelfState.disabled ||
+              shelfState.tabIndex !== -1
+            ) {
+              throw new Error(
+                `Studio history shelf remained active after pagination: ${JSON.stringify(shelfState)}`
+              )
+            }
+          } else if (collapsedHeaderHeight >= headerMetrics.headerHeight - 20) {
             throw new Error(
               `header shelf did not retract (${headerMetrics.headerHeight.toFixed(1)}px -> ${collapsedHeaderHeight.toFixed(1)}px)`
             )
           }
+          const painted = await clearanceProbe.evaluate((probe) => probe.stop())
+          await clearanceProbe.dispose()
+          if (
+            !painted.sameMain ||
+            !painted.sameScroller ||
+            (await textarea.inputValue()) !== draft
+          ) {
+            throw new Error(
+              "history pagination replaced the shell/scroller or changed the draft"
+            )
+          }
+          if (headerMetrics.studio) {
+            const occluded = painted.samples.filter(
+              (sample) => sample.clearance < -1
+            )
+            if (occluded.length) {
+              throw new Error(
+                `history drawer covered the transcript on ${occluded.length} painted frames: ${JSON.stringify(occluded.slice(0, 5))}`
+              )
+            }
+            if (
+              !painted.samples.some((sample) => sample.layout === "history") ||
+              !painted.samples.some((sample) => sample.layout === "idle")
+            ) {
+              throw new Error(
+                `history clearance sampler missed open or closing frames: ${JSON.stringify(painted.samples)}`
+              )
+            }
+          }
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
+            firstMessageVisible: headerMetrics.firstMessageVisible,
+            paintedFrames: painted.samples.length,
+            minimumClearance: painted.samples.length
+              ? Math.min(...painted.samples.map((sample) => sample.clearance))
+              : null,
+            sameMain: painted.sameMain,
+            sameScroller: painted.sameScroller,
+            draftPreserved: true,
             headerHeight: headerMetrics.headerHeight,
             collapsedHeaderHeight,
             shelfHeight: headerMetrics.shelfHeight,
             centered: headerMetrics.centered,
             headerOwned: headerMetrics.ownedByHeader,
+            outerStroke: headerMetrics.outerEdges[0]?.color,
+            backingRadius: headerMetrics.backingRadius,
           }
         },
       },
@@ -3676,34 +9113,132 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           await page
-            .getByRole("button", { name: "Open profile menu" })
+            .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
 
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
-          // Narrow Chats home is the conversation directory and deliberately
-          // carries no composer (#76370c1e), so the reveal is probed against a
-          // directory row instead of a typed draft. Either way the question is
-          // the same: does opening and closing the sidebar rebuild the shell.
-          const directoryRow = await page
-            .locator(".v2-thread-row, .v2-chat-contact-row")
-            .first()
-            .elementHandle()
+          // Ditto home keeps a draft beneath the revealed app menu. Probe the
+          // retained composer rather than a duplicate row.
+          const stageResearch = page
+            .locator(".v2-shell-stage")
+            .getByTestId("chat-composer-textarea")
+          await stageResearch.waitFor({ state: "visible" })
+          await stageResearch.fill("Keep this draft through sidebar reveal")
+          const directoryRow = await stageResearch.elementHandle()
           if (!mainContent || !directoryRow) {
             throw new Error("V2 shell identity nodes are missing")
           }
 
+          // Keep the wordmark and close action aligned in the compact Studio
+          // sidebar header at mobile widths.
+          const assertHeaderGeometry = () =>
+            page.evaluate(() => {
+              const header = document.querySelector<HTMLElement>(
+                "#v2-mobile-sidebar .v2-studio-brand-row"
+              )
+              const title =
+                header?.querySelector<HTMLElement>(".v2-studio-brand")
+              if (!header || !title)
+                throw new Error("Sidebar header is missing")
+              const headerBox = header.getBoundingClientRect()
+              const titleBox = title.getBoundingClientRect()
+              const actions = ["Close app menu"].map((label) => {
+                const button = header.querySelector<HTMLButtonElement>(
+                  `button[aria-label="${label}"]`
+                )
+                if (!button) throw new Error(`Missing sidebar action: ${label}`)
+                const box = button.getBoundingClientRect()
+                const style = getComputedStyle(button)
+                if (style.display === "none" || style.visibility === "hidden")
+                  throw new Error(`Hidden sidebar action: ${label}`)
+                return {
+                  label,
+                  left: box.left,
+                  right: box.right,
+                  top: box.top,
+                  bottom: box.bottom,
+                  width: box.width,
+                  height: box.height,
+                }
+              })
+              const metrics = {
+                viewportWidth: innerWidth,
+                headerLeft: headerBox.left,
+                headerWidth: headerBox.width,
+                headerHeight: headerBox.height,
+                titleRight: titleBox.right,
+                actions,
+              }
+              const sidebarBox = document
+                .querySelector<HTMLElement>("#v2-mobile-sidebar")!
+                .getBoundingClientRect()
+              if (
+                headerBox.left < sidebarBox.left - 1 ||
+                headerBox.right > sidebarBox.right + 1
+              )
+                throw new Error(
+                  `Sidebar header escapes app menu: ${JSON.stringify(metrics)}`
+                )
+              if (
+                titleBox.left < headerBox.left - 1 ||
+                titleBox.right > actions[0].left + 1
+              )
+                throw new Error(
+                  `Sidebar title overlaps its actions: ${JSON.stringify(metrics)}`
+                )
+              for (const [index, action] of actions.entries()) {
+                if (
+                  Math.abs(action.width - 44) > 1 ||
+                  Math.abs(action.height - 44) > 1
+                )
+                  throw new Error(
+                    `Sidebar action is not 44px: ${JSON.stringify(metrics)}`
+                  )
+                if (Math.abs(action.top - actions[0].top) > 1)
+                  throw new Error(
+                    `Sidebar controls wrapped into multiple rows: ${JSON.stringify(metrics)}`
+                  )
+                if (
+                  action.left < headerBox.left - 1 ||
+                  action.right > headerBox.right + 1 ||
+                  action.top < headerBox.top - 1 ||
+                  action.bottom > headerBox.bottom + 1
+                )
+                  throw new Error(
+                    `Sidebar action escapes header bounds: ${JSON.stringify(metrics)}`
+                  )
+                if (index > 0 && action.left < actions[index - 1].right - 1)
+                  throw new Error(
+                    `Sidebar actions overlap or are out of order: ${JSON.stringify(metrics)}`
+                  )
+              }
+              return metrics
+            })
+
           const trigger = page.getByRole("button", {
-            name: "Open profile menu",
+            name: "Open app menu",
+            exact: true,
           })
+          if (
+            (await page
+              .locator(".v2-studio-header-leading")
+              .getByRole("button")
+              .count()) !== 2
+          ) {
+            throw new Error(
+              "Pending Main draft lost separate app-menu and Back controls"
+            )
+          }
           await trigger.click()
           await page
             .getByRole("dialog", {
-              name: "Chats sidebar",
+              name: "App menu",
             })
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(300)
+          const header = await assertHeaderGeometry()
 
           const openState = await page.evaluate((main) => {
             const shell =
@@ -3729,6 +9264,7 @@ async function main() {
               sidebarLeft: sidebarRect.left,
               sidebarWidth: sidebarRect.width,
               viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
             }
           }, mainContent)
 
@@ -3742,32 +9278,29 @@ async function main() {
               `foreground stage stayed interactive: ${JSON.stringify(openState)}`
             )
           }
-          if (Math.abs(openState.stageLeft - openState.sidebarWidth) > 2) {
+          if (Math.abs(openState.stageLeft) > 2) {
             throw new Error(
-              `stage and sidebar do not meet: ${JSON.stringify(openState)}`
+              `mobile drawer moved the fixed app stage: ${JSON.stringify(openState)}`
+            )
+          }
+          if (Math.abs(openState.stageWidth - openState.viewportWidth) > 2) {
+            throw new Error(
+              `mobile drawer changed the app stage width: ${JSON.stringify(openState)}`
             )
           }
           if (
-            Math.abs(openState.stageWidth - openState.viewportWidth * 0.72) > 2
+            Math.abs(openState.stageHeight - openState.viewportHeight) > 2 ||
+            Math.abs(openState.stageTop) > 2
           ) {
             throw new Error(
-              `foreground stage did not use the reference scale: ${JSON.stringify(openState)}`
-            )
-          }
-          const viewportHeight = viewport.height
-          if (
-            Math.abs(openState.stageHeight - viewportHeight * 0.72) > 2 ||
-            Math.abs(openState.stageTop - viewportHeight * 0.14) > 2
-          ) {
-            throw new Error(
-              `foreground stage was not centered vertically: ${JSON.stringify(openState)}`
+              `mobile drawer changed the app stage height: ${JSON.stringify(openState)}`
             )
           }
           if (
             openState.sidebarLeft !== 0 ||
             Math.abs(
               openState.sidebarWidth -
-                Math.min(openState.viewportWidth * 0.84, 720)
+                Math.min(280, openState.viewportWidth - 48)
             ) > 2
           ) {
             throw new Error(
@@ -3775,10 +9308,10 @@ async function main() {
             )
           }
 
-          await page.getByRole("button", { name: "Close sidebar" }).click()
+          await page.getByRole("button", { name: "Close app menu" }).click()
           await page
             .getByRole("dialog", {
-              name: "Chats sidebar",
+              name: "App menu",
             })
             .waitFor({ state: "detached", timeout: 45_000 })
           // The menu unmount timer and foreground-sheet transition intentionally
@@ -3804,8 +9337,13 @@ async function main() {
               return {
                 rowIdentity:
                   document.querySelector(
-                    ".v2-thread-row, .v2-chat-contact-row"
+                    '.v2-shell-stage [data-testid="chat-composer-textarea"]'
                   ) === row,
+                originalRowConnected: row.isConnected,
+                draft: (row as HTMLTextAreaElement).value,
+                stageDirectories: stage?.querySelectorAll(
+                  ".v2-chat-contacts, .v2-mobile-chat-directory"
+                ).length,
                 focusedLabel:
                   document.activeElement?.getAttribute("aria-label"),
                 mainIdentity: document.querySelector("#main-content") === main,
@@ -3822,6 +9360,9 @@ async function main() {
           if (
             !closedState.mainIdentity ||
             !closedState.rowIdentity ||
+            !closedState.originalRowConnected ||
+            closedState.draft !== "Keep this draft through sidebar reveal" ||
+            closedState.stageDirectories !== 0 ||
             closedState.shellOpen ||
             closedState.stageHidden ||
             closedState.stageInert ||
@@ -3831,135 +9372,141 @@ async function main() {
               `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
             )
           }
-          if (closedState.focusedLabel !== "Open profile menu") {
+          if (closedState.focusedLabel !== "Open app menu") {
             throw new Error(
               `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
             )
           }
 
-          return { openState, closedState }
+          const headerMatrix = []
+          if (viewport.id === "mobile") {
+            // Include the smallest phone, the regular phone and both sides of
+            // the reveal-width cap, while staying below the desktop breakpoint.
+            try {
+              for (const width of [320, 390, 768, 867, 1023]) {
+                await page.setViewportSize({ width, height: viewport.height })
+                await trigger.click()
+                await page
+                  .getByRole("dialog", { name: "App menu" })
+                  .waitFor({ state: "visible" })
+                headerMatrix.push(await assertHeaderGeometry())
+                await page
+                  .getByRole("button", { name: "Close app menu" })
+                  .click()
+                await page
+                  .getByRole("dialog", { name: "App menu" })
+                  .waitFor({ state: "detached" })
+              }
+            } finally {
+              await page.setViewportSize({
+                width: viewport.width,
+                height: viewport.height,
+              })
+            }
+          }
+
+          return { openState, closedState, header, headerMatrix }
         },
       },
       {
-        id: "v2-mobile-chat-contact-sidebar-scrolls",
+        id: "v2-mobile-sidebar-chat-list-scrolls",
         run: async () => {
           if (viewport.id === "desktop") {
-            return { skipped: "mobile and tablet chat sidebar" }
+            return { skipped: "mobile and tablet Studio chat list" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only chat sidebar" }
+            return { skipped: "V2-only Studio chat list" }
           }
 
-          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-          await page
-            .getByRole("button", { name: "Open profile menu" })
-            .waitFor({ state: "visible", timeout: 45_000 })
+          await openMobileAppMenu(page)
+          const menu = page.getByRole("dialog", {
+            name: "App menu",
+            exact: true,
+          })
+          const sidebar = menu.locator(".v2-studio-sidebar-scroll")
+          await sidebar.waitFor({ state: "visible", timeout: 15_000 })
+          await selectStudioRecents(page, sidebar)
+          const recent = sidebar.getByRole("region", {
+            name: "Recents",
+            exact: true,
+          })
+          await recent.waitFor({ state: "visible", timeout: 15_000 })
+          const lastChat = recent.locator(".v2-studio-recent").last()
+          await lastChat.waitFor({ state: "visible", timeout: 15_000 })
+          await lastChat.scrollIntoViewIfNeeded()
+          await lastChat.focus()
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
           if (!mainContent) throw new Error("V2 main content is missing")
-
-          await page.getByRole("button", { name: "Open profile menu" }).click()
-          const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
-          await drawer.waitFor({ state: "visible", timeout: 45_000 })
-
-          // The root directory represents chat apps, not account identities.
-          // Opening Slack must reveal every Slack channel contributed by the
-          // simulator connection before we exercise the long Main Ditto list.
-          const slack = drawer.getByRole("button", {
-            name: "Open Slack details",
-          })
-          await slack.waitFor({ state: "visible", timeout: 45_000 })
-          if (
-            (await drawer
-              .getByRole("button", { name: "Open Omni Aura details" })
-              .count()) > 0
-          ) {
-            throw new Error("chat app directory exposed a Slack account name")
-          }
-          await slack.click()
-          const slackThreads = drawer.locator(
-            ".v2-chat-contact-conversations > button"
-          )
-          const slackThreadTitles = await slackThreads
-            .locator("strong")
-            .allTextContents()
-          if (
-            slackThreadTitles.length !== 7 ||
-            !slackThreadTitles.includes("#launch-week") ||
-            !slackThreadTitles.includes("#random")
-          ) {
-            throw new Error(
-              `Slack detail did not contain every channel: ${JSON.stringify(slackThreadTitles)}`
-            )
-          }
-          await drawer
-            .getByRole("button", { name: "Back to chat contacts" })
-            .click()
-          await drawer
-            .getByRole("button", { name: "Open Main Ditto details" })
-            .click()
-
-          const panel = drawer.locator(".v2-chat-contact-panel")
-          await panel.waitFor({ state: "visible", timeout: 45_000 })
-          await panel.hover()
-          await page.mouse.wheel(0, 900)
-          await page.waitForFunction(
-            () =>
-              (document.querySelector<HTMLElement>(".v2-chat-contact-panel")
-                ?.scrollTop ?? 0) > 0,
-            undefined,
-            { timeout: 2_000 }
-          )
-
           const metrics = await page.evaluate((main) => {
-            const outer = document.querySelector<HTMLElement>(
-              ".v2-mobile-utility-directory.is-chats-directory"
+            const sidebar = document.querySelector<HTMLElement>(
+              "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
             )
-            const context = outer?.querySelector<HTMLElement>(
-              ":scope > .v2-sidebar-context"
+            const chats = sidebar?.querySelector<HTMLElement>(
+              '[aria-label="Recents"]'
             )
-            const panel = document.querySelector<HTMLElement>(
-              ".v2-chat-contact-panel"
-            )
-            const settings = document.querySelector<HTMLElement>(
-              ".v2-mobile-sidebar-settings-entry"
-            )
-            if (!outer || !context || !panel || !settings) {
-              throw new Error("mobile chat sidebar scroll nodes are missing")
+            const rows =
+              chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
+            const last = rows?.item((rows.length ?? 0) - 1) ?? null
+            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            if (!sidebar || !chats || !last || !stage) {
+              throw new Error(
+                "mobile Studio chat-list scroll nodes are missing"
+              )
             }
-            const panelRect = panel.getBoundingClientRect()
-            const settingsRect = settings.getBoundingClientRect()
+            const sidebarRect = sidebar.getBoundingClientRect()
+            const chatsRect = chats.getBoundingClientRect()
+            const lastRect = last.getBoundingClientRect()
+            const availableBottom = main.getBoundingClientRect().bottom
             return {
               mainIdentity: document.querySelector("#main-content") === main,
-              outerOverflow: getComputedStyle(outer).overflowY,
-              outerScrollTop: outer.scrollTop,
-              contextHeight: context.clientHeight,
-              panelClientHeight: panel.clientHeight,
-              panelScrollHeight: panel.scrollHeight,
-              panelScrollTop: panel.scrollTop,
-              panelEndsAboveSettings: panelRect.bottom <= settingsRect.top + 1,
-              settingsVisible:
-                settingsRect.top >= 0 && settingsRect.bottom <= innerHeight,
+              stageInert: stage.inert,
+              scrollTop: sidebar.scrollTop,
+              clientHeight: sidebar.clientHeight,
+              scrollHeight: sidebar.scrollHeight,
+              sidebarBottom: sidebarRect.bottom,
+              availableBottom,
+              recentGroupBottom: chatsRect.bottom,
+              lastRowTop: lastRect.top,
+              lastRowBottom: lastRect.bottom,
+              lastRowFocused: document.activeElement === last,
+              lastRowVisible:
+                lastRect.top >= sidebarRect.top - 1 &&
+                lastRect.bottom <= sidebarRect.bottom + 1,
             }
           }, mainContent)
 
           if (
             !metrics.mainIdentity ||
-            metrics.outerOverflow !== "hidden" ||
-            metrics.outerScrollTop !== 0 ||
-            metrics.panelScrollHeight <= metrics.panelClientHeight ||
-            metrics.panelScrollTop <= 0 ||
-            !metrics.panelEndsAboveSettings ||
-            !metrics.settingsVisible
+            !metrics.stageInert ||
+            metrics.scrollHeight <= metrics.clientHeight ||
+            metrics.scrollTop <= 0 ||
+            metrics.sidebarBottom > metrics.availableBottom + 1 ||
+            metrics.recentGroupBottom > metrics.availableBottom + 1 ||
+            !metrics.lastRowFocused ||
+            !metrics.lastRowVisible
           ) {
             throw new Error(
-              `mobile chat sidebar did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
+              `mobile Studio chat list did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
             )
           }
 
-          await drawer.getByRole("button", { name: "Close sidebar" }).click()
-          await drawer.waitFor({ state: "detached", timeout: 45_000 })
+          if (
+            !(await mainContent.evaluate(
+              (node) =>
+                node.isConnected &&
+                node === document.querySelector("#main-content")
+            ))
+          )
+            throw new Error("Returning to Chats contacts replaced main content")
+
+          await page
+            .getByRole("button", { name: "Close app menu", exact: true })
+            .click()
+          await page
+            .getByRole("dialog", { name: "App menu", exact: true })
+            .waitFor({ state: "detached", timeout: 15_000 })
 
           return metrics
         },
@@ -3974,7 +9521,7 @@ async function main() {
         // The V2 property is leave-and-return: Folders replaces the whole main
         // surface and unmounts the transcript, so what has to survive is the
         // reader's *position*, restored onto a freshly mounted feed. Driven
-        // through the primary dock, which is how a reader actually leaves and
+        // through primary navigation, how a reader leaves and
         // comes back — not through a thread re-open, which is an explicit "take
         // me to the newest message" (see the surface-return-*-scrolls-to-bottom
         // scenarios, which pin that separate contract).
@@ -3984,14 +9531,14 @@ async function main() {
             return { skipped: "V2-only primary dock" }
           }
           const before = await setScrollFraction(page, 0.45)
-          await openV2PrimaryTab(page, "Folders")
+          await navigateChatSurfaceRoundTrip(page, "away")
           await page.waitForFunction(
             () => !document.querySelector(".messages-scroll-view"),
             undefined,
             { timeout: 45_000 }
           )
           await page.waitForTimeout(400)
-          await openV2PrimaryTab(page, "Chats")
+          await navigateChatSurfaceRoundTrip(page, "return")
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -4117,14 +9664,14 @@ async function main() {
             `${viewport.id}/surface-return-while-streaming: before`,
             { before }
           )
-          await openV2PrimaryTab(page, "Folders")
+          await navigateChatSurfaceRoundTrip(page, "away")
           await page.waitForFunction(
             () => !document.querySelector(".messages-scroll-view"),
             undefined,
             { timeout: 45_000 }
           )
           await page.waitForTimeout(400)
-          await openV2PrimaryTab(page, "Chats")
+          await navigateChatSurfaceRoundTrip(page, "return")
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -4156,6 +9703,160 @@ async function main() {
             beforeFraction: before.fractionFromTop,
             afterFraction: after.fractionFromTop,
             anchor: after.anchor.messageId,
+          }
+        },
+      },
+      {
+        id: "composer-stop-and-queue-retains-draft",
+        prepare: async () => {
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/prompt/stop",
+                  override: { status: 204, method: "POST" },
+                },
+              ])
+            )
+          })
+        },
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only composer control geometry" }
+          }
+          const leakedApiRequests: string[] = []
+          page.on("request", (request) => {
+            if (new URL(request.url()).pathname.startsWith("/api/")) {
+              leakedApiRequests.push(`${request.method()} ${request.url()}`)
+            }
+          })
+          // Keep the existing simulator reply in flight through the layout and
+          // Stop assertions; use the real composer send/cancel handlers.
+          await page.evaluate(() => {
+            window.__dittoSimulatorStreamConfig = {
+              paragraphs: 12,
+              chunkMs: 90,
+            }
+          })
+          await sendMessage(page, `stop-and-queue ${viewport.id}`)
+          const stop = page.getByRole("button", {
+            name: "Stop generation",
+            exact: true,
+          })
+          const queue = page.getByRole("button", {
+            name: "Queue message",
+            exact: true,
+          })
+          const composer = page.getByTestId("chat-composer-textarea")
+          await stop.waitFor({ state: "visible", timeout: 15_000 })
+          if ((await stop.count()) !== 1 || (await queue.count()) !== 0) {
+            throw new Error("empty streaming composer must expose one Stop")
+          }
+
+          const draft = `Keep this follow-up draft on ${viewport.id}`
+          await composer.fill(draft)
+          await queue.waitFor({ state: "visible", timeout: 10_000 })
+          await stop.waitFor({ state: "visible", timeout: 10_000 })
+          if ((await stop.count()) !== 1 || (await queue.count()) !== 1) {
+            throw new Error(
+              "draft must expose separate Stop and Queue controls"
+            )
+          }
+          if (!(await queue.innerText()).includes("Queue")) {
+            throw new Error("busy send control must visibly identify Queue")
+          }
+          if (await stop.isDisabled()) {
+            throw new Error("Stop became disabled while composing a follow-up")
+          }
+
+          const metrics = await composer.evaluate((element) => {
+            const form = element.closest(".composer-form-body")
+            const stopButton = form?.querySelector(
+              'button[aria-label="Stop generation"]'
+            )
+            const queueButton = form?.querySelector(
+              'button[aria-label="Queue message"]'
+            )
+            if (!form || !stopButton || !queueButton) {
+              throw new Error("composer controls are missing")
+            }
+            const rect = (node: Element) => {
+              const box = node.getBoundingClientRect()
+              return {
+                left: box.left,
+                right: box.right,
+                top: box.top,
+                bottom: box.bottom,
+                width: box.width,
+                height: box.height,
+              }
+            }
+            return {
+              input: rect(element),
+              stop: rect(stopButton),
+              queue: rect(queueButton),
+              form: rect(form),
+              viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
+              documentWidth: document.documentElement.scrollWidth,
+            }
+          })
+          const details = JSON.stringify(metrics)
+          for (const [name, box] of Object.entries({
+            stop: metrics.stop,
+            queue: metrics.queue,
+          })) {
+            if (Math.abs(box.width - 48) > 1 || Math.abs(box.height - 48) > 1) {
+              throw new Error(`${name} target is not 48×48: ${details}`)
+            }
+          }
+          const boxes = [metrics.input, metrics.stop, metrics.queue]
+          for (let i = 0; i < boxes.length; i += 1) {
+            const box = boxes[i]
+            if (
+              box.left < -1 ||
+              box.right > metrics.viewportWidth + 1 ||
+              box.top < -1 ||
+              box.bottom > metrics.viewportHeight + 1 ||
+              box.left < metrics.form.left - 1 ||
+              box.right > metrics.form.right + 1
+            ) {
+              throw new Error(`composer input/control is clipped: ${details}`)
+            }
+            for (const other of boxes.slice(i + 1)) {
+              const overlapWidth =
+                Math.min(box.right, other.right) -
+                Math.max(box.left, other.left)
+              const overlapHeight =
+                Math.min(box.bottom, other.bottom) -
+                Math.max(box.top, other.top)
+              if (overlapWidth > 1 && overlapHeight > 1) {
+                throw new Error(`composer input/controls overlap: ${details}`)
+              }
+            }
+          }
+          if (metrics.documentWidth > metrics.viewportWidth + 1) {
+            throw new Error(`composer caused horizontal overflow: ${details}`)
+          }
+
+          await stop.click()
+          await stop.waitFor({ state: "hidden", timeout: 10_000 })
+          // Let cancellation and one already-scheduled stream chunk settle.
+          await page.waitForTimeout(150)
+          if ((await composer.inputValue()) !== draft) {
+            throw new Error("Stop replaced or cleared the follow-up draft")
+          }
+          if (leakedApiRequests.length > 0) {
+            throw new Error(
+              `simulator leaked backend requests: ${leakedApiRequests.join(", ")}`
+            )
+          }
+          return {
+            ...metrics,
+            retainedDraft: true,
+            visibleQueueLabel: true,
+            leakedApiRequests,
           }
         },
       },
@@ -4333,22 +10034,27 @@ async function main() {
         },
       },
       {
-        id: "mobile-chat-directory-surface-thread-scrolls-to-bottom",
+        id: "mobile-studio-recent-chat-scrolls-to-bottom",
         run: async () => {
           if (viewport.id === "desktop") {
             return {
-              skipped: "mobile chat directory is not present on desktop",
+              skipped:
+                "mobile Studio recent-chat list is not present on desktop",
             }
           }
+          // Start in a different chat so selecting the recent row below
+          // exercises a real thread switch, not a same-ID reselection.
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          )
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached" })
           await setScrollFraction(page, 0.35)
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
-            await page.locator(".v2-header-back").click()
-            await page
-              .getByRole("button", { name: "Folders", exact: true })
-              .last()
-              .click()
+            await navigateMobilePrimary(page, "Library")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
             await page.getByRole("button", { name: "Memories" }).click()
@@ -4359,23 +10065,40 @@ async function main() {
             { timeout: 45_000 }
           )
           if (isV2Shell) {
-            await page
-              .getByRole("button", { name: "Chats", exact: true })
-              .last()
+            await openMobileAppMenu(page)
+            const menu = page.getByRole("dialog", {
+              name: "App menu",
+              exact: true,
+            })
+            await menu
+              .getByRole("navigation", {
+                name: "Primary navigation",
+                exact: true,
+              })
+              .getByRole("link", { name: "Chats", exact: true })
               .click()
+            await menu.waitFor({ state: "detached", timeout: 15_000 })
+            await openMobileAppMenu(page)
+            await selectStudioRecents(page, menu)
+            const recent = page
+              .locator("#v2-mobile-sidebar")
+              .getByRole("region", { name: "Recents", exact: true })
+            const launchChat = recent.locator(
+              'button[data-chat-thread-id="sim-history-long"]'
+            )
+            await launchChat.waitFor({ state: "visible", timeout: 15_000 })
+            await launchChat.click()
             await page
-              .locator(".messages-scroll-view")
-              .waitFor({ state: "attached", timeout: 45_000 })
-            await page
-              .getByRole("region", { name: "Chats", exact: true })
-              .waitFor({ state: "visible", timeout: 45_000 })
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .waitFor({ state: "detached", timeout: 15_000 })
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
+            const launchChat = page
+              .getByRole("button", { name: /^Launch/ })
+              .last()
+            await launchChat.waitFor({ state: "visible", timeout: 15_000 })
+            await launchChat.click()
           }
-          await page
-            .getByRole("button", { name: /^Launch/ })
-            .last()
-            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -4384,7 +10107,7 @@ async function main() {
           const after = await readScroll(page)
           if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
             throw new Error(
-              `expected bottom after selecting thread from mobile chat directory, got fraction ${after.fractionFromTop.toFixed(3)}`
+              `expected bottom after selecting a mobile recent chat, got fraction ${after.fractionFromTop.toFixed(3)}`
             )
           }
           return {
@@ -4454,7 +10177,7 @@ async function main() {
           const applyButton = message.getByRole("button", { name: /^Apply$/i })
           await applyButton.waitFor({ state: "visible", timeout: 45_000 })
           const activityToggle = message.getByRole("button", {
-            name: /Worked/i,
+            name: /^Details\b/i,
           })
           const approvalInsideActivity = await applyButton.evaluate(
             (button) => !!button.closest('[data-chat-card="activity"]')
@@ -4538,8 +10261,12 @@ async function main() {
           }
           return {
             cardVisible: true,
+            detailsPresent: (await activityToggle.count()) > 0,
             activityExpanded:
-              (await activityToggle.getAttribute("aria-expanded")) === "true",
+              (await activityToggle.count()) > 0
+                ? (await activityToggle.getAttribute("aria-expanded")) ===
+                  "true"
+                : null,
             approvalOutsideActivity: true,
             pendingLayout,
             appliedLayout: layout,
@@ -4957,6 +10684,305 @@ async function main() {
         },
       },
       {
+        id: "v2-connector-programmatic-scroll-keeps-target",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, "external:telegram-sim-1")
+          const before = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              return {
+                top: el.scrollTop,
+                max: el.scrollHeight - el.clientHeight,
+              }
+            })
+          if (before.max < 300 || before.max - before.top > 48) {
+            throw new Error(
+              `connector did not start pinned with enough history: ${JSON.stringify(before)}`
+            )
+          }
+          await page.evaluate((sel) => {
+            const scroller = document.querySelector<HTMLElement>(sel)!
+            const rows = [
+              ...scroller.querySelectorAll<HTMLElement>("[data-message-id]"),
+            ]
+            rows[Math.floor(rows.length / 2)]?.scrollIntoView({
+              block: "center",
+              behavior: "smooth",
+            })
+          }, CONNECTOR_SCROLLER)
+          await page.waitForTimeout(1500)
+          const after = await page
+            .locator(CONNECTOR_SCROLLER)
+            .evaluate((scroller) => {
+              const el = scroller as HTMLElement
+              const rows = [
+                ...el.querySelectorAll<HTMLElement>("[data-message-id]"),
+              ]
+              const target = rows[Math.floor(rows.length / 2)]
+              const box = target?.getBoundingClientRect()
+              const viewport = el.getBoundingClientRect()
+              return {
+                top: el.scrollTop,
+                targetVisible:
+                  !!box &&
+                  box.top >= viewport.top &&
+                  box.bottom <= viewport.bottom,
+              }
+            })
+          if (!after.targetVisible || before.top - after.top < 100) {
+            throw new Error(
+              `programmatic scroll was overridden by bottom pin: ${JSON.stringify({ before, after })}`
+            )
+          }
+          return { before, after }
+        },
+      },
+      {
+        id: "v2-slack-image-collage-gallery",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          let releaseImages!: () => void
+          const gate = new Promise<void>((resolve) => {
+            releaseImages = resolve
+          })
+          const routePattern =
+            /\/assets\/simulator\/slow-(wide|portrait|square)\.svg\?gallery=/
+          await page.route(routePattern, async (route) => {
+            await gate
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            const collage = page.locator(".v2-image-collage")
+            try {
+              await collage.waitFor({ state: "visible", timeout: 5_000 })
+            } catch {
+              const diagnostic = await page
+                .locator(CONNECTOR_SCROLLER)
+                .innerText()
+              throw new Error(
+                `collage missing from Slack transcript: ${diagnostic.slice(-1200)}`
+              )
+            }
+            const before = await page.evaluate(() => {
+              const collage =
+                document.querySelector<HTMLElement>(".v2-image-collage")!
+              const scroller = document.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              return {
+                height: collage.getBoundingClientRect().height,
+                tiles: collage.querySelectorAll(
+                  ".v2-connector-attachment.is-image"
+                ).length,
+                loaded: [
+                  ...collage.querySelectorAll<HTMLImageElement>("img"),
+                ].filter((img) => img.complete && img.naturalWidth > 0).length,
+                distance:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              }
+            })
+            if (
+              before.tiles !== 3 ||
+              before.loaded !== 0 ||
+              before.height < 180 ||
+              before.distance > 48
+            ) {
+              throw new Error(
+                `collage lacks stable unloaded footprint: ${JSON.stringify(before)}`
+              )
+            }
+            releaseImages()
+            await page.waitForFunction(
+              () =>
+                [
+                  ...document.querySelectorAll<HTMLImageElement>(
+                    ".v2-image-collage img"
+                  ),
+                ].length === 3 &&
+                [
+                  ...document.querySelectorAll<HTMLImageElement>(
+                    ".v2-image-collage img"
+                  ),
+                ].every((img) => img.complete && img.naturalWidth > 0)
+            )
+            const after = await page.evaluate(() => {
+              const collage =
+                document.querySelector<HTMLElement>(".v2-image-collage")!
+              const scroller = document.querySelector<HTMLElement>(
+                ".v2-connector-chat-scroll"
+              )!
+              return {
+                height: collage.getBoundingClientRect().height,
+                distance:
+                  scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight,
+              }
+            })
+            if (
+              Math.abs(after.height - before.height) > 2 ||
+              after.distance > 48
+            ) {
+              throw new Error(
+                `collage shifted after decode: ${JSON.stringify({ before, after })}`
+              )
+            }
+            await collage
+              .locator(".v2-connector-attachment-image-link")
+              .first()
+              .click()
+            await page
+              .locator(".media-viewer-container .image-viewer-img")
+              .waitFor({ state: "visible" })
+            await page.keyboard.press("ArrowRight")
+            const counter = page.locator(".media-gallery-count")
+            if ((await counter.textContent())?.trim() !== "2 / 3")
+              throw new Error("gallery arrow key did not select image 2")
+            await page.getByRole("button", { name: "Next image" }).click()
+            if ((await counter.textContent())?.trim() !== "3 / 3")
+              throw new Error("gallery visible control did not select image 3")
+            const fullImage = await page
+              .locator(".media-viewer-container .image-viewer-img")
+              .evaluate((image) => ({
+                width: (image as HTMLImageElement).naturalWidth,
+                height: (image as HTMLImageElement).naturalHeight,
+                fit: getComputedStyle(image).objectFit,
+              }))
+            if (
+              fullImage.width < 1 ||
+              fullImage.height < 1 ||
+              fullImage.fit !== "contain"
+            ) {
+              throw new Error(
+                `gallery did not show the complete image: ${JSON.stringify(fullImage)}`
+              )
+            }
+            await page.keyboard.press("Escape")
+            await openConnectorThread(page, "external:discord-sim-general")
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            await collage.waitFor({ state: "visible" })
+            const afterSwitchHeight = await collage.evaluate(
+              (element) => element.getBoundingClientRect().height
+            )
+            if (Math.abs(afterSwitchHeight - before.height) > 2) {
+              throw new Error(
+                `collage resized after thread switch: ${before.height} -> ${afterSwitchHeight}`
+              )
+            }
+            return { before, after, fullImage, afterSwitchHeight }
+          } finally {
+            releaseImages()
+            await page.unroute(routePattern)
+          }
+        },
+      },
+      {
+        id: "v2-slack-cold-image-keeps-bottom",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          let releaseImage!: () => void
+          const imageGate = new Promise<void>((resolve) => {
+            releaseImage = resolve
+          })
+          const imageRoute = "**/assets/simulator/slow-portrait.svg"
+          await page.route(imageRoute, async (route) => {
+            await imageGate
+            // The scenario may fail and close its page while the request is
+            // held. That cancellation is not a second test failure.
+            await route.continue().catch(() => undefined)
+          })
+          try {
+            await openConnectorThread(page, "external:slack-sim-frontend")
+            const frame = page
+              .locator(".v2-connector-attachment.is-image")
+              .last()
+            await frame.waitFor({ state: "visible" })
+            const before = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = [
+                ...el.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment.is-image"
+                ),
+              ].at(-1)!
+              const image = frame.querySelector("img")
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                frameWidth: frame.getBoundingClientRect().width,
+                columnWidth: frame.parentElement?.getBoundingClientRect().width,
+                imageLoaded:
+                  !!image && image.complete && image.naturalWidth > 0,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              before.frameHeight < 120 ||
+              Math.abs(before.frameHeight / before.frameWidth - 0.75) > 0.02 ||
+              before.imageLoaded ||
+              before.distance > 48
+            ) {
+              throw new Error(
+                `cold Slack image lacked reserved space or bottom pin: ${JSON.stringify(before)}`
+              )
+            }
+            releaseImage()
+            await page.waitForFunction(() => {
+              const image = [
+                ...document.querySelectorAll<HTMLImageElement>(
+                  ".v2-connector-attachment.is-image img"
+                ),
+              ].at(-1)
+              return !!image && image.complete && image.naturalWidth > 0
+            })
+            const after = await page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              const frame = [
+                ...el.querySelectorAll<HTMLElement>(
+                  ".v2-connector-attachment.is-image"
+                ),
+              ].at(-1)!
+              const image = frame.querySelector<HTMLImageElement>("img")
+              return {
+                frameHeight: frame.getBoundingClientRect().height,
+                fit: image ? getComputedStyle(image).objectFit : null,
+                imageRatio: image
+                  ? image.naturalWidth / image.naturalHeight
+                  : null,
+                distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+              }
+            }, CONNECTOR_SCROLLER)
+            if (
+              Math.abs(after.frameHeight - before.frameHeight) > 2 ||
+              after.fit !== "contain" ||
+              !after.imageRatio ||
+              after.imageRatio >= 1 ||
+              after.distance > 48
+            ) {
+              throw new Error(
+                `Slack image decode shifted layout or lost bottom: ${JSON.stringify({ before, after })}`
+              )
+            }
+            return { before, after }
+          } finally {
+            releaseImage()
+            await page.unroute(imageRoute)
+          }
+        },
+      },
+      {
         /**
          * Each connected chat keeps ITS OWN reading position, and a first visit
          * lands on the newest message.
@@ -5092,6 +11118,162 @@ async function main() {
         },
       },
       {
+        id: "v2-connector-destination-geometry-across-providers",
+        run: async () => {
+          const baseUrl = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+          const qaUrl = new URL(baseUrl)
+          qaUrl.searchParams.set("whatsappQA", "1")
+          await page.goto(qaUrl.toString())
+          await page.waitForFunction(() => !!window.__dittoSimulator)
+          const providers = [
+            ["Telegram", "external:telegram-sim-1"],
+            ["Slack", "external:slack-sim-frontend"],
+            ["Discord", "external:discord-sim-general"],
+            ["WhatsApp", "external:whatsapp-qa-group"],
+            ["Google Messages", "external:googlemessages-qa-dm"],
+          ] as const
+          try {
+            for (const [provider, threadId] of providers) {
+              await openConnectorThread(page, threadId)
+              const transcript = page.locator(CONNECTOR_SCROLLER)
+              const before = await transcript.boundingBox()
+              const threadComposer = await page
+                .locator(".v2-connector-composer-row")
+                .boundingBox()
+              const toggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              const hint = page
+                .locator(".v2-connector-composer-hint:visible")
+                .first()
+              if (toggle && (await hint.count())) {
+                const hintBox = await hint.boundingBox()
+                if (
+                  hintBox &&
+                  hintBox.x < toggle.x + toggle.width + 8 &&
+                  hintBox.x + hintBox.width > toggle.x &&
+                  hintBox.y < toggle.y + toggle.height &&
+                  hintBox.y + hintBox.height > toggle.y
+                )
+                  throw new Error(
+                    `${provider} read-only status overlaps destination toggle: ${JSON.stringify(hintBox)} / ${JSON.stringify(toggle)}`
+                  )
+              }
+              const threadFrameStyle = await page
+                .locator(".v2-connector-composer-row")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return [
+                    style.borderTopColor,
+                    style.borderTopWidth,
+                    style.borderTopLeftRadius,
+                    style.backgroundColor,
+                  ]
+                })
+              await page.getByTestId("composer-mode-ditto").click()
+              await page
+                .getByTestId("chat-composer-textarea")
+                .waitFor({ state: "visible" })
+              const after = await transcript.boundingBox()
+              const privateComposer = await page
+                .locator(".v2-primary-compose-shell .composer-form-body")
+                .boundingBox()
+              const privateToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              const privateFrameStyle = await page
+                .locator(".v2-primary-compose-shell .composer-form-body")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return [
+                    style.borderTopColor,
+                    style.borderTopWidth,
+                    style.borderTopLeftRadius,
+                    style.backgroundColor,
+                  ]
+                })
+              if (
+                !before ||
+                !after ||
+                !threadComposer ||
+                !privateComposer ||
+                !toggle ||
+                !privateToggle ||
+                Math.abs(after.y - before.y) > 1 ||
+                Math.abs(after.height - before.height) > 1 ||
+                Math.abs(privateComposer.x - threadComposer.x) > 1 ||
+                Math.abs(privateComposer.width - threadComposer.width) > 1 ||
+                Math.abs(privateToggle.y - toggle.y) > 1
+              )
+                throw new Error(
+                  `${provider} moved on private toggle: transcript ${JSON.stringify(before)} -> ${JSON.stringify(after)}, composer ${JSON.stringify(threadComposer)} -> ${JSON.stringify(privateComposer)}, toggle ${JSON.stringify(toggle)} -> ${JSON.stringify(privateToggle)}`
+                )
+              if (
+                viewport.id === "desktop" &&
+                (Math.abs(privateComposer.y - threadComposer.y) > 0.5 ||
+                  Math.abs(privateComposer.height - threadComposer.height) >
+                    0.5 ||
+                  JSON.stringify(privateFrameStyle) !==
+                    JSON.stringify(threadFrameStyle))
+              )
+                throw new Error(
+                  `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
+                )
+              await page.getByTestId("chat-composer-textarea").click()
+              if (viewport.id !== "desktop")
+                await page.waitForFunction(() => {
+                  const form = document.querySelector(
+                    ".v2-primary-compose-shell .composer-form-body"
+                  )
+                  return (
+                    form?.getAttribute("data-v2-composer-layout") ===
+                      "context" &&
+                    Number.parseFloat(
+                      getComputedStyle(form).gridTemplateRows
+                    ) >= 50
+                  )
+                })
+              const focusedPrivateTranscript = await transcript.boundingBox()
+              const focusedPrivateToggle = await page
+                .getByTestId("composer-mode-thread")
+                .boundingBox()
+              if (
+                viewport.id !== "desktop" &&
+                before &&
+                focusedPrivateTranscript &&
+                Math.abs(focusedPrivateTranscript.height - before.height) > 0.25
+              )
+                throw new Error(
+                  `${provider} focused private context moved transcript: ${before.height} -> ${focusedPrivateTranscript.height}`
+                )
+              if (
+                viewport.id !== "desktop" &&
+                toggle &&
+                focusedPrivateToggle &&
+                Math.abs(focusedPrivateToggle.y - toggle.y) > 0.25
+              )
+                throw new Error(
+                  `${provider} focused private context moved toggle: ${toggle.y} -> ${focusedPrivateToggle.y}`
+                )
+              await page.getByTestId("composer-mode-thread").click()
+              const returnedThreadTranscript = await transcript.boundingBox()
+              if (
+                viewport.id !== "desktop" &&
+                before &&
+                returnedThreadTranscript &&
+                Math.abs(returnedThreadTranscript.height - before.height) > 0.25
+              )
+                throw new Error(
+                  `${provider} returning to thread moved transcript: ${before.height} -> ${returnedThreadTranscript.height}`
+                )
+            }
+          } finally {
+            await page.goto(baseUrl)
+          }
+          return { providers: providers.map(([name]) => name) }
+        },
+      },
+      {
         /**
          * Background query churn must not touch the composer or the scroller.
          *
@@ -5103,6 +11285,224 @@ async function main() {
          * zeroes scrollTop and blurs the focused textarea. Measured before the
          * fix: scroller 1390 → 0, activeElement → body, two swaps 2ms apart.
          */
+        id: "v2-connector-private-pair-stays-inline",
+        run: async () => {
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, CONNECTOR_TELEGRAM_A)
+          const native = page.locator(CONNECTOR_SCROLLER)
+          await native.evaluate((element) =>
+            element.setAttribute("data-inline-identity", "original")
+          )
+          const rows = await native.locator("[data-message-id]").count()
+          const transcriptBefore = await native.boundingBox()
+          const threadComposerBefore = await page
+            .locator(".v2-connector-composer-row")
+            .boundingBox()
+          const toggle = page.getByTestId("composer-mode-thread")
+          let toggleBefore = await toggle.boundingBox()
+          const assertTogglePosition = async (compact = true) => {
+            const after = await toggle.boundingBox()
+            if (
+              !toggleBefore ||
+              !after ||
+              Math.abs(after.x - toggleBefore.x) > 1 ||
+              Math.abs(after.y - toggleBefore.y) > 1
+            )
+              throw new Error(
+                `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
+              )
+            const input = await page
+              .locator(
+                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+              )
+              .boundingBox()
+            if (!input || after.y < input.y + input.height)
+              throw new Error(
+                "Destination toggle is not below the message input"
+              )
+            if (
+              compact &&
+              after.y - (input.y + input.height) >
+                (viewport.id === "desktop" ? 40 : 20)
+            )
+              throw new Error(
+                "Destination toggle leaves an oversized input gap"
+              )
+          }
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .waitFor({ state: "visible" })
+          const transcriptAfter = await native.boundingBox()
+          const privateComposerAfter = await page
+            .locator(".v2-primary-compose-shell .composer-form-body")
+            .boundingBox()
+          if (
+            !transcriptBefore ||
+            !transcriptAfter ||
+            Math.abs(transcriptAfter.y - transcriptBefore.y) > 1 ||
+            Math.abs(transcriptAfter.height - transcriptBefore.height) > 1
+          )
+            throw new Error(
+              `Destination toggle changed transcript geometry: ${JSON.stringify(transcriptBefore)} -> ${JSON.stringify(transcriptAfter)}`
+            )
+          if (
+            !threadComposerBefore ||
+            !privateComposerAfter ||
+            Math.abs(privateComposerAfter.x - threadComposerBefore.x) > 1 ||
+            Math.abs(privateComposerAfter.width - threadComposerBefore.width) >
+              1
+          )
+            throw new Error(
+              `Destination toggle changed composer rail: ${JSON.stringify(threadComposerBefore)} -> ${JSON.stringify(privateComposerAfter)}`
+            )
+          await assertTogglePosition()
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Ditto toggle replaced connector feed")
+          if ((await native.locator("[data-message-id]").count()) !== rows)
+            throw new Error("Ditto toggle changed the transcript")
+          // The return control is next to the composer and works even before
+          // sending a private turn, without needing to find the thread header.
+          if (
+            (await page
+              .getByTestId("composer-mode-ditto")
+              .getAttribute("aria-pressed")) !== "true"
+          )
+            throw new Error("Ditto destination toggle is not selected")
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          const prompt = `inline private summary ${viewport.id}`
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill("Context row layout check")
+          await page.waitForTimeout(350)
+          await assertTogglePosition()
+          const contextPanel = page.locator(
+            ".v2-composer-context-panel:visible"
+          )
+          if (await contextPanel.count()) {
+            if (
+              await page.locator(".connector-private-context-label").isVisible()
+            )
+              throw new Error("Private context label covers the active chips")
+            await contextPanel
+              .locator(".v2-composer-recall-chip")
+              .click({ trial: true })
+            await contextPanel
+              .locator(".v2-composer-model-chip")
+              .click({ trial: true })
+            const controls = await contextPanel.locator("button:visible").all()
+            const toggleBox = await toggle.boundingBox()
+            for (const control of controls) {
+              const box = await control.boundingBox()
+              if (
+                box &&
+                toggleBox &&
+                box.x < toggleBox.x + 100 &&
+                box.y < toggleBox.y + toggleBox.height &&
+                box.y + box.height > toggleBox.y
+              )
+                throw new Error(
+                  "Context controls overlap the destination toggle"
+                )
+            }
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill(Array(16).fill("Long private draft").join("\n"))
+          await page.waitForTimeout(300)
+          toggleBefore = await toggle.boundingBox()
+          await assertTogglePosition(false)
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await assertTogglePosition(false)
+          await page.getByTestId("composer-mode-ditto").click()
+          await parkConnectorReader(page, 0.35)
+          const jumpToLatest = page.getByTestId("composer-scroll-to-bottom")
+          await jumpToLatest.waitFor({ state: "visible", timeout: 5_000 })
+          await jumpToLatest.click()
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector<HTMLElement>(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
+          await parkConnectorReader(page, 0.35)
+          await page.getByTestId("chat-composer-textarea").fill(prompt)
+          await page
+            .getByRole("button", { name: "Send message", exact: true })
+            .click()
+          const pair = native
+            .getByTestId("connector-private-pair")
+            .filter({ hasText: prompt })
+          await pair.waitFor({ state: "visible", timeout: 30_000 })
+          await page
+            .getByRole("button", { name: "Stop generation", exact: true })
+            .waitFor({ state: "hidden", timeout: 45_000 })
+          await page.waitForFunction(
+            () => {
+              const pair = document.querySelector(
+                '[data-testid="connector-private-pair"] .message-pair'
+              )
+              return (
+                pair &&
+                pair.getAttribute("data-streaming") !== "true" &&
+                pair.textContent!.length > 80
+              )
+            },
+            undefined,
+            { timeout: 45_000 }
+          )
+          if ((await pair.locator(".message-pair").count()) !== 1)
+            throw new Error(
+              "Private turn must use exactly one regular message pair"
+            )
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-completed-${viewport.id}.png`,
+            })
+          }
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-inline-${viewport.id}.png`,
+            })
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Returning to provider replaced the timeline")
+          if ((await pair.count()) !== 1)
+            throw new Error("Private pair disappeared on provider toggle")
+          return { platformRows: rows, privatePairs: await pair.count() }
+        },
+      },
+      {
         id: "v2-connector-refetch-keeps-focus-and-place",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -5112,10 +11512,167 @@ async function main() {
           const A = CONNECTOR_TELEGRAM_A
           await openConnectorThread(page, A)
           const field = page.locator(CONNECTOR_FIELD)
+          const toggle = page.locator(".v2-connector-mode-toggle")
+          const visibleChoices = toggle.locator("button:visible")
+          const composerGeometry = () =>
+            field.evaluate((element) => {
+              const wrapper = element.parentElement!
+              const composer = element.closest(".v2-connector-composer")!
+              const wrapperBox = wrapper.getBoundingClientRect()
+              const center = wrapperBox.top + wrapperBox.height / 2
+              const fieldStyle = getComputedStyle(element)
+              const canvas = document.createElement("canvas")
+              const context = canvas.getContext("2d")!
+              context.font = `${fieldStyle.fontSize} ${fieldStyle.fontFamily}`
+              const fontMetrics = context.measureText("Message")
+              const textCenter =
+                element.getBoundingClientRect().top +
+                parseFloat(fieldStyle.paddingTop) +
+                parseFloat(fieldStyle.lineHeight) / 2
+              const toggle = element
+                .closest(".chat-feed-container")!
+                .querySelector(
+                  ".connector-destination-shelf .v2-connector-mode-toggle"
+                )!
+              const controls = [
+                composer.querySelector(".v2-connector-composer-attach")!,
+                composer.querySelector(".v2-connector-composer-send")!,
+              ].filter((control) => control.getBoundingClientRect().height > 0)
+              const controlOffsets = controls
+                .filter((control) => control.getBoundingClientRect().height > 0)
+                .map((control) => {
+                  const box = control.getBoundingClientRect()
+                  return box.top + box.height / 2 - center
+                })
+              return {
+                toggleBelowInput:
+                  toggle.getBoundingClientRect().top >= wrapperBox.bottom,
+                controlOffsets,
+                caretFontHeight:
+                  fontMetrics.fontBoundingBoxAscent +
+                  fontMetrics.fontBoundingBoxDescent,
+                textCenterOffset: textCenter - center,
+                // Chromium rounds half-pixel viewport-edge coordinates out
+                // of bounds (844 - .5 returned [] while 843 hit the border).
+                // Probe the last contained pixel and separately reject clipping.
+                bottomBorderVisible:
+                  wrapperBox.bottom <= window.innerHeight &&
+                  document
+                    .elementsFromPoint(
+                      wrapperBox.left + wrapperBox.width / 2,
+                      Math.ceil(wrapperBox.bottom) - 1
+                    )
+                    .includes(wrapper),
+                controlHeights: [...controls, toggle].map(
+                  (control) => control.getBoundingClientRect().height
+                ),
+                expectedControlHeight: 48,
+                field: element.getBoundingClientRect().height,
+                wrapper: wrapper.getBoundingClientRect().height,
+                composer: composer.getBoundingClientRect().height,
+                shadow: getComputedStyle(wrapper).boxShadow,
+                focusBorder: getComputedStyle(
+                  window.innerWidth < 1024 ? wrapper : composer
+                ).borderTopColor,
+                transform: getComputedStyle(composer).transform,
+              }
+            })
+          await field.focus()
+          await field.press("Tab")
+          await page.waitForTimeout(250)
+          const restingGeometry = await composerGeometry()
+          await field.focus()
+          await page.waitForTimeout(250)
+          const focusedGeometry = await composerGeometry()
+          if (focusedGeometry.focusBorder === restingGeometry.focusBorder) {
+            throw new Error("Composer must visibly indicate keyboard focus")
+          }
+          await field.fill("Short draft")
+          await page.waitForTimeout(250)
+          const typingGeometry = await composerGeometry()
+          for (const geometry of [focusedGeometry, typingGeometry]) {
+            if (
+              Math.abs(geometry.composer - restingGeometry.composer) > 1 ||
+              Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
+              geometry.shadow !== "none" ||
+              geometry.caretFontHeight > 17 ||
+              Math.abs(geometry.textCenterOffset) > 0.5 ||
+              !geometry.bottomBorderVisible ||
+              !geometry.toggleBelowInput ||
+              geometry.transform !== "none" ||
+              geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
+            ) {
+              throw new Error(
+                `Focus or short typing changed composer geometry or added glow: ${JSON.stringify({ restingGeometry, focusedGeometry, typingGeometry })}`
+              )
+            }
+          }
+          if (
+            Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
+            !restingGeometry.bottomBorderVisible ||
+            !restingGeometry.toggleBelowInput ||
+            restingGeometry.controlOffsets.some(
+              (offset) => Math.abs(offset) > 0.5
+            ) ||
+            restingGeometry.controlHeights.some(
+              (height) => height !== restingGeometry.expectedControlHeight
+            )
+          ) {
+            throw new Error(
+              `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
+            )
+          }
+          await field.fill("First line\nSecond line\nThird line")
+          await page.waitForTimeout(250)
+          const multilineGeometry = await composerGeometry()
+          if (multilineGeometry.field <= typingGeometry.field) {
+            throw new Error("Composer must still grow for multiline drafts")
+          }
+          await field.fill("")
+          // The provider surface owns only provider sends now. Its Ditto
+          // choice hands off to the ordinary ChatFeed, so do not click it in a
+          // test whose remaining assertions intentionally stay on this
+          // surface. Keep both choices visible and verify the provider choice
+          // remains a focus-safe, explicit destination.
+          await field.focus()
+          await field.press("Tab")
+          await page.mouse.move(0, 0)
+          if ((await visibleChoices.count()) !== 2) {
+            throw new Error(
+              "Both destination choices must remain visible at rest"
+            )
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          if (
+            (await visibleChoices.count()) !== 2 ||
+            (await page
+              .getByTestId("v2-connector-composer")
+              .getAttribute("data-mode")) !== "thread" ||
+            !(await toggle.isVisible()) ||
+            (await field.evaluate(
+              (element) => element === document.activeElement
+            ))
+          ) {
+            throw new Error(
+              "Provider destination must keep both choices available without activating the composer"
+            )
+          }
           await field.click()
           await field.pressSequentially("kept through every refetch", {
             delay: 5,
           })
+          const destinationToggle = page.locator(".v2-connector-mode-toggle")
+          const selectedDestination = await page
+            .locator('.v2-connector-mode-option[aria-pressed="true"]')
+            .getAttribute("data-testid")
+          if (
+            !(await destinationToggle.isVisible()) ||
+            (await destinationToggle.locator("button:visible").count()) !== 2
+          ) {
+            throw new Error(
+              "Both destination choices must remain visible while typing"
+            )
+          }
           await parkConnectorReader(page, 0.5)
           await field.click()
           await page.waitForTimeout(300)
@@ -5178,8 +11735,32 @@ async function main() {
               `reader moved off ${before.first} to ${after.first} across the refetches`
             )
           }
+          await field.press("Tab")
+          if (!(await destinationToggle.isVisible())) {
+            throw new Error(
+              "Destination toggle did not return after leaving the field"
+            )
+          }
+          if (
+            (await page
+              .locator('.v2-connector-mode-option[aria-pressed="true"]')
+              .getAttribute("data-testid")) !== selectedDestination ||
+            (await field.inputValue()) !== "kept through every refetch"
+          ) {
+            throw new Error(
+              "Hiding the destination toggle changed its mode or draft"
+            )
+          }
           await connectorResetBetweenScenarios(page)
-          return { before, after, perTrigger }
+          return {
+            before,
+            after,
+            perTrigger,
+            restingGeometry,
+            focusedGeometry,
+            typingGeometry,
+            multilineGeometry,
+          }
         },
       },
       {
@@ -5325,6 +11906,10 @@ async function main() {
           }
           // Cold remount (no remembered place): the first painted frame with
           // rows is already the bottom.
+          // Earlier scenarios deliberately leave a remembered reading place.
+          // Return to the newest message to clear that anchor before testing
+          // a cold remount; clearing composer drafts does not clear anchors.
+          await parkConnectorReader(page, 1)
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(800)
           const cold = await sampleConnectorPaints(page, 90, {
@@ -5374,11 +11959,15 @@ async function main() {
           // page), cache reset while away: the remount fetches a transcript
           // with different ids, so the restore cannot land — cold-open
           // behaviour, not a scroller left at 0 waiting for the next message
-          // to drag it down. Every reseed mints new row ids.
+          // to drag it down. Park on a provider row: reseeding replaces those
+          // ids, while private Ditto pairs in the same rail remain intact.
           await page.waitForTimeout(400)
-          await parkConnectorReader(page, 0.4)
+          await parkConnectorReader(page, 0.2)
           const orphan = await readConnector(page)
-          if (!orphan?.first) throw new Error("could not park the reader")
+          if (!orphan?.first?.startsWith("plat-"))
+            throw new Error(
+              `could not park on a replaceable provider row: ${orphan?.first}`
+            )
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(600)
           await page.evaluate(async (id) => {
@@ -5513,6 +12102,12 @@ async function main() {
     const selectedScenarios = SCENARIO_FILTER
       ? scenarios.filter((scenario) => SCENARIO_FILTER.has(scenario.id))
       : scenarios
+    if (SCENARIO_FILTER && selectedScenarios.length !== SCENARIO_FILTER.size) {
+      const missing = [...SCENARIO_FILTER].filter(
+        (id) => !selectedScenarios.some((scenario) => scenario.id === id)
+      )
+      throw new Error(`Unknown scroll scenario(s): ${missing.join(", ")}`)
+    }
     if (selectedScenarios.length === 0) {
       throw new Error(
         `No matching scenarios for SCROLL_HARNESS_SCENARIOS=${process.env.SCROLL_HARNESS_SCENARIOS}`
@@ -5520,7 +12115,7 @@ async function main() {
     }
 
     for (const scenario of selectedScenarios) {
-      page = await createScenarioPage()
+      page = await createScenarioPage(scenario.android)
       try {
         await scenario.prepare?.()
         results.push(

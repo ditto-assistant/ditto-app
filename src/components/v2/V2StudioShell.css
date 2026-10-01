@@ -1,0 +1,2216 @@
+/* Approved studio layout, using the application's actual navigation and data. */
+.v2-studio-shell.v2-product-shell {
+  --v2-bar-border: color-mix(in srgb, var(--v2-ink) 15%, var(--v2-line));
+  --v2-header-surface: var(--v2-surface);
+  gap: 0;
+  padding: 0;
+  background: var(--v2-canvas);
+}
+.v2-studio-shell .v2-shell-brand-wave {
+  display: none;
+}
+.v2-studio-shell .v2-shell-stage {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--v2-canvas);
+}
+/* Keep the mounted conversation in the same cell as its narrow inspector. */
+.v2-studio-shell .v2-shell-stage > .v2-shell-header,
+.v2-studio-shell .v2-shell-stage > .v2-main-content {
+  grid-column: 1;
+}
+.v2-studio-shell .v2-main-content {
+  background: var(--v2-canvas);
+}
+.v2-studio-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  padding: 12px 12px 8px;
+  background: var(--v2-studio-sidebar, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  flex: none;
+  margin: 0 8px 8px;
+}
+.v2-studio-brand {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  min-width: 0;
+  color: var(--v2-ink);
+}
+.v2-studio-brand .v2-wordmark {
+  width: 76px;
+  height: 22px;
+}
+.v2-studio-brand .v2-app-mark {
+  display: none;
+}
+/* The mobile dialog receives initial focus for announcement and tab order.
+   Only its interactive descendants need a visible keyboard focus ring. */
+.v2-studio-mobile-overlay .v2-mobile-sidebar:focus {
+  outline: none;
+}
+.v2-studio-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  color: var(--v2-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.v2-studio-icon-button:hover {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-icon-button[aria-pressed="true"],
+.v2-studio-context-toggle[aria-expanded="true"] {
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+  color: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-icon-button > .v2-icon {
+  width: 19px;
+  height: 19px;
+}
+.v2-studio-brand-row .v2-studio-sidebar-toggle {
+  margin-left: auto;
+  width: 28px;
+  height: 32px;
+  min-height: 32px;
+}
+/* New chat is the first row of the navigation (Codex, Claude): same height,
+   inset and type as the rows under it, set apart only by ink colour. */
+.v2-studio-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 34px;
+  width: 100%;
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+}
+.v2-studio-create .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-create:hover {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+/* Shortcuts are reference, not decoration: shown when the row is pointed at. */
+.v2-studio-sidebar .v2-studio-shortcut {
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-sidebar
+  :is(.v2-studio-create, .v2-studio-nav-search):is(:hover, :focus-visible)
+  .v2-studio-shortcut {
+  opacity: 1;
+}
+/* New chat is the first row of this list, so the nav continues its rhythm. */
+.v2-studio-primary-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  flex: none;
+}
+.v2-studio-sidebar
+  :is(
+    .v2-sidebar-nav-button,
+    .v2-studio-nav-search,
+    .v2-studio-footer-settings
+  ) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  width: 100%;
+  border: 0;
+  border-radius: 7px;
+  margin: 0;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+}
+.v2-studio-sidebar
+  :is(
+    .v2-sidebar-nav-button,
+    .v2-studio-nav-search,
+    .v2-studio-footer-settings
+  ):is(:hover, .is-selected) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar
+  :is(.v2-sidebar-nav-button, .v2-studio-footer-settings).is-selected::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  width: 3px;
+  height: 16px;
+  border-radius: 0 4px 4px 0;
+  background: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-sidebar .v2-sidebar-nav-button > span {
+  display: block;
+  min-width: 0;
+}
+.v2-studio-sidebar .v2-sidebar-nav-button strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.v2-studio-sidebar .v2-sidebar-nav-button small {
+  display: none;
+}
+.v2-studio-sidebar
+  :is(.v2-sidebar-nav-button, .v2-studio-nav-search, .v2-studio-footer-settings)
+  > .v2-icon {
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
+}
+/* Navigation glyphs are smaller than the controls that contain them. */
+.v2-studio-sidebar
+  .v2-studio-primary-nav
+  .v2-sidebar-nav-button
+  > .v2-icon:first-child {
+  width: 16px !important;
+  height: 16px !important;
+}
+.v2-studio-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  margin-top: 12px;
+  padding-inline: 0;
+}
+.v2-studio-sidebar-scroll > [hidden] {
+  display: none;
+}
+.v2-studio-chats-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.v2-studio-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+:is(.v2-studio-chats-tools, .v2-studio-group-actions)
+  :is(.v2-icon-action, .v2-studio-icon-button) {
+  min-height: 26px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.v2-studio-chat-group {
+  margin-bottom: 21px;
+}
+/* Codex-style sections: a quiet label that folds its body. The chevron and
+   the actions appear on hover but always keep their space, so revealing them
+   never moves the label or the rows. */
+.v2-studio-section {
+  margin-bottom: 14px;
+}
+.v2-studio-section-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-inline: 8px 0;
+}
+.v2-studio-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+.v2-studio-section-toggle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-section-toggle > .v2-icon {
+  flex: none;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    transform 140ms ease;
+}
+.v2-studio-section-toggle[aria-expanded="false"] > .v2-icon {
+  opacity: 1;
+  transform: rotate(-90deg);
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-toggle {
+  color: var(--v2-ink);
+}
+.v2-studio-section-head:is(:hover, :focus-within)
+  .v2-studio-section-toggle
+  > .v2-icon {
+  opacity: 1;
+}
+.v2-studio-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.v2-studio-section-head:is(:hover, :focus-within) .v2-studio-section-actions,
+.v2-studio-section-actions:has([data-expanded]) {
+  opacity: 1;
+}
+.v2-studio-section-actions .v2-studio-section-action {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.v2-studio-section-actions .v2-studio-section-action > .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-section-body[hidden] {
+  display: none;
+}
+/* Renaming happens in place: the input takes the label's exact slot. */
+.v2-studio-section-rename {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 2px 0 2px -4px;
+  padding: 0 4px;
+  border: 1px solid var(--v2-studio-accent, var(--v2-ink));
+  border-radius: 5px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  outline: none;
+}
+.v2-studio-section-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+@media (pointer: coarse) {
+  .v2-studio-section-actions,
+  .v2-studio-section-toggle > .v2-icon {
+    opacity: 1;
+  }
+  .v2-studio-section-actions .v2-studio-section-action {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+.v2-studio-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 8px;
+  margin: 0 10px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-muted);
+}
+.v2-studio-group-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.v2-studio-group-name > :is(svg, .v2-icon, img) {
+  flex: 0 0 auto;
+}
+.v2-studio-group-label:has(.v2-studio-app-group-toggle) {
+  display: flex;
+  margin: 0;
+}
+.v2-studio-group-actions {
+  flex: 0 0 auto;
+}
+/* App groups are rows, not headings: same height, inset and type as the
+   navigation above them, so the rail reads as one column of controls. */
+.v2-studio-app-group-toggle {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+.v2-studio-app-group-toggle:is(:hover, :focus-visible) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-app-group-toggle > :is(svg, img, .v2-app-mark) {
+  width: 16px !important;
+  height: 16px !important;
+}
+.v2-studio-app-group-toggle > .v2-icon[data-v2-icon="down"] {
+  color: var(--v2-muted);
+}
+.v2-studio-section .v2-studio-chat-group {
+  margin-bottom: 0;
+}
+/* A group's chats hang under its label (icon + gap = 24px), so the hierarchy
+   reads without a guide line. Ditto's agent tree keeps its own nesting. */
+.v2-studio-section .v2-studio-chat-group > [id] > .v2-studio-recent-row {
+  margin-left: 24px;
+}
+.v2-studio-app-group-toggle .v2-studio-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .v2-studio-app-group-toggle {
+    min-height: 44px;
+  }
+}
+.v2-studio-app-group-toggle > .v2-icon[data-v2-icon="down"] {
+  transition: transform 140ms ease;
+}
+.v2-studio-app-group-toggle[aria-expanded="false"]
+  > .v2-icon[data-v2-icon="down"] {
+  transform: rotate(-90deg);
+}
+.v2-studio-agents {
+  padding-left: 8px;
+}
+.v2-studio-agent-group {
+  min-width: 0;
+}
+.v2-studio-agent-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.v2-studio-agent-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  min-height: 36px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.v2-studio-agent-toggle:hover,
+.v2-studio-agent-toggle:focus-visible {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-agent-toggle .v2-icon {
+  flex: none;
+  transition: transform 140ms ease;
+}
+.v2-studio-agent-toggle .v2-icon.is-collapsed {
+  transform: rotate(-90deg);
+}
+.v2-studio-agent-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-agent-row-menu {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+.v2-agent-row-menu:hover,
+.v2-agent-row-menu:focus-visible,
+.v2-agent-row-menu[data-expanded] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-agent-row-menu .v2-icon {
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-agent-threads {
+  padding-left: 12px;
+}
+.v2-studio-pending-thread-title {
+  font-style: italic;
+}
+.v2-studio-agent-threads[hidden] {
+  display: none;
+}
+.v2-studio-agent-main-chat {
+  width: 100%;
+}
+.v2-studio-recent-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 7px;
+  position: relative;
+}
+.v2-studio-recent-row:is(:hover, :focus-within, .is-selected) {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-recent {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  border: 0;
+  padding: 7px 8px;
+  gap: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--v2-muted);
+  border-radius: inherit;
+}
+.v2-studio-recent > span:not(.v2-studio-unread) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-studio-recent-row.is-selected .v2-studio-recent {
+  color: var(--v2-ink);
+  font-weight: 500;
+}
+.v2-studio-recent > svg,
+.v2-studio-recent > .v2-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.v2-studio-recent-row .v2-thread-row-menu {
+  position: static;
+  transform: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin-right: 3px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--v2-muted);
+  opacity: 0;
+  background: transparent;
+}
+.v2-studio-recent-row .v2-thread-row-menu > svg {
+  width: 17px;
+  height: 17px;
+}
+.v2-studio-recent-row:is(:hover, :focus-within) .v2-thread-row-menu,
+.v2-studio-recent-row .v2-thread-row-menu[data-expanded] {
+  opacity: 1;
+}
+.v2-studio-unread {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-sidebar-status {
+  font-size: 12px;
+  color: var(--v2-muted);
+  line-height: 1.6;
+  margin: 5px 10px 16px;
+}
+.v2-studio-sidebar-retry {
+  margin: 0 10px 16px;
+  padding: 7px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.v2-studio-sidebar-footer {
+  flex: none;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 6px;
+}
+/* The footer is the account plus one Settings gear, Codex-style. */
+.v2-studio-sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.v2-studio-sidebar-footer
+  :is(.v2-studio-account, .v2-studio-account-placeholder) {
+  flex: 1;
+  min-width: 0;
+}
+.v2-studio-footer-settings-icon.is-selected {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer {
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer .v2-studio-account {
+  flex: none;
+  width: 44px;
+}
+.v2-studio-account-menu {
+  min-width: 220px;
+}
+.v2-studio-account-menu-identity {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px 4px;
+}
+.v2-studio-account-menu-identity strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-account-menu-identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-studio-account-menu [role="menuitem"] > :is(svg, .v2-icon),
+.v2-studio-more-menu [role="menuitem"] > :is(svg, .v2-icon) {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-studio-sidebar .v2-studio-more > span {
+  display: block;
+  min-width: 0;
+}
+.v2-studio-sidebar .v2-studio-theme-toggle {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 8px;
+  gap: 6px;
+  font-size: 12px;
+}
+.v2-studio-sidebar .v2-studio-theme-toggle > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.v2-studio-sidebar .v2-studio-theme-toggle > span {
+  min-width: 0;
+}
+.v2-studio-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--v2-ink);
+  text-align: left;
+  background: transparent;
+}
+.v2-studio-account:hover {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-studio-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+  color: var(--v2-studio-accent, var(--v2-ink));
+  font-size: 11px;
+  font-weight: 600;
+}
+.v2-studio-account-copy {
+  flex: 1;
+  min-width: 0;
+}
+.v2-studio-account-copy strong,
+.v2-studio-account-copy small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.v2-studio-account-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.v2-studio-account-copy small {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--v2-muted);
+}
+.v2-studio-account > .v2-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--v2-muted);
+}
+.v2-studio-account-placeholder {
+  height: 44px;
+}
+.v2-studio-sidebar.is-collapsed {
+  padding-inline: 12px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-brand-row {
+  height: 76px;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline: 0;
+  justify-content: center;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-brand-row .v2-studio-sidebar-toggle {
+  margin-left: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-brand .v2-app-mark {
+  display: block;
+}
+.v2-studio-sidebar.is-collapsed
+  :is(
+    .v2-wordmark,
+    .v2-studio-create > span,
+    .v2-sidebar-nav-button > span,
+    .v2-studio-nav-search > span,
+    .v2-studio-footer-settings > span,
+    .v2-studio-sidebar-scroll,
+    .v2-studio-account-copy,
+    .v2-studio-account > .v2-icon
+  ) {
+  display: none;
+}
+.v2-studio-sidebar.is-collapsed
+  :is(
+    .v2-studio-create,
+    .v2-sidebar-nav-button,
+    .v2-studio-nav-search,
+    .v2-studio-footer-settings,
+    .v2-studio-theme-toggle,
+    .v2-studio-account
+  ) {
+  justify-content: center;
+  padding-inline: 0;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-sidebar-footer {
+  margin-top: auto;
+}
+.v2-studio-sidebar.is-collapsed .v2-sidebar-nav-button.is-selected::before {
+  left: -12px;
+}
+
+/* The header meets the viewport squarely; attached drawers carry its rounded lower edge. */
+.v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
+  --v2-header-card-radius: 16px;
+  --v2-header-card-left-radius: var(--v2-header-card-radius);
+  position: relative;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+  width: 100%;
+  min-width: 0;
+  min-height: 68px;
+  height: 68px;
+  margin: 0;
+  padding: 0 28px;
+  border: 1px solid var(--v2-bar-border);
+  border-top: 0;
+  border-radius: 0 0 var(--v2-header-card-radius)
+    var(--v2-header-card-left-radius);
+  background: var(--v2-header-surface);
+  box-shadow: none;
+  overflow: visible;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+.v2-studio-shell.v2-product-shell
+  .v2-shell-header[data-header-drawer-layout="memory"],
+.v2-studio-shell.v2-product-shell
+  .v2-shell-header[data-header-drawer-layout="notifications"] {
+  background: var(--v2-header-surface);
+  border-bottom-color: transparent;
+}
+.v2-studio-header-leading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
+.v2-studio-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-studio-breadcrumbs > span {
+  flex: none;
+}
+.v2-studio-breadcrumbs > h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--v2-ink);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.5;
+}
+.v2-studio-breadcrumbs > h1:has(.v2-studio-chat-logo) {
+  font-size: 14px;
+}
+.v2-studio-chat-logo {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+.v2-studio-header-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Settings / Customize: "Space › Section ⌄" in the bar's title slot, the
+   same in both sidebar states. The section is the switcher. */
+.v2-settings-header-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.v2-settings-header-space {
+  flex: none;
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+.v2-settings-header-separator {
+  flex: none;
+  color: var(--v2-muted);
+}
+.v2-settings-header-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+/* The shell's button reset sets 400; the section is the page title (600). */
+html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
+  font-weight: 600;
+}
+.v2-settings-header-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-settings-header-trigger > .v2-icon {
+  flex: none;
+  color: var(--v2-muted);
+  transition: transform 140ms ease;
+}
+.v2-settings-header-trigger:hover,
+.v2-settings-header-trigger[data-expanded] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+.v2-settings-header-trigger[data-expanded] > .v2-icon {
+  transform: rotate(180deg);
+}
+.v2-settings-header-trigger:focus-visible {
+  outline: 2px solid var(--v2-studio-accent, var(--v2-ink));
+  outline-offset: 1px;
+}
+.v2-settings-header-menu {
+  min-width: 232px;
+  max-height: min(70vh, 560px);
+}
+.v2-settings-header-menu .v2-settings-header-menu-label {
+  padding: 8px 8px 4px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-settings-header-menu .v2-settings-header-menu-item {
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.v2-settings-header-menu .v2-studio-settings-link-icon {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
+}
+.v2-settings-header-menu .v2-studio-settings-link-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-settings-header-trigger > .v2-icon {
+    transition: none;
+  }
+}
+.v2-studio-shell .v2-connector-chat-header {
+  display: none;
+}
+.v2-studio-shell .v2-shell-header .v2-header-search-trigger {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+.v2-studio-shell .v2-shell-header > .v2-workspace-context {
+  width: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin: 0;
+  position: static;
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger {
+  display: flex;
+  justify-content: flex-start;
+  min-width: 0;
+  width: auto;
+  min-height: 36px;
+  height: 36px;
+  gap: 7px;
+  padding: 7px 10px;
+  /* Override the legacy memory pill surface; the header owns the card. */
+  border: 0 !important;
+  border-radius: 7px;
+  background: transparent !important;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--v2-muted);
+  text-align: left;
+  box-shadow: none;
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger:hover {
+  background: transparent !important;
+  color: var(--v2-ink);
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger[aria-expanded="true"] {
+  background: transparent !important;
+  color: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger-icon {
+  width: 19px;
+  height: 19px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.v2-studio-shell.v2-product-shell
+  .v2-shell-header[data-device]
+  .v2-workspace-trigger-icon
+  .v2-icon {
+  width: 19px !important;
+  height: 19px !important;
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
+  max-width: 165px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.v2-studio-shell .v2-shell-header .v2-workspace-trigger-caret {
+  width: 13px;
+  height: 13px;
+}
+.v2-studio-shell .v2-shell-header > .v2-card-indicator-anchor {
+  position: static;
+  width: auto;
+  min-width: 36px;
+  height: 36px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: none;
+}
+.v2-studio-shell .v2-shell-header .v2-card-indicator-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-shell-header .v2-card-indicator-toggle > svg {
+  width: 19px !important;
+  height: 19px !important;
+}
+.v2-studio-shell .v2-shell-header .v2-card-indicator-toggle.is-active {
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+  color: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-shell .v2-shell-header .v2-card-indicator-count {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 6px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--v2-canvas);
+  border-radius: 50%;
+  padding: 0;
+  background: var(--v2-studio-accent, var(--v2-ink));
+  color: transparent;
+  font-size: 0;
+}
+.v2-studio-shell
+  .v2-shell-header
+  :is(
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer
+  ) {
+  position: absolute;
+  inset: calc(100% - 1px) -1px auto;
+  top: calc(100% - 5px);
+  width: auto;
+  max-width: none;
+  max-height: min(62dvh, 480px);
+  border: 1px solid var(--v2-line);
+  border-top: 0;
+  border-radius: 0 0 var(--v2-header-card-radius)
+    var(--v2-header-card-left-radius);
+  padding: 16px 28px 22px;
+  background: var(--v2-header-surface);
+  box-shadow: 0 18px 28px rgb(21 37 28 / 8%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transform-origin: top;
+  transition:
+    opacity 160ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 220ms;
+}
+.v2-studio-shell
+  .v2-shell-header
+  :is(
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer
+  )[data-active="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+.v2-studio-shell .v2-header-memory-drawer-body {
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+}
+.v2-studio-shell .v2-header-memory-drawer .v2-workspace-menu-item {
+  min-height: 66px;
+  border-radius: 9px;
+  padding-block: 10px;
+  gap: 10px;
+}
+.v2-studio-shell .v2-header-memory-drawer .v2-workspace-menu-item > .v2-icon {
+  width: 22px;
+  height: 22px;
+}
+.v2-studio-shell
+  .v2-header-memory-drawer
+  .v2-workspace-menu-item[aria-checked="true"] {
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+}
+.v2-studio-shell .v2-workspace-menu-name {
+  font-size: 13px;
+}
+.v2-studio-shell .v2-workspace-menu-text small {
+  font-size: 11px;
+}
+.v2-studio-shell .v2-workspace-menu-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-header-notifications-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.v2-studio-shell .v2-notifications-header {
+  border: 0;
+  padding: 0 0 12px;
+}
+.v2-studio-shell .v2-notifications-header h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-notifications-empty {
+  min-height: 125px;
+  font-size: 13px;
+}
+.v2-studio-shell .v2-header-history-deck {
+  visibility: hidden;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 45px;
+  background: transparent;
+  pointer-events: none;
+}
+.v2-studio-shell
+  .v2-shell-header[data-history-layout="history"]
+  .v2-header-history-deck {
+  visibility: visible;
+  height: 45px;
+  top: calc(100% - 1px);
+  right: -1px;
+  left: -1px;
+  border: 1px solid var(--v2-line);
+  border-top: 0;
+  border-radius: 0 0 var(--v2-header-card-radius)
+    var(--v2-header-card-left-radius);
+  background: var(--v2-header-surface);
+}
+.v2-studio-shell .v2-header-history-panel {
+  padding: 0;
+}
+.v2-studio-shell .v2-header-history-chip {
+  pointer-events: auto;
+  min-height: 44px;
+  font-size: 11px;
+  padding: 0 8px;
+  background: var(--v2-header-surface);
+}
+.v2-studio-shell
+  .v2-shell-header.is-search-open
+  > :not(.v2-quick-search, .v2-studio-header-card) {
+  opacity: 0;
+  pointer-events: none;
+}
+.v2-studio-shell .v2-shell-header .v2-quick-search.is-header {
+  inset: 0;
+  padding: 0;
+  border-radius: inherit;
+}
+.v2-studio-shell
+  .v2-shell-header
+  .v2-quick-search.is-header
+  .v2-quick-search-header {
+  height: 100%;
+  padding: 8px 16px;
+}
+/* The header is the search field; its input should not draw a second box. */
+.v2-studio-shell .v2-shell-header .v2-quick-search-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.v2-studio-shell
+  .v2-shell-header
+  .v2-quick-search.is-header
+  .v2-quick-search-results.has-content {
+  right: -1px;
+  left: -1px;
+  border-radius: 0 0 var(--v2-header-card-radius)
+    var(--v2-header-card-left-radius);
+}
+@media (min-width: 1024px) {
+  .v2-studio-shell.v2-product-shell {
+    --v2-desktop-header-height: 48px;
+    --v2-desktop-rail-width: 56px;
+    --v2-shell-corner-radius: 16px;
+    --v2-header-join-radius: var(--v2-shell-corner-radius);
+    grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
+  }
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only {
+    grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
+  }
+  /* The grid carries this edge with the sidebar. The opaque header and its
+     animated backing cover it down to their moving lower border, forming one
+     continuous contour without separately animating the seam. */
+  .v2-studio-shell .v2-shell-stage::before {
+    content: "";
+    position: absolute;
+    z-index: 39;
+    top: 0;
+    bottom: calc(var(--v2-shell-corner-radius) + 1px);
+    left: 0;
+    width: 1px;
+    pointer-events: none;
+    background: var(--v2-bar-border);
+  }
+  /* Anchor the outer curve to the actual grid track, including while its
+     width transitions. It extends one pixel to meet the stage's edge. */
+  .v2-studio-shell.v2-product-shell::after {
+    content: "";
+    position: absolute;
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+    right: -1px;
+    bottom: 0;
+    z-index: 40;
+    width: calc(var(--v2-shell-corner-radius) + 1px);
+    height: calc(var(--v2-shell-corner-radius) + 1px);
+    border-right: 1px solid var(--v2-bar-border);
+    border-bottom: 1px solid var(--v2-bar-border);
+    border-bottom-right-radius: calc(var(--v2-shell-corner-radius) + 1px);
+    background: var(--v2-studio-sidebar, var(--v2-raised));
+    pointer-events: none;
+  }
+  .v2-studio-shell .v2-desktop-sidebar {
+    display: block;
+    border: 0;
+    border-radius: 0 0 var(--v2-shell-corner-radius) 0;
+    overflow: hidden;
+    margin: 0;
+    background: var(--v2-studio-sidebar, var(--v2-raised));
+  }
+  .v2-desktop-sidebar
+    .v2-studio-sidebar:not(.is-collapsed)
+    .v2-studio-theme-toggle {
+    padding-inline: 6px;
+  }
+  .v2-desktop-sidebar
+    .v2-studio-sidebar:not(.is-collapsed)
+    .v2-studio-footer-settings {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .v2-studio-shell .v2-desktop-sidebar .v2-studio-sidebar {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* The sidebar toggle is a toggle: it sits at the same pixel in both
+     desktop states (and throughout the width animation) so a second click
+     lands on it again. It shares the header's 48px row, the wordmark follows
+     it, and collapsing simply hides the wordmark. */
+  .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand-row {
+    position: relative;
+    flex-direction: row;
+    height: var(--v2-desktop-header-height);
+    margin: -12px -6px 8px;
+    align-items: center;
+    justify-content: flex-start;
+  }
+  .v2-studio-shell .v2-desktop-sidebar .v2-studio-brand {
+    height: 28px;
+    margin-left: 50px;
+    flex: none;
+  }
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-collapsed
+    .v2-studio-brand {
+    display: none;
+  }
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-brand-row
+    .v2-studio-sidebar-toggle {
+    position: absolute;
+    top: calc((var(--v2-desktop-header-height) - 44px) / 2);
+    left: 0;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    margin: 0;
+  }
+  .v2-studio-shell .v2-desktop-sidebar .v2-studio-sidebar.is-collapsed {
+    padding-inline: 6px;
+  }
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-collapsed
+    .v2-studio-brand-row {
+    height: var(--v2-desktop-header-height);
+    margin-inline: 0;
+  }
+  .v2-studio-shell
+    .v2-studio-sidebar.is-collapsed
+    .v2-sidebar-nav-button.is-selected::before {
+    left: -6px;
+  }
+  .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
+    --v2-header-card-left-radius: 0px;
+    height: var(--v2-desktop-header-height);
+    min-height: var(--v2-desktop-header-height);
+    padding-inline: 16px;
+    border-left-width: 0;
+  }
+  /* A concave corner joins the horizontal header stroke to the sidebar.
+     The backing owns it during motion; the header owns it when closed. */
+  .v2-studio-shell .v2-shell-header::after,
+  .v2-studio-shell .v2-studio-header-card::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: calc(-1 * var(--v2-header-join-radius));
+    width: var(--v2-header-join-radius);
+    height: var(--v2-header-join-radius);
+    background: radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--v2-header-join-radius) - 1px),
+      var(--v2-bar-border) calc(var(--v2-header-join-radius) - 1px),
+      var(--v2-bar-border) var(--v2-header-join-radius),
+      var(--v2-header-surface) var(--v2-header-join-radius)
+    );
+    pointer-events: none;
+  }
+  .v2-studio-shell .v2-shell-header[data-studio-card-visible="true"]::after {
+    display: none;
+  }
+  .v2-studio-shell .v2-desktop-sidebar-resizer {
+    width: 8px;
+  }
+  .v2-studio-shell .v2-desktop-sidebar-resizer::before {
+    display: none;
+  }
+  .v2-studio-shell .v2-shell-header > .v2-header-search-trigger {
+    display: none;
+  }
+}
+@media (max-width: 1023px) {
+  .v2-studio-shell.v2-product-shell {
+    --v2-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
+    --v2-mobile-sidebar-stage-scale: 1;
+  }
+  .v2-studio-shell.v2-product-shell .v2-shell-stage,
+  .v2-studio-shell.v2-product-shell.is-mobile-sidebar-open .v2-shell-stage {
+    transform: none;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  .v2-studio-shell .v2-studio-mobile-overlay {
+    z-index: 100;
+    position: absolute;
+    inset: 0;
+    background: rgb(16 24 18 / 35%);
+    transition: background-color 240ms ease;
+  }
+  .v2-studio-shell .v2-studio-mobile-overlay.is-closing {
+    background: transparent;
+  }
+  .v2-studio-shell .v2-studio-mobile-overlay .v2-mobile-sidebar.is-app-menu {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--v2-mobile-sidebar-reveal-width);
+    min-width: 0;
+    max-width: none;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-right: 1px solid var(--v2-line);
+    border-radius: 0;
+    background: var(--v2-studio-sidebar, var(--v2-raised));
+    transform: translateX(var(--v2-mobile-sidebar-drag-offset, 0px));
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: none;
+  }
+  .v2-studio-shell
+    .v2-studio-mobile-overlay.is-closing
+    .v2-mobile-sidebar.is-app-menu {
+    transform: translateX(-100%);
+  }
+  .v2-studio-shell.is-mobile-sidebar-dragging
+    .v2-studio-mobile-overlay
+    .v2-mobile-sidebar.is-app-menu {
+    transition: none;
+  }
+  .v2-studio-mobile-overlay .v2-mobile-sidebar > svg {
+    display: none;
+  }
+  .v2-studio-shell .v2-sidebar-stage-dismiss {
+    position: absolute;
+    z-index: 101;
+    top: 0;
+    bottom: 0;
+    left: var(--v2-mobile-sidebar-reveal-width);
+    width: calc(100% - var(--v2-mobile-sidebar-reveal-width));
+    background: transparent;
+  }
+  .v2-studio-sidebar.is-mobile {
+    padding-top: calc(8px + env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  /* The drawer's toggle sits exactly where the header's "Open app menu"
+     button was (13px in, same row), so a second tap closes it. */
+  .v2-studio-sidebar.is-mobile .v2-studio-brand-row {
+    height: 44px;
+    margin: 0 8px 4px 1px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-brand-row .v2-studio-sidebar-toggle {
+    order: -1;
+    margin-left: 0;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-brand {
+    min-height: 44px;
+  }
+  /* One column, like desktop and like Claude/ChatGPT on phones: four
+     destinations do not fill a two-column grid evenly. */
+  .v2-studio-sidebar.is-mobile .v2-studio-primary-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .v2-studio-sidebar.is-mobile
+    .v2-studio-primary-nav
+    :is(.v2-sidebar-nav-button, .v2-studio-nav-search) {
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button strong {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button.is-selected {
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+  }
+  .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button.is-selected::before {
+    display: none;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-sidebar-scroll {
+    margin-top: 8px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-theme-toggle {
+    min-height: 44px;
+  }
+  .v2-studio-sidebar.is-mobile
+    :is(
+      .v2-sidebar-nav-button,
+      .v2-studio-nav-search,
+      .v2-studio-footer-settings,
+      .v2-studio-create
+    ) {
+    min-height: 44px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-recent {
+    min-height: 40px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-thread-row-menu {
+    min-height: 40px;
+    width: 36px;
+    opacity: 1;
+  }
+  .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
+    --v2-header-card-radius: 20px;
+    border-radius: 0 0 var(--v2-header-card-radius)
+      var(--v2-header-card-left-radius);
+    gap: 3px;
+    height: calc(60px + env(safe-area-inset-top));
+    min-height: calc(60px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 12px 0;
+  }
+  .v2-studio-shell
+    .v2-shell-header
+    .v2-quick-search.is-header
+    .v2-quick-search-header {
+    padding: calc(7px + env(safe-area-inset-top)) 12px 8px;
+  }
+  .v2-studio-shell
+    .v2-shell-header
+    :is(
+      .v2-studio-icon-button,
+      .v2-header-search-trigger,
+      .v2-card-indicator-toggle,
+      .v2-card-indicator-toggle.has-count
+    ) {
+    min-width: 44px;
+    width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+  .v2-studio-shell .v2-shell-header > .v2-card-indicator-anchor {
+    width: 44px;
+    height: 44px;
+  }
+  .v2-studio-shell .v2-shell-header .v2-workspace-trigger {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 7px;
+  }
+  .v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
+    max-width: 120px;
+  }
+  .v2-studio-shell .v2-studio-header-leading {
+    gap: 0;
+  }
+  .v2-studio-shell .v2-studio-breadcrumbs > :not(h1) {
+    display: none;
+  }
+  @starting-style {
+    .v2-studio-shell .v2-studio-mobile-overlay {
+      background: transparent;
+    }
+    .v2-studio-shell .v2-studio-mobile-overlay .v2-mobile-sidebar.is-app-menu {
+      transform: translateX(-100%);
+    }
+  }
+}
+@media (max-width: 700px) {
+  .v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
+    display: none;
+  }
+  .v2-studio-shell .v2-shell-header .v2-header-search-trigger {
+    display: none;
+  }
+  .v2-studio-shell
+    .v2-shell-header
+    :is(
+      .v2-header-memory-drawer,
+      .v2-header-notifications-drawer,
+      .v2-header-context-drawer
+    ) {
+    max-height: calc(100dvh - 90px);
+    padding: 12px 15px 18px;
+  }
+  .v2-studio-shell .v2-header-memory-drawer-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@media (max-width: 360px) {
+  .v2-studio-shell.v2-product-shell .v2-shell-header[data-device] {
+    padding-inline: 8px;
+  }
+  .v2-studio-shell .v2-shell-header .v2-workspace-trigger {
+    padding-inline: 1px;
+  }
+  .v2-studio-breadcrumbs > h1 {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-studio-shell .v2-shell-header,
+  .v2-studio-shell
+    .v2-shell-header
+    :is(
+      .v2-header-memory-drawer,
+      .v2-header-notifications-drawer,
+      .v2-header-context-drawer
+    ),
+  .v2-studio-shell .v2-studio-mobile-overlay,
+  .v2-studio-shell .v2-studio-mobile-overlay .v2-mobile-sidebar.is-app-menu {
+    transition: none;
+    animation: none;
+  }
+}
+
+.v2-studio-shell .v2-studio-sidebar button:active,
+.v2-studio-shell .v2-shell-header button:active {
+  transform: none;
+}
+
+/* Temporary conversations keep their real on-device history and delete controls. */
+.v2-studio-sidebar .v2-studio-return-chats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  padding: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+.v2-studio-sidebar .v2-sidebar-section {
+  padding: 0;
+}
+.v2-studio-sidebar .v2-sidebar-section-header {
+  padding: 0 10px 12px;
+}
+.v2-studio-sidebar .v2-sidebar-section-header strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.v2-studio-sidebar .v2-sidebar-section-header small {
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.v2-studio-sidebar .v2-temporary-new {
+  min-height: 40px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.v2-studio-sidebar .v2-temporary-list {
+  padding: 0;
+  margin: 12px 0;
+}
+.v2-studio-sidebar .v2-temporary-row {
+  border-radius: 8px;
+  border: 0;
+}
+.v2-studio-sidebar .v2-temporary-open {
+  padding: 9px 10px;
+}
+.v2-studio-sidebar .v2-temporary-title {
+  font-size: 12px;
+}
+.v2-studio-sidebar .v2-temporary-left {
+  font-size: 10px;
+}
+.v2-studio-sidebar .v2-temporary-clear {
+  font-size: 11px;
+  min-height: 36px;
+  border-radius: 7px;
+  padding: 8px;
+}
+.v2-studio-sidebar .v2-sidebar-state {
+  font-size: 12px;
+  padding: 12px 10px;
+}
+
+@media (max-width: 1023px) {
+  .v2-studio-group-label:has(.v2-studio-app-group-toggle) {
+    display: flex;
+  }
+  .v2-studio-app-group-toggle {
+    min-height: 44px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-sidebar-toggle,
+  .v2-studio-sidebar.is-mobile .v2-studio-chats-tools .v2-studio-icon-button,
+  .v2-studio-group-actions .v2-studio-icon-button,
+  .v2-studio-sidebar.is-mobile .v2-agent-row-menu,
+  .v2-studio-sidebar.is-mobile .v2-thread-row-menu {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .v2-studio-sidebar.is-mobile .v2-studio-recent {
+    min-height: 44px;
+  }
+}
+
+/* Shared header backing follows drawer height; body transitions preserve readable text. */
+.v2-studio-shell .v2-studio-header-card {
+  position: absolute;
+  inset: calc(100% - 1px) -1px auto;
+  z-index: 0;
+  pointer-events: none;
+  transform-origin: top;
+  border: 1px solid var(--v2-bar-border);
+  border-top: 0;
+  border-radius: 0 0 var(--v2-header-card-radius)
+    var(--v2-header-card-left-radius);
+  background: var(--v2-header-surface);
+  box-shadow: none;
+  opacity: 0;
+}
+.v2-studio-shell
+  .v2-shell-header:has(.v2-studio-header-card)
+  :is(
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer
+  ) {
+  z-index: 1;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.v2-studio-shell .v2-studio-drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 10px;
+}
+.v2-studio-shell .v2-studio-drawer-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-studio-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-studio-drawer-close:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+.v2-studio-shell .v2-studio-drawer-close .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+.v2-studio-shell .v2-notifications-empty {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 17px;
+  text-align: left;
+  padding: 20px 5px 27px;
+}
+.v2-studio-shell .v2-notifications-empty-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+  color: var(--v2-studio-accent, var(--v2-ink));
+}
+.v2-studio-shell .v2-notifications-empty-symbol svg {
+  width: 22px;
+  height: 22px;
+}
+.v2-studio-shell .v2-notifications-empty-copy strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-notifications-empty-copy p {
+  margin: 5px 0 0;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+html[data-interface-motion="reduced"] .v2-studio-shell *,
+html[data-interface-motion="reduced"] .v2-portal-scope * {
+  transition-duration: 0s !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+html[data-interface-input="keyboard"]
+  .v2-studio-shell
+  :is(
+    .v2-shell-header,
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer,
+    .v2-settings-section-trigger svg,
+    .v2-studio-motion-switch span
+  ) {
+  transition: none;
+}
+
+/* Keep the joining edge square until the closing drawer has finished. */
+.v2-studio-shell.v2-product-shell
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"],
+    [data-header-drawer-layout="context"],
+    [data-studio-card-visible="true"],
+    [data-history-layout="history"]:not(.is-search-open),
+    .is-search-open:has(.v2-quick-search-results.has-content)
+  ) {
+  border-bottom-color: transparent;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* The shared controller owns reveal and exit for every attached drawer.
+   Retained text is clipped to the moving edge, never stretched or animated twice. */
+.v2-studio-shell
+  .v2-shell-header
+  :is(
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer,
+    .v2-header-history-deck,
+    .v2-quick-search.is-header .v2-quick-search-results
+  )[data-header-motion-panel] {
+  z-index: 1;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+  transition: none !important;
+}
+.v2-studio-shell
+  .v2-shell-header
+  :is(
+    .v2-header-memory-drawer,
+    .v2-header-notifications-drawer,
+    .v2-header-context-drawer
+  )[data-header-motion-panel] {
+  background: var(--v2-header-surface) !important;
+}
+.v2-studio-shell
+  .v2-shell-header
+  [data-header-motion-panel]
+  .v2-header-history-panel {
+  visibility: inherit;
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+.v2-studio-shell .v2-shell-header.is-search-open > .v2-studio-header-card {
+  visibility: visible;
+}
+.v2-studio-shell .v2-quick-search.is-header[data-closing="true"] {
+  pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .v2-studio-shell
+    .v2-shell-header[data-device="desktop"]
+    .v2-quick-search.is-header
+    .v2-quick-search-header {
+    height: 100%;
+    padding: 1px 13px;
+  }
+}
+.v2-studio-shell
+  .v2-quick-search.is-header[data-closing="true"]
+  .v2-quick-search-header {
+  visibility: hidden;
+}
+
+/* Conversation details use the same attached card and moving edge as memory. */
+.v2-studio-shell .v2-shell-header .v2-header-context-drawer {
+  display: flex;
+  flex-direction: column;
+  height: min(70dvh, 620px);
+  max-height: calc(100dvh - 100% - env(safe-area-inset-bottom, 0px) - 16px);
+  padding: 0;
+  overflow: hidden;
+}
+.v2-studio-shell .v2-header-context-drawer:focus {
+  outline: none;
+}
+.v2-header-context-loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--v2-muted);
+  font-size: 14px;
+}
+
+/* Keep drawer seams continuous and viewport-facing edges open. Keyboard focus
+   remains on the controls rather than recoloring half the card. */
+@media (min-width: 1024px) {
+  /* Details follow their visible sections; file previews retain a definite
+     height for their editor or document viewport. */
+  .v2-studio-shell
+    .v2-shell-header
+    .v2-header-context-drawer:not(:has(#v2-context-panel-files)) {
+    height: auto;
+    max-height: min(
+      70dvh,
+      620px,
+      calc(100dvh - 100% - env(safe-area-inset-bottom, 0px) - 16px)
+    );
+  }
+  .v2-studio-shell .v2-studio-header-card {
+    left: 0;
+    border-left-width: 0;
+  }
+
+  html .v2-studio-shell.v2-product-shell .composer-form-body,
+  html .v2-studio-shell.v2-product-shell .composer-form-body:focus-within,
+  html
+    .v2-studio-shell.v2-product-shell
+    .composer-form-body
+    .v2-composer-context-deck {
+    border-color: var(--v2-bar-border);
+    background: var(--v2-header-surface) !important;
+  }
+
+  html
+    .v2-studio-shell.v2-product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent;
+  }
+}
+
+@media (max-width: 1023px) {
+  html .v2-studio-shell.v2-product-shell .v2-mobile-command-region {
+    background: var(--v2-header-surface);
+    border: 1px solid var(--v2-bar-border);
+    border-bottom: 0;
+    box-shadow: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Desktop: permanent icon rail + context panel (Codex / ChatGPT desktop).
+   The rail is the first column of the sidebar track and never changes; the
+   panel beside it is what the top-bar sidebar button folds. */
+@media (min-width: 1024px) {
+  .v2-studio-shell.v2-product-shell {
+    grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
+  }
+  .v2-studio-sidebar.is-railed {
+    display: grid;
+    grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
+    padding: 0;
+  }
+  .v2-studio-sidebar.is-railed.is-collapsed {
+    grid-template-columns: var(--v2-desktop-rail-width);
+  }
+  .v2-studio-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-height: 0;
+    /* First icon shares the 48px top bar's centre line. */
+    padding: 4px 0 10px;
+    /* The same stroke as the stage's edge, so the rail's divider can be the
+       seam on its own once the panel folds. */
+    border-right: 1px solid var(--v2-bar-border);
+  }
+  /* Folding the panel must not touch the rail: same x, height, divider and
+     square corner in both states. Without this the legacy collapsed padding
+     pushed the 56px rail 6px into a 56px track (and a horizontal scrollbar
+     under it), and the sidebar's rounded corner moved onto the rail. */
+  .v2-studio-shell
+    .v2-desktop-sidebar
+    .v2-studio-sidebar.is-railed.is-collapsed {
+    padding-inline: 0;
+    overflow-x: hidden;
+  }
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only .v2-desktop-sidebar {
+    border-radius: 0;
+  }
+  /* The rail's divider is the seam while folded: the stage's own edge and
+     the outer curve belong to the panel and stand down. The header's concave
+     join steps one pixel left to land on the rail's stroke. */
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only::after,
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    .v2-shell-stage::before {
+    display: none;
+  }
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    :is(.v2-shell-header, .v2-studio-header-card)::after {
+    left: -1px;
+  }
+  .v2-studio-rail-spacer {
+    flex: 1;
+  }
+  .v2-studio-rail
+    :is(
+      .v2-sidebar-nav-button,
+      .v2-studio-more,
+      .v2-studio-rail-button,
+      .v2-studio-account
+    ) {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--v2-muted);
+  }
+  .v2-studio-rail
+    :is(
+      .v2-sidebar-nav-button,
+      .v2-studio-more,
+      .v2-studio-rail-button,
+      .v2-studio-account
+    ):is(:hover, .is-selected, [data-expanded]) {
+    background: var(--v2-studio-hover, var(--v2-raised));
+    color: var(--v2-ink);
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
+    > span,
+  .v2-studio-rail .v2-studio-account > :not(.v2-studio-avatar) {
+    display: none;
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more).is-selected::before {
+    display: none;
+  }
+  .v2-studio-rail
+    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
+    > .v2-icon {
+    width: 20px !important;
+    height: 20px !important;
+  }
+  .v2-studio-rail .v2-studio-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .v2-studio-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 12px 8px;
+  }
+  .v2-studio-panel[hidden] {
+    display: none;
+  }
+  /* The top-bar toggle floats over this row's leading slot (see
+     .v2-shell-sidebar-controls); the title starts just after it. */
+  .v2-studio-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    height: var(--v2-desktop-header-height);
+    padding-left: 38px;
+    margin-inline-end: -4px;
+  }
+  .v2-studio-panel-head > h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--v2-ink);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .v2-studio-panel-search {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  .v2-studio-panel-search > .v2-icon {
+    width: 17px;
+    height: 17px;
+  }
+  .v2-studio-panel-home {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .v2-studio-panel-home[hidden] {
+    display: none;
+  }
+  /* New chat and the chats organize menu share one row (Code's New task row
+     does the same). The menu arrives through a portal wrapper. */
+  .v2-studio-panel-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .v2-studio-panel-toolbar > .v2-studio-create {
+    flex: 1;
+    min-width: 0;
+  }
+  .v2-studio-panel-toolbar > div {
+    display: contents;
+  }
+  .v2-studio-panel-toolbar .v2-studio-section-action {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+  .v2-studio-panel-toolbar .v2-studio-section-action > .v2-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .v2-studio-panel .v2-studio-sidebar-scroll {
+    margin-top: 8px;
+  }
+  .v2-studio-panel .v2-studio-sidebar-settings-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 4px 0 0;
+    padding: 0;
+  }
+
+  /* The sidebar button: in the top bar, just past the rail, at the same pixel
+     whether the panel is open or folded. */
+  .v2-shell-sidebar-controls {
+    position: absolute;
+    z-index: 45;
+    top: calc((var(--v2-desktop-header-height) - 36px) / 2);
+    left: calc(var(--v2-desktop-rail-width) + 6px);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .v2-shell-sidebar-controls .v2-studio-icon-button {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .v2-shell-sidebar-controls .v2-studio-icon-button > .v2-icon {
+    width: 18px;
+    height: 18px;
+  }
+  /* Folded: the stage's header keeps that slot (toggle + New chat) free. */
+  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
+    .v2-shell-header[data-device] {
+    padding-left: 92px;
+  }
+}
+@media (min-width: 1024px) {
+  /* Settings / Customize lists in the panel use the same quiet section
+     labels and row type as the chats list. */
+  .v2-studio-shell
+    .v2-studio-panel
+    .v2-studio-sidebar-settings-nav
+    .v2-studio-settings-nav-label {
+    margin: 12px 8px 4px;
+    color: var(--v2-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+  }
+  .v2-studio-shell
+    .v2-studio-panel
+    .v2-studio-sidebar-settings-nav
+    .v2-studio-settings-link {
+    min-height: 34px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+}

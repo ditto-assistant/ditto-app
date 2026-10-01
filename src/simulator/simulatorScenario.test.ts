@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
+  isEmptyAccountScenario,
   isNewUserScenario,
   resetSimulatorScenarioCache,
   simulatorScenario,
@@ -47,6 +48,22 @@ describe("simulator account scenarios", () => {
 
     setSearch("?scenario=default")
     expect(isNewUserScenario()).toBe(false)
+  })
+
+  it("selects the completely empty account, which also counts as fresh", () => {
+    setSearch("?scenario=empty")
+    expect(simulatorScenario()).toBe("empty")
+    expect(isEmptyAccountScenario()).toBe(true)
+    expect(isNewUserScenario()).toBe(true)
+
+    setSearch("")
+    expect(isEmptyAccountScenario()).toBe(true)
+  })
+
+  it("keeps new-user distinct from the empty account", () => {
+    setSearch("?scenario=new-user")
+    expect(isNewUserScenario()).toBe(true)
+    expect(isEmptyAccountScenario()).toBe(false)
   })
 
   it("ignores an unrecognized scenario name", () => {

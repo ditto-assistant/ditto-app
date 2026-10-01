@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
@@ -357,6 +358,19 @@ describe("turn_completed presence suppression", () => {
     expect(v2UnreadNotificationCount()).toBe(1)
   })
 
+  it("a reply on a hidden browser tab stays unread", () => {
+    setV2VisibleThread("graph-a", "thread-1")
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      upsertV2Notification(reply("graph-a:thread-1"))
+      expect(v2UnreadNotificationCount()).toBe(1)
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
   it("a reply that lands while you are off a conversation is unread", () => {
     setV2NotificationScope("user-1")
     // Files, Settings, Memories — anywhere that is not a chat.
@@ -459,6 +473,30 @@ describe("main-conversation thread key", () => {
 // set no href and v2 selects threads by state, not URL, so the row closed the
 // popover and did nothing (reported from testing).
 describe("turn notifications carry a thread target", () => {
+  it.each([
+    { envelope: "company", payload: undefined, expected: "company", unread: 1 },
+    { envelope: "company", payload: "", expected: "", unread: 0 },
+    { envelope: undefined, payload: undefined, expected: "", unread: 0 },
+  ])("resolves graph scope without losing legacy Personal Main: %j", (row) => {
+    setV2VisibleThread("", "main")
+    ingestV2SocketNotification({
+      type: "notification",
+      graphID: row.envelope,
+      data: {
+        notificationId: "graph-scope",
+        kind: "turn_completed",
+        title: "Ditto replied",
+        agentId: "main",
+        kgId: row.payload,
+      },
+    })
+    expect(v2Notifications()[0].thread).toEqual({
+      graphId: row.expected,
+      sessionId: "main",
+    })
+    expect(v2UnreadNotificationCount()).toBe(row.unread)
+  })
+
   it("a turn_completed frame records the conversation to open", () => {
     setV2NotificationScope("user-1")
     ingestV2SocketNotification({
@@ -512,6 +550,33 @@ describe("turn notifications carry a thread target", () => {
       },
     })
     expect(v2Notifications()[0].thread).toBeUndefined()
+  })
+})
+
+describe("file-organization notifications carry their graph target", () => {
+  it("maps a live socket notification before inbox reconciliation", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "folder-1",
+        kind: "folder_merge_suggested",
+        title: "File organization suggestions ready",
+        kgId: "graph-a",
+      },
+    })
+
+    expect(v2Notifications()[0].fileSuggestionTarget).toEqual({
+      kgID: "graph-a",
+    })
+  })
+
+  it("keeps an empty kg id for main memory native payloads", () => {
+    expect(
+      fileSuggestionTargetFromNotification({
+        type: "folder_merge_suggested",
+      })
+    ).toEqual({ kgID: "" })
   })
 })
 

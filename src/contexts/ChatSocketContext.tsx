@@ -55,6 +55,7 @@ import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
+import { notifyError, toUserFacingError } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
@@ -88,6 +89,7 @@ import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -384,18 +386,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
-  // Surface a server `error` frame. Prefer the human-readable `error` string,
-  // falling back to a payload message, then a generic line.
+  // Surface a server `error` frame. The copy comes from the frame's code and
+  // status via the shared classifier, never its `error` text, which older
+  // backends filled with raw database and provider errors.
   function surfaceChatError(event: ChatSocketEvent) {
-    const fromData =
-      event.data && typeof event.data === "object" && !Array.isArray(event.data)
-        ? (event.data as Record<string, unknown>).message
-        : undefined
-    const message =
-      event.error ||
-      (typeof fromData === "string" ? fromData : "") ||
-      t(msg("Something went wrong with the chat connection."))
-    toast.error(message)
+    notifyError({ code: event.code, ref: event.ref }, t, {
+      operation: t(msg("Something went wrong with the chat connection.")),
+      where: "Chat connection",
+    })
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
@@ -403,14 +401,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const messageID = event.messageID || event.id || event.clientMessageID
     if (!messageID || failedMessageToasts.has(messageID)) return
     failedMessageToasts.add(messageID)
+    const failure = toUserFacingError(
+      { code: event.code ?? "generation_failed", ref: event.ref },
+      t
+    )
     toast.error(t(msg("Message not sent")), {
-      description:
-        event.error ||
-        t(
-          msg(
-            "Ditto couldn't generate a response. Your message is saved below and can be retried."
-          )
-        ),
+      description: failure.message,
       duration: 10_000,
     })
   }
@@ -475,12 +471,18 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         surfaceChatError(event)
         return
       }
-      // Internal notifications (file shares, …) ride the user:<uid> topic.
-      // Push into the notifications store, bump the RED Files badge, and toast
-      // with a click-through to the shared file. The persistent "you got a
-      // file" chat bubble arrives separately as a normal message frame below.
+      // Internal notifications (file shares, turn-completed reminders, …) ride
+      // the user:<uid> topic. Push into the notifications store, bump the RED
+      // Files badge, and toast with a click-through to the shared file. The
+      // persistent "you got a file" chat bubble arrives separately as a normal
+      // message frame below.
+      //
+      // The active session id goes along for presence: a turn-completed
+      // notification for the conversation already on screen is landed read
+      // instead of surfaced (the server can't decide this — see
+      // `handleNotificationEvent`).
       if (event.type === "notification") {
-        handleNotificationEvent(event)
+        handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
         return
       }
       // Background thread compaction progress (pending → running → completed |
@@ -559,6 +561,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         applyQueuePatches(messagePatches)
       }
 
+      // Queue completion is the durable fallback for a lost stream.done frame.
+      // The worker only marks a row completed after PromptV2 persisted the
+      // conversation pair, so a matching live slot can safely hydrate from the
+      // feed now. Keep the synthetic row visible until that refetch succeeds.
+      if (event.type === "message" && event.status === "completed") {
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.confirmRemoteStreamCompletion(sessionID, event.graphID, {
+            streamID: event.streamID || undefined,
+            turnID: event.turnID || event.messageID || undefined,
+          })
+        }
+      }
+
       // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
       // device's own in-flight turn (the local optimistic/finalize path owns
       // them); render a REMOTE stream LIVE on the thread the user is viewing;
@@ -567,6 +583,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         isLocalEcho: (sessionId, clientMessageID, graphID) =>
           conversation.isLocalEcho(sessionId, clientMessageID, graphID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
+        wasStopRequested: wasTurnStopRequested,
       })
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
         return

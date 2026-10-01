@@ -49,10 +49,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2Wordmark } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
-import { v2DoorEmail } from "@/hooks/useV2Waitlist"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
@@ -78,6 +77,7 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
+import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -161,7 +161,6 @@ const Login = () => {
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(
     location.pathname.endsWith("/signup")
   )
-  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [showRetypePassword, setShowRetypePassword] = createSignal(false)
   const [isSubmitting, setIsSubmitting] = createSignal(false)
@@ -214,7 +213,13 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  const redirectTo = (): string => postLoginDestination
+  // A brand-new account headed nowhere in particular goes straight to setup,
+  // rather than painting the app shell and being redirected a beat later.
+  // Deep links (templates, invites, device claims) keep their destination;
+  // /onboarding's own gate still asks for the terms there if needed.
+  let freshAccountDestination = ""
+  const redirectTo = (): string =>
+    freshAccountDestination || postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -240,6 +245,9 @@ const Login = () => {
   // the device code itself is only looked up once they are signed in.
   const cliConnectLabel = createMemo(() =>
     deviceFunnelLabel(postLoginDestination)
+  )
+  const templateSignup = createMemo(() =>
+    isGoogleDocsNotionDestination(postLoginDestination)
   )
 
   let verificationResendCooldownTimeout:
@@ -351,7 +359,6 @@ const Login = () => {
       isResolvingGoogleRedirect() ||
       isSubmitting() ||
       socialProviderLoading() !== null ||
-      isNewSocialUser() ||
       showTOS()
     ) {
       return
@@ -482,8 +489,10 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      setIsNewSocialUser(true)
-      setShowTOS(true)
+      // Terms, the handle and first-run setup are steps of /onboarding now;
+      // no Terms pop-up here before the account reaches it.
+      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      navigate(redirectTo())
       return
     }
 
@@ -711,8 +720,6 @@ const Login = () => {
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
     const params: Record<string, string> = {}
-    const doorEmail = v2DoorEmail().trim()
-    if (doorEmail) params.login_hint = doorEmail
     if (wantsAccountChooser()) params.prompt = "select_account"
     if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
@@ -1168,9 +1175,9 @@ const Login = () => {
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
-          <span class="v2-auth-glyph" role="img" aria-label="Ditto">
-            <V2Glyph />
-          </span>
+          <div class="mb-5 flex justify-center text-foreground">
+            <V2Wordmark label="Ditto" />
+          </div>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail() ? (
               <T>Verify your email</T>
@@ -1184,6 +1191,8 @@ const Login = () => {
               <T>
                 Connect <Var>{cliConnectLabel()}</Var>
               </T>
+            ) : templateSignup() ? (
+              <T>Set up your Docs to Notion agent</T>
             ) : isCreatingAccount() ? (
               <T>Create account</T>
             ) : (
@@ -1209,6 +1218,11 @@ const Login = () => {
               <T>
                 Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
                 finish in your terminal.
+              </T>
+            ) : templateSignup() ? (
+              <T>
+                Sign in or create an account, then review the agent and connect
+                the exact Google Docs and Notion accounts it may use.
               </T>
             ) : isCreatingAccount() ? (
               <T>Create your account to start building memory with Ditto.</T>
@@ -1633,12 +1647,9 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewSocialUser(false)
           }
         }}
-        isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
-        }
+        isNewAccount={!isViewingTOS() && isCreatingAccount()}
         onAccept={handleSignUp}
       />
     </div>

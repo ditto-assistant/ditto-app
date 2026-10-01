@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   enqueueActivityIslandNotification,
@@ -61,6 +62,29 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe("V2ActivityIsland", () => {
+  it("keeps notifications inside the header and closes on Escape or outside press", async () => {
+    const { container } = render(() => (
+      <header>
+        <V2ActivityIsland />
+      </header>
+    ))
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    expect(container.querySelector("header")).toContainElement(
+      screen.getByRole("dialog", { name: "Notifications" })
+    )
+    await fireEvent.pointerDown(
+      screen.getByRole("dialog", { name: "Notifications" })
+    )
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+    await fireEvent.keyDown(document, { key: "Escape" })
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+    expect(bell).toHaveFocus()
+    await fireEvent.click(bell)
+    await fireEvent.pointerDown(document.body)
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+  })
+
   it("is the notification bell and toggles the popover", async () => {
     render(() => <V2ActivityIsland />)
 
@@ -111,6 +135,29 @@ describe("V2ActivityIsland", () => {
     expect(v2NotificationsPopoverOpen()).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
     expect(document.activeElement).toBe(bell)
+  })
+
+  it("focuses the notification drawer and offers explicit dismissal", async () => {
+    render(() => <V2ActivityIsland />)
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Notifications" })
+      ).toHaveFocus()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Close notifications" })
+    )
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
+    expect(bell).toHaveFocus()
+  })
+
+  it("preserves an open notification drawer while Escape is composing text", async () => {
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    await fireEvent.keyDown(document, { key: "Escape", isComposing: true })
+    expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
   it("ignores non-Escape keys while open", async () => {
@@ -175,6 +222,25 @@ describe("V2ActivityIsland", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
 
     expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
+  })
+
+  it("returns keyboard focus when task activity collapses", async () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open activity for 1 running task" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open tasks" })).toHaveFocus()
+    )
+    await fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open activity for 1 running task" })
+      ).toHaveFocus()
+    )
   })
 
   it("keeps the notification bell active beside an idle physical island", async () => {
@@ -278,10 +344,71 @@ describe("V2ActivityIsland", () => {
     expect(screen.queryByText("Ada sent a friend request")).toBeNull()
     expect(screen.queryByText("Tap to review")).toBeNull()
     expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
+    expect(container.querySelector(".v2-island-liquid-shoulders")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    ).toBeInTheDocument()
 
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect(notification).toHaveAttribute("data-island-phase", "preview")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    expect(screen.queryByText("Friend request")).toBeNull()
+  })
+
+  it("localizes dismissal in both preview and expanded notification states", async () => {
+    mocks.runtime = "native-ios"
+    enqueueActivityIslandNotification({
+      id: "notification-localized",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+    render(() => (
+      <TranslationProvider
+        translations={{
+          es: { "Dismiss notification": "Descartar notificación" },
+        }}
+        locale="es"
+        sourceLocale="en"
+      >
+        <V2ActivityIsland />
+      </TranslationProvider>
+    ))
+    expect(
+      screen.getByRole("button", { name: "Descartar notificación" })
+    ).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open notification/ })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Descartar notificación" })
+    )
+    expect(screen.queryByText("Ada sent a friend request")).toBeNull()
+  })
+
+  it("expires software previews normally while the notification drawer is open", async () => {
+    vi.useFakeTimers()
+    mocks.runtime = "native-ios"
+    const { container } = render(() => <V2ActivityIsland />)
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    enqueueActivityIslandNotification({
+      id: "notification-drawer-open",
+      kind: "friend_request",
+      eyebrow: "Friends",
+      title: "Ada sent a friend request",
+      body: "Tap to review",
+    })
+    expect(container.querySelector(".v2-island-anchor")).toHaveClass(
+      "has-notification-drawer"
+    )
+    expect(container.querySelector(".v2-island-notification")).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(container.querySelector(".v2-island-notification")).toBeNull()
+    expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
   it("keeps an opened notification until the user explicitly dismisses it", async () => {

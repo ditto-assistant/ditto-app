@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest"
+import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
+  ResponseValidationError,
+} from "@/types/errors"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { buildErrorFeedbackPrompt } from "./errorFeedback"
+import { formatErrorDetails, toUserFacingError } from "./userFacingError"
+
+const RAW =
+  'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1/chat/completions": 503 {"org":"org_9f2x"}'
+
+function response(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+): [Response, string] {
+  return [
+    { status, headers: new Headers(headers) } as unknown as Response,
+    typeof body === "string" ? body : JSON.stringify(body),
+  ]
+}
+
+describe("toUserFacingError", () => {
+  it("never puts backend or provider text in the title or message", () => {
+    const errors = [
+      new Error(RAW),
+      new DittoHTTPError(500, `HTTP 500: ${RAW}`, { bodyText: RAW }),
+      new DittoBackendError({ status: 502, message: RAW }),
+      new ResponseValidationError(`Invalid response: ${RAW}`),
+    ]
+    for (const error of errors) {
+      const ue = toUserFacingError(error)
+      for (const leak of ["billing_ledger", "openrouter", "org_9f2x"]) {
+        expect(ue.title).not.toContain(leak)
+        expect(ue.message).not.toContain(leak)
+      }
+      // ...but keeps it for the developer console.
+      expect(ue.technical).toContain("billing_ledger")
+    }
+  })
+
+  it("puts what the user can do first", () => {
+    expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    expect(
+      toUserFacingError(
+        new DittoBackendError({ status: 402, message: "payment required" })
+      ).action
+    ).toBe("add_credits")
+    expect(
+      toUserFacingError(
+        new DittoBackendError({
+          status: 422,
+          message: "x",
+          code: "provider_key_undecryptable",
+        })
+      ).action
+    ).toBe("update_settings")
+  })
+
+  it("offers feedback only when the user cannot fix it", () => {
+    expect(toUserFacingError(new Error("boom")).reportable).toBe(true)
+    expect(toUserFacingError(new AuthRequiredError()).reportable).toBe(false)
+  })
+
+  it("prefers the backend's action over the inferred one", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 422,
+        message: "Reconnect Slack",
+        code: "connector_action_required",
+        action: "reconnect",
+      })
+    )
+    expect(ue.action).toBe("reconnect")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("maps chat failure codes without reading the stored error text", () => {
+    const ue = toUserFacingError({
+      code: "provider_unavailable",
+      ref: "d3k1q8a0p8m2hs2k3l0g",
+      error: RAW,
+    })
+    expect(ue.message).not.toContain("openrouter")
+    expect(ue.retryable).toBe(true)
+    expect(ue.referenceId).toBe("d3k1q8a0p8m2hs2k3l0g")
+  })
+
+  it("uses the operation as the title", () => {
+    const ue = toUserFacingError(new Error("x"), undefined, {
+      operation: "Couldn't rename the chat",
+    })
+    expect(ue.title).toBe("Couldn't rename the chat")
+  })
+})
+
+// Every Apply on a parked workflow action used to toast "HTTP 500: failed to
+// run recipe" (prod, 2026-09-27) and say nothing about the action.
+describe("workflow approval errors", () => {
+  it("says the action is still waiting when it could not run", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(503, {
+          message: "The approved action couldn't be run right now.",
+          code: "workflow_action_not_run",
+          action: "retry",
+          ref: "dasi86vrfp5quv5q7rt0",
+          status: 503,
+        })
+      ),
+      undefined,
+      { operation: "Couldn't apply this action" }
+    )
+    expect(ue.title).toBe("Couldn't apply this action")
+    expect(ue.message).toContain("still waiting for your approval")
+    expect(ue.action).toBe("retry")
+    expect(ue.referenceId).toBe("dasi86vrfp5quv5q7rt0")
+  })
+
+  it("tells the user a run that ended cannot take the action", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message: "This workflow run has already ended.",
+          code: "workflow_run_ended",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This workflow run already ended")
+    expect(ue.message).toContain("Reject it to clear it")
+    expect(ue.reportable).toBe(false)
+  })
+})
+
+describe("error references", () => {
+  it("reads the ref from the body", () => {
+    const err = parseDittoErrorResponse(
+      ...response(500, {
+        message: "unknown error",
+        code: "internal_error",
+        ref: "d3k1q8a0p8m2hs2k3l0g",
+        status: 500,
+      })
+    )
+    expect(toUserFacingError(err).referenceId).toBe("d3k1q8a0p8m2hs2k3l0g")
+  })
+
+  it("falls back to the Request-Id header", () => {
+    const err = parseDittoErrorResponse(
+      ...response(503, "<html>bad gateway</html>", {
+        "Request-Id": "hdr0ref0000000000000",
+        "Content-Type": "text/html",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.referenceId).toBe("hdr0ref0000000000000")
+    expect(ue.action).toBe("retry")
+  })
+
+  it("copies the reference, not the raw error", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 500,
+        message: RAW,
+        code: "internal_error",
+        ref: "d3k1q8a0p8m2hs2k3l0g",
+      })
+    )
+    const details = formatErrorDetails(ue, { where: "Settings" })
+    expect(details.split("\n")[0]).toBe("Reference: d3k1q8a0p8m2hs2k3l0g")
+    expect(details).not.toContain("billing_ledger")
+
+    const prompt = buildErrorFeedbackPrompt(ue, "Settings")
+    expect(prompt).toContain("file_feedback_for_team")
+    expect(prompt).toContain("Reference: d3k1q8a0p8m2hs2k3l0g")
+    expect(prompt).not.toContain("billing_ledger")
+  })
+})

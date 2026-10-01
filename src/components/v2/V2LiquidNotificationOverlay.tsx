@@ -8,6 +8,7 @@ import {
 } from "solid-js"
 import { Bell } from "lucide-solid"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { msg, useT } from "@/i18n"
 import {
   activityIslandNotifications,
   dismissActivityIslandNotification,
@@ -102,6 +103,7 @@ export function V2IslandLiquidShoulders(
 export default function V2LiquidNotificationOverlay(
   props: V2LiquidNotificationOverlayProps
 ) {
+  const t = useT()
   const [autoDismissPaused, setAutoDismissPaused] = createSignal(false)
   const [phase, setPhase] = createSignal<LiquidNotificationPhase>("growing")
   let autoDismissTimeout: number | undefined
@@ -213,8 +215,10 @@ export default function V2LiquidNotificationOverlay(
             }
           }}
         >
-          <V2IslandLiquidShoulders presentationMode={props.presentationMode} />
           <Show when={props.presentationMode === "physical"}>
+            <V2IslandLiquidShoulders
+              presentationMode={props.presentationMode}
+            />
             <svg
               class="v2-island-notification-compact-ink"
               viewBox="0 0 176 43"
@@ -260,7 +264,7 @@ export default function V2LiquidNotificationOverlay(
                 <button
                   type="button"
                   class="v2-island-notification-close"
-                  aria-label="Dismiss notification"
+                  aria-label={t(msg("Dismiss notification"))}
                   onClick={dismissNotification}
                 >
                   <V2Icon name="close" />
@@ -278,6 +282,20 @@ export default function V2LiquidNotificationOverlay(
                 </button>
               </Show>
             </div>
+          </Show>
+          <Show
+            when={
+              props.presentationMode === "software" && phase() !== "expanded"
+            }
+          >
+            <button
+              type="button"
+              class="v2-island-notification-close v2-island-notification-preview-close"
+              aria-label={t(msg("Dismiss notification"))}
+              onClick={dismissNotification}
+            >
+              <V2Icon name="close" />
+            </button>
           </Show>
         </section>
       )}

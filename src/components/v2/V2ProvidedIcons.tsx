@@ -11,6 +11,7 @@ export type V2ProvidedIconName =
   | "code-mode"
   | "companies-settings"
   | "connections-settings"
+  | "customize"
   | "danger-zone-settings"
   | "developer-settings"
   | "dev-settings"
@@ -41,6 +42,7 @@ export type V2ProvidedIconName =
   | "send"
   | "sidebar-create"
   | "subject"
+  | "temporary-chat"
   | "usage-settings"
   | "voice-settings"
   | "workflow"
@@ -56,6 +58,7 @@ export const V2_PROVIDED_ICON_SOURCE = {
   "code-mode": "code-mode-terminal",
   "companies-settings": "companies-settings-building",
   "connections-settings": "connections-settings-linked-nodes",
+  customize: "customize-toggles",
   "danger-zone-settings": "danger-zone-settings-containment",
   "developer-settings": "developer-settings-head-code",
   "dev-settings": "dev-settings-microscope",
@@ -86,6 +89,7 @@ export const V2_PROVIDED_ICON_SOURCE = {
   send: "send-message-bubble",
   "sidebar-create": "sidebar-create-document-sparkle-plus",
   subject: "subject-document-brain",
+  "temporary-chat": "temporary-chat-clock-bubble",
   "usage-settings": "usage-settings-gauge",
   "voice-settings": "voice-settings-wave-sparkle",
   workflow: "workflows-connected-nodes",
@@ -103,6 +107,7 @@ export function isV2ProvidedIconName(name: string): name is V2ProvidedIconName {
     name === "code-mode" ||
     name === "companies-settings" ||
     name === "connections-settings" ||
+    name === "customize" ||
     name === "danger-zone-settings" ||
     name === "developer-settings" ||
     name === "dev-settings" ||
@@ -133,6 +138,7 @@ export function isV2ProvidedIconName(name: string): name is V2ProvidedIconName {
     name === "send" ||
     name === "sidebar-create" ||
     name === "subject" ||
+    name === "temporary-chat" ||
     name === "usage-settings" ||
     name === "voice-settings" ||
     name === "workflow"
@@ -329,6 +335,17 @@ export function V2ProvidedGlyph(props: {
     )
   }
 
+  if (props.name === "customize") {
+    return (
+      <g fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M6.5 3H17.5C19.433 3 21 4.567 21 6.5C21 8.433 19.433 10 17.5 10H6.5C4.567 10 3 8.433 3 6.5C3 4.567 4.567 3 6.5 3Z" />
+        <path d="M3 6.5C3 8.433 4.567 10 6.5 10C8.433 10 10 8.433 10 6.5C10 4.567 8.433 3 6.5 3C4.567 3 3 4.567 3 6.5Z" />
+        <path d="M17.5 14H6.5C4.567 14 3 15.567 3 17.5C3 19.433 4.567 21 6.5 21H17.5C19.433 21 21 19.433 21 17.5C21 15.567 19.433 14 17.5 14Z" />
+        <path d="M21 17.5C21 19.433 19.433 21 17.5 21C15.567 21 14 19.433 14 17.5C14 15.567 15.567 14 17.5 14C19.433 14 21 15.567 21 17.5Z" />
+      </g>
+    )
+  }
+
   if (props.name === "agents-settings") {
     return (
       <g
@@ -487,6 +504,21 @@ export function V2ProvidedGlyph(props: {
       >
         <path d="M3 8H15C18.3137 8 21 10.6863 21 14C21 17.3137 18.3137 20 15 20H11" />
         <path d="M7 4L5.8462 4.87652C3.94873 6.31801 3 7.03875 3 8C3 8.96125 3.94873 9.68199 5.8462 11.1235L7 12" />
+      </g>
+    )
+  }
+
+  if (props.name === "temporary-chat") {
+    return (
+      <g
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M21.4961 12C21.4961 17.2467 17.2428 21.5 11.9961 21.5C10.368 21.5 8.83549 21.0904 7.49609 20.3687C5.62786 19.362 4.37071 20.2979 3.26202 20.4658C3.09383 20.4913 2.92634 20.4302 2.80606 20.31C2.6235 20.1274 2.58875 19.8451 2.6896 19.6074C3.12475 18.5818 3.5243 16.6382 2.9795 15C2.6659 14.057 2.49609 13.0483 2.49609 12C2.49609 6.75329 6.74939 2.5 11.9961 2.5C17.2428 2.5 21.4961 6.75329 21.4961 12Z" />
+        <path d="M12 7V12L15 14" />
       </g>
     )
   }

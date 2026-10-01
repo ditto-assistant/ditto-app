@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 30
     outputs:
       js: ${{ steps.changed.outputs.js }}
+      browser: ${{ steps.changed.outputs.browser }}
+      native: ${{ steps.changed.outputs.native }}
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -48,21 +50,23 @@ jobs:
             head="${{ github.sha }}"
           else
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
+            echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
+            echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           changed_files="$(git diff --name-only "$base" "$head")"
 
-          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|faircopy\.config\.ts|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml|\.depot/workflows/)' <<< "$changed_files"; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "js=false" >> "$GITHUB_OUTPUT"
-          fi
+          printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$changed_files" | bash scripts/ci/native-mobile-change-scope.sh >> "$GITHUB_OUTPUT"
+
   lint:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
@@ -165,6 +169,12 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.14
+      # The simulator coverage probe runs under vitest, which needs a newer
+      # Node than the runners' system install.
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -173,6 +183,14 @@ jobs:
       # manifest is stale (prose/settingsNav changed without regenerating).
       - name: Check capability manifest is complete & up to date
         run: bun run capabilities:check
+      # Every request the app can make must be answered by the simulator
+      # (the heyditto.ai live demo) or allowlisted with a written reason in
+      # src/simulator/coverage-allowlist.json; naked fetch/WebSocket usage
+      # outside the fetch layer fails too. Prints inspected counts.
+      - name: Test the simulator coverage checker
+        run: bun test ./scripts/simulator-coverage
+      - name: Check simulator covers every app request
+        run: bun run check:simulator-coverage
   test:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
@@ -207,20 +225,12 @@ jobs:
         run: bun run test:lint-rules
       - name: Verify CI gates and mutation evidence handling
         run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts
-  simulator-scroll:
+  friend-search-layout:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    # Runs directly on the self-hosted runners (no container). Chromium and its
-    # system libs are provisioned once on the host (`playwright install-deps` +
-    # `playwright install chromium`); the browsers live in the shared, persistent
-    # PLAYWRIGHT_BROWSERS_PATH below. So we neither pull the Playwright image nor
-    # re-download the browser each run. Running on the host (not a root container)
-    # also avoids leaving root-owned files in the runner workspace, which
-    # previously broke later jobs' checkout ("cannot lock ref ...: Permission denied").
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     env:
-      # All runners share the github-runner HOME, so one cache serves them all.
       PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
     steps:
       - name: Checkout
@@ -233,14 +243,66 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.14
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-      # Idempotent: no-op when the host already has the matching browser cached
-      # (the normal case). Only downloads if the pinned playwright version bumps.
       - name: Ensure Chromium is installed
         run: bunx playwright install chromium
+      - name: Run friend search layout regression
+        run: bun run test:friend-search-layout:ci
+      # A completely empty account through /onboarding and into the app. Real
+      # accounts all have data, so this is the path that regresses unseen.
+      - name: Run empty-account onboarding regression
+        run: bun run test:simulator-empty-account:ci
+      - name: Upload empty-account onboarding screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: empty-account-onboarding-${{ github.run_id }}
+          path: artifacts/onboarding/
+          if-no-files-found: warn
+  simulator-scroll:
+    needs: changes
+    if: ${{ needs.changes.outputs.browser == 'true' }}
+    # Depot sandboxes are ephemeral. Keep the Playwright binary on a durable
+    # cache disk so each PR does not download it again.
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          clean: true
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          mkdir -p .tmp .bun-cache
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+      - name: Mount Playwright browser cache
+        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
+        with:
+          name: ditto-app-simulator-scroll-playwright
+          path: /tmp/ditto-playwright-browsers
+      # All scroll harness launches use Playwright's headless shell. This avoids
+      # fetching the unused full Chromium binary on a cold cache.
+      - name: Ensure Chromium is installed
+        run: bunx playwright install --only-shell chromium
       - name: Run ChatFeed simulator scroll regression harness
         run: bun run test:simulator-scroll:ci
       - name: Upload simulator scroll evidence
@@ -253,21 +315,21 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # both jobs reuse the shared host-level Playwright browser cache.
+  # each job reuses its own durable Playwright browser cache across PRs.
   simulator-stability:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
-    # Same host setup as simulator-scroll: Chromium + system libs are
-    # provisioned once on the self-hosted runners and shared via the
-    # persistent PLAYWRIGHT_BROWSERS_PATH below.
+    if: ${{ needs.changes.outputs.browser == 'true' }}
+    # Keep the production harness on 4 vCPUs for concurrent browser startup.
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        simulator_mode: [production, development]
+        # Development-mode optimizer reloads make parallel browser startup
+        # nondeterministic; use direct runs for HMR investigations.
+        simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
     steps:
       - name: Checkout
@@ -280,15 +342,29 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.3.14
+      - name: Setup Node 22 for the Vite server
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-      # Idempotent: no-op when the host already has the matching browser cached.
+      - name: Mount Playwright browser cache
+        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
+        with:
+          name: ditto-app-simulator-stability-${{ matrix.simulator_mode }}-playwright
+          path: /tmp/ditto-playwright-browsers
       - name: Ensure Chromium is installed
-        run: bunx playwright install chromium
+        run: bunx playwright install --only-shell chromium
+      - name: Install WebKit and its system dependencies
+        run: bunx playwright install --with-deps webkit
+
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
+
+      - name: Run native iOS keyboard WebKit regressions
+        run: bun run test:simulator-ios-keyboard:ci
       - name: Upload simulator stability evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -298,7 +374,7 @@ jobs:
           if-no-files-found: warn
   ui-stability-contracts:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -327,6 +403,7 @@ jobs:
   app-required:
     needs:
       [
+        android-native,
         changes,
         lint,
         knip,
@@ -334,6 +411,7 @@ jobs:
         typecheck,
         capabilities,
         test,
+        friend-search-layout,
         simulator-scroll,
         simulator-stability,
         ui-stability-contracts,
@@ -354,7 +432,10 @@ jobs:
           bun-version: 1.3.14
       - name: Fail closed when app validation was skipped, cancelled, or failed
         env:
+          NATIVE_CHANGED: ${{ needs.changes.outputs.native }}
+          ANDROID_NATIVE: ${{ needs.android-native.result }}
           APP_CHANGED: ${{ needs.changes.outputs.js }}
+          BROWSER_CHANGED: ${{ needs.changes.outputs.browser }}
           CHANGES: ${{ needs.changes.result }}
           LINT: ${{ needs.lint.result }}
           KNIP: ${{ needs.knip.result }}
@@ -362,8 +443,79 @@ jobs:
           TYPECHECK: ${{ needs.typecheck.result }}
           CAPABILITIES: ${{ needs.capabilities.result }}
           TEST: ${{ needs.test.result }}
+          FRIEND_SEARCH_LAYOUT: ${{ needs.friend-search-layout.result }}
           SCROLL: ${{ needs.simulator-scroll.result }}
           STABILITY: ${{ needs.simulator-stability.result }}
           CONTRACTS: ${{ needs.ui-stability-contracts.result }}
         run: |
+          case "$NATIVE_CHANGED" in
+            true) test "$ANDROID_NATIVE" = success || { echo "Native Android validation must pass: $ANDROID_NATIVE"; exit 1; } ;;
+            false) ;;
+            *) echo "Native change scope was not determined"; exit 1 ;;
+          esac
           bun scripts/ci/required-app-gate.ts
+
+  android-native:
+    needs: changes
+    if: ${{ needs.changes.outputs.native == 'true' }}
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Verify KVM access before building
+        run: |
+          # Depot CI sandboxes expose KVM; Depot-managed GitHub runners do not.
+          test -r /dev/kvm && test -w /dev/kvm
+          nproc
+          free -h
+          mkdir -p "$RUNNER_TEMP/android-sdk"
+          echo "ANDROID_HOME=$RUNNER_TEMP/android-sdk" >> "$GITHUB_ENV"
+      - run: bun install --frozen-lockfile
+      - name: Build the real app with offline simulator data
+        run: |
+          bun run build:simulator
+          bunx cap sync android
+      - name: Run native navigation and rendered keyboard regressions
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 36
+          # AOSP provides the real WebView and IME without Google services'
+          # first-boot indexing/update workload competing with rendered frames.
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          cores: 4
+          emulator-boot-timeout: 300
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # Android 36's userdata image has a minimum size even when the AVD
+          # requests a smaller partition. Fail before boot if space is missing.
+          # The pinned action bootstraps command-line tools into ANDROID_HOME.
+          # Compile after SDK installation, before booting the emulator, so the
+          # Gradle build cannot compete with the native frame-rate assertions.
+          pre-emulator-launch-script: |
+            android/gradlew -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+            nproc
+            free -h
+            df -h "$ANDROID_AVD_HOME"
+            python3 -c 'import os, shutil; free = shutil.disk_usage(os.environ["ANDROID_AVD_HOME"]).free; assert free >= 8 * 1024**3, f"Android emulator needs at least 8 GiB free; available: {free / 1024**3:.2f} GiB"'
+          script: bash scripts/tests/run-native-android-ci.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-native-${{ github.run_id }}
+          path: artifacts/native-android/

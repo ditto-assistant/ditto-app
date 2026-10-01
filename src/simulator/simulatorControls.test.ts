@@ -1,12 +1,89 @@
-import { describe, expect, it } from "vitest"
+import { QueryClient } from "@tanstack/solid-query"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { chatSidebarCountsUrl, chatSidebarListUrl } from "@/api/chatSidebar"
 import {
+  installSimulatorControls,
+  isPickerSearchQueryKey,
   isRecentSidebarQueryKey,
+  pickerSearchFirstPageMatcher,
   RECENT_CHAT_SIDEBAR_FIRST_PAGE,
 } from "./simulatorControls"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
+describe("explicit simulator navigation after ordinary launch", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    clearPendingAgentThread()
+    delete window.__dittoSimulator
+  })
+
+  it.each(["main", "thread", "directory"])(
+    "clears the pending launch target when opening %s",
+    (destination) => {
+      vi.stubEnv("VITE_SIMULATOR", "true")
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      setMainSurface("new-chat")
+      const setActiveThreadId = vi.fn()
+      const queryClient = new QueryClient()
+      installSimulatorControls(
+        { setActiveThreadId } as unknown as Parameters<
+          typeof installSimulatorControls
+        >[0],
+        queryClient
+      )
+      if (destination === "main") window.__dittoSimulator!.openMainThread()
+      else if (destination === "thread")
+        window.__dittoSimulator!.openThread("main")
+      else window.__dittoSimulator!.openNewChat()
+      expect(pendingAgentThread()).toBeNull()
+      expect(mainSurface()).toBe(
+        destination === "directory" ? "new-chat" : "chat"
+      )
+      expect(setActiveThreadId.mock.calls[0]?.[0]).toBeNull()
+      queryClient.clear()
+    }
+  )
+})
+
 describe("sessions reset targeting", () => {
+  it("targets the picker search first page without capturing other scopes, lanes or pages", () => {
+    for (const kgID of ["", "app_sim_owner"]) {
+      const key = ["sessions", kgID, SIMULATOR_USER_ID, "search", "founder"]
+      expect(isPickerSearchQueryKey(key)).toBe(true)
+      const matcher = pickerSearchFirstPageMatcher(key)
+      const options = { kgID, q: "founder", limit: 50, pinnedLimit: 10 }
+      expect(matcher.test(chatSidebarListUrl(SIMULATOR_USER_ID, options))).toBe(
+        true
+      )
+      for (const delta of [
+        { q: "other" },
+        { q: "" },
+        { kgID: "another-scope" },
+        { cursor: "next" },
+        { agentCursor: "next" },
+        { pinnedCursor: "next" },
+        { view: "agents" as const },
+      ])
+        expect(
+          matcher.test(
+            chatSidebarListUrl(SIMULATOR_USER_ID, { ...options, ...delta })
+          )
+        ).toBe(false)
+    }
+    expect(
+      isPickerSearchQueryKey(["sessions", "", SIMULATOR_USER_ID, "recent", ""])
+    ).toBe(false)
+    expect(() =>
+      pickerSearchFirstPageMatcher(["sessions", "archived", SIMULATOR_USER_ID])
+    ).toThrow("Not a picker search key")
+  })
+
   it("selects only the recent sidebar lane key", () => {
     expect(
       isRecentSidebarQueryKey(["sessions", "", SIMULATOR_USER_ID, "recent", ""])

@@ -1,0 +1,183 @@
+import { describe, expect, it, vi } from "vitest"
+import {
+  editableElementToMarkdown,
+  markdownToEditableHtml,
+} from "./MarkdownWysiwygEditor"
+import {
+  editorTableHTML,
+  moveEditorTableCell,
+} from "./markdownEditorFormatting"
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+}))
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
+}))
+const host = (html: string) => {
+  const root = document.createElement("div")
+  root.innerHTML = html
+  return root
+}
+const roundtrip = (root: HTMLElement) => {
+  const source = editableElementToMarkdown(root)
+  const restored = host(markdownToEditableHtml(source))
+  return { source, restored }
+}
+
+describe("document formatting persistence", () => {
+  it("normalizes native fonts on a clone and retains nested emphasis", () => {
+    const root = host(
+      '<p><font face="Georgia" size="5"><strong><u>Launch notes</u></strong></font></p>'
+    )
+    const { source, restored } = roundtrip(root)
+    expect(root.querySelector("font")).not.toBeNull()
+    expect(source).not.toContain("<font")
+    expect(restored.querySelector("span")?.style.fontFamily).toBe("Georgia")
+    expect(restored.querySelector("span")?.style.fontSize).toBe("24px")
+    expect(restored.querySelector("strong u")?.textContent).toBe("Launch notes")
+  })
+  it("retains heading semantics, alignment, font and safe link children", () => {
+    const root = host(
+      '<h2 style="text-align:center;font-family:Georgia"><a href="https://example.com/notes">Launch</a> <del>draft</del></h2>'
+    )
+    const { restored } = roundtrip(root)
+    expect(restored.querySelector("h2")?.style.textAlign).toBe("center")
+    expect(restored.querySelector("h2")?.style.fontFamily).toBe("Georgia")
+    expect(restored.querySelector("a")?.href).toBe("https://example.com/notes")
+    expect(restored.querySelector("del,s,strike")?.textContent).toBe("draft")
+  })
+  it("retains inline font formatting and checked state in task lists", () => {
+    const root = host(markdownToEditableHtml("- [x] Finished\n- [ ] Next"))
+    root
+      .querySelector("li")!
+      .append(
+        host('<font face="Courier New" size="4"> formatted</font>').firstChild!
+      )
+    const { source, restored } = roundtrip(root)
+    expect(source).toContain("- [x]")
+    expect(source).toContain("- [ ] Next")
+    expect(restored.querySelector<HTMLInputElement>("input")?.checked).toBe(
+      true
+    )
+    expect(restored.querySelector("span")?.style.fontFamily).toBe(
+      '"Courier New"'
+    )
+    expect(restored.querySelector("span")?.style.fontSize).toBe("18px")
+  })
+  it("preserves original image identity and text adjacent to a formatted image block", () => {
+    const root = host(
+      markdownToEditableHtml(
+        'Before\n![Chart](ditto://artifact/agent-1/image-1 "Original")\nAfter'
+      )
+    )
+    root.querySelector("p")!.style.fontFamily = "Georgia"
+    const image = root.querySelector("img")!
+    image.src = "blob:hydrated-preview"
+    const wrapper = document.createElement("div")
+    wrapper.style.textAlign = "center"
+    wrapper.append(...Array.from(root.childNodes))
+    root.append(wrapper)
+    const { source, restored } = roundtrip(root)
+    expect(source).toContain(
+      '![Chart](ditto://artifact/agent-1/image-1 "Original")'
+    )
+    expect(source).not.toContain("blob:")
+    expect(restored.textContent).toContain("Before")
+    expect(restored.textContent).toContain("After")
+    expect(restored.querySelector("img")?.dataset.markdownSrc).toBe(
+      "ditto://artifact/agent-1/image-1"
+    )
+  })
+  it("retains Ditto kind, id and agent through styled serialization and repeated reopening", () => {
+    let root = host(
+      markdownToEditableHtml(
+        "See [Report](ditto://artifact/agent-1/artifact-1) and [Note](ditto://memory/memory-1)"
+      )
+    )
+    root.querySelector("p")!.style.fontFamily = "Georgia"
+    for (let pass = 0; pass < 2; pass++) {
+      const { source, restored } = roundtrip(root)
+      expect(source).toContain('href="ditto://artifact/agent-1/artifact-1"')
+      expect(source).not.toContain("<button")
+      const artifact = restored.querySelector<HTMLElement>(
+        '[data-ditto-kind="artifact"]'
+      )
+      expect(artifact?.dataset.dittoId).toBe("artifact-1")
+      expect(artifact?.dataset.agentid).toBe("agent-1")
+      expect(
+        restored.querySelector<HTMLElement>('[data-ditto-kind="memory"]')
+          ?.dataset.dittoId
+      ).toBe("memory-1")
+      root = restored
+    }
+  })
+  it("preserves styled table cells and ordinary Markdown tables", () => {
+    const markdown = "| Name | Status |\n| --- | --- |\n| Launch | Ready |"
+    const root = host(markdownToEditableHtml(markdown))
+    expect(editableElementToMarkdown(root)).toBe(markdown)
+    root.querySelector("td")!.style.fontSize = "32px"
+    const { restored } = roundtrip(root)
+    expect(restored.querySelectorAll("th")).toHaveLength(2)
+    expect(restored.querySelectorAll("td")).toHaveLength(2)
+    expect(restored.querySelector("td")?.style.fontSize).toBe("32px")
+  })
+  it("keeps code literal, strike semantic and removes unsafe HTML attributes", () => {
+    const markdown = "~~Old~~\n```ts\nconst value = `<span>literal</span>`\n```"
+    const root = host(markdownToEditableHtml(markdown))
+    const { source } = roundtrip(root)
+    expect(source).toBe(markdown)
+    const unsafe = host(
+      '<p style="font-family:Georgia;position:fixed" onclick="alert(1)">Safe <a href="javascript:alert(1)">label</a><script>bad()</script></p>'
+    )
+    const saved = roundtrip(unsafe)
+    expect(saved.source).not.toMatch(/onclick|position|javascript|<script/)
+    expect(saved.restored.querySelector("p")?.style.fontFamily).toBe("Georgia")
+  })
+  it.each([
+    [2, 1],
+    [3, 2],
+    [20, 8],
+  ])(
+    "inserts a %i by %i table that survives save and reload",
+    (rows, columns) => {
+      const { restored } = roundtrip(host(editorTableHTML(rows, columns)!))
+      expect(restored.querySelectorAll("tr")).toHaveLength(rows)
+      expect(restored.querySelectorAll("th,td")).toHaveLength(rows * columns)
+    }
+  )
+  it("rejects unbounded or fractional table dimensions", () => {
+    for (const [rows, columns] of [
+      [0, 2],
+      [21, 2],
+      [3, 9],
+      [2.5, 2],
+      [2, 0],
+    ])
+      expect(editorTableHTML(rows, columns)).toBeNull()
+  })
+  it("tabs between existing table cells and leaves boundary navigation to the browser", () => {
+    const root = host(editorTableHTML(2, 2)!)
+    document.body.append(root)
+    try {
+      const cells = root.querySelectorAll("th,td")
+      const range = document.createRange()
+      range.selectNodeContents(cells[0])
+      range.collapse(true)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      expect(moveEditorTableCell(root, true)).toBe(false)
+      expect(moveEditorTableCell(root, false)).toBe(true)
+      expect(selection.anchorNode).toBe(cells[1])
+      expect(moveEditorTableCell(root, true)).toBe(true)
+      expect(selection.anchorNode).toBe(cells[0])
+    } finally {
+      root.remove()
+      window.getSelection()?.removeAllRanges()
+    }
+  })
+})

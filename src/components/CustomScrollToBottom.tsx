@@ -13,6 +13,8 @@ import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { createIOSFeedResizePreserver } from "@/lib/iosFeedResize"
+import { isNativePlatform } from "@/lib/platform"
 import {
   type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
@@ -36,9 +38,6 @@ import {
 // MAX_MS no matter what, so a perpetually-growing feed can't trap the latch.
 const READY_REPIN_SETTLE_MS = 600
 const READY_REPIN_MAX_MS = 4000
-const SCROLL_DIRECTION_THRESHOLD_PX = 2
-
-type ReaderScrollDirection = "toward-history" | "toward-latest"
 
 interface CustomScrollToBottomProps {
   children: JSX.Element
@@ -49,14 +48,16 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom once (initial load). */
   scrollOnReady?: boolean
+  /** Consume the next ready transition without moving the reader. */
+  skipReadyScroll?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
   /** A changing value requests a fresh, guarded scroll to the latest content. */
   scrollRequestKey?: string | number | null
   /**
    * Whether the assistant is currently streaming a reply. When true and the
-   * reader starts scrolling back toward the latest message, the jump button
-   * signals that a response is in progress out of view.
+   * reader is scrolled away, the jump button signals that a response is in
+   * progress out of view.
    */
   isStreaming?: boolean
   /**
@@ -89,11 +90,12 @@ export interface ScrollToBottomControl {
  * CustomScrollToBottom - Geometry-only scroll wrapper
  *
  * Scroll preservation for layout mutations (finalize, buffer collapse, pagination)
- * lives in chat-scroll.ts and call sites — not here.
+ * lives in chat-scroll.ts and call sites. Native viewport-height changes also
+ * preserve the previous reading intent as the keyboard/composer animates.
  *
  * Responsibilities:
  * 1. Initial scroll to bottom after content loads (scrollOnReady false→true)
- * 2. Scroll-to-bottom button after an away reader starts scrolling back down
+ * 2. Scroll-to-bottom button when an away reader has more content below
  * 3. Mobile keyboard offset for button positioning
  * 4. Text-selection fix during touch scroll (#549)
  */
@@ -106,10 +108,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
   const [isAtTop, setIsAtTop] = createSignal(true)
-  let readerScrollDirection: ReaderScrollDirection | null = null
-  let touchDirectionY: number | undefined
-  let pointerScrollActive = false
-  let pointerScrollTop = 0
 
   // scrollOnReady can flicker false during surface/thread transitions before a
   // queued RAF runs; only spend the guard after the ready scroll actually runs.
@@ -231,8 +229,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     teardownReadyRepin()
   }
 
-  const resetReaderScrollDirection = () => {
-    readerScrollDirection = null
+  const hideScrollToBottom = () => {
     setShowScrollToBottom(false)
   }
 
@@ -328,7 +325,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         const [, prevResetKey] = was ?? [false, undefined]
 
         if (resetKey !== prevResetKey && resetKey !== undefined) {
-          resetReaderScrollDirection()
+          hideScrollToBottom()
           hasScrolledOnReady = false
           cancelReadyScroll()
           scrollResetGuard?.reset(0)
@@ -344,12 +341,19 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         }
 
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          if (props.skipReadyScroll) {
+            hasScrolledOnReady = true
+            scrollResetGuard?.remember()
+            checkOverflow()
+            return
+          }
           // Pin synchronously first: effects run after the DOM swap and before
           // the browser paints, so a cached thread's first painted frame is
           // already at the bottom instead of one frame at the top followed by a
           // jump. The RAF chain below then settles late layout (images, fonts).
           scrollChatFeedToBottom(scrollContainerRef)
           scrollResetGuard?.remember()
+          checkOverflow()
           scheduleReadyScrollToBottom()
         }
       }
@@ -363,7 +367,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         if (requestKey === null || !scrollContainerRef) return
 
         hasScrolledOnReady = false
-        resetReaderScrollDirection()
+        hideScrollToBottom()
         cancelReadyScroll()
         scrollResetGuard?.reset(0)
         scheduleReadyScrollToBottom()
@@ -379,108 +383,30 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
     const hasOverflow = scrollHeight > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
-    if (!hasOverflow || isAtBottom) {
-      resetReaderScrollDirection()
-      return
-    }
-    setShowScrollToBottom(readerScrollDirection === "toward-latest")
+    setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
 
-  const setReaderScrollDirection = (direction: ReaderScrollDirection) => {
-    readerScrollDirection = direction
-    checkOverflow()
-  }
-
-  const handleWheel = (event: WheelEvent) => {
-    if (
-      Math.abs(event.deltaY) < SCROLL_DIRECTION_THRESHOLD_PX ||
-      Math.abs(event.deltaY) <= Math.abs(event.deltaX)
-    ) {
-      return
-    }
-    setReaderScrollDirection(
-      event.deltaY > 0 ? "toward-latest" : "toward-history"
-    )
-  }
-
-  const handleTouchStart = (event: TouchEvent) => {
-    if (event.touches.length !== 1) return
-    touchDirectionY = event.touches[0].clientY
-  }
-
-  const handleTouchMove = (event: TouchEvent) => {
-    if (event.touches.length !== 1 || touchDirectionY === undefined) return
-    const currentY = event.touches[0].clientY
-    const deltaY = touchDirectionY - currentY
-    if (Math.abs(deltaY) < SCROLL_DIRECTION_THRESHOLD_PX) return
-    touchDirectionY = currentY
-    setReaderScrollDirection(deltaY > 0 ? "toward-latest" : "toward-history")
-  }
-
-  const clearTouchDirection = () => {
-    touchDirectionY = undefined
-  }
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    const target = event.target as HTMLElement | null
-    const tag = target?.tagName
-    if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) {
-      return
-    }
-
-    if (
-      event.key === "ArrowDown" ||
-      event.key === "PageDown" ||
-      event.key === "End" ||
-      ((event.key === " " || event.key === "Spacebar") && !event.shiftKey)
-    ) {
-      setReaderScrollDirection("toward-latest")
-      return
-    }
-
-    if (
-      event.key === "ArrowUp" ||
-      event.key === "PageUp" ||
-      event.key === "Home" ||
-      ((event.key === " " || event.key === "Spacebar") && event.shiftKey)
-    ) {
-      setReaderScrollDirection("toward-history")
-    }
-  }
-
-  const handlePointerDown = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse") return
-    pointerScrollActive = true
-    pointerScrollTop = scrollContainerRef.scrollTop
-  }
-
-  const handleScroll = () => {
-    if (pointerScrollActive) {
-      const delta = scrollContainerRef.scrollTop - pointerScrollTop
-      if (Math.abs(delta) >= SCROLL_DIRECTION_THRESHOLD_PX) {
-        readerScrollDirection = delta > 0 ? "toward-latest" : "toward-history"
-        pointerScrollTop = scrollContainerRef.scrollTop
-      }
-    }
-    checkOverflow()
-  }
-
-  createEffect(() => {
-    const finishPointerScroll = () => {
-      pointerScrollActive = false
-    }
-    document.addEventListener("pointerup", finishPointerScroll)
-    document.addEventListener("pointercancel", finishPointerScroll)
-    onCleanup(() => {
-      document.removeEventListener("pointerup", finishPointerScroll)
-      document.removeEventListener("pointercancel", finishPointerScroll)
-    })
-  })
+  const handleScroll = checkOverflow
 
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
-    const observer = new ResizeObserver(() => checkOverflow())
+    const nativeResize = isNativePlatform()
+      ? createIOSFeedResizePreserver(el, () => props.resetKey)
+      : undefined
+    let resizeFrame: number | undefined
+    const observer = new ResizeObserver(() => {
+      // Scroll-only writes settle native height changes before this frame is
+      // painted. Reactive overflow controls still update outside RO delivery.
+      nativeResize?.resize()
+      // Measure/update outside ResizeObserver delivery: hidden-to-visible
+      // startup layout can otherwise feed back into WebKit's resize loop.
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
     let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
     const mutationObserver = new MutationObserver(() => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
@@ -495,18 +421,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     }
     mutationObserver.observe(el, {
       childList: true,
+      characterData: true,
       subtree: true,
     })
     onCleanup(() => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
+      if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      nativeResize?.dispose()
       mutationObserver.disconnect()
     })
   })
 
   const scrollToBottom = () => {
     if (!scrollContainerRef) return
-    resetReaderScrollDirection()
+    hideScrollToBottom()
     const behavior = prefersReducedMotion() ? "auto" : "smooth"
     scrollContainerRef.scrollTo({
       top: scrollContainerRef.scrollHeight,
@@ -658,13 +587,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         ref={scrollContainerRef}
         class={props.scrollViewClassName || "custom-scroll-view"}
         onScroll={handleScroll}
-        onWheel={handleWheel}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={clearTouchDirection}
-        onTouchCancel={clearTouchDirection}
-        onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
         style={{
           "overflow-y": "auto",
           height: "100%",
