@@ -170,6 +170,15 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       execution: z
         .object({
           requestID: z.string().optional(),
+          routing: z
+            .object({
+              mode: z.string(),
+              level: z.string(),
+              tier: z.string(),
+              reason: z.string(),
+              decisionMs: z.number().optional().default(0),
+            })
+            .optional(),
           requestedModel: z.string(),
           finalModel: z.string().optional(),
           finalProvider: z.string().optional(),

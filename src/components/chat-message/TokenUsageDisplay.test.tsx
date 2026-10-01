@@ -189,4 +189,80 @@ describe("TokenUsageDisplay", () => {
       screen.getByRole("region", { name: "Model execution attempts" })
     ).toBeTruthy()
   })
+
+  const autoExecution = (reason: string, level = "quick") => ({
+    routing: { mode: "auto", level, tier: "strong", reason, decisionMs: 180 },
+    requestedModel: "openai/gpt-6.1-sol",
+    finalModel: "openai/gpt-6.1-sol",
+    finalProvider: "openrouter",
+    totalAttempts: 1,
+    attempts: [
+      {
+        ordinal: 1,
+        routeKind: "primary",
+        requestedModel: "openai/gpt-6.1-sol",
+        canonicalModel: "openai/gpt-6.1-sol",
+        provider: "openrouter",
+        outcome: "succeeded",
+        durationMs: 4200,
+        finalBilled: true,
+      },
+    ],
+  })
+
+  it("keeps Auto's choice out of the way until the details are opened, then says which model, why and how long", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution("hard") }}
+      />
+    ))
+
+    // Collapsed, a reply chosen by Auto looks like any other: the cost.
+    expect(screen.getByRole("button").textContent).toBe("$0.0083")
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button"))
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Auto · Quick")
+    expect(auto).toHaveTextContent("A hard question, so a stronger model.")
+    // The model that answered and the time it took stay in plain view.
+    expect(screen.getAllByText(/openai\/gpt-6\.1-sol/).length).toBeGreaterThan(
+      0
+    )
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    // The model was chosen, not fallen back to: no fallback notice.
+    expect(screen.queryByText(/after provider fallback/)).toBeNull()
+  })
+
+  it.each([
+    ["simple", "A simple message, so the fastest model."],
+    ["standard", "Everyday work at this Auto level."],
+    ["continuing", "Stayed on this conversation's model."],
+    ["unavailable", "The usual model is unavailable in your region."],
+    ["undecided", "Used this Auto level's usual model."],
+    ["a-reason-from-a-newer-backend", "Used this Auto level's usual model."],
+  ])("explains the %s reason in plain words", (reason, sentence) => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution(reason, "balanced") }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Auto · Balanced")
+    expect(auto).toHaveTextContent(sentence)
+  })
+
+  it("shows no Auto line for a model the user picked", () => {
+    const { routing: _routing, ...picked } = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: picked }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+  })
 })

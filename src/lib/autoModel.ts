@@ -1,0 +1,70 @@
+import type { LLMModel } from "@/api/schemas/model"
+import { DEFAULT_PREFERENCES } from "@/constants"
+import type { Model } from "@/types/llm"
+
+/**
+ * Auto: instead of picking a model, the user lets Ditto choose one for each
+ * message. The backend judges how demanding the message is and answers with the
+ * fastest model that can handle it (`pkg/services/automodel`).
+ *
+ * The one control is the level: how readily a message is given to a stronger,
+ * slower, more expensive model. A level is stored as the user's model
+ * preference under one of the ids below, which is why Auto needs no preference
+ * of its own. These ids and their meaning must match the backend's.
+ */
+export type AutoLevel = "quick" | "balanced" | "thorough"
+
+export const AUTO_LEVELS: readonly AutoLevel[] = [
+  "quick",
+  "balanced",
+  "thorough",
+]
+
+export const DEFAULT_AUTO_LEVEL: AutoLevel = "quick"
+
+const AUTO_MODEL_IDS: Record<AutoLevel, string> = {
+  quick: "ditto/auto",
+  balanced: "ditto/auto-balanced",
+  thorough: "ditto/auto-thorough",
+}
+
+export const autoModelId = (level: AutoLevel): Model =>
+  AUTO_MODEL_IDS[level] as Model
+
+/** The level a model preference stands for, or undefined for a picked model. */
+export function autoLevelOf(model: string | undefined): AutoLevel | undefined {
+  const id = model?.trim().toLowerCase()
+  return AUTO_LEVELS.find((level) => AUTO_MODEL_IDS[level] === id)
+}
+
+export const isAutoModel = (model: string | undefined): boolean =>
+  autoLevelOf(model) !== undefined
+
+/**
+ * The model Auto starts every message on. Attachment support and the like are
+ * read from it, since a message only moves to models that can do at least as
+ * much. It is the app's default model, the backend ladder's first rung.
+ */
+export const AUTO_BASE_MODEL: Model = DEFAULT_PREFERENCES.mainModel
+
+/**
+ * Model details for an Auto preference: the base model's capabilities under
+ * Auto's own identity. Reasoning levels are cleared because Auto chooses how
+ * long to think per message; offering the control would promise a setting the
+ * backend does not use.
+ */
+export function autoModelDetails(
+  model: string,
+  base: LLMModel,
+  displayName: string
+): LLMModel {
+  return {
+    ...base,
+    name: model as Model,
+    openrouterName: undefined,
+    displayName,
+    catalogLabel: undefined,
+    maxReasoningLevel: 0,
+    reasoningEfforts: [],
+  }
+}

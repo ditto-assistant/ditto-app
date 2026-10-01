@@ -1,0 +1,66 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AutoLevel } from "@/lib/autoModel"
+import { AutoModelControl } from "./AutoModelControl"
+
+vi.mock("@/lib/haptics", () => ({
+  triggerHaptic: vi.fn(),
+  VibrationPatterns: { Success: "success" },
+}))
+
+afterEach(cleanup)
+
+describe("AutoModelControl", () => {
+  it("turns on at the quick level, the fastest and cheapest", () => {
+    const onChange = vi.fn()
+    render(() => <AutoModelControl level={undefined} onChange={onChange} />)
+
+    const toggle = screen.getByRole("switch")
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    // The level choice is not offered until Auto is on.
+    expect(screen.queryByRole("radiogroup")).toBeNull()
+
+    fireEvent.click(toggle)
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("quick")
+  })
+
+  it("offers three levels and says what the selected one does", () => {
+    const [level, setLevel] = createSignal<AutoLevel | undefined>("quick")
+    const onChange = vi.fn((next: AutoLevel | undefined) => setLevel(next))
+    render(() => <AutoModelControl level={level()} onChange={onChange} />)
+
+    expect(
+      screen.getAllByRole("radio").map((radio) => radio.textContent)
+    ).toEqual(["Quick", "Balanced", "Thorough"])
+    expect(screen.getByRole("radio", { name: "Quick" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByText(/Fastest replies at the lowest cost/)).toBeVisible()
+
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+
+    expect(onChange).toHaveBeenLastCalledWith("thorough")
+    expect(screen.getByRole("radio", { name: "Thorough" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByText(/Slowest, and costs the most/)).toBeVisible()
+
+    // Choosing the level already selected changes nothing.
+    onChange.mockClear()
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("turns off from any level", () => {
+    const onChange = vi.fn()
+    render(() => <AutoModelControl level="balanced" onChange={onChange} />)
+
+    fireEvent.click(screen.getByRole("switch"))
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+})

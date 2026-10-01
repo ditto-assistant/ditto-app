@@ -42,6 +42,11 @@ export const FLAG_REFERRALS = "referrals"
 // the frontend fails closed while flags are unresolved.
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
+// Gates the Auto model choice: Ditto picks the model for each message. The
+// backend honors an Auto preference whenever one is set; this flag decides who
+// is offered it.
+export const FLAG_AUTO_MODEL = "auto_model"
+
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

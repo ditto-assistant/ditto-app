@@ -1,0 +1,138 @@
+import { Sparkles } from "lucide-solid"
+import { type Component, For, Show } from "solid-js"
+import { msg, T, useT } from "@/i18n"
+import {
+  AUTO_LEVELS,
+  type AutoLevel,
+  DEFAULT_AUTO_LEVEL,
+} from "@/lib/autoModel"
+import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { cn } from "@/lib/utils"
+
+interface AutoModelControlProps {
+  /** The level Auto is set to, or undefined when a model is picked instead. */
+  level: AutoLevel | undefined
+  /** Called with a level to turn Auto on or change it, undefined to turn it off. */
+  onChange: (level: AutoLevel | undefined) => void
+  class?: string
+}
+
+const LEVEL_LABELS = {
+  quick: msg("Quick"),
+  balanced: msg("Balanced"),
+  thorough: msg("Thorough"),
+} as const
+
+const LEVEL_DESCRIPTIONS = {
+  quick: msg(
+    "Fastest replies at the lowest cost. Steps up only for hard questions."
+  ),
+  balanced: msg("A stronger model for everyday work. Costs more."),
+  thorough: msg(
+    "The strongest model for hard questions. Slowest, and costs the most."
+  ),
+} as const
+
+/**
+ * The Auto choice at the top of the model picker: a switch, and when it is on,
+ * the one setting Auto has. Which model answered, what it cost and how long it
+ * took stay on each reply's usage details; nothing here needs a model name.
+ */
+export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
+  const t = useT()
+  const enabled = () => props.level !== undefined
+  const choose = (level: AutoLevel | undefined) => {
+    triggerHaptic(VibrationPatterns.Success)
+    props.onChange(level)
+  }
+  return (
+    <div
+      class={cn(
+        "rounded-lg border transition-colors",
+        enabled() ? "border-primary/40 bg-primary/5" : "border-border",
+        props.class
+      )}
+      data-testid="auto-model-control"
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled()}
+        aria-label={t(msg("Let Ditto pick the model for each message"))}
+        onClick={() => choose(enabled() ? undefined : DEFAULT_AUTO_LEVEL)}
+        class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <span class="flex min-w-0 items-center gap-2.5">
+          <span
+            class={cn(
+              "flex size-8 shrink-0 items-center justify-center rounded-md transition-colors",
+              enabled()
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground"
+            )}
+          >
+            <Sparkles class="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-medium">
+              <T>Auto</T>
+            </span>
+            <span class="block truncate text-[11px] text-muted-foreground">
+              <T>Ditto picks the model for each message</T>
+            </span>
+          </span>
+        </span>
+        <span
+          aria-hidden="true"
+          class={cn(
+            "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+            enabled() ? "bg-primary" : "bg-muted-foreground/40"
+          )}
+        >
+          <span
+            class={cn(
+              "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
+              enabled() ? "translate-x-4" : "translate-x-0"
+            )}
+          />
+        </span>
+      </button>
+      <Show when={props.level}>
+        {(level) => (
+          <div class="px-3 pb-3">
+            <div
+              role="radiogroup"
+              aria-label={t(msg("How Auto chooses"))}
+              class="grid grid-cols-3 gap-1 rounded-md bg-muted/50 p-1"
+            >
+              <For each={AUTO_LEVELS}>
+                {(option) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={level() === option}
+                    onClick={() => {
+                      if (level() !== option) choose(option)
+                    }}
+                    class={cn(
+                      "min-h-9 rounded px-2 text-xs font-medium transition-colors",
+                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      level() === option
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {t(LEVEL_LABELS[option])}
+                  </button>
+                )}
+              </For>
+            </div>
+            <p class="mt-2 text-[11px] leading-snug text-muted-foreground">
+              {t(LEVEL_DESCRIPTIONS[level()])}
+            </p>
+          </div>
+        )}
+      </Show>
+    </div>
+  )
+}

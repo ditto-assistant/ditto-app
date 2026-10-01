@@ -49,6 +49,45 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
+  const routing = () => props.usage.execution?.routing
+
+  // Why Auto chose what it chose, in a sentence. An unknown level or reason
+  // (a newer backend) falls back to the plain fact that Auto chose.
+  const autoLevelLabel = createMemo(() => {
+    switch (routing()?.level) {
+      case "quick":
+        return t(msg("Quick"))
+      case "balanced":
+        return t(msg("Balanced"))
+      case "thorough":
+        return t(msg("Thorough"))
+      default:
+        return ""
+    }
+  })
+  const autoReasonLabel = createMemo(() => {
+    switch (routing()?.reason) {
+      case "simple":
+        return t(msg("A simple message, so the fastest model."))
+      case "standard":
+        return t(msg("Everyday work at this Auto level."))
+      case "hard":
+        return t(msg("A hard question, so a stronger model."))
+      case "continuing":
+        return t(msg("Stayed on this conversation's model."))
+      case "unavailable":
+        return t(msg("The usual model is unavailable in your region."))
+      default:
+        return t(msg("Used this Auto level's usual model."))
+    }
+  })
+  // Wall-clock time the model calls took, across every attempt.
+  const totalDurationMs = createMemo(() => {
+    const attempts = execution()?.attempts ?? []
+    const timed = attempts.filter((attempt) => attempt.durationMs != null)
+    if (timed.length === 0) return undefined
+    return timed.reduce((sum, attempt) => sum + (attempt.durationMs ?? 0), 0)
+  })
   const requestedMismatch = createMemo(() => {
     const provenance = execution()
     return Boolean(
@@ -97,6 +136,21 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 aria-label={t(msg("Model execution attempts"))}
                 class="space-y-1 border-b border-border/40 pb-1"
               >
+                <Show when={routing()}>
+                  <div
+                    class="flex flex-wrap justify-between gap-x-3"
+                    data-testid="token-usage-auto"
+                  >
+                    <span>
+                      {autoLevelLabel()
+                        ? t(msg("Auto · {{level}}"), {
+                            level: autoLevelLabel(),
+                          })
+                        : t(msg("Auto"))}
+                    </span>
+                    <span class="font-medium">{autoReasonLabel()}</span>
+                  </div>
+                </Show>
                 <div class="flex flex-wrap justify-between gap-x-3">
                   <span>
                     <T>Requested</T>
@@ -152,6 +206,23 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   </For>
                 </ol>
               </section>
+            )}
+          </Show>
+          <Show when={totalDurationMs()}>
+            {(duration) => (
+              <div
+                class="flex items-baseline justify-between gap-3"
+                data-testid="token-usage-time"
+              >
+                <span>
+                  <T>Time</T>
+                </span>
+                <span class="tabular-nums">
+                  {t(msg("{{seconds}} s"), {
+                    seconds: (duration() / 1000).toFixed(1),
+                  })}
+                </span>
+              </div>
             )}
           </Show>
           <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />

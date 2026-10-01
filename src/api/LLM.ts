@@ -123,7 +123,22 @@ export interface TokenUsage {
   }
 }
 
+/**
+ * How a turn's model was chosen when the user is on Auto. `level` is their
+ * setting, `tier` the rung the turn got, `reason` why. Absent when the user
+ * picked the model.
+ */
+export interface ModelRouting {
+  mode: string
+  level: string
+  tier: string
+  reason: string
+  decisionMs: number
+}
+
 export interface ExecutionProvenance {
+  /** Set when the model was chosen for the user (Auto). */
+  routing?: ModelRouting
   requestID?: string
   requestedModel: string
   finalModel?: string

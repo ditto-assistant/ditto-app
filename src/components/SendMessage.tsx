@@ -163,6 +163,7 @@ import {
   CONVERSATION_START_HOME,
   type ConversationStart,
 } from "@/lib/conversationStart"
+import { isAutoModel } from "@/lib/autoModel"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
@@ -1092,6 +1093,9 @@ export default function SendMessage(props: SendMessageProps) {
       !currentModelQuery.isError ||
       preferences.isPending ||
       modelName === DEFAULT_PREFERENCES.mainModel ||
+      // Auto is not a catalog model. A failure to load its details is the
+      // base model's catalog failing, not a reason to take the user off Auto.
+      isAutoModel(modelName) ||
       lastMissingModelFallback === modelName
     ) {
       return

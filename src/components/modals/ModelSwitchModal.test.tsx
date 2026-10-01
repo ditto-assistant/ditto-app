@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import type { LLMModel } from "@/api/services"
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
+  autoModelOffered: false,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -54,6 +56,27 @@ vi.mock("sonner-solid", () => ({
 
 vi.mock("@/components/model-preferences/FusionModeControl", () => ({
   FusionModeControl: () => <div data-testid="fusion-mode-control" />,
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "auto_model" && mocks.autoModelOffered,
+}))
+
+vi.mock("@/components/model-preferences/AutoModelControl", () => ({
+  AutoModelControl: (props: {
+    level: string | undefined
+    onChange: (level: string | undefined) => void
+  }) => (
+    <div data-testid="auto-model-control" data-level={props.level ?? "off"}>
+      <button type="button" onClick={() => props.onChange("balanced")}>
+        auto balanced
+      </button>
+      <button type="button" onClick={() => props.onChange(undefined)}>
+        auto off
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/model-preferences/ModelDetails", () => ({
@@ -245,6 +268,7 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.hasNextPromptModels = false
+    mocks.autoModelOffered = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
       mainModel: "openrouter/current-model",
@@ -263,6 +287,47 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  describe("Auto", () => {
+    const open = () =>
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+
+    it("is not offered without the feature", () => {
+      open()
+
+      expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    })
+
+    it("stores the chosen level as the model and leaves thinking effort alone", () => {
+      mocks.autoModelOffered = true
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+      })
+    })
+
+    it("stays reachable for someone already on Auto, and turning it off restores the default model", () => {
+      Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "thorough"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+      })
+    })
   })
 
   it.each(["dialog", "drawer"] as const)(
