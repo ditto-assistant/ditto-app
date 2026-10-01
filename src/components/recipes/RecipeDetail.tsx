@@ -1,6 +1,7 @@
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { emptyRunTone, isFirstCompletedRun } from "./runPresentation"
 import {
   foundNothing,
   type InputParam,
@@ -375,7 +376,19 @@ export const RecipeDetail: Component<{
                             class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
                             data-run-outcome="empty"
                           >
-                            <T>Found nothing</T>
+                            {/* A later run with nothing to show is not a
+                                fault: only the first reads as one. */}
+                            <Show
+                              when={
+                                emptyRunTone(
+                                  r,
+                                  isFirstCompletedRun(r, runsList())
+                                ) === "fault"
+                              }
+                              fallback={<T>Nothing new</T>}
+                            >
+                              <T>Found nothing</T>
+                            </Show>
                           </span>
                         </Show>
                         <span class="truncate text-xs text-muted-foreground">

@@ -1,6 +1,7 @@
 import { toolActionTitle } from "@/components/recipes/stepDescription"
 import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,
   createEffect,
@@ -82,6 +83,9 @@ import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
 import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
+import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
+import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
+import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { hasErrorStatus } from "@/types/errors"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
@@ -111,6 +115,7 @@ const WorkflowsSurface: Component = () => {
   const approvalsInbox = usePendingRecipeActions()
   const tools = useAutomationTools()
   const { user: authUser } = useAuth()
+  const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
 
   // Opening this page is what clears the nav's quiet suggestion count: every
@@ -126,6 +131,11 @@ const WorkflowsSurface: Component = () => {
   })
   // A suggestion the chat home's starter prompt asked to bring into view.
   const [focusRecommendation, setFocusRecommendation] = createSignal<
+    string | null
+  >(null)
+  // The suggestion that starter prompt led to: a draft made from it started
+  // there, which the draft and created events record.
+  const [starterRecommendation, setStarterRecommendation] = createSignal<
     string | null
   >(null)
 
@@ -359,6 +369,7 @@ const WorkflowsSurface: Component = () => {
         { replace: true }
       )
       setFocusRecommendation(target.recommendationId)
+      if (target.fromStarter) setStarterRecommendation(target.recommendationId)
       return
     }
     if (target.draft) {
@@ -409,6 +420,10 @@ const WorkflowsSurface: Component = () => {
     // Opened from a chat: the page is for reviewing that draft, so no
     // template gallery above it.
     fromChat?: boolean
+    // Where the draft was started and the offer it answers (on Create).
+    origin?: PendingWorkflowDraft["origin"]
+    // The draft row it is already kept as.
+    draftId?: string
     // "Fix it": open asking what should change, already filled in.
     revisePrompt?: string
     existing?: {
@@ -628,11 +643,17 @@ const WorkflowsSurface: Component = () => {
   // "Fix it" on a run that found nothing: the workflow's editor, asking what
   // should change, already filled in. Its row (and so its schedule) is
   // needed first, so a fix asked for before the list has loaded waits for it.
-  const [pendingFix, setPendingFix] = createSignal<string | null>(null)
-  const fixWorkflow = (recipeId: string) => setPendingFix(recipeId)
+  const [pendingFix, setPendingFix] = createSignal<{
+    recipeId: string
+    ask?: string
+  } | null>(null)
+  // `ask`: what to ask for instead (a first-run check that fell short).
+  const fixWorkflow = (recipeId: string, ask?: string) =>
+    setPendingFix({ recipeId, ask })
   createEffect(() => {
-    const recipeId = pendingFix()
-    if (!recipeId || listPending()) return
+    const fix = pendingFix()
+    if (!fix || listPending()) return
+    const { recipeId, ask } = fix
     setPendingFix(null)
     const row = rows().find((r) =>
       r.kind === "automation"
@@ -644,7 +665,7 @@ const WorkflowsSurface: Component = () => {
     setParams({ a: undefined, r: undefined, run: undefined }, { replace: true })
     editWorkflow(
       row,
-      t(msg("The last run found nothing. Make it find results."))
+      ask || t(msg("The last run found nothing. Make it find results."))
     )
   })
   // "View runs" from the editor → the detail view (run history) for that row.
@@ -683,9 +704,40 @@ const WorkflowsSurface: Component = () => {
           }
         : {}),
       fromChat: true,
+      origin: pending.origin,
+      draftId: pending.draftId,
       n: ++seedNonce,
     })
     setCreatingNew(true)
+  }
+
+  // The workflow a draft became now exists. Only now is the offer it came
+  // from accepted: opening the draft never was an answer, so cancelling the
+  // review leaves the chip or the suggested workflow where it was.
+  const acceptOrigin = (origin: PendingWorkflowDraft["origin"]) => {
+    const uid = authUser()?.uid
+    if (!uid || !origin) return
+    if (origin.suggestionPairId)
+      void setWorkflowSuggestionStatus(
+        uid,
+        origin.suggestionPairId,
+        "accepted"
+      ).then((res) => {
+        // A failed record leaves the offer open, which is what the server
+        // still says.
+        if (res.ok && authUser()?.uid === uid)
+          applyWorkflowSuggestion(queryClient, res.ok)
+      })
+    if (origin.recommendationId) {
+      const id = origin.recommendationId
+      recommendations.forget(id)
+      void setWorkflowRecommendationStatus(uid, id, "accepted").then((res) => {
+        if (!res.err) return
+        // Not recorded: it comes back on the next load, which is honest.
+        console.warn("[workflow-recommendations] status not recorded", res.err)
+        recommendations.refresh()
+      })
+    }
   }
 
   const openNew = () => {
@@ -1033,6 +1085,7 @@ const WorkflowsSurface: Component = () => {
                             )
                           }
                           focusId={focusRecommendation}
+                          starterId={starterRecommendation}
                           onFocused={() => setFocusRecommendation(null)}
                         />
 
@@ -1226,6 +1279,9 @@ const WorkflowsSurface: Component = () => {
                     source={editorSeed()?.source}
                     toolsNotInTrace={editorSeed()?.toolsNotInTrace}
                     fromChat={editorSeed()?.fromChat}
+                    entry={editorSeed()?.origin?.entry}
+                    seedDraftId={editorSeed()?.draftId}
+                    onCreated={() => acceptOrigin(editorSeed()?.origin)}
                     revisePrompt={editorSeed()?.revisePrompt}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
@@ -1299,7 +1355,9 @@ function validRunDate(value: string | null): string {
 }
 
 // "Last run · Completed · date", or, when it finished with nothing to show,
-// "Last run found nothing" with a quiet warning, never "Completed".
+// "Last run found nothing", never "Completed". Stated plainly, with no
+// warning mark: the list can't tell a first run from a quiet week, and the
+// run's own page (and the first-run alert) say when something is wrong.
 const LastRunLine: Component<{ state: WorkflowRunState }> = (props) => (
   <div class="workflow-directory-result">
     <Show
@@ -1313,12 +1371,7 @@ const LastRunLine: Component<{ state: WorkflowRunState }> = (props) => (
         </>
       }
     >
-      <span class="inline-flex items-center gap-1" data-run-outcome="empty">
-        <AlertTriangle
-          size={13}
-          class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
-          aria-hidden="true"
-        />
+      <span data-run-outcome="empty">
         <T>Last run found nothing</T>
       </span>
     </Show>

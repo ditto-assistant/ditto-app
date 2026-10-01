@@ -68,14 +68,24 @@ export function parseWorkflowSuggestionEvent(
   return parsed.success ? parsed.data : null
 }
 
+/** The backend answers this code (404) when the chip is switched off. */
+export const INLINE_SUGGESTIONS_UNAVAILABLE_CODE =
+  "workflow_inline_suggestions_unavailable"
+
 /**
- * Answer a suggestion. The server only applies allowed transitions and always
- * returns the status on record, so callers render from the response.
+ * Answer a suggestion, or acknowledge it. The server only applies allowed
+ * transitions and always returns the status on record, so callers render from
+ * the response.
+ *
+ * `seen` is an acknowledgement, not an answer: the chip was actually on
+ * screen. It never changes the status (the reply usually still says `open`),
+ * is recorded once, and is harmless to repeat. The backend's backoff only
+ * counts a chip as ignored once it was reported seen.
  */
 export function setWorkflowSuggestionStatus(
   userId: string,
   pairId: string,
-  status: WorkflowSuggestionAnswer
+  status: WorkflowSuggestionAnswer | "seen"
 ): Promise<Result<WorkflowSuggestionEvent>> {
   return fetchDittoAPI(
     `/api/v2/users/${userId}/chat-pairs/${encodeURIComponent(pairId)}/workflow-suggestion`,

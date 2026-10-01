@@ -22,6 +22,10 @@ export type RehearsalStatus = (typeof REHEARSAL_STATUSES)[number]
 
 /** The backend answers this code when trying is switched off for the user. */
 export const REHEARSAL_UNAVAILABLE_CODE = "workflow_rehearsal_unavailable"
+/** 429: five tries started in the last 24 hours (with Retry-After). */
+export const REHEARSAL_DAILY_LIMIT_CODE = "workflow_rehearsal_daily_limit"
+/** 429: two tries are already running for this person. */
+export const REHEARSAL_BUSY_CODE = "workflow_rehearsal_busy"
 
 const text = z
   .string()
@@ -64,8 +68,20 @@ export const RecipeRehearsalSchema = z.object({
   steps: list(RehearsalStepSchema),
   output: z.unknown().optional(),
   held: list(RehearsalHeldSchema),
-  // A WriteSpec the backend revised and tried again; validated where it is
-  // applied (the editor), so an odd one never breaks the whole result.
+  // What the try could not cover, in the backend's own plain sentences ("…was
+  // tried on the first 2 of 4 items. A real run does all of them.").
+  limits: z
+    .array(z.unknown())
+    .nullish()
+    .transform((items) =>
+      (items ?? []).filter(
+        (item): item is string => typeof item === "string" && !!item.trim()
+      )
+    ),
+  // A WriteSpec the backend revised and tried again. It is an offer: the
+  // editor applies it only when the person asks ("Use fix"), and validates it
+  // there, so an odd one never breaks the whole result. `repairNote` without
+  // it means no fix was found ("Couldn't fix it automatically.").
   repairedSpec: z.unknown().optional(),
   repairNote: text,
   firstTry: z
@@ -104,6 +120,10 @@ export function startRecipeRehearsal(
     {
       method: "POST",
       body: {
+        // A try runs real reads on a workflow nobody has agreed to yet, so the
+        // backend only starts one the person asked for. Every caller of this
+        // function is a tap on "Try it once" / "Try again".
+        initiatedBy: "user",
         spec: req.spec,
         ...(req.inputs && Object.keys(req.inputs).length
           ? { inputs: req.inputs }
@@ -121,6 +141,14 @@ export function getRecipeRehearsal(
 ): Promise<Result<RecipeRehearsal>> {
   return fetchDittoAPI(recipeRehearsalPath(userId, id), RecipeRehearsalSchema)
 }
+
+/** Today's tries are used up; the workflow can still be created. */
+export const isRehearsalDailyLimit = (error: unknown): boolean =>
+  getErrorCode(error) === REHEARSAL_DAILY_LIMIT_CODE
+
+/** Two tries are already running; one has to finish first. */
+export const isRehearsalBusy = (error: unknown): boolean =>
+  getErrorCode(error) === REHEARSAL_BUSY_CODE
 
 /** Trying is switched off for this person (or the backend predates it). */
 export function isRehearsalUnavailable(error: unknown): boolean {

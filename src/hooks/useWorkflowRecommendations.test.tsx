@@ -10,18 +10,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { readStarterRecord } from "@/lib/workflowRecommendations"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { useWorkflowStarter } from "./useWorkflowRecommendations"
 
 const state = vi.hoisted(() => ({
   list: [] as unknown[],
   openTarget: vi.fn(),
+  fetches: 0,
 }))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "starter-user" }) }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: () => Promise.resolve({ recommendations: state.list }),
+  fetchDittoAPIOrThrow: () => {
+    state.fetches += 1
+    return Promise.resolve({ recommendations: state.list })
+  },
 }))
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: state.openTarget,
@@ -40,9 +50,14 @@ function Starter() {
   return (
     <Show when={starter.recommendation()} fallback={<p>No starter</p>}>
       {(r) => (
-        <button type="button" onClick={() => starter.open(r())}>
-          {r().title}
-        </button>
+        <>
+          <button type="button" onClick={() => starter.open(r())}>
+            {r().title}
+          </button>
+          <button type="button" onClick={() => starter.dismiss(r())}>
+            Close
+          </button>
+        </>
       )}
     </Show>
   )
@@ -62,6 +77,8 @@ function renderStarter() {
 beforeEach(() => {
   window.localStorage.clear()
   state.openTarget.mockReset()
+  state.fetches = 0
+  setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(() => {
   cleanup()
@@ -77,6 +94,7 @@ describe("useWorkflowStarter", () => {
     )
     expect(state.openTarget).toHaveBeenCalledWith({
       recommendationId: "strong",
+      fromStarter: true,
     })
     expect(await screen.findByText("No starter")).toBeVisible()
     expect(readStarterRecord("starter-user")).toMatchObject({
@@ -129,5 +147,43 @@ describe("useWorkflowStarter", () => {
     await new Promise((done) => setTimeout(done, 20))
     expect(screen.getByText("No starter")).toBeVisible()
     expect(readStarterRecord("starter-user")).toBeUndefined()
+  })
+
+  it("is closed for good by its ×, remembered for that suggestion", async () => {
+    state.list = [rec("strong", 0.93), rec("next", 0.9)]
+    renderStarter()
+    await screen.findByRole("button", { name: "Suggestion strong" })
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    // Closing isn't using it, and nothing else takes its place this week.
+    expect(await screen.findByText("No starter")).toBeVisible()
+    expect(state.openTarget).not.toHaveBeenCalled()
+    expect(readStarterRecord("starter-user")?.used).toBeUndefined()
+    cleanup()
+
+    // A week later the closed one is never offered again; the next is.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000)
+    renderStarter()
+    expect(
+      await screen.findByRole("button", { name: "Suggestion next" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Suggestion strong" })
+    ).toBeNull()
+  })
+
+  it("offers nothing, and asks for nothing, with workflow_recommendations off", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    state.list = [rec("strong", 0.93)]
+    renderStarter()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(screen.getByText("No starter")).toBeVisible()
+    expect(state.fetches).toBe(0)
+    expect(readStarterRecord("starter-user")).toBeUndefined()
+    // Turned on (a rollout): it loads and offers, with no remount.
+    setTestFlags(WORKFLOW_FLAGS_ON)
+    expect(
+      await screen.findByRole("button", { name: "Suggestion strong" })
+    ).toBeVisible()
   })
 })

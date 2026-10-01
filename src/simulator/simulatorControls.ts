@@ -1,9 +1,19 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import {
+  type RehearsalOutcome,
   setSimulatorRehearsalScript,
   setSimulatorRehearsalUnavailable,
+  simulatorRehearsalRequests,
 } from "./routes/recipeRehearsals"
-import { setSimulatorRecommendationsUnavailable } from "./routes/chatToWorkflow"
+import {
+  setSimulatorRecommendationsUnavailable,
+  simulatorDraftEntries,
+  simulatorSeenSuggestions,
+} from "./routes/chatToWorkflow"
+import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
+import { setSimulatorFirstRunCheck } from "./routes/agentsRecipes"
+import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
+import { setSimulatorFlags } from "./simulatorFlags"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
@@ -383,16 +393,41 @@ declare global {
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
       /**
-       * How the next tries of a workflow settle ("repair": falls short and
-       * comes back repaired, "passed", "failed"), cycling; and whether trying
-       * is switched off (the backend's 404 workflow_rehearsal_unavailable).
+       * How the next tries of a workflow go, cycling: "repair" (falls short,
+       * a fix comes back on offer), "passed", "failed", "nofix" (falls short,
+       * no fix), "stuck" (never settles: Cancel, the timeout), "limit" (429
+       * workflow_rehearsal_daily_limit), "busy" (429 workflow_rehearsal_busy);
+       * and whether trying is switched off (the backend's 404
+       * workflow_rehearsal_unavailable).
        */
-      setRehearsalScript: (
-        outcomes: Array<"repair" | "passed" | "failed">
-      ) => void
+      setRehearsalScript: (outcomes: RehearsalOutcome[]) => void
       setRehearsalUnavailable: (off: boolean) => void
       /** Suggested workflows switched off (404 workflow_recommendations_unavailable). */
       setRecommendationsUnavailable: (off: boolean) => void
+      /**
+       * Turn feature flags off or back on for this tab (GET /api/v5/features),
+       * e.g. `{ workflow_from_chat: false }`: no "Save as workflow", and
+       * trying answers 404. Resolves once the app has re-read its flags. The
+       * choice survives a reload (sessionStorage), for cold-start checks.
+       */
+      setFlags: (flags: Record<string, boolean>) => Promise<void>
+      /** Play these apps ("slack", "github") as not connected. */
+      setDisconnectedApps: (apps: string[]) => Promise<void>
+      /** Make the next `count` schedule saves fail (the workflow is created). */
+      failNextScheduleSave: (count?: number) => void
+      /** The first-run check a chat workflow's first run gets (null: none). */
+      setFirstRunCheck: (
+        check: {
+          verdict: "passed" | "partial" | "failed"
+          summary: string
+        } | null
+      ) => void
+      /** What the app sent, for assertions: tries, draft entries, seen chips. */
+      workflowRequestLog: () => {
+        tries: readonly Record<string, unknown>[]
+        draftEntries: readonly string[]
+        seenSuggestions: readonly string[]
+      }
     }
   }
 }
@@ -1455,6 +1490,26 @@ export function installSimulatorControls(
       setSimulatorRecommendationsUnavailable(off)
       void queryClient.resetQueries({ queryKey: ["workflow-recommendations"] })
     },
+    setFlags: async (flags) => {
+      setSimulatorFlags(flags)
+      // A refetch, not a reset: the app's flags change as a rollout would
+      // change them, with nothing torn down.
+      await queryClient.refetchQueries({ queryKey: ["features"] })
+      await queryClient.invalidateQueries({
+        queryKey: ["workflow-recommendations"],
+      })
+    },
+    setDisconnectedApps: async (apps) => {
+      setSimulatorDisconnectedApps(apps)
+      await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
+    },
+    failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
+    setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
+    workflowRequestLog: () => ({
+      tries: simulatorRehearsalRequests(),
+      draftEntries: simulatorDraftEntries(),
+      seenSuggestions: simulatorSeenSuggestions(),
+    }),
     queryStates: () =>
       queryClient
         .getQueryCache()

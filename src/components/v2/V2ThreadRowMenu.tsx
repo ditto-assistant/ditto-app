@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
+import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
@@ -43,6 +45,22 @@ import { track } from "@/lib/analytics"
  * same review editor as a turn's "Save as workflow". Drafting takes a while,
  * so a quiet status says so until the editor opens.
  */
+/**
+ * "Make a workflow from this chat", only with the workflow_from_chat flag on.
+ * Its own component so the flag is read while the menu is open, not once per
+ * sidebar row.
+ */
+function MakeWorkflowItem(props: { disabled: boolean; onSelect: () => void }) {
+  const enabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
+  return (
+    <Show when={enabled()}>
+      <DropdownMenuItem disabled={props.disabled} onClick={props.onSelect}>
+        <T>Make a workflow from this chat</T>
+      </DropdownMenuItem>
+    </Show>
+  )
+}
+
 /** How long drafting runs before its status is shown. */
 export const DRAFTING_STATUS_DELAY_MS = 600
 
@@ -71,7 +89,13 @@ export default function V2ThreadRowMenu(props: {
     // answer doesn't flash a status on its way to the editor.
     let status: string | number | undefined
     const slow = window.setTimeout(() => {
-      status = toast.loading(t(msg("Drafting a workflow from this chat…")))
+      status = toast.loading(t(msg("Drafting a workflow from this chat…")), {
+        // Drafting can take a while: a way out, right on the status.
+        action: {
+          label: t(msg("Cancel")),
+          onClick: () => workflow.cancel(),
+        },
+      })
     }, DRAFTING_STATUS_DELAY_MS)
     try {
       const opened = await workflow.save({
@@ -188,12 +212,10 @@ export default function V2ThreadRowMenu(props: {
             </Show>
           </DropdownMenuItem>
           {props.extraItems}
-          <DropdownMenuItem
+          <MakeWorkflowItem
             disabled={workflow.working()}
-            onClick={() => void makeWorkflow()}
-          >
-            <T>Make a workflow from this chat</T>
-          </DropdownMenuItem>
+            onSelect={() => void makeWorkflow()}
+          />
           <DropdownMenuItem onClick={() => setConfirming(true)}>
             <T>Archive</T>
           </DropdownMenuItem>

@@ -10,6 +10,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, type JSX, Show, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
+import { DRAFT_TIMEOUT_MS } from "@/components/chat-message/useSaveAsWorkflow"
+import { DittoHTTPError } from "@/types/errors"
 import { SuggestedWorkflows, UNDO_MS } from "./SuggestedWorkflows"
 
 const state = vi.hoisted(() => ({
@@ -18,19 +21,34 @@ const state = vi.hoisted(() => ({
   answer: vi.fn(),
   draft: vi.fn(),
   notifyError: vi.fn(),
+  // GET …/conversations/:pairId, to tell a deleted chat from a live one.
+  pairLookup: vi.fn(),
+  listFetches: 0,
+  toastError: vi.fn(),
+  track: vi.fn(),
 }))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/lib/analytics", () => ({ track: state.track }))
+vi.mock("sonner-solid", () => ({ toast: { error: state.toastError } }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (url: string) => {
-    if (url === "/api/v2/users/u1/workflow-recommendations")
+    if (url === "/api/v2/users/u1/workflow-recommendations") {
+      state.listFetches += 1
       return (
         state.listPending ?? Promise.resolve({ recommendations: state.list })
       )
+    }
     return Promise.reject(new Error(`Unexpected request ${url}`))
   },
+  fetchDittoAPI: (url: string) => state.pairLookup(url),
 }))
 vi.mock("@/api/workflowRecommendations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/workflowRecommendations")>()),
@@ -94,6 +112,11 @@ beforeEach(() => {
   state.answer.mockReset().mockResolvedValue({ ok: undefined })
   state.draft.mockReset()
   state.notifyError.mockReset()
+  state.pairLookup.mockReset().mockResolvedValue({ ok: {} })
+  state.toastError.mockReset()
+  state.track.mockReset()
+  state.listFetches = 0
+  setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(() => {
   cleanup()
@@ -193,7 +216,11 @@ describe("SuggestedWorkflows", () => {
     ) as HTMLElement
     expect(within(chats).getAllByRole("listitem")).toHaveLength(3)
     fireEvent.click(within(chats).getByRole("button", { name: /PR digest/ }))
-    expect(onOpenChat).toHaveBeenCalledWith("imported-1")
+    await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith("imported-1"))
+    // The chat was checked by the turn the suggestion came from.
+    expect(state.pairLookup).toHaveBeenCalledWith(
+      "/api/v2/users/u1/conversations/p1"
+    )
     expect(within(chats).getByText("Imported")).toBeVisible()
     // A document has no chat to open: listed, not a link.
     expect(
@@ -212,7 +239,7 @@ describe("SuggestedWorkflows", () => {
       within(first).getByRole("button", { name: "Don't suggest this" })
     )
     expect(within(first).getByRole("status")).toHaveTextContent(
-      "Won't suggest this again."
+      "Won't suggest tasks like this one again."
     )
     expect(screen.queryByText("Suggestion 1")).not.toBeInTheDocument()
     fireEvent.click(within(first).getByRole("button", { name: "Undo" }))
@@ -267,5 +294,137 @@ describe("SuggestedWorkflows", () => {
     expect(onDraft).not.toHaveBeenCalled()
     expect(state.answer).not.toHaveBeenCalled()
     expect(screen.getByText("Suggestion 1")).toBeInTheDocument()
+  })
+
+  it("says a deleted chat was deleted instead of opening it blank", async () => {
+    state.list = [rec(1)]
+    state.pairLookup.mockResolvedValue({
+      err: new DittoHTTPError(404, "memory not found"),
+    })
+    const { onOpenChat } = renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: "Show chats" }))
+    fireEvent.click(screen.getByRole("button", { name: /Chat 1/ }))
+    expect(await screen.findByText("This chat was deleted")).toBeVisible()
+    expect(onOpenChat).not.toHaveBeenCalled()
+    // No longer a link to nowhere.
+    expect(screen.queryByRole("button", { name: /Chat 1/ })).toBeNull()
+  })
+
+  it("opens the chat when the check itself fails (only a clear 404 means deleted)", async () => {
+    state.list = [rec(1)]
+    state.pairLookup.mockResolvedValue({
+      err: new DittoHTTPError(503, "unavailable"),
+    })
+    const { onOpenChat } = renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: "Show chats" }))
+    fireEvent.click(screen.getByRole("button", { name: /Chat 1/ }))
+    await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith("s1"))
+    expect(screen.queryByText("This chat was deleted")).toBeNull()
+  })
+
+  const drafted = {
+    ok: {
+      name: "Weekly PR digest",
+      description: "",
+      steps: [{ name: "Gather", kind: "agentic", goal: "Gather PRs" }],
+      edges: [],
+      inputSchema: [],
+      issues: null,
+      source: { sessionId: "s1", pairIds: ["p1"] },
+      toolsNotInTrace: [],
+    },
+  }
+
+  it("Create opens the draft without using the suggestion up", async () => {
+    state.list = [rec(1)]
+    state.draft.mockResolvedValue(drafted)
+    const { onDraft } = renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
+    expect(state.draft.mock.calls[0][2]).toMatchObject({
+      entry: "recommendation",
+    })
+    // What to accept once the workflow is really created.
+    expect(onDraft.mock.calls[0][0].origin).toEqual({
+      entry: "recommendation",
+      recommendationId: "rec-1",
+    })
+    // Not accepted, and still listed: cancelling the review loses nothing.
+    expect(state.answer).not.toHaveBeenCalled()
+    expect(screen.getByText("Suggestion 1")).toBeInTheDocument()
+    expect(state.track).toHaveBeenCalledWith("workflows", {
+      action: "draft_started",
+      entry: "recommendation",
+    })
+  })
+
+  it("records a draft that started from the starter prompt as such", async () => {
+    state.list = [rec(1)]
+    state.draft.mockResolvedValue(drafted)
+    const { onDraft } = renderSection({ starterId: () => "rec-1" })
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
+    expect(state.draft.mock.calls[0][2]).toMatchObject({ entry: "starter" })
+    expect(onDraft.mock.calls[0][0].origin.entry).toBe("starter")
+  })
+
+  it("can be cancelled while it drafts", async () => {
+    state.list = [rec(1)]
+    let finish: (value: unknown) => void = () => {}
+    state.draft.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const { onDraft } = renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }))
+    expect(screen.getByRole("button", { name: /Drafting/ })).toBeDisabled()
+    // The way out replaces "Don't suggest this" while it drafts.
+    expect(
+      screen.queryByRole("button", { name: "Don't suggest this" })
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(
+      await screen.findByRole("button", { name: "Create" })
+    ).not.toBeDisabled()
+    expect(state.draft.mock.calls[0][2].signal.aborted).toBe(true)
+    finish(drafted)
+    await Promise.resolve()
+    expect(onDraft).not.toHaveBeenCalled()
+    expect(state.toastError).not.toHaveBeenCalled()
+    expect(screen.getByText("Suggestion 1")).toBeInTheDocument()
+  })
+
+  it("gives up drafting after a minute with a plain message", async () => {
+    state.list = [rec(1)]
+    state.draft.mockReturnValue(new Promise(() => {}))
+    const { onDraft } = renderSection()
+    const create = await screen.findByRole("button", { name: "Create" })
+    vi.useFakeTimers()
+    fireEvent.click(create)
+    await vi.advanceTimersByTimeAsync(DRAFT_TIMEOUT_MS)
+    expect(state.toastError).toHaveBeenCalledExactlyOnceWith(
+      "Drafting took too long",
+      {
+        description:
+          "It was stopped after a minute. Nothing was saved. Try again.",
+      }
+    )
+    expect(screen.getByRole("button", { name: "Create" })).not.toBeDisabled()
+    expect(onDraft).not.toHaveBeenCalled()
+  })
+
+  it("is not there, and asks for nothing, with workflow_recommendations off", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    state.list = [rec(1), rec(2)]
+    const { container } = renderSection()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(screen.queryByTestId("suspended")).not.toBeInTheDocument()
+    expect(container.querySelector("section")).toBeNull()
+    expect(screen.queryByText("Suggested for you")).not.toBeInTheDocument()
+    expect(state.listFetches).toBe(0)
+    // On: the section appears.
+    setTestFlags(WORKFLOW_FLAGS_ON)
+    expect(await screen.findByText("Suggested for you")).toBeVisible()
   })
 })

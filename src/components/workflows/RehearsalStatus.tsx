@@ -4,22 +4,41 @@ import {
   createSignal,
   createUniqueId,
   For,
+  Index,
   Match,
   Show,
   Switch,
 } from "solid-js"
 import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
+import type { InputType } from "@/api/recipes"
+import { Input } from "@/components/ui/input"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { msg, T, useT } from "@/i18n"
-import { ActionRow, TextAction } from "./WorkflowActions"
-import { heldSentence } from "./workflowRehearsal"
+import { cn } from "@/lib/utils"
+import {
+  ActionRow,
+  fieldControl,
+  fieldStack,
+  helperText,
+  TextAction,
+} from "./WorkflowActions"
+import { andList, heldSentence } from "./workflowRehearsal"
 
-/** What the line reports about: the try, or (after Undo fix) its first try. */
+/** What the line reports about: the try of the draft that is on screen. */
 export interface RehearsalView {
   status: RecipeRehearsal["status"]
   summary: string
-  // The steps of the try being reported, for "See what happened".
+  // The steps of the try being reported, for "Show what happened".
   steps: RehearsalStep[]
+}
+
+/** A needed input with no usual value: a try can't start without one. */
+export interface TryNeed {
+  name: string
+  label: string
+  type: InputType
+  /** What the person typed for this try. */
+  value: string
 }
 
 export interface RehearsalStatusProps {
@@ -28,33 +47,51 @@ export interface RehearsalStatusProps {
   view?: RehearsalView
   /** What the try held back (sent nothing, posted nothing). */
   held?: RecipeRehearsal["held"]
+  /** What a try can't cover, in the backend's own sentences. */
+  limits?: string[]
   /** The draft changed since it was tried. */
   stale: boolean
-  /** A repair Ditto applied to the draft, with Undo. */
+  /** A fix Ditto offers. Nothing changes until the person takes it. */
+  fix?: { note: string; changes: string[] }
+  /** The fix the person took, with a way back. */
+  fixUsed?: { note: string }
+  /** Ditto looked for a fix and has none ("Couldn't fix it automatically."). */
   fixNote?: string
-  /** The first try, when a repair followed it. */
+  /** The first try, when a fix followed it. */
   firstTry?: { summary: string }
+  onUseFix?: () => void
   onUndoFix?: () => void
   /** The draft can be tried as it stands. */
   canTry: boolean
-  /** Offer "Try it once" before any try (the plain editor). */
+  /** The workflow is complete enough to offer a try at all. */
   offerTry: boolean
+  /** Needed inputs a try has to be given a value for. */
+  needs?: TryNeed[]
+  onNeed?: (name: string, value: string) => void
   onTry: () => void
+  /** Stop waiting on the try in progress. */
+  onCancel: () => void
 }
 
 const warningText = "text-[var(--v2-warning,var(--foreground))]"
 
 /**
- * One calm line near the top of the editor about trying the workflow once:
- * "Trying it once…", then what came of it. A try that fell short opens to the
- * steps it ran; anything it held back (posting, sending) is said plainly; a
- * repair Ditto made is named, with Undo. Renders nothing when trying is
- * unavailable, or before a try on a draft that can't be tried yet.
+ * One calm line near the top of the editor about trying the workflow once.
+ *
+ * A try never starts by itself: it runs real reads on a workflow the person
+ * hasn't agreed to yet, so it waits for a tap on "Try it once", which says
+ * what it does and that it is free. While it runs it says nothing is posted
+ * or sent, and can be cancelled. Then what came of it: a try that fell short
+ * opens to the steps it ran; anything it held back (posting, sending) and
+ * anything it couldn't cover are said plainly; a fix Ditto has is offered
+ * with what it would change, and is only applied on "Use fix". Renders
+ * nothing when trying is unavailable, or on a workflow that isn't complete.
  */
 export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
   const t = useT()
   const [open, setOpen] = createSignal(false)
   const detailsId = createUniqueId()
+  const needsId = createUniqueId()
   const shortOf = () =>
     props.view?.status === "partial" || props.view?.status === "failed"
   const held = () => heldSentence(props.held ?? [], t)
@@ -62,17 +99,111 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
   const summary = () =>
     props.view?.summary.trim() ||
     (shortOf() ? t(msg("it didn't work fully")) : t(msg("it worked")))
+  const needs = () => props.needs ?? []
+  const needNames = () =>
+    andList(
+      needs().map((n) => n.label),
+      t
+    )
   const tryAgain = () => (
     <TextAction disabled={!props.canTry} onClick={() => props.onTry()}>
       <T>Try again</T>
     </TextAction>
+  )
+  // A needed input with no usual value: why the try waits, and a small field
+  // to give it one. Used for the try only; the workflow keeps no usual value.
+  const needFields = () => (
+    <Show when={needs().length}>
+      <div class="flex flex-col gap-2" data-rehearsal-needs>
+        <p id={needsId} class="text-sm text-muted-foreground">
+          {t(
+            msg(
+              "A try needs a value for {{inputs}}. It's used for this try only."
+            ),
+            { inputs: needNames() }
+          )}
+        </p>
+        <div class="flex flex-wrap gap-3">
+          {/* By position, not by value: typing must keep the field. */}
+          <Index each={needs()}>
+            {(need) => (
+              <label class={cn(fieldStack, "w-full max-w-64")}>
+                <span class={helperText}>{need().label}</span>
+                <Show
+                  when={need().type !== "boolean"}
+                  fallback={
+                    <select
+                      data-slot="input"
+                      class={fieldControl}
+                      value={need().value}
+                      onChange={(e) =>
+                        props.onNeed?.(need().name, e.currentTarget.value)
+                      }
+                    >
+                      <option class="bg-background text-foreground" value="">
+                        {t(msg("Choose"))}
+                      </option>
+                      <option
+                        class="bg-background text-foreground"
+                        value="true"
+                      >
+                        {t(msg("Yes"))}
+                      </option>
+                      <option
+                        class="bg-background text-foreground"
+                        value="false"
+                      >
+                        {t(msg("No"))}
+                      </option>
+                    </select>
+                  }
+                >
+                  <Input
+                    value={need().value}
+                    inputMode={need().type === "number" ? "decimal" : undefined}
+                    placeholder={
+                      need().type === "array"
+                        ? t(msg("e.g. design, research"))
+                        : undefined
+                    }
+                    class="min-h-11 md:min-h-9"
+                    onInput={(e) =>
+                      props.onNeed?.(need().name, e.currentTarget.value)
+                    }
+                  />
+                </Show>
+              </label>
+            )}
+          </Index>
+        </div>
+      </div>
+    </Show>
+  )
+  // A start that didn't happen, or a wait that was given up: one sentence,
+  // and Try again where trying again can help.
+  const notice = (
+    state: "error" | "limit" | "busy" | "timeout",
+    text: string,
+    retry: boolean
+  ) => (
+    <p
+      class="text-sm text-muted-foreground"
+      role="status"
+      data-rehearsal={state}
+    >
+      {text}
+      <Show when={retry}>
+        {" "}
+        <span class="ml-1">{tryAgain()}</span>
+      </Show>
+    </p>
   )
 
   return (
     <Switch>
       <Match when={props.phase === "trying"}>
         <p
-          class="flex items-center gap-2 text-sm text-muted-foreground"
+          class="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"
           role="status"
           data-rehearsal="trying"
         >
@@ -81,18 +212,45 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
             class="shrink-0 motion-safe:animate-spin"
             aria-hidden="true"
           />
-          <T>Trying it once…</T>
+          <span>
+            <T>Trying it once… nothing is posted or sent.</T>
+          </span>
+          <TextAction class="ml-1" onClick={() => props.onCancel()}>
+            <T>Cancel</T>
+          </TextAction>
         </p>
       </Match>
       <Match when={props.phase === "error"}>
-        <p
-          class="text-sm text-muted-foreground"
-          role="status"
-          data-rehearsal="error"
-        >
-          <T>Couldn't try it this time.</T>{" "}
-          <span class="ml-1">{tryAgain()}</span>
-        </p>
+        {notice("error", t(msg("Couldn't try it this time.")), true)}
+      </Match>
+      <Match when={props.phase === "limit"}>
+        {notice(
+          "limit",
+          t(msg("You've used today's tries. You can still create it.")),
+          false
+        )}
+      </Match>
+      <Match when={props.phase === "busy"}>
+        {notice(
+          "busy",
+          t(
+            msg(
+              "Two tries are already running. Wait for one to finish, then try again."
+            )
+          ),
+          true
+        )}
+      </Match>
+      <Match when={props.phase === "timeout"}>
+        {notice(
+          "timeout",
+          t(
+            msg(
+              "The try took more than 2 minutes, so we stopped waiting. You can still create it."
+            )
+          ),
+          true
+        )}
       </Match>
       <Match when={props.phase === "done" && props.view}>
         <div class="flex flex-col gap-1" data-rehearsal={props.view!.status}>
@@ -124,14 +282,46 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
                 : t(msg("Tried it: {{summary}}"), { summary: summary() })}
             </span>
           </p>
-          <Show when={props.fixNote}>
-            <p class="ml-[23px] text-sm" data-rehearsal-fix>
-              {t(msg("Ditto fixed it: {{note}}"), {
-                note: props.fixNote ?? "",
-              })}{" "}
-              <TextAction class="ml-1" onClick={() => props.onUndoFix?.()}>
-                <T>Undo fix</T>
-              </TextAction>
+          {/* A fix on offer: what it is and what it changes. Nothing moves
+              until "Use fix". */}
+          <Show when={!props.stale && props.fix}>
+            {(fix) => (
+              <div class="ml-[23px] flex flex-col gap-1" data-rehearsal-fix>
+                <p class="text-sm">
+                  {t(msg("Ditto has a fix: {{note}}"), { note: fix().note })}{" "}
+                  <TextAction class="ml-1" onClick={() => props.onUseFix?.()}>
+                    <T>Use fix</T>
+                  </TextAction>
+                </p>
+                <Show when={fix().changes.length}>
+                  <ul
+                    class="flex list-disc flex-col gap-0.5 pl-4 text-sm text-muted-foreground"
+                    aria-label={t(msg("What the fix changes"))}
+                  >
+                    <For each={fix().changes}>
+                      {(change) => <li class="break-words">{change}</li>}
+                    </For>
+                  </ul>
+                </Show>
+              </div>
+            )}
+          </Show>
+          <Show when={props.fixUsed}>
+            {(used) => (
+              <p class="ml-[23px] text-sm" data-rehearsal-fix-used>
+                {t(msg("Using Ditto's fix: {{note}}"), { note: used().note })}{" "}
+                <TextAction class="ml-1" onClick={() => props.onUndoFix?.()}>
+                  <T>Undo</T>
+                </TextAction>
+              </p>
+            )}
+          </Show>
+          <Show when={!props.fix && !props.fixUsed && props.fixNote}>
+            <p
+              class="ml-[23px] text-sm text-muted-foreground"
+              data-rehearsal-fix-note
+            >
+              {props.fixNote}
             </p>
           </Show>
           <Show when={held()}>
@@ -142,8 +332,21 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
               {held()}
             </p>
           </Show>
+          <For each={props.limits ?? []}>
+            {(limit) => (
+              <p
+                class="ml-[23px] break-words text-sm text-muted-foreground"
+                data-rehearsal-limit
+              >
+                {limit}
+              </p>
+            )}
+          </For>
           {/* What to do about it, on a line of its own. */}
           <Show when={canExplain() || props.stale || shortOf()}>
+            <Show when={props.stale || shortOf()}>
+              <div class="ml-[23px]">{needFields()}</div>
+            </Show>
             <ActionRow class="ml-[23px] gap-x-4">
               <Show when={canExplain()}>
                 <TextAction
@@ -183,18 +386,22 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
         </div>
       </Match>
       <Match when={props.phase === "idle" && props.offerTry}>
-        <p class="text-sm text-muted-foreground" data-rehearsal="idle">
-          <TextAction
-            class="mr-1"
-            disabled={!props.canTry}
-            onClick={() => props.onTry()}
-          >
-            <T>Try it once</T>
-          </TextAction>{" "}
-          <span>
-            <T>Runs it now without posting or sending anything.</T>
-          </span>
-        </p>
+        <div class="flex flex-col gap-2" data-rehearsal="idle">
+          <p class="text-sm text-muted-foreground">
+            <TextAction
+              class="mr-1"
+              disabled={!props.canTry}
+              aria-describedby={needs().length ? needsId : undefined}
+              onClick={() => props.onTry()}
+            >
+              <T>Try it once</T>
+            </TextAction>{" "}
+            <span>
+              <T>Runs it now without posting or sending anything. Free.</T>
+            </span>
+          </p>
+          {needFields()}
+        </div>
       </Match>
     </Switch>
   )

@@ -12,9 +12,13 @@ import {
   WorkflowRecommendationListSchema,
   workflowRecommendationsPath,
 } from "@/api/workflowRecommendations"
+import { FLAG_WORKFLOW_RECOMMENDATIONS } from "@/api/features"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import {
+  dismissedStarterIds,
+  dismissStarter,
   readStarterRecord,
   starterDecision,
   unseenRecommendationCount,
@@ -50,14 +54,21 @@ export interface WorkflowRecommendationsController {
  * from always-mounted chrome, so no reader may ever suspend a boundary. An
  * empty seed also means "nothing to show" while loading, which is exactly
  * what every surface renders for no suggestions: no skeleton, no jump.
+ *
+ * Behind the `workflow_recommendations` flag, read through useFeature (the
+ * cache, never the query proxy, and closed while unresolved): with it off
+ * nothing is fetched and the list is empty, so the Suggested section, the nav
+ * count and the starter prompt are all simply not there.
  */
 export function useWorkflowRecommendations(): WorkflowRecommendationsController {
   const { user } = useAuth()
   const client = useQueryClient()
+  const enabled = useFeature(FLAG_WORKFLOW_RECOMMENDATIONS)
   const query = useDittoQuery({
     queryKey: [QUERY_KEY],
     url: (uid) => workflowRecommendationsPath(uid),
     schema: WorkflowRecommendationListSchema,
+    enabled,
     initialData: EMPTY,
     initialDataUpdatedAt: 0,
     staleTime: STALE_MS,
@@ -67,10 +78,12 @@ export function useWorkflowRecommendations(): WorkflowRecommendationsController 
   })
 
   const recommendations = createMemo(() => {
+    // Off (or not known yet): nothing, whatever an earlier answer cached.
+    if (!enabled()) return EMPTY.recommendations
     void query.dataUpdatedAt
     return (untrack(() => query.data) ?? EMPTY).recommendations
   })
-  const loaded = () => query.isSuccess && query.dataUpdatedAt > 0
+  const loaded = () => enabled() && query.isSuccess && query.dataUpdatedAt > 0
 
   return {
     recommendations,
@@ -105,13 +118,16 @@ export interface WorkflowStarter {
   recommendation: Accessor<WorkflowRecommendation | undefined>
   /** Tapped: open Workflows on it; no other starter until the week is over. */
   open: (recommendation: WorkflowRecommendation) => void
+  /** Closed with its ×: never offered as a starter again. */
+  dismiss: (recommendation: WorkflowRecommendation) => void
 }
 
 /**
  * At most one empty-chat starter prompt a week, for the strongest open
  * suggestion (confidence ≥ 0.85): "Turn your weekly PR digest into a
  * workflow". Tapping it opens the Workflows page with that suggestion in
- * view. Nothing else announces suggestions: no toast, no notification.
+ * view; its small × closes it for good (remembered per suggestion, on this
+ * device). Nothing else announces suggestions: no toast, no notification.
  */
 export function useWorkflowStarter(): WorkflowStarter {
   const { user } = useAuth()
@@ -130,7 +146,8 @@ export function useWorkflowStarter(): WorkflowStarter {
       decided: starterDecision(
         recs.recommendations(),
         readStarterRecord(uid),
-        Date.now()
+        Date.now(),
+        dismissedStarterIds(uid)
       ),
     }
   })
@@ -154,7 +171,16 @@ export function useWorkflowStarter(): WorkflowStarter {
         })
         setRevision((n) => n + 1)
       }
-      openWorkflowTarget({ recommendationId: recommendation.id })
+      openWorkflowTarget({
+        recommendationId: recommendation.id,
+        fromStarter: true,
+      })
+    },
+    dismiss: (recommendation) => {
+      const uid = user()?.uid
+      if (!uid) return
+      dismissStarter(uid, recommendation.id)
+      setRevision((n) => n + 1)
     },
   }
 }

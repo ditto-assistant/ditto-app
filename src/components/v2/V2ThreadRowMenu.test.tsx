@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
   updateThread: vi.fn(async () => {}),
@@ -13,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   toastDismiss: vi.fn(),
 }))
 
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mocks.activeThreadId,
@@ -57,6 +62,7 @@ const session = {
   updatedAt: "",
 }
 
+beforeEach(() => setTestFlags(WORKFLOW_FLAGS_ON))
 afterEach(() => vi.clearAllMocks())
 
 describe("V2ThreadRowMenu", () => {
@@ -125,15 +131,19 @@ describe("V2ThreadRowMenu", () => {
       screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
     )
 
-    expect(mocks.synthesize).toHaveBeenCalledWith("menu-user", {
-      sessionId: "imported-1",
-      wholeChat: true,
-    })
-    // Drafting takes a while; once it does, say so until it is done.
+    expect(mocks.synthesize.mock.calls[0].slice(0, 2)).toEqual([
+      "menu-user",
+      { sessionId: "imported-1", wholeChat: true, entry: "chat_menu" },
+    ])
+    // Drafting takes a while; once it does, say so until it is done, with a
+    // way out on the status itself.
     await waitFor(
       () =>
         expect(mocks.toastLoading).toHaveBeenCalledWith(
-          "Drafting a workflow from this chat…"
+          "Drafting a workflow from this chat…",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "Cancel" }),
+          })
         ),
       { timeout: 2000 }
     )
@@ -174,7 +184,48 @@ describe("V2ThreadRowMenu", () => {
       sessionId: "imported-1",
       pairIds: ["p1", "p2"],
     })
+    expect(target.draft.origin).toEqual({ entry: "chat_menu" })
     expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
+  })
+
+  it("stops drafting from the status's Cancel, and opens nothing", async () => {
+    let finish!: (value: unknown) => void
+    mocks.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+    )
+    await waitFor(() => expect(mocks.toastLoading).toHaveBeenCalled(), {
+      timeout: 2000,
+    })
+    const [, options] = mocks.toastLoading.mock.calls[0] as unknown as [
+      string,
+      { action: { onClick: () => void } },
+    ]
+    options.action.onClick()
+    await waitFor(() =>
+      expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
+    )
+    expect(mocks.synthesize.mock.calls[0][2].aborted).toBe(true)
+    finish({ err: new Error("aborted") })
+    await Promise.resolve()
+    expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+  })
+
+  it("has no Make a workflow item with workflow_from_chat off", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    expect(
+      screen.queryByRole("menuitem", { name: "Make a workflow from this chat" })
+    ).toBeNull()
+    // The rest of the menu is as it was.
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
   })
 
   it("offers Pin for a chat that is not pinned", async () => {

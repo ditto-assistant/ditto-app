@@ -43,6 +43,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   useRecipe,
   useRecipeRunDetail,
+  useRecipeRuns,
   useResolveRecipeAction,
 } from "@/hooks/useRecipes"
 import { msg, T, useT, Var } from "@/i18n"
@@ -76,11 +77,14 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   elapsedMs,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  firstRunCheckSummary,
   formatDuration,
   hasBranching,
   humanize,
+  isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
   runProgress,
@@ -116,9 +120,10 @@ export const RecipeRunDetail: Component<{
   // a one-step workflow's trigger run dispatches this run as "scheduled" even
   // when the user pressed Run now.
   trigger?: RecipeRun["trigger"]
-  // "Fix it" on a run that finished but found nothing: open the workflow's
-  // editor asking what should change.
-  onFix?: (recipeId: string) => void
+  // "Fix it" on a run that finished but found nothing (or whose first-run
+  // check found something missing): open the workflow's editor asking what
+  // should change, with `ask` already filled in when given.
+  onFix?: (recipeId: string, ask?: string) => void
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -129,6 +134,23 @@ export const RecipeRunDetail: Component<{
     detail.isSuccess ? detail.data?.recipeId : undefined
   )
   const recipeData = () => (recipe.isSuccess ? recipe.data : undefined)
+  // The workflow's other runs, only to tell a first run from a later one: an
+  // empty first run reads as a fault, an empty later one as a quiet week.
+  const history = useRecipeRuns(() =>
+    detail.isSuccess ? detail.data?.recipeId : undefined
+  )
+  const firstRun = () => {
+    const r = run()
+    if (!r) return undefined
+    return isFirstCompletedRun(
+      r,
+      history.isSuccess ? history.data?.runs : undefined
+    )
+  }
+  const emptyTone = () => {
+    const r = run()
+    return r && foundNothing(r) ? emptyRunTone(r, firstRun()) : undefined
+  }
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
@@ -302,7 +324,11 @@ export const RecipeRunDetail: Component<{
                 </Show>
               </h2>
               <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                <RunStatusLine run={r()} elapsed={runElapsed()} />
+                <RunStatusLine
+                  run={r()}
+                  elapsed={runElapsed()}
+                  quietEmpty={emptyTone() === "quiet"}
+                />
                 <span
                   class="hidden text-muted-foreground sm:inline"
                   aria-hidden="true"
@@ -432,28 +458,121 @@ export const RecipeRunDetail: Component<{
               </div>
             </Show>
 
-            {/* Finished with nothing to show: said plainly, with the way to
-                fix it, instead of an empty result. */}
-            <Show when={foundNothing(r())}>
-              <section
-                aria-label={t(msg("Finished, but found nothing"))}
-                data-run-outcome="empty"
-                class={cardBox}
-              >
-                <p class="text-sm text-muted-foreground">
-                  <T>
-                    It ran to the end without anything to show. Ditto can change
-                    the workflow so it finds results.
-                  </T>
+            {/* What the first-run check found: on a chat workflow's first
+                completed run only. */}
+            <Show when={r().firstRunCheck}>
+              {(check) => (
+                <p
+                  class="flex items-start gap-2 text-sm"
+                  data-first-run-check={check().verdict}
+                >
+                  <Show
+                    when={check().verdict === "passed"}
+                    fallback={
+                      <CircleAlert
+                        size={16}
+                        class="mt-0.5 shrink-0 text-[var(--status-warning)]"
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <CircleCheck
+                      size={16}
+                      class="mt-0.5 shrink-0 text-[var(--status-positive)]"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  <span class="min-w-0">
+                    <span class="break-words">
+                      {t(msg("First run check: {{summary}}"), {
+                        summary: firstRunCheckSummary(check(), t),
+                      })}
+                    </span>
+                    {/* An empty run has its own Fix it just below. */}
+                    <Show
+                      when={
+                        check().verdict !== "passed" &&
+                        props.onFix &&
+                        !foundNothing(r())
+                      }
+                    >
+                      {" "}
+                      <TextAction
+                        class="ml-1"
+                        onClick={() =>
+                          props.onFix?.(
+                            r().recipeId,
+                            t(
+                              msg(
+                                "The first run fell short: {{summary}} Fix the workflow so it does all of it."
+                              ),
+                              { summary: firstRunCheckSummary(check(), t) }
+                            )
+                          )
+                        }
+                      >
+                        <T>Fix it</T>
+                      </TextAction>
+                    </Show>
+                  </span>
                 </p>
-                <Show when={props.onFix}>
-                  <ActionRow class="mt-3">
-                    <PrimaryAction onClick={() => props.onFix?.(r().recipeId)}>
-                      <T>Fix it</T>
-                    </PrimaryAction>
-                  </ActionRow>
-                </Show>
-              </section>
+              )}
+            </Show>
+
+            {/* Finished with nothing to show. A first run (or one whose check
+                failed) says so plainly with the way to fix it; a later run
+                doesn't assume anything is wrong. */}
+            <Show when={emptyTone()}>
+              {(tone) => (
+                <section
+                  aria-label={
+                    tone() === "quiet"
+                      ? t(msg("Finished. Nothing new this time."))
+                      : t(msg("Finished, but found nothing"))
+                  }
+                  data-run-outcome="empty"
+                  data-run-empty-tone={tone()}
+                  class={cardBox}
+                >
+                  <p class="text-sm text-muted-foreground">
+                    <Show
+                      when={tone() === "fault"}
+                      fallback={
+                        <T>
+                          It ran to the end and there was nothing new to show.
+                          If you expected results, Ditto can change the
+                          workflow.
+                        </T>
+                      }
+                    >
+                      <T>
+                        It ran to the end without anything to show. Ditto can
+                        change the workflow so it finds results.
+                      </T>
+                    </Show>
+                  </p>
+                  <Show when={props.onFix}>
+                    <ActionRow class="mt-3">
+                      <Show
+                        when={tone() === "fault"}
+                        fallback={
+                          <TextAction
+                            onClick={() => props.onFix?.(r().recipeId)}
+                          >
+                            <T>Fix it</T>
+                          </TextAction>
+                        }
+                      >
+                        <PrimaryAction
+                          onClick={() => props.onFix?.(r().recipeId)}
+                        >
+                          <T>Fix it</T>
+                        </PrimaryAction>
+                      </Show>
+                    </ActionRow>
+                  </Show>
+                </section>
+              )}
             </Show>
 
             {/* The result, first. */}
@@ -736,9 +855,12 @@ function fmtShortDateTime(iso: string): string {
 }
 
 /** The headline status: an icon plus words, never color alone. */
-const RunStatusLine: Component<{ run: RecipeRun; elapsed: number | null }> = (
-  props
-) => {
+const RunStatusLine: Component<{
+  run: RecipeRun
+  elapsed: number | null
+  // An empty run that isn't a fault: a later run with nothing new.
+  quietEmpty?: boolean
+}> = (props) => {
   const dur = () => (props.elapsed == null ? "" : formatDuration(props.elapsed))
   return (
     <span class="inline-flex items-center gap-1.5 font-medium" role="status">
@@ -763,6 +885,10 @@ const RunStatusLine: Component<{ run: RecipeRun; elapsed: number | null }> = (
             class="text-muted-foreground motion-safe:animate-spin"
           />
           <T>Starting…</T>
+        </Match>
+        <Match when={foundNothing(props.run) && props.quietEmpty}>
+          <CircleCheck size={16} class="text-muted-foreground" />
+          <T>Finished. Nothing new this time.</T>
         </Match>
         <Match when={foundNothing(props.run)}>
           <CircleAlert size={16} class="text-[var(--status-warning)]" />

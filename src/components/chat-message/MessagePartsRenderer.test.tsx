@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -154,6 +155,10 @@ vi.mock("@/api/recipes", async (importOriginal) => {
     synthesizeRecipeFromThread: saveAsWorkflowMock.synthesize,
   }
 })
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 vi.mock("@/components/workflows/workflowNavigation", async (importOriginal) => {
   const actual =
@@ -2428,6 +2433,23 @@ describe("Save as workflow", () => {
   const source = { sessionId: "main", pairId: "pair-1" }
   const saveButton = () =>
     screen.queryByRole("button", { name: /Save as workflow/i })
+  beforeEach(() => setTestFlags(WORKFLOW_FLAGS_ON))
+  afterEach(() => setTestFlags({}))
+
+  it("is not offered with workflow_from_chat off", () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    render(() => (
+      <MessagePartsRenderer
+        parts={twoCalls}
+        keyPrefix="save-wf-flag-off"
+        compactAssistant
+        saveAsWorkflow={source}
+      />
+    ))
+    expect(saveButton()).not.toBeInTheDocument()
+    // The Details row itself is untouched.
+    expect(screen.getByRole("button", { name: /Details/i })).toBeInTheDocument()
+  })
 
   it("is offered on a finished turn that used two or more tools", () => {
     render(() => (
@@ -2511,11 +2533,12 @@ describe("Save as workflow", () => {
     await vi.waitFor(() =>
       expect(saveAsWorkflowMock.openTarget).toHaveBeenCalledOnce()
     )
-    expect(saveAsWorkflowMock.synthesize).toHaveBeenCalledWith("user-1", {
-      sessionId: "main",
-      anchorPairId: "pair-1",
-    })
+    expect(saveAsWorkflowMock.synthesize.mock.calls[0].slice(0, 2)).toEqual([
+      "user-1",
+      { sessionId: "main", anchorPairId: "pair-1", entry: "details_row" },
+    ])
     const target = saveAsWorkflowMock.openTarget.mock.calls[0][0]
+    expect(target.draft.origin).toEqual({ entry: "details_row" })
     expect(target.draft.draft.name).toBe("Weekly PR digest")
     expect(target.draft.draft.needsGraph).toBe(false)
     expect(target.draft.source).toEqual({

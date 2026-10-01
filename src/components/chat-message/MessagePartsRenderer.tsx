@@ -3011,6 +3011,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 <SaveAsWorkflowButton
                   sessionId={source().sessionId}
                   pairId={source().pairId}
+                  suggested={source().suggested}
+                  entry="details_row"
                 />
               )}
             </Show>

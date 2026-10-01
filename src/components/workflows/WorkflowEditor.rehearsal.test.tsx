@@ -9,10 +9,14 @@ import type { JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RecipeRehearsal } from "@/api/recipeRehearsals"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
 
 const rh = vi.hoisted(() => ({
   start: vi.fn(),
+  cancel: vi.fn(),
+  track: vi.fn(),
+  autosave: vi.fn(),
   ctl: null as null | {
     settle: (phase: RehearsalPhase, result?: RecipeRehearsal) => void
   },
@@ -44,6 +48,11 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
           setPhase("trying")
         },
         adopt: (key: string) => setTried(key),
+        cancel: () => {
+          rh.cancel()
+          setTried(null)
+          setPhase("idle")
+        },
       }
     },
   }
@@ -56,8 +65,14 @@ vi.mock("@tanstack/solid-query", () => ({
 }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
-  createRecipe: vi.fn().mockResolvedValue({ ok: { id: "draft-1" } }),
-  updateRecipe: vi.fn().mockResolvedValue({ ok: { id: "draft-1" } }),
+  createRecipe: (...args: unknown[]) => {
+    rh.autosave(...args)
+    return Promise.resolve({ ok: { id: "draft-1" } })
+  },
+  updateRecipe: (...args: unknown[]) => {
+    rh.autosave(...args)
+    return Promise.resolve({ ok: { id: "draft-1" } })
+  },
   synthesizeRecipe: vi.fn(),
   synthesizeRecipeFromThread: vi.fn(),
 }))
@@ -71,8 +86,15 @@ vi.mock("@/hooks/useAutomations", () => {
     useCreateAutomation: mutation,
     useUpdateAutomation: mutation,
     useDeleteAutomation: mutation,
+    useAutomationTools: () => ({ isSuccess: false, data: undefined }),
   }
 })
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/lib/analytics", () => ({ track: rh.track }))
+vi.mock("./ConnectAppButton", () => ({ ConnectAppButton: () => null }))
 vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
@@ -88,13 +110,17 @@ vi.mock("@/i18n", () => ({
 
 beforeEach(() => {
   rh.start.mockReset()
+  rh.cancel.mockReset()
+  rh.track.mockReset()
+  rh.autosave.mockReset()
   rh.ctl = null
+  setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(cleanup)
 
 const source = { sessionId: "chat-1", pairIds: ["pair-1"] }
 
-function renderDraft(fromChat = true) {
+function renderDraft(fromChat = true, providers?: string[] | null) {
   render(() => (
     <WorkflowEditor
       fromChat={fromChat}
@@ -105,7 +131,10 @@ function renderDraft(fromChat = true) {
           label: "Providers",
           type: "array",
           required: true,
-          default: ["Pinecone", "Weaviate", "Qdrant", "Milvus"],
+          default:
+            providers === null
+              ? undefined
+              : (providers ?? ["Pinecone", "Weaviate", "Qdrant", "Milvus"]),
           description: "",
         },
       ]}
@@ -137,6 +166,7 @@ const settled = (over: Partial<RecipeRehearsal>): RecipeRehearsal => ({
   checks: [],
   steps: [],
   held: [],
+  limits: [],
   repairNote: "",
   createdAt: "",
   finishedAt: "",
@@ -146,33 +176,184 @@ const settled = (over: Partial<RecipeRehearsal>): RecipeRehearsal => ({
 const createButton = () =>
   screen.getByRole("button", { name: "Create workflow" })
 
-describe("trying a draft from a chat once", () => {
-  it("starts one try as it opens, with the usual values and the chat", async () => {
+const TRY_HELP = "Runs it now without posting or sending anything. Free."
+const TRYING = "Trying it once… nothing is posted or sent."
+const tryIt = () => screen.getByRole("button", { name: "Try it once" })
+const startTry = () => {
+  fireEvent.click(tryIt())
+  expect(rh.start).toHaveBeenCalled()
+}
+
+// The fix the backend sends back for this draft: the script becomes an AI
+// step. It uses nothing the draft couldn't already use.
+const fixedSpec = (firstStep: Record<string, unknown> = {}) => ({
+  name: "Vector DB pricing",
+  steps: [
+    {
+      name: "Find and read pricing pages",
+      key: "gathered",
+      kind: "agentic",
+      goal: "Find and read the pricing page of each of inputs.providers.",
+      outputKey: "gathered",
+      allowedTools: ["read_links"],
+      autoApproveTools: ["read_links"],
+      ...firstStep,
+    },
+    {
+      name: "Compare plans",
+      key: "comparison",
+      kind: "agentic",
+      goal: "Compare gathered.pages and post it to Slack.",
+      outputKey: "comparison",
+    },
+  ],
+  edges: [],
+  inputSchema: [
+    {
+      name: "providers",
+      label: "Providers",
+      type: "array",
+      required: true,
+      default: ["Pinecone", "Weaviate", "Qdrant", "Milvus"],
+      description: "",
+    },
+  ],
+})
+const withFix = (firstStep?: Record<string, unknown>) =>
+  settled({
+    status: "passed",
+    summary: "Found all 4 providers",
+    repairNote: "Made the first step an AI step so it reads every page.",
+    firstTry: { status: "partial", summary: "Only found 1 of 4 providers" },
+    repairedSpec: fixedSpec(firstStep),
+  })
+const stepCard = (n: number) =>
+  document.querySelector(`[data-step-card="${n}"]`) as HTMLElement
+
+describe("a try only ever starts from a tap", () => {
+  it("never starts by itself when a draft from a chat opens, or when it is edited", async () => {
     renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalledTimes(1))
+    // Long enough for any effect that would have started one.
+    await new Promise((done) => setTimeout(done, 50))
+    expect(rh.start).not.toHaveBeenCalled()
+    expect(screen.queryByText(TRYING)).toBeNull()
+    // One quiet line: the action, what it does, and that it costs nothing.
+    expect(tryIt()).toBeEnabled()
+    expect(tryIt()).not.toHaveClass("bg-primary")
+    expect(screen.getByText(TRY_HELP)).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
+    fireEvent.input(screen.getByLabelText("Goal for step 2"), {
+      target: { value: "Compare gathered.pages!" },
+    })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(rh.start).not.toHaveBeenCalled()
+    // Create never needed a try.
+    expect(createButton()).toBeEnabled()
+  })
+
+  it("tries with the usual values and the chat when asked, and says nothing is sent", () => {
+    renderDraft()
+    startTry()
+    expect(rh.start).toHaveBeenCalledTimes(1)
     const [req] = rh.start.mock.calls[0] as [
       {
-        spec: { status: string; steps: unknown[]; source?: unknown }
+        spec: Record<string, unknown> & { steps: unknown[] }
         inputs: Record<string, unknown>
         source: unknown
       },
     ]
     expect(req.spec.status).toBe("active")
     expect(req.spec.steps).toHaveLength(2)
-    // The source rides beside the spec, not inside it.
-    expect(req.spec.source).toBeUndefined()
+    // The source rides beside the spec; nothing that is only for creating
+    // (the key, where it started, whether it is scheduled) goes with a try.
+    for (const key of ["source", "idempotencyKey", "entry", "scheduled"])
+      expect(req.spec).not.toHaveProperty(key)
     expect(req.source).toEqual(source)
     expect(req.inputs).toEqual({
       providers: ["Pinecone", "Weaviate", "Qdrant", "Milvus"],
     })
-    expect(screen.getByText("Trying it once…")).toBeVisible()
-    // Create never waits for the try.
+    expect(screen.getByText(TRYING)).toBeVisible()
+    expect(createButton()).toBeEnabled()
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "try_started",
+    })
+  })
+
+  it("can be cancelled while it runs, back to the quiet line", () => {
+    renderDraft()
+    startTry()
+    fireEvent.click(
+      document.querySelector<HTMLElement>('[data-rehearsal="trying"] button')!
+    )
+    expect(rh.cancel).toHaveBeenCalledOnce()
+    expect(screen.queryByText(TRYING)).toBeNull()
+    expect(tryIt()).toBeEnabled()
+  })
+
+  it("offers Try it once in the plain editor too, with no chat to compare with", () => {
+    renderDraft(false)
+    expect(rh.start).not.toHaveBeenCalled()
+    startTry()
+    expect((rh.start.mock.calls[0][0] as { source?: unknown }).source).toBe(
+      undefined
+    )
+    expect(screen.getByText(TRYING)).toBeVisible()
+  })
+
+  it("shows nothing about trying with workflow_from_chat off", () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    renderDraft()
+    expect(document.querySelector("[data-rehearsal]")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()
+    expect(screen.queryByText(TRY_HELP)).toBeNull()
+    // The rest of the review is there.
     expect(createButton()).toBeEnabled()
   })
 
+  it("renders nothing about trying when the backend says it's switched off", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("unavailable")
+    await waitFor(() => expect(screen.queryByText(TRYING)).toBeNull())
+    expect(document.querySelector("[data-rehearsal]")).toBeNull()
+  })
+})
+
+describe("a needed input with no usual value", () => {
+  it("says why a try needs a value, and takes one for the try only", () => {
+    renderDraft(true, null)
+    expect(
+      screen.getByText(
+        "A try needs a value for Providers. It's used for this try only."
+      )
+    ).toBeVisible()
+    expect(tryIt()).toBeDisabled()
+    const needs = document.querySelector(
+      "[data-rehearsal-needs]"
+    ) as HTMLElement
+    const field = needs.querySelector("input") as HTMLInputElement
+    fireEvent.input(field, { target: { value: "Pinecone, Qdrant" } })
+    // Typing keeps the field (and focus) in place.
+    expect(needs.querySelector("input")).toBe(field)
+    expect(tryIt()).toBeEnabled()
+    startTry()
+    expect((rh.start.mock.calls[0][0] as { inputs: unknown }).inputs).toEqual({
+      providers: ["Pinecone", "Qdrant"],
+    })
+    // It was not written into the workflow as a usual value.
+    const spec = (
+      rh.start.mock.calls[0][0] as {
+        spec: { inputSchema: { name: string; default?: unknown }[] }
+      }
+    ).spec
+    expect(spec.inputSchema[0].default).toBeUndefined()
+  })
+})
+
+describe("what a try reports", () => {
   it("says plainly when it worked, with nothing above Create", async () => {
     renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalled())
+    startTry()
     rh.ctl!.settle("done", settled({}))
     expect(
       await screen.findByText("Tried it: Found all 4 providers")
@@ -180,11 +361,16 @@ describe("trying a draft from a chat once", () => {
     expect(screen.queryByText(/didn't work fully when tried/)).toBeNull()
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
     expect(screen.queryByText(/costMillicents|\$/)).toBeNull()
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "try_result",
+      verdict: "passed",
+      repair_offered: false,
+    })
   })
 
-  it("shows a try that fell short, what happened, what it held back, and one sentence above Create", async () => {
+  it("shows a try that fell short: what happened, what it held back, what it couldn't cover, and one sentence above Create", async () => {
     renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalled())
+    startTry()
     rh.ctl!.settle(
       "done",
       settled({
@@ -212,6 +398,9 @@ describe("trying a draft from a chat once", () => {
             note: "[rehearsal: would send]",
           },
         ],
+        limits: [
+          '"Gather pricing pages" was tried on the first 2 of 4 items. A real run does all of them.',
+        ],
       })
     )
     expect(
@@ -221,6 +410,12 @@ describe("trying a draft from a chat once", () => {
       screen.getByText("Didn't actually post to Slack while trying.")
     ).toBeVisible()
     expect(screen.queryByText("[rehearsal: would send]")).toBeNull()
+    // What the try could not cover, in the backend's words, under the result.
+    expect(
+      screen.getByText(
+        '"Gather pricing pages" was tried on the first 2 of 4 items. A real run does all of them.'
+      )
+    ).toBeVisible()
     const see = screen.getByRole("button", { name: /Show what happened/ })
     expect(see).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(see)
@@ -236,90 +431,54 @@ describe("trying a draft from a chat once", () => {
     )
   })
 
-  it("applies Ditto's repair to the draft, marks what changed, and can undo it", async () => {
+  it("says today's tries are used up, and that it can still be created", async () => {
     renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalled())
-    rh.ctl!.settle(
-      "done",
-      settled({
-        status: "passed",
-        summary: "Found all 4 providers",
-        repairNote: "Made the first step an AI step so it reads every page.",
-        firstTry: { status: "partial", summary: "Only found 1 of 4 providers" },
-        repairedSpec: {
-          name: "Vector DB pricing",
-          steps: [
-            {
-              name: "Find and read pricing pages",
-              key: "gathered",
-              kind: "agentic",
-              goal: "Find and read the pricing page of each of inputs.providers.",
-              outputKey: "gathered",
-              allowedTools: ["search_web", "read_links"],
-              autoApproveTools: ["read_links"],
-            },
-            {
-              name: "Compare plans",
-              key: "comparison",
-              kind: "agentic",
-              goal: "Compare gathered.pages and post it to Slack.",
-              outputKey: "comparison",
-            },
-          ],
-          edges: [],
-          inputSchema: [
-            {
-              name: "providers",
-              label: "Providers",
-              type: "array",
-              required: true,
-              default: ["Pinecone", "Weaviate", "Qdrant", "Milvus"],
-              description: "",
-            },
-          ],
-        },
-      })
-    )
+    startTry()
+    rh.ctl!.settle("limit")
     expect(
       await screen.findByText(
-        "Ditto fixed it: Made the first step an AI step so it reads every page."
+        "You've used today's tries. You can still create it."
       )
     ).toBeVisible()
-    const step1 = document.querySelector('[data-step-card="1"]') as HTMLElement
-    expect(step1.textContent).toContain("Find and read pricing pages")
-    expect(step1.querySelector("[data-step-changed]")).not.toBeNull()
-    const step2 = document.querySelector('[data-step-card="2"]') as HTMLElement
-    expect(step2.querySelector("[data-step-changed]")).toBeNull()
-    // The later step's reference reads as the repaired step's name.
-    expect(step2.querySelector("[data-step-token]")?.textContent).toBe(
-      "Find and read pricing pages"
-    )
-    // The repaired draft is the one that was tried: current, not stale.
-    await waitFor(() =>
-      expect(screen.getByText("Tried it: Found all 4 providers")).toBeVisible()
-    )
+    // Trying again today can't help, so it isn't offered.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Try it once" })).toBeNull()
+    expect(createButton()).toBeEnabled()
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "try_result",
+      verdict: "limit",
+    })
+  })
 
-    fireEvent.click(screen.getByRole("button", { name: "Undo fix" }))
-    await waitFor(() =>
-      expect(
-        (document.querySelector('[data-step-card="1"]') as HTMLElement)
-          .textContent
-      ).toContain("Gather pricing pages")
-    )
-    expect(document.querySelector("[data-step-changed]")).toBeNull()
-    expect(screen.queryByText(/Ditto fixed it/)).toBeNull()
-    // Back to the draft the first try ran, which fell short.
-    await waitFor(() =>
-      expect(
-        screen.getByText("Tried it: Only found 1 of 4 providers")
-      ).toBeVisible()
-    )
-    expect(rh.start).toHaveBeenCalledTimes(1)
+  it("says when two tries are already running, with Try again", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("busy")
+    expect(
+      await screen.findByText(
+        "Two tries are already running. Wait for one to finish, then try again."
+      )
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(rh.start).toHaveBeenCalledTimes(2)
+  })
+
+  it("says plainly when it stopped waiting, with Try again", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("timeout")
+    expect(
+      await screen.findByText(
+        "The try took more than 2 minutes, so we stopped waiting. You can still create it."
+      )
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
+    expect(createButton()).toBeEnabled()
   })
 
   it("never tries again on its own after an edit; Try again does", async () => {
     renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalledTimes(1))
+    startTry()
     rh.ctl!.settle("done", settled({}))
     await screen.findByText("Tried it: Found all 4 providers")
     fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
@@ -332,31 +491,137 @@ describe("trying a draft from a chat once", () => {
     ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(rh.start).toHaveBeenCalledTimes(2)
-    expect(screen.getByText("Trying it once…")).toBeVisible()
-  })
-
-  it("renders nothing about trying when it's switched off", async () => {
-    renderDraft()
-    await waitFor(() => expect(rh.start).toHaveBeenCalled())
-    rh.ctl!.settle("unavailable")
-    await waitFor(() =>
-      expect(screen.queryByText("Trying it once…")).toBeNull()
-    )
-    expect(document.querySelector("[data-rehearsal]")).toBeNull()
+    expect(screen.getByText(TRYING)).toBeVisible()
   })
 })
 
-describe("trying a workflow in the plain editor", () => {
-  it("offers Try it once and never starts on its own", async () => {
-    renderDraft(false)
-    await Promise.resolve()
-    expect(rh.start).not.toHaveBeenCalled()
-    const tryIt = screen.getByRole("button", { name: "Try it once" })
-    fireEvent.click(tryIt)
-    expect(rh.start).toHaveBeenCalledTimes(1)
-    expect((rh.start.mock.calls[0][0] as { source?: unknown }).source).toBe(
-      undefined
+describe("a fix Ditto has is an offer", () => {
+  it("is never applied or saved by itself: it says what it would change and waits", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("done", withFix())
+    expect(
+      await screen.findByText(
+        "Ditto has a fix: Made the first step an AI step so it reads every page."
+      )
+    ).toBeVisible()
+    // What changes, before anything does.
+    expect(
+      screen.getByRole("list", { name: "What the fix changes" })
+    ).toHaveTextContent(
+      "Step 1 becomes an AI step: Find and read pricing pages"
     )
-    expect(screen.getByText("Trying it once…")).toBeVisible()
+    // The draft on screen is untouched, and what is reported is ITS try.
+    expect(stepCard(1).textContent).toContain("Gather pricing pages")
+    expect(document.querySelector("[data-step-changed]")).toBeNull()
+    expect(
+      screen.getByText("Tried it: Only found 1 of 4 providers")
+    ).toBeVisible()
+    expect(screen.queryByText("Tried it: Found all 4 providers")).toBeNull()
+    expect(screen.queryByText(/Using Ditto's fix/)).toBeNull()
+    // Nothing was written anywhere: no autosave of a draft nobody chose.
+    await new Promise((done) => setTimeout(done, 1_200))
+    expect(rh.autosave).not.toHaveBeenCalled()
+    expect(stepCard(1).textContent).toContain("Gather pricing pages")
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "try_result",
+      verdict: "partial",
+      repair_offered: true,
+    })
+  })
+
+  it("Use fix applies it, marks what changed, and Undo puts the draft back", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("done", withFix())
+    fireEvent.click(await screen.findByRole("button", { name: "Use fix" }))
+    await waitFor(() =>
+      expect(stepCard(1).textContent).toContain("Find and read pricing pages")
+    )
+    expect(stepCard(1).querySelector("[data-step-changed]")).not.toBeNull()
+    expect(stepCard(2).querySelector("[data-step-changed]")).toBeNull()
+    // The later step's reference reads as the fixed step's name.
+    expect(stepCard(2).querySelector("[data-step-token]")?.textContent).toBe(
+      "Find and read pricing pages"
+    )
+    expect(
+      screen.getByText(
+        "Using Ditto's fix: Made the first step an AI step so it reads every page."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
+    // The fixed draft is the one the second try ran: current, not stale.
+    await waitFor(() =>
+      expect(screen.getByText("Tried it: Found all 4 providers")).toBeVisible()
+    )
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "repair_used",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    await waitFor(() =>
+      expect(stepCard(1).textContent).toContain("Gather pricing pages")
+    )
+    expect(document.querySelector("[data-step-changed]")).toBeNull()
+    expect(screen.queryByText(/Using Ditto's fix/)).toBeNull()
+    // Back on the draft the first try ran, with the fix on offer again.
+    await waitFor(() =>
+      expect(
+        screen.getByText("Tried it: Only found 1 of 4 providers")
+      ).toBeVisible()
+    )
+    expect(screen.getByRole("button", { name: "Use fix" })).toBeVisible()
+    expect(rh.track).toHaveBeenCalledWith("workflows", {
+      action: "repair_undone",
+    })
+    // None of it started another try.
+    expect(rh.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("is not offered once the draft has been edited", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("done", withFix())
+    await screen.findByRole("button", { name: "Use fix" })
+    fireEvent.click(screen.getByRole("button", { name: "Edit step 2" }))
+    fireEvent.input(screen.getByLabelText("Goal for step 2"), {
+      target: { value: "Compare gathered.pages!" },
+    })
+    expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
+    expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
+  })
+
+  it("never offers a fix that would use a tool or skip an approval the draft didn't have", async () => {
+    for (const widened of [
+      { allowedTools: ["read_links", "search_memories"] },
+      { autoApproveTools: ["read_links", "slack__send_message"] },
+    ]) {
+      renderDraft()
+      startTry()
+      rh.ctl!.settle("done", withFix(widened))
+      await screen.findByText("Tried it: Only found 1 of 4 providers")
+      expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
+      expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
+      expect(stepCard(1).textContent).toContain("Gather pricing pages")
+      cleanup()
+      rh.start.mockReset()
+    }
+  })
+
+  it("shows a note with no fix as plain text", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      settled({
+        status: "partial",
+        summary: "Only found 1 of 4 providers",
+        repairNote: "Couldn't fix it automatically.",
+      })
+    )
+    const note = await screen.findByText("Couldn't fix it automatically.")
+    expect(note.querySelector("button")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Use fix" })).toBeNull()
+    expect(screen.queryByText(/Ditto has a fix/)).toBeNull()
   })
 })

@@ -145,10 +145,54 @@ function needsApproval(name: string): boolean {
 /** The tools a Code Mode script calls (shared with the app's step summaries). */
 export { scriptToolCalls }
 
+// Web reading and private data don't mix unattended (backend §11.5): a step
+// that opens web pages without asking must not also hold a tool that reads
+// the person's own data. The simulator checks the clear cases, the reads
+// whose names say so (memories, Google Workspace, Slack reads); the backend's
+// rule is wider (an unknown tool counts as private, and data handed on from
+// an earlier step counts too).
+const isOutboundFetch = (name: string) =>
+  name === "read_links" || name === "read_link" || name.startsWith("browser_")
+const PRIVATE_READS = new Set([
+  "search_memories",
+  "search_memories_in_subjects",
+  "fetch_memories",
+  "list_memories",
+  "list_my_memories",
+  "get_memory_network",
+  "search_subjects",
+])
+const holdsPrivateData = (name: string) =>
+  PRIVATE_READS.has(name) ||
+  /^(gmail|calendar|docs|sheets|drive)_(get|list|search|read|fetch)/.test(
+    name
+  ) ||
+  /^slack__(get|list|search|read|fetch)/.test(name)
+
+function webAndPrivateMessage(spec: RecipeWriteSpec): string | undefined {
+  for (const [i, step] of spec.steps.entries()) {
+    const fetches = (step.autoApproveTools ?? []).filter(isOutboundFetch)
+    if (!fetches.length) continue
+    const tools = [
+      ...(step.allowedTools ?? []),
+      ...scriptToolCalls(step.script ?? ""),
+    ]
+    if (!tools.some(holdsPrivateData)) continue
+    return (
+      `step ${i + 1} (${step.name.trim() || `Step ${i + 1}`}): it opens web pages without asking (${fetches.join(", ")}) ` +
+      "and can also read your private data. A web page could then trick it into sending that data out. " +
+      `Read the web in an earlier step, before your private data is read, or stop ${fetches.join(", ")} running without asking on this step.`
+    )
+  }
+  return undefined
+}
+
 /** The first step the backend would refuse to save, as its 400 message. */
 export function workflowInvalidMessage(
   spec: RecipeWriteSpec
 ): string | undefined {
+  const mixed = webAndPrivateMessage(spec)
+  if (mixed) return mixed
   for (const [i, step] of spec.steps.entries()) {
     if (step.kind !== "script") continue
     const allowed = step.autoApproveTools ?? []
@@ -165,6 +209,9 @@ export function workflowInvalidMessage(
   }
   return undefined
 }
+
+// Recipes created under an idempotency key, for this page.
+const idempotencyKeys = new Map<string, string>()
 
 const WRITES_KEY = "ditto-simulator-recipe-writes"
 
@@ -309,13 +356,20 @@ export function handleMockRecipes(
   if (method === "POST" || method === "PATCH" || method === "PUT")
     recordWrite(method, id, options.body)
   if (!id && method === "POST") {
-    const invalid = refuseInvalid(options.body as RecipeWriteSpec)
+    const spec = options.body as RecipeWriteSpec
+    const invalid = refuseInvalid(spec)
     if (invalid) return invalid
+    // A create repeated under the same key returns the workflow already
+    // made, never a second one (backend: recipes.idempotency_key).
+    const key = spec.idempotencyKey ? `${userId}:${spec.idempotencyKey}` : ""
+    const made = key ? recipes.get(idempotencyKeys.get(key) ?? "") : undefined
+    if (made) return { handled: true, status: 200, body: made }
     const newId = `sim-created-recipe-${crypto.randomUUID()}`
+    if (key) idempotencyKeys.set(key, newId)
     return {
       handled: true,
       status: 200,
-      body: writeRecipe(userId, newId, options.body as RecipeWriteSpec),
+      body: writeRecipe(userId, newId, spec),
     }
   }
   const recipe = id ? recipes.get(id) : undefined

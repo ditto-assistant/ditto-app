@@ -84,6 +84,8 @@ import {
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
+import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
+import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -674,6 +676,10 @@ const simulatorFeatureFlagSeedKeys = [
   "company_creation_whitelist",
   // Settings → Referrals, rendered from src/simulator/mockReferrals.ts.
   "referrals",
+  // Conversation → workflow: "Save as workflow" and trying a workflow, the
+  // end-of-turn chip, and suggested workflows. Turn one off for a tab with
+  // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
+  ...WORKFLOW_FLAGS,
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -761,8 +767,10 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
   },
 ]
 
-const resolvedSimulatorFeatures = () =>
-  Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
+const resolvedSimulatorFeatures = () => ({
+  ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...simulatorFlagOverrides(),
+})
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -3314,24 +3322,30 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        tools: Array.from({ length: 80 }, (_, index) => ({
-          name: `simulator_tool_${String(index + 1).padStart(2, "0")}`,
-          label: `Simulator tool ${index + 1}`,
-          group: index < 40 ? "built-in" : "settings",
-          description: `Deterministic simulator tool ${index + 1} for Code Mode reference stability.`,
-          parameters: {
-            type: "object",
-            properties: {
-              query: {
-                type: "string",
-                description: "The input to process.",
+        tools: [
+          ...Array.from({ length: 80 }, (_, index) => ({
+            name: `simulator_tool_${String(index + 1).padStart(2, "0")}`,
+            label: `Simulator tool ${index + 1}`,
+            group: index < 40 ? "built-in" : "settings",
+            description: `Deterministic simulator tool ${index + 1} for Code Mode reference stability.`,
+            parameters: {
+              type: "object",
+              properties: {
+                query: {
+                  type: "string",
+                  description: "The input to process.",
+                },
               },
+              required: ["query"],
             },
-            required: ["query"],
-          },
-          returns: "A deterministic simulator result.",
-          requiresApproval: false,
-        })),
+            returns: "A deterministic simulator result.",
+            requiresApproval: false,
+          })),
+          // The connected apps a drafted workflow uses. An app taken out with
+          // `__dittoSimulator.setDisconnectedApps` has no tools here, which
+          // is how the editor knows to say "Connect Slack to use this".
+          ...simulatorConnectedAppTools(),
+        ],
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,

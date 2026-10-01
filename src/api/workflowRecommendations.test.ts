@@ -152,4 +152,15 @@ describe("recommendation requests", () => {
     expect(schema).toBe(RecipeThreadSynthesisSchema)
     expect(init).toEqual({ method: "POST", body: {} })
   })
+
+  it("says when a draft was started from the starter prompt, and can be given up on", async () => {
+    const abort = new AbortController()
+    await draftWorkflowFromRecommendation("u", "rec-1", {
+      entry: "starter",
+      signal: abort.signal,
+    })
+    const init = mockFetchDittoAPI.mock.calls[0][2]
+    expect(init.body).toEqual({ entry: "starter" })
+    expect(init.signal).toBe(abort.signal)
+  })
 })

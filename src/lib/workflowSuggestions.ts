@@ -12,6 +12,12 @@ import type { Memory } from "@/types/memory"
 export interface SaveAsWorkflowSource {
   sessionId: string
   pairId: string
+  /**
+   * The turn carries a "save this as a workflow?" offer that hasn't been
+   * accepted. Saving from it answers the offer, but only once the workflow is
+   * actually created (never on opening the draft).
+   */
+  suggested?: boolean
 }
 
 /**
@@ -60,10 +66,21 @@ export function workflowSuggestionOffer(
  * The pair whose open offer may ask: the newest of the viewer's turns (rows
  * are oldest-first) that has an offer, while that offer is still open. Once it
  * is answered no older offer starts asking in its place.
+ *
+ * An offer only starts asking under the thread's latest turn. The judge
+ * decides a few seconds after the reply, so the offer can land after the
+ * person has already sent another message (`newerTurnPending`: a turn is
+ * streaming below it, or a newer row exists). A chip appearing then would
+ * push the newer reply down, so a late offer stays quiet: nothing is added
+ * under its turn, which keeps its Details-row "Save as workflow" exactly
+ * where it was, and no layout moves. An offer that was already asking when
+ * the next message was sent keeps asking (`wasAsked`): taking it away would
+ * move the page too.
  */
 export function newestOpenSuggestionPairId(
   rows: readonly Pick<Memory, "id" | "metadata" | "authorUID">[],
-  viewer: { sessionId?: string; actorUID?: string }
+  viewer: { sessionId?: string; actorUID?: string },
+  opts: { newerTurnPending?: boolean } = {}
 ): string | undefined {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]
@@ -74,7 +91,10 @@ export function newestOpenSuggestionPairId(
       authorUID: row.authorUID,
     })
     const suggestion = source && workflowSuggestionFor(row.id, row.metadata)
-    if (suggestion) return suggestion.status === "open" ? row.id : undefined
+    if (!suggestion) continue
+    if (suggestion.status !== "open") return undefined
+    const latest = i === rows.length - 1 && !opts.newerTurnPending
+    return latest || asked[row.id] ? row.id : undefined
   }
   return undefined
 }
@@ -83,13 +103,45 @@ export function newestOpenSuggestionPairId(
  * The Details-row "Save as workflow" source. A turn with an offer keeps its
  * save action where the offer is, under the reply (the chip, then a small
  * "Save as workflow" once answered), so the Details row at the top of a long
- * reply does not show a second one.
+ * reply does not show a second one. A turn whose offer stays quiet (it
+ * arrived late, or an older one) keeps the Details-row action; saving from it
+ * still answers the offer once the workflow is created.
  */
 export function detailsRowSaveSource(
   source: SaveAsWorkflowSource | undefined,
-  offer: WorkflowSuggestionOffer | undefined
+  offer: WorkflowSuggestionOffer | undefined,
+  metadata?: Memory["metadata"]
 ): SaveAsWorkflowSource | undefined {
-  return offer ? undefined : source
+  if (offer || !source) return undefined
+  const quiet = workflowSuggestionFor(source.pairId, metadata)
+  return quiet && quiet.status !== "accepted"
+    ? { ...source, suggested: true }
+    : source
+}
+
+// Offers that have asked on this device, by pair id: once a chip is on
+// screen it stays until it is answered or a newer one replaces it.
+const [asked, setAsked] = createStore<Record<string, true>>({})
+
+/** The chip for this pair is on screen. */
+export function markWorkflowSuggestionAsked(pairId: string): void {
+  if (!asked[pairId]) setAsked(pairId, true)
+}
+
+// Chips already reported seen, so a remount (a thread switch, a refetch)
+// never reports one twice.
+const seenReported = new Set<string>()
+
+/** True the first time a pair's chip is reported seen; false after. */
+export function claimWorkflowSuggestionSeen(pairId: string): boolean {
+  if (seenReported.has(pairId)) return false
+  seenReported.add(pairId)
+  return true
+}
+
+/** The report didn't reach the server: let a later sighting try again. */
+export function releaseWorkflowSuggestionSeen(pairId: string): void {
+  seenReported.delete(pairId)
 }
 
 /**
@@ -172,6 +224,8 @@ export function applyWorkflowSuggestion(
 /** Forget every recorded suggestion (sign-out, tests). */
 export function clearWorkflowSuggestions(): void {
   setSuggestions(reconcile({}))
+  setAsked(reconcile({}))
+  seenReported.clear()
   answeredCache = {}
   try {
     sessionStorage.removeItem(ANSWERED_KEY)

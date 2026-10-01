@@ -4,9 +4,13 @@ import {
   RecipeSynthesisSchema,
   type RecipeWriteSpec,
 } from "@/api/recipes"
-import { toolAbility } from "@/components/recipes/stepDescription"
+import {
+  scriptToolCalls,
+  toolAbility,
+} from "@/components/recipes/stepDescription"
 import { msg, type TranslateFn } from "@/i18n"
 import { synthesisToWorkflowDraft, type WorkflowDraft } from "./workflowDraft"
+import { humanizeInputName, parseDefault } from "./workflowInputs"
 
 /**
  * What decides how a draft behaves, as a string: two drafts with the same key
@@ -51,12 +55,38 @@ export function missingUsualValues(
   return params.filter((p) => p.required && !(p.name in usual))
 }
 
+/** What people call an input: its label, else its name in plain words. */
+export const inputLabel = (p: Pick<InputParam, "name" | "label">): string =>
+  p.label?.trim() || humanizeInputName(p.name)
+
+/**
+ * The values a try runs with: the usual values, plus what the person typed
+ * for this try only (a needed input with no usual value). Returns the inputs
+ * still missing instead when one is empty or doesn't fit its kind; the typed
+ * values are never written to the workflow.
+ */
+export function tryInputs(
+  params: readonly InputParam[] = [],
+  typed: Readonly<Record<string, string>> = {}
+):
+  | { ok: true; inputs: Record<string, unknown> }
+  | { ok: false; missing: InputParam[] } {
+  const inputs = defaultInputs(params)
+  const missing: InputParam[] = []
+  for (const p of missingUsualValues(params)) {
+    const parsed = parseDefault(p.type, typed[p.name] ?? "")
+    if (parsed.ok && parsed.value !== undefined) inputs[p.name] = parsed.value
+    else missing.push(p)
+  }
+  return missing.length ? { ok: false, missing } : { ok: true, inputs }
+}
+
 /** A try that settled short of what the workflow is for. */
 export const fellShort = (r: Pick<RecipeRehearsal, "status">): boolean =>
   r.status === "partial" || r.status === "failed"
 
 /** "A", "A and B", "A, B and C". */
-function andList(items: string[], t: TranslateFn): string {
+export function andList(items: string[], t: TranslateFn): string {
   const unique = [...new Set(items.filter(Boolean))]
   if (unique.length <= 1) return unique[0] ?? ""
   return t(msg("{{first}} and {{last}}"), {
@@ -103,6 +133,47 @@ export function repairedDraft(
   return synthesisToWorkflowDraft(parsed.data, fallbackName)
 }
 
+/** A step as either editor holds it, for reading what it may use. */
+interface AuthorityStep {
+  type?: string
+  kind?: string
+  name?: string
+  goal?: string
+  script?: string
+  allowedTools?: string[]
+  autoApproveTools?: string[]
+}
+
+const isAIStep = (s: AuthorityStep) => (s.type ?? s.kind) === "agentic"
+const stepTools = (s: AuthorityStep): string[] => [
+  ...(s.allowedTools ?? []),
+  ...(s.script ? scriptToolCalls(s.script) : []),
+]
+
+/**
+ * Whether a fix would let the workflow do more than the draft the person has
+ * read: a tool no step had, an approval no step had, or an AI step free to
+ * pick any tool where there was none. The backend refuses such a revision
+ * before it ever tries it (§11.2, `WidensAuthority`); this is the same rule
+ * on the client, so a fix that widens is never offered whatever arrives.
+ */
+export function repairWidensAuthority(
+  before: readonly AuthorityStep[],
+  after: readonly AuthorityStep[]
+): boolean {
+  const tools = new Set(before.flatMap(stepTools))
+  const approvals = new Set(before.flatMap((s) => s.autoApproveTools ?? []))
+  const hadOpenStep = before.some(
+    (s) => isAIStep(s) && !(s.allowedTools ?? []).length
+  )
+  return after.some(
+    (s) =>
+      stepTools(s).some((tool) => !tools.has(tool)) ||
+      (s.autoApproveTools ?? []).some((tool) => !approvals.has(tool)) ||
+      (isAIStep(s) && !(s.allowedTools ?? []).length && !hadOpenStep)
+  )
+}
+
 /** What a step does, for telling whether a repair changed it. */
 interface ComparableStep {
   type?: string
@@ -136,4 +207,56 @@ export function changedStepIndexes(
     if (!prior || stepSignature(prior) !== stepSignature(step)) out.push(i)
   })
   return out
+}
+
+/** At most this many "what changes" lines; the rest are counted. */
+const CHANGE_LINES = 4
+
+/**
+ * What a fix would change, one short line per step, for the person to read
+ * before they take it: "Step 1 becomes an AI step: Find merged pull requests
+ * and read their notes".
+ */
+export function repairChanges(
+  before: readonly ComparableStep[],
+  after: readonly ComparableStep[],
+  t: TranslateFn
+): string[] {
+  const kindOf = (s: ComparableStep) => s.type ?? s.kind ?? ""
+  const lines = changedStepIndexes(before, after).map((i) => {
+    const step = after[i]
+    const prior = before[i]
+    const n = i + 1
+    const name = (step.name ?? "").trim()
+    if (!prior)
+      return name
+        ? t(msg("Adds step {{n}}: {{name}}"), { n, name })
+        : t(msg("Adds step {{n}}"), { n })
+    if (kindOf(prior) !== kindOf(step)) {
+      if (kindOf(step) === "agentic")
+        return name
+          ? t(msg("Step {{n}} becomes an AI step: {{name}}"), { n, name })
+          : t(msg("Step {{n}} becomes an AI step"), { n })
+      if (kindOf(step) === "script")
+        return t(msg("Step {{n}} becomes a code step"), { n })
+    }
+    return name && name !== (prior.name ?? "").trim()
+      ? t(msg("Step {{n}} is rewritten: {{name}}"), { n, name })
+      : t(msg("Step {{n}} is rewritten"), { n })
+  })
+  if (after.length < before.length)
+    lines.push(
+      before.length - after.length === 1
+        ? t(msg("Removes the last step"))
+        : t(msg("Removes the last {{count}} steps"), {
+            count: before.length - after.length,
+          })
+    )
+  if (lines.length <= CHANGE_LINES) return lines
+  return [
+    ...lines.slice(0, CHANGE_LINES - 1),
+    t(msg("And {{count}} more changes"), {
+      count: lines.length - (CHANGE_LINES - 1),
+    }),
+  ]
 }

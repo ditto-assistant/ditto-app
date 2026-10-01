@@ -10,6 +10,7 @@ import {
   clearWorkflowSuggestions,
   workflowSuggestionFor,
 } from "@/lib/workflowSuggestions"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowSuggestionChip } from "./WorkflowSuggestionChip"
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   openTarget: vi.fn(),
   notifyError: vi.fn(),
 }))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -85,7 +91,38 @@ function renderChip(initial: WorkflowSuggestion = open) {
 
 const button = (name: RegExp) => screen.getByRole("button", { name })
 
+// A stand-in IntersectionObserver the test drives by hand.
+type Sighting = { isIntersecting: boolean; intersectionRatio: number }
+let observers: {
+  callback: (entries: Sighting[]) => void
+  disconnected: boolean
+}[] = []
+const sight = (ratio: number) => {
+  for (const observer of observers)
+    if (!observer.disconnected)
+      observer.callback([
+        { isIntersecting: ratio > 0, intersectionRatio: ratio },
+      ])
+}
+
 beforeEach(() => {
+  setTestFlags(WORKFLOW_FLAGS_ON)
+  observers = []
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      private readonly entry: (typeof observers)[number]
+      constructor(callback: (entries: Sighting[]) => void) {
+        this.entry = { callback, disconnected: false }
+        observers.push(this.entry)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        this.entry.disconnected = true
+      }
+    }
+  )
   mocks.setStatus.mockImplementation(
     (_uid: string, _pair: string, status: WorkflowSuggestionAnswer) =>
       echo(status)
@@ -94,6 +131,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
   clearWorkflowSuggestions()
 })
@@ -118,8 +157,17 @@ describe("WorkflowSuggestionChip", () => {
     }
     // On a phone "Don't suggest this" waits in a small menu, so the row
     // stays on one line.
-    expect(button(/Don't suggest this/)).toHaveClass("hidden", "sm:inline-flex")
+    expect(button(/Don't suggest this/).parentElement).toHaveClass(
+      "hidden",
+      "sm:inline-flex"
+    )
     expect(button(/More options/)).toHaveClass("sm:hidden")
+    // It says what it covers, and the button is described by that.
+    const help = screen.getByText("for tasks like this one")
+    expect(button(/Don't suggest this/)).toHaveAttribute(
+      "aria-describedby",
+      help.id
+    )
     expect(
       screen.getByRole("group", { name: "Workflow suggestion" })
     ).toBeInTheDocument()
@@ -158,7 +206,7 @@ describe("WorkflowSuggestionChip", () => {
     renderChip()
     fireEvent.click(button(/Don't suggest this/))
     expect(
-      await screen.findByText("Won't suggest this again.")
+      await screen.findByText("Won't suggest tasks like this one again.")
     ).toBeInTheDocument()
     expect(mocks.setStatus).toHaveBeenCalledWith("user-1", "pair-1", "muted")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
@@ -172,13 +220,13 @@ describe("WorkflowSuggestionChip", () => {
     fireEvent.pointerUp(more, { button: 0, pointerType: "mouse" })
     fireEvent.click(more)
     const item = await screen.findByRole("menuitem", {
-      name: "Don't suggest this",
+      name: /Don't suggest this\s*for tasks like this one/,
     })
     fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
     fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
     fireEvent.click(item)
     expect(
-      await screen.findByText("Won't suggest this again.")
+      await screen.findByText("Won't suggest tasks like this one again.")
     ).toBeInTheDocument()
     expect(mocks.setStatus).toHaveBeenCalledWith("user-1", "pair-1", "muted")
   })
@@ -206,7 +254,7 @@ describe("WorkflowSuggestionChip", () => {
     expect(screen.queryByText(/pq: no rows/)).not.toBeInTheDocument()
   })
 
-  it("Save as workflow drafts from this turn, opens the editor, then records accepted", async () => {
+  it("Save as workflow drafts from this turn and opens the editor; opening is not an answer", async () => {
     mocks.synthesize.mockResolvedValue({
       ok: RecipeThreadSynthesisSchema.parse({
         name: "Weekly PR digest",
@@ -218,21 +266,114 @@ describe("WorkflowSuggestionChip", () => {
     })
     renderChip()
     fireEvent.click(button(/Save as workflow/))
-    await vi.waitFor(() =>
-      expect(screen.queryByRole("group")).not.toBeInTheDocument()
-    )
-    expect(mocks.synthesize).toHaveBeenCalledWith("user-1", {
-      sessionId: "main",
-      anchorPairId: "pair-1",
+    await vi.waitFor(() => expect(mocks.openTarget).toHaveBeenCalledOnce())
+    expect(mocks.synthesize.mock.calls[0].slice(0, 2)).toEqual([
+      "user-1",
+      { sessionId: "main", anchorPairId: "pair-1", entry: "chip" },
+    ])
+    const pending = mocks.openTarget.mock.calls[0][0].draft
+    expect(pending.draft.name).toBe("Weekly PR digest")
+    // The draft carries what to accept once the workflow is created.
+    expect(pending.origin).toEqual({
+      entry: "chip",
+      suggestionPairId: "pair-1",
     })
-    expect(mocks.openTarget).toHaveBeenCalledOnce()
-    expect(mocks.openTarget.mock.calls[0][0].draft.draft.name).toBe(
-      "Weekly PR digest"
+    // Nothing was recorded, and the offer is still here if they cancel.
+    expect(mocks.setStatus).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("group", { name: "Workflow suggestion" })
+    ).toBeInTheDocument()
+    expect(workflowSuggestionFor("pair-1")?.status ?? "open").toBe("open")
+  })
+
+  it("can be cancelled while it drafts, and nothing opens", async () => {
+    let finish: (value: unknown) => void = () => {}
+    mocks.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
     )
-    expect(mocks.setStatus).toHaveBeenCalledWith("user-1", "pair-1", "accepted")
-    expect(mocks.openTarget.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.setStatus.mock.invocationCallOrder[0]
+    renderChip()
+    fireEvent.click(button(/Save as workflow/))
+    expect(button(/Drafting/)).toBeDisabled()
+    // The answers give way to the way out.
+    expect(screen.queryByRole("button", { name: /Not now/ })).toBeNull()
+    fireEvent.click(button(/^Cancel$/))
+    await vi.waitFor(() =>
+      expect(button(/Save as workflow/)).not.toBeDisabled()
     )
+    expect(mocks.synthesize.mock.calls[0][2]).toBeInstanceOf(AbortSignal)
+    expect(mocks.synthesize.mock.calls[0][2].aborted).toBe(true)
+    // A late answer to the abandoned request changes nothing.
+    finish({ err: new Error("aborted") })
+    await Promise.resolve()
+    expect(mocks.openTarget).not.toHaveBeenCalled()
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("reports the chip seen once, after half of it has been on screen for a second", async () => {
+    vi.useFakeTimers()
+    renderChip()
+    // Barely on screen: not seen, however long.
+    sight(0.3)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(mocks.setStatus).not.toHaveBeenCalled()
+    // Half on screen, but scrolled away before the second is up.
+    sight(0.6)
+    await vi.advanceTimersByTimeAsync(900)
+    sight(0)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(mocks.setStatus).not.toHaveBeenCalled()
+    // Half on screen for a full second.
+    sight(0.6)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(mocks.setStatus).toHaveBeenCalledExactlyOnceWith(
+      "user-1",
+      "pair-1",
+      "seen"
+    )
+    // Seen is not an answer: the offer still asks.
+    expect(
+      screen.getByRole("group", { name: "Workflow suggestion" })
+    ).toBeInTheDocument()
+    // Never twice, on this mount or the next.
+    sight(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    cleanup()
+    renderChip()
+    sight(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.setStatus).toHaveBeenCalledOnce()
+  })
+
+  it("does not report an answered offer seen", async () => {
+    vi.useFakeTimers()
+    renderChip({ ...open, status: "dismissed" })
+    sight(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.setStatus).not.toHaveBeenCalled()
+  })
+
+  it("is not there with workflow_inline_suggestions off, whatever the metadata says", async () => {
+    vi.useFakeTimers()
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_inline_suggestions: false })
+    const { container } = renderChip()
+    expect(screen.queryByRole("group")).toBeNull()
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(container.textContent).toBe("")
+    sight(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.setStatus).not.toHaveBeenCalled()
+  })
+
+  it("is not there with workflow_from_chat off (its one action could not work)", () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    for (const status of ["open", "dismissed"] as const) {
+      const { container, unmount } = renderChip({ ...open, status })
+      expect(screen.queryByRole("button")).toBeNull()
+      expect(container.textContent).toBe("")
+      unmount()
+    }
   })
 
   it("leaves the offer open when the draft could not be made", async () => {

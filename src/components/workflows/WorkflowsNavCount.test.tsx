@@ -4,9 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { SettingsNavCount } from "./WorkflowsNavCount"
 
 const state = vi.hoisted(() => ({ list: [] as unknown[] }))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "nav-user" }) }),
@@ -42,6 +48,7 @@ function renderNav(tab: "workflows" | "models" = "workflows") {
 beforeEach(() => {
   window.localStorage.clear()
   state.list = []
+  setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(cleanup)
 
@@ -77,5 +84,15 @@ describe("SettingsNavCount", () => {
     const { container } = renderNav("models")
     await new Promise((done) => setTimeout(done, 20))
     expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+  })
+
+  it("shows no count with workflow_recommendations off, and never suspends", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    state.list = [open("a"), open("b")]
+    const { container } = renderNav()
+    await new Promise((done) => setTimeout(done, 20))
+    expect(screen.queryByTestId("suspended")).not.toBeInTheDocument()
+    expect(container.querySelector("[data-workflows-nav-count]")).toBeNull()
+    expect(screen.getByRole("button").textContent).toBe("Workflows")
   })
 })

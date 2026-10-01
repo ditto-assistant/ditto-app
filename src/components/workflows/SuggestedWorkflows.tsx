@@ -21,6 +21,11 @@ import { useAuth } from "@/hooks/useAuth"
 import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { type RecommendationEntry, trackWorkflow } from "@/lib/workflowEvents"
+import { getErrorStatus } from "@/types/errors"
+import { z } from "zod"
+import { toast } from "sonner-solid"
 import {
   cadenceLine,
   evidenceLine,
@@ -33,7 +38,7 @@ import {
   sectionHeading,
   TextAction,
 } from "./WorkflowActions"
-import type { PendingWorkflowDraft } from "./workflowDraft"
+import { DRAFT_TIMEOUT_MS, type PendingWorkflowDraft } from "./workflowDraft"
 
 /** Shown before "Show more". */
 export const SUGGESTIONS_SHOWN = 3
@@ -52,6 +57,8 @@ export interface SuggestedWorkflowsProps {
   onOpenChat: (sessionId: string) => void
   /** A suggestion to bring into view (the chat home's starter prompt). */
   focusId?: Accessor<string | null>
+  /** The suggestion the starter prompt led to: a draft of it started there. */
+  starterId?: Accessor<string | null>
   /** Called once the focused suggestion has been shown. */
   onFocused?: () => void
 }
@@ -64,10 +71,13 @@ export interface SuggestedWorkflowsProps {
  * page.
  *
  * Create drafts the workflow from the suggestion and opens the same review
- * editor as "Save as workflow"; the suggestion is marked accepted only once
- * the editor is open. "Don't suggest this" hides it in place with a one-line
- * receipt and Undo; the answer is sent when the Undo window closes (or the
- * page is left), so Undo never needs a round trip.
+ * editor as "Save as workflow". Opening the draft doesn't use the suggestion
+ * up: it is marked accepted only when the workflow is created (the Workflows
+ * page does that), so cancelling the review leaves it here. Drafting can be
+ * cancelled, and gives up after a minute with a plain message. "Don't suggest
+ * this" hides it in place with a one-line receipt and Undo; the answer is
+ * sent when the Undo window closes (or the page is left), so Undo never needs
+ * a round trip.
  */
 export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   props
@@ -83,6 +93,15 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   const [expanded, setExpanded] = createSignal(false)
   const [drafting, setDrafting] = createSignal<string | null>(null)
   let disposed = false
+  // The draft in flight, and why it was given up on (if it was).
+  let inFlight:
+    | { abort: AbortController; stopped?: "cancelled" | "timeout" }
+    | undefined
+  const cancelDraft = () => {
+    if (!inFlight || inFlight.stopped) return
+    inFlight.stopped = "cancelled"
+    inFlight.abort.abort()
+  }
 
   const visible = createMemo(() => recs.recommendations())
   const shown = createMemo(() =>
@@ -93,7 +112,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   const operation = () => t(msg("Couldn't draft this workflow"))
   const where = () => t(msg("Workflows › Suggested for you"))
 
-  const answer = (uid: string, id: string, status: "accepted" | "muted") => {
+  const answer = (uid: string, id: string, status: "muted") => {
     recs.forget(id)
     void setWorkflowRecommendationStatus(uid, id, status).then((res) => {
       if (!res.err) return
@@ -106,30 +125,77 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   const create = async (rec: WorkflowRecommendation) => {
     const uid = user()?.uid
     if (!uid || drafting()) return
+    const entry: RecommendationEntry =
+      props.starterId?.() === rec.id ? "starter" : "recommendation"
+    const attempt: NonNullable<typeof inFlight> = {
+      abort: new AbortController(),
+    }
+    inFlight = attempt
+    const timer = setTimeout(() => {
+      attempt.stopped ??= "timeout"
+      attempt.abort.abort()
+    }, DRAFT_TIMEOUT_MS)
+    // Cancel and the timeout end the wait at once, whatever the request does.
+    const stopped = new Promise<"stopped">((resolve) =>
+      attempt.abort.signal.addEventListener("abort", () => resolve("stopped"), {
+        once: true,
+      })
+    )
+    const gaveUp = () => {
+      trackWorkflow({
+        action: "draft_failed",
+        entry,
+        reason: attempt.stopped ?? "cancelled",
+      })
+      if (attempt.stopped === "timeout" && !disposed)
+        toast.error(t(msg("Drafting took too long")), {
+          description: t(
+            msg("It was stopped after a minute. Nothing was saved. Try again.")
+          ),
+        })
+    }
     setDrafting(rec.id)
+    trackWorkflow({ action: "draft_started", entry })
     try {
-      const res = await draftWorkflowFromRecommendation(uid, rec.id)
+      const res = await Promise.race([
+        draftWorkflowFromRecommendation(uid, rec.id, {
+          entry,
+          signal: attempt.abort.signal,
+        }),
+        stopped,
+      ])
+      if (res === "stopped" || attempt.stopped) return gaveUp()
       // Left the page or switched accounts while drafting: leave it open.
       if (disposed || user()?.uid !== uid) return
       if (res.err) {
+        trackWorkflow({ action: "draft_failed", entry, reason: "error" })
         notifyError(res.err, t, { operation: operation(), where: where() })
         return
       }
       if (!res.ok.steps.length) {
+        trackWorkflow({ action: "draft_failed", entry, reason: "empty" })
         notifyError(new Error("recommendation draft: empty draft"), t, {
           operation: operation(),
           where: where(),
         })
         return
       }
+      // The suggestion stays open: it is accepted when the workflow is
+      // created, not when its draft is opened.
       props.onDraft(
-        pendingDraftFromSynthesis(res.ok, rec.title, rec.suggestedSchedule)
+        pendingDraftFromSynthesis(res.ok, rec.title, rec.suggestedSchedule, {
+          entry,
+          recommendationId: rec.id,
+        })
       )
-      answer(uid, rec.id, "accepted")
     } catch (err) {
+      if (attempt.stopped) return gaveUp()
+      trackWorkflow({ action: "draft_failed", entry, reason: "error" })
       if (!disposed)
         notifyError(err, t, { operation: operation(), where: where() })
     } finally {
+      clearTimeout(timer)
+      if (inFlight === attempt) inFlight = undefined
       if (!disposed) setDrafting(null)
     }
   }
@@ -162,6 +228,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   // Leaving the page ends the Undo window: send what was decided.
   onCleanup(() => {
     disposed = true
+    cancelDraft()
     const uid = user()?.uid
     for (const [id, timer] of hidden()) {
       window.clearTimeout(timer)
@@ -236,7 +303,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
                   fallback={
                     <p class="workflow-suggestion-receipt" role="status">
                       <span>
-                        <T>Won't suggest this again.</T>
+                        <T>Won't suggest tasks like this one again.</T>
                       </span>
                       <TextAction onClick={() => undo(rec.id)}>
                         <T>Undo</T>
@@ -249,6 +316,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
                     drafting={drafting() === rec.id}
                     busy={drafting() !== null}
                     onCreate={() => void create(rec)}
+                    onCancelDraft={cancelDraft}
                     onNotInterested={() => notInterested(rec)}
                     onOpenChat={props.onOpenChat}
                   />
@@ -281,6 +349,7 @@ const Suggestion: Component<{
   drafting: boolean
   busy: boolean
   onCreate: () => void
+  onCancelDraft: () => void
   onNotInterested: () => void
   onOpenChat: (sessionId: string) => void
 }> = (props) => {
@@ -354,15 +423,42 @@ const Suggestion: Component<{
             <T>Drafting…</T>
           </Show>
         </PrimaryAction>
-        <SecondaryAction
-          disabled={props.drafting}
-          onClick={() => props.onNotInterested()}
+        <Show
+          when={!props.drafting}
+          fallback={
+            // Drafting takes a while: the way out replaces the answer.
+            <SecondaryAction onClick={() => props.onCancelDraft()}>
+              <T>Cancel</T>
+            </SecondaryAction>
+          }
         >
-          <T>Don't suggest this</T>
-        </SecondaryAction>
+          <SecondaryAction
+            disabled={props.busy}
+            title={t(msg("Stops suggestions for tasks like this one"))}
+            onClick={() => props.onNotInterested()}
+          >
+            <T>Don't suggest this</T>
+          </SecondaryAction>
+        </Show>
       </ActionRow>
     </div>
   )
+}
+
+/**
+ * The chat a suggestion came from still exists: the turn it was found in can
+ * still be read. Asked of the read that is scoped to the person's own turns
+ * (whichever of their graphs holds it), and never from the browser's cache,
+ * so a turn deleted since is seen as gone.
+ */
+async function chatStillExists(uid: string, pairId: string): Promise<boolean> {
+  const res = await fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(uid)}/conversations/${encodeURIComponent(pairId)}`,
+    z.unknown(),
+    { cache: "no-store" }
+  )
+  // Only a clear "not found" counts as deleted; anything else opens the chat.
+  return !(res.err && getErrorStatus(res.err) === 404)
 }
 
 const Occurrence: Component<{
@@ -370,6 +466,11 @@ const Occurrence: Component<{
   onOpenChat: (sessionId: string) => void
 }> = (props) => {
   const t = useT()
+  const { user } = useAuth()
+  // The chat was deleted since the suggestion was made: say so in place of a
+  // link that would open an empty chat.
+  const [deleted, setDeleted] = createSignal(false)
+  const [checking, setChecking] = createSignal(false)
   const title = () => props.occurrence.title || t(msg("Untitled chat"))
   const kind = () =>
     props.occurrence.sourceKind === "imported"
@@ -377,28 +478,57 @@ const Occurrence: Component<{
       : props.occurrence.sourceKind === "document"
         ? t(msg("Document"))
         : ""
+  const open = async (sessionId: string) => {
+    const uid = user()?.uid
+    const pairId = props.occurrence.pairId
+    if (!uid || !pairId) return props.onOpenChat(sessionId)
+    if (checking()) return
+    setChecking(true)
+    try {
+      if (await chatStillExists(uid, pairId)) props.onOpenChat(sessionId)
+      else setDeleted(true)
+    } catch {
+      props.onOpenChat(sessionId)
+    } finally {
+      setChecking(false)
+    }
+  }
   const line = () => (
     <>
       <time dateTime={props.occurrence.at}>
         {shortDate(props.occurrence.at)}
       </time>
       <span class="workflow-suggestion-chat-title">{title()}</span>
-      <Show when={kind()}>
-        <span class="workflow-suggestion-chat-kind">{kind()}</span>
+      <Show
+        when={deleted()}
+        fallback={
+          <Show when={kind()}>
+            <span class="workflow-suggestion-chat-kind">{kind()}</span>
+          </Show>
+        }
+      >
+        <span class="workflow-suggestion-chat-kind" data-chat-deleted>
+          <T>This chat was deleted</T>
+        </span>
       </Show>
     </>
   )
   return (
     <li>
       <Show
-        when={props.occurrence.sessionId}
-        fallback={<span class="workflow-suggestion-chat">{line()}</span>}
+        when={!deleted() && props.occurrence.sessionId}
+        fallback={
+          <span class="workflow-suggestion-chat" role="status">
+            {line()}
+          </span>
+        }
       >
         {(sessionId) => (
           <button
             type="button"
             class="workflow-suggestion-chat"
-            onClick={() => props.onOpenChat(sessionId())}
+            aria-busy={checking()}
+            onClick={() => void open(sessionId())}
           >
             {line()}
           </button>

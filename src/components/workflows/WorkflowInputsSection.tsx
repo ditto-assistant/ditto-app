@@ -157,6 +157,9 @@ export const WorkflowInputsSection: Component<{
               const duplicate = () => problemFor(index(), "duplicate")
               const badDefault = () => problemFor(index(), "badDefault")
               const noUsual = () => !input.defaultText.trim()
+              // A scheduled run can't ask: this input keeps Create waiting.
+              const needsUsual = () =>
+                props.scheduled && input.required && noUsual()
               return (
                 <li class={cardBox}>
                   <fieldset class="flex flex-col gap-3">
@@ -260,11 +263,15 @@ export const WorkflowInputsSection: Component<{
                                     : t(msg("Optional"))
                                 }
                                 class="min-h-11 md:min-h-9"
-                                aria-invalid={!!badDefault()}
+                                aria-invalid={
+                                  !!badDefault() || needsUsual() || undefined
+                                }
                                 aria-describedby={
-                                  kind() === "list" || badDefault()
-                                    ? usualHintId
-                                    : undefined
+                                  needsUsual()
+                                    ? requiredHintId
+                                    : kind() === "list" || badDefault()
+                                      ? usualHintId
+                                      : undefined
                                 }
                                 onInput={(e) =>
                                   props.onDefault(
@@ -354,20 +361,24 @@ export const WorkflowInputsSection: Component<{
                       />
                     </div>
 
+                    {/* On a schedule this blocks Create: said here, on the
+                        input it is about, with both ways out. */}
                     <Show when={input.required && noUsual()}>
                       <p
                         id={requiredHintId}
-                        class="text-xs"
+                        data-needs-usual-value={
+                          props.scheduled ? "" : undefined
+                        }
+                        role={props.scheduled ? "alert" : undefined}
                         classList={{
-                          "text-[var(--v2-warning,var(--foreground))]":
-                            props.scheduled,
-                          "text-muted-foreground": !props.scheduled,
+                          "text-sm text-destructive": props.scheduled,
+                          "text-xs text-muted-foreground": !props.scheduled,
                         }}
                       >
                         {props.scheduled
                           ? t(
                               msg(
-                                "Scheduled runs can't ask for this, so they'll stop without a usual value."
+                                "A scheduled run can't ask for this. Add a usual value, or run it only when you start it."
                               )
                             )
                           : t(

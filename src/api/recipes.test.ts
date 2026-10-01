@@ -275,3 +275,50 @@ describe("RecipeSchema source", () => {
     expect(RecipeSchema.parse(base).sourceSessionId).toBeUndefined()
   })
 })
+
+describe("the review's contract additions", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("says where a draft was started, and can be given up on", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    const abort = new AbortController()
+    await synthesizeRecipeFromThread(
+      "u",
+      { sessionId: "s-1", wholeChat: true, entry: "chat_menu" },
+      abort.signal
+    )
+    const init = mockFetchDittoAPI.mock.calls[0][2]
+    expect(init.body).toMatchObject({ wholeChat: true, entry: "chat_menu" })
+    expect(init.signal).toBe(abort.signal)
+  })
+
+  it("reads a run's first-run check, and ignores one it can't read", () => {
+    const base = {
+      id: "run-1",
+      recipeId: "recipe-1",
+      userId: "u",
+      status: "completed",
+      trigger: "manual",
+      currentStep: 0,
+      createdAt: "2026-09-30T00:00:00Z",
+    }
+    expect(
+      RecipeRunSchema.parse({
+        ...base,
+        firstRunCheck: {
+          verdict: "partial",
+          summary: "Only found 1 of 4 providers",
+        },
+      }).firstRunCheck
+    ).toEqual({ verdict: "partial", summary: "Only found 1 of 4 providers" })
+    // Absent on every run but a chat workflow's first.
+    expect(RecipeRunSchema.parse(base).firstRunCheck).toBeNull()
+    // A verdict the app doesn't know never rejects the run.
+    expect(
+      RecipeRunSchema.parse({
+        ...base,
+        firstRunCheck: { verdict: "unsure", summary: "?" },
+      }).firstRunCheck
+    ).toBeNull()
+  })
+})

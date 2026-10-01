@@ -24,8 +24,10 @@ import {
   answerSimulatorWorkflowSuggestion,
   digestWorkflowSynthesis,
   findSimulatorPair,
+  simulatorWorkflowSuggestion,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "../scenarios/workflowFromChat"
+import { simulatorFlagOn } from "../simulatorFlags"
 import {
   answerSimulatorRecommendation,
   draftSimulatorRecommendation,
@@ -45,7 +47,7 @@ export function setSimulatorRecommendationsUnavailable(off: boolean) {
   recommendationsOff = off
 }
 const recommendationsUnavailable = () =>
-  recommendationsOff
+  recommendationsOff || !simulatorFlagOn("workflow_recommendations")
     ? reply(
         {
           code: "workflow_recommendations_unavailable",
@@ -56,6 +58,23 @@ const recommendationsUnavailable = () =>
         404
       )
     : undefined
+
+// A flag that is off answers 404 with its own code and changes nothing.
+const flagOff = (flag: string, code: string, message: string) =>
+  simulatorFlagOn(flag)
+    ? undefined
+    : reply({ code, error: message, message, status: 404 }, 404)
+
+/** Test aid: the `entry` each draft request carried, oldest first. */
+const draftEntries: string[] = []
+export const simulatorDraftEntries = (): readonly string[] => draftEntries
+/** Test aid: the pairs whose chip was reported seen, oldest first. */
+const seenPairs: string[] = []
+export const simulatorSeenSuggestions = (): readonly string[] => seenPairs
+export function resetSimulatorChatToWorkflowLog() {
+  draftEntries.length = 0
+  seenPairs.length = 0
+}
 
 const RECOMMENDATION_ANSWERS: readonly WorkflowRecommendationAnswer[] = [
   "accepted",
@@ -198,15 +217,29 @@ export const chatToWorkflowRoutes: SimulatorRoute[] = [
     }
   ),
 
-  route("POST", `${USER}/workflow-recommendations/:id/draft`, ({ params }) => {
-    return (
-      recommendationsUnavailable() ??
-      draftSimulatorRecommendation(params.id) ??
-      failure(404, "No such workflow recommendation.")
-    )
-  }),
+  route(
+    "POST",
+    `${USER}/workflow-recommendations/:id/draft`,
+    ({ params, body }) => {
+      const off = recommendationsUnavailable()
+      if (off) return off
+      // `entry` is analytics only: "recommendation" unless it says "starter".
+      draftEntries.push(text(body.entry) || "recommendation")
+      return (
+        draftSimulatorRecommendation(params.id) ??
+        failure(404, "No such workflow recommendation.")
+      )
+    }
+  ),
 
   route("POST", `${USER}/recipes/synthesize-from-thread`, ({ body }) => {
+    const off = flagOff(
+      "workflow_from_chat",
+      "workflow_from_chat_unavailable",
+      "Saving a chat as a workflow is not available."
+    )
+    if (off) return off
+    if (text(body.entry)) draftEntries.push(text(body.entry))
     const sessionId = text(body.sessionId)
     if (!sessionId) return failure(400, "sessionId is required")
     const pairIds = Array.isArray(body.pairIds)
@@ -248,9 +281,23 @@ export const chatToWorkflowRoutes: SimulatorRoute[] = [
     "POST",
     `${USER}/chat-pairs/:pairId/workflow-suggestion`,
     ({ params, body }) => {
+      const off = flagOff(
+        "workflow_inline_suggestions",
+        "workflow_inline_suggestions_unavailable",
+        "Workflow suggestions are not available."
+      )
+      if (off) return off
+      // `seen` is an acknowledgement: recorded once, never a status change.
+      if (body.status === "seen") {
+        const suggestion = simulatorWorkflowSuggestion(params.pairId)
+        if (!suggestion)
+          return failure(404, "This turn has no workflow suggestion.")
+        if (!seenPairs.includes(params.pairId)) seenPairs.push(params.pairId)
+        return { pairId: params.pairId, suggestion }
+      }
       const status = text(body.status) as WorkflowSuggestionStatus
       if (!ANSWERS.includes(status))
-        return failure(400, "status must be accepted, dismissed or muted")
+        return failure(400, "status must be seen, accepted, dismissed or muted")
       return (
         answerSimulatorWorkflowSuggestion(params.pairId, status) ??
         failure(404, "This turn has no workflow suggestion.")

@@ -37,6 +37,8 @@ import {
   FLAG_CHAT_CONNECTORS,
   FLAG_GEN_UI,
   FLAG_NOTIFICATIONS,
+  FLAG_WORKFLOW_FROM_CHAT,
+  FLAG_WORKFLOW_INLINE_SUGGESTIONS,
 } from "@/api/features"
 import {
   CompactionLiveIndicator,
@@ -297,6 +299,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  // Conversation → workflow ships behind flags; with one off, its part of the
+  // chat is simply not there (useFeature reads the cache and fails closed, so
+  // it can never suspend the shell).
+  const workflowFromChatEnabled = useFeature(FLAG_WORKFLOW_FROM_CHAT)
+  const workflowSuggestionsEnabled = useFeature(
+    FLAG_WORKFLOW_INLINE_SUGGESTIONS
+  )
   const cardCollectorMountedAt = Date.now()
   const hasGenUICardSurface = () => genUIEnabled()
   const notificationsEnabled = useFeature(FLAG_NOTIFICATIONS)
@@ -1640,6 +1649,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       kgID={activeKgID()}
                       canModerate={canModerateActiveGraph()}
                       genUIEnabled={genUIEnabled()}
+                      workflowFromChat={false}
+                      workflowSuggestions={false}
                       latestMessageId={chatDisplayMessages().at(-1)?.id}
                     />
                   )}
@@ -1783,6 +1794,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
                           genUIEnabled={genUIEnabled()}
+                          workflowFromChat={workflowFromChatEnabled()}
+                          workflowSuggestions={
+                            workflowFromChatEnabled() &&
+                            workflowSuggestionsEnabled()
+                          }
                           sessionId={activeAgentID()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
@@ -1970,6 +1986,13 @@ interface MessagesListProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  /** "Save as workflow" is switched on (the workflow_from_chat flag). */
+  workflowFromChat: boolean
+  /**
+   * The end-of-turn offer is switched on (workflow_inline_suggestions, and
+   * workflow_from_chat, which its one action needs).
+   */
+  workflowSuggestions: boolean
   /**
    * Server id of the conversation these rows belong to ("main" for the main
    * chat). Lets a finished turn offer "Save as workflow".
@@ -2291,11 +2314,15 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   )
   // Only the newest unanswered "save as a workflow?" offer asks; older ones
   // left open stay quiet rather than stacking up the thread.
+  // An offer that lands after the next message was sent stays quiet.
   const openSuggestionPairId = createMemo(() =>
-    newestOpenSuggestionPairId(props.messages, {
-      sessionId: props.sessionId,
-      actorUID: props.actorUID,
-    })
+    props.workflowSuggestions
+      ? newestOpenSuggestionPairId(
+          props.messages,
+          { sessionId: props.sessionId, actorUID: props.actorUID },
+          { newerTurnPending: props.isStreaming }
+        )
+      : undefined
   )
 
   return (
@@ -2312,6 +2339,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
+        workflowFromChat={props.workflowFromChat}
+        workflowSuggestions={props.workflowSuggestions}
         sessionId={props.sessionId}
         openSuggestionPairId={openSuggestionPairId()}
         latestMessageId={latestMessageId()}
@@ -2396,6 +2425,8 @@ interface ServerMessagesProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  workflowFromChat: boolean
+  workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -2424,6 +2455,8 @@ interface MessageRowProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  workflowFromChat: boolean
+  workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
   sessionId?: string
   /** The one pair whose open workflow suggestion may ask. */
@@ -2512,23 +2545,34 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
   // "Save as workflow" and the end-of-turn workflow suggestion: only on a
   // saved turn the signed-in person wrote, in a known conversation.
+  // Behind their flags: with workflow_from_chat off there is no save action
+  // at all, and with workflow_inline_suggestions off no offer, whatever the
+  // pair's metadata says.
   const saveAsWorkflow = createMemo(() =>
-    saveAsWorkflowSourceFor({
-      sessionId: props.sessionId,
-      pairId: props.message.id,
-      actorUID: props.actorUID,
-      authorUID: props.message.authorUID,
-    })
+    props.workflowFromChat
+      ? saveAsWorkflowSourceFor({
+          sessionId: props.sessionId,
+          pairId: props.message.id,
+          actorUID: props.actorUID,
+          authorUID: props.message.authorUID,
+        })
+      : undefined
   )
   const workflowSuggestion = createMemo(() =>
-    workflowSuggestionOffer(
-      saveAsWorkflow(),
-      props.message.metadata,
-      props.openSuggestionPairId
-    )
+    props.workflowSuggestions
+      ? workflowSuggestionOffer(
+          saveAsWorkflow(),
+          props.message.metadata,
+          props.openSuggestionPairId
+        )
+      : undefined
   )
   const detailsSaveAsWorkflow = () =>
-    detailsRowSaveSource(saveAsWorkflow(), workflowSuggestion())
+    detailsRowSaveSource(
+      saveAsWorkflow(),
+      workflowSuggestion(),
+      props.workflowSuggestions ? props.message.metadata : undefined
+    )
 
   return (
     <div
@@ -2742,6 +2786,8 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   kgID={props.kgID}
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
+                  workflowFromChat={props.workflowFromChat}
+                  workflowSuggestions={props.workflowSuggestions}
                   sessionId={props.sessionId}
                   openSuggestionPairId={props.openSuggestionPairId}
                   latestMessageId={props.latestMessageId}

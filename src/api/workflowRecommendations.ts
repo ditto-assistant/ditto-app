@@ -5,6 +5,7 @@ import {
   SuggestedScheduleSchema,
 } from "@/api/recipes"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { RecommendationEntry } from "@/lib/workflowEvents"
 import type { Result } from "@/types/common"
 
 /**
@@ -163,11 +164,22 @@ export function setWorkflowRecommendationStatus(
  */
 export function draftWorkflowFromRecommendation(
   userId: string,
-  id: string
+  id: string,
+  opts: {
+    // Where the person started: the Workflows page (the default) or the
+    // empty-chat starter. Analytics only.
+    entry?: RecommendationEntry
+    // Drafting takes a while; the caller may give up on it.
+    signal?: AbortSignal
+  } = {}
 ): Promise<Result<RecipeThreadSynthesis>> {
   return fetchDittoAPI(
     `${recommendationPath(userId, id)}/draft`,
     RecipeThreadSynthesisSchema,
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: opts.entry ? { entry: opts.entry } : {},
+      signal: opts.signal,
+    }
   )
 }

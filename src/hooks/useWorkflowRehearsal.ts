@@ -7,6 +7,8 @@ import {
   untrack,
 } from "solid-js"
 import {
+  isRehearsalBusy,
+  isRehearsalDailyLimit,
   isRehearsalUnavailable,
   type RecipeRehearsal,
   recipeRehearsalPath,
@@ -19,6 +21,12 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** How often a try in progress is asked about. */
 export const REHEARSAL_POLL_MS = 1_500
+/**
+ * How long the editor waits on a try before it stops asking. The backend
+ * caps a try at 90 seconds of work; anything past two minutes is stuck in a
+ * queue or lost, and the person shouldn't be left watching a spinner.
+ */
+export const REHEARSAL_TIMEOUT_MS = 120_000
 
 /**
  * Where a try stands:
@@ -26,6 +34,9 @@ export const REHEARSAL_POLL_MS = 1_500
  * - `trying`: started, not settled;
  * - `done`: settled; `result()` has the outcome;
  * - `error`: couldn't start or follow it (not the workflow's fault);
+ * - `limit`: today's tries are used up (the workflow can still be created);
+ * - `busy`: two tries are already running;
+ * - `timeout`: the editor stopped waiting after REHEARSAL_TIMEOUT_MS;
  * - `unavailable`: trying is switched off; render nothing about it.
  */
 export type RehearsalPhase =
@@ -33,7 +44,15 @@ export type RehearsalPhase =
   | "trying"
   | "done"
   | "error"
+  | "limit"
+  | "busy"
+  | "timeout"
   | "unavailable"
+
+type StartFailure = Extract<
+  RehearsalPhase,
+  "error" | "limit" | "busy" | "timeout" | "unavailable"
+>
 
 export interface WorkflowRehearsal {
   phase: Accessor<RehearsalPhase>
@@ -48,12 +67,19 @@ export interface WorkflowRehearsal {
   start: (req: StartRehearsalRequest, key: string) => void
   /** Mark the current result as being for `key` (a repair was applied). */
   adopt: (key: string) => void
+  /**
+   * Stop following the try in progress and go back to idle. The try itself
+   * can't be recalled (it holds back every send and post anyway); the editor
+   * simply stops asking about it.
+   */
+  cancel: () => void
 }
 
 /**
  * Try a workflow draft once before it is saved, and follow the try until it
- * settles. Never automatic by itself: the editor decides when to start (once
- * on open for a draft from a chat, otherwise only when asked).
+ * settles, is cancelled, or has taken too long. Never automatic: a try runs
+ * real reads on a workflow nobody has agreed to yet, so `start` is only ever
+ * called from a tap ("Try it once", "Try again").
  *
  * The poll is a query, read untracked behind `dataUpdatedAt` so no reader can
  * suspend a boundary; it stops once the try settles.
@@ -62,14 +88,21 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
   const { user } = useAuth()
   const [rehearsalId, setRehearsalId] = createSignal<string | null>(null)
   const [triedKey, setTriedKey] = createSignal<string | null>(null)
-  const [startFailed, setStartFailed] = createSignal<
-    "error" | "unavailable" | null
-  >(null)
+  const [startFailed, setStartFailed] = createSignal<StartFailure | null>(null)
   const [owner, setOwner] = createSignal<string | undefined>(undefined)
+  // The start request is in flight. A signal of its own, not the mutation's
+  // isPending: a cancelled start must read as idle while its request finishes.
+  const [starting, setStarting] = createSignal(false)
   let disposed = false
   let attempt = 0
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  const clearDeadline = () => {
+    if (deadline !== undefined) clearTimeout(deadline)
+    deadline = undefined
+  }
   onCleanup(() => {
     disposed = true
+    clearDeadline()
   })
 
   const startMutation = useMutation(() => ({
@@ -109,33 +142,58 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     if (owner() !== user()?.uid) return "idle"
     const failed = startFailed()
     if (failed) return failed
-    if (!rehearsalId()) return startMutation.isPending ? "trying" : "idle"
+    if (!rehearsalId()) return starting() ? "trying" : "idle"
     if (poll.isError)
       return isRehearsalUnavailable(poll.error) ? "unavailable" : "error"
     const r = latest()
     return r && r.status !== "running" ? "done" : "trying"
   })
 
+  // Clearing the id disables the poll: nothing more is asked about that try.
+  const stopFollowing = () => {
+    attempt += 1
+    clearDeadline()
+    setStarting(false)
+    setRehearsalId(null)
+  }
+
   const result = () => (phase() === "done" ? latest() : undefined)
 
   const start = (req: StartRehearsalRequest, key: string) => {
     const uid = user()?.uid
     if (!uid || phase() === "unavailable") return
-    const mine = ++attempt
+    stopFollowing()
+    const mine = attempt
     setOwner(uid)
     setStartFailed(null)
-    setRehearsalId(null)
     setTriedKey(key)
+    setStarting(true)
+    deadline = setTimeout(() => {
+      if (disposed || mine !== attempt || untrack(phase) !== "trying") return
+      stopFollowing()
+      setStartFailed("timeout")
+    }, REHEARSAL_TIMEOUT_MS)
     startMutation.mutate(
       { uid, req },
       {
         onSuccess: (ok) => {
           if (disposed || mine !== attempt || user()?.uid !== uid) return
+          setStarting(false)
           setRehearsalId(ok.rehearsalId)
         },
         onError: (err) => {
           if (disposed || mine !== attempt) return
-          setStartFailed(isRehearsalUnavailable(err) ? "unavailable" : "error")
+          clearDeadline()
+          setStarting(false)
+          setStartFailed(
+            isRehearsalDailyLimit(err)
+              ? "limit"
+              : isRehearsalBusy(err)
+                ? "busy"
+                : isRehearsalUnavailable(err)
+                  ? "unavailable"
+                  : "error"
+          )
         },
       }
     )
@@ -147,5 +205,11 @@ export function useWorkflowRehearsal(): WorkflowRehearsal {
     triedKey,
     start,
     adopt: (key) => setTriedKey(key),
+    cancel: () => {
+      if (untrack(phase) !== "trying") return
+      stopFollowing()
+      setStartFailed(null)
+      setTriedKey(null)
+    },
   }
 }

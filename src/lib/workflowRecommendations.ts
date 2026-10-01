@@ -117,6 +117,8 @@ export function starterLabel(title: string, t: TranslateFn): string {
 
 const SEEN_PREFIX = "ditto.workflowRecommendations.seen."
 const STARTER_PREFIX = "ditto.workflowRecommendations.starter."
+const STARTER_DISMISSED_PREFIX =
+  "ditto.workflowRecommendations.starterDismissed."
 /** Enough to cover every open suggestion (≤ 10) and a long tail of old ones. */
 const SEEN_LIMIT = 100
 
@@ -196,13 +198,39 @@ export function writeStarterRecord(uid: string, record: StarterRecord): void {
   if (uid) writeJSON(STARTER_PREFIX + uid, record)
 }
 
+/**
+ * Suggestions whose starter prompt this person closed (its small ×). A closed
+ * one is never offered as a starter again; it stays on the Workflows page.
+ */
+export function dismissedStarterIds(uid: string): Set<string> {
+  const stored = readJSON<unknown>(STARTER_DISMISSED_PREFIX + uid)
+  return new Set(
+    Array.isArray(stored)
+      ? stored.filter((id): id is string => typeof id === "string")
+      : []
+  )
+}
+
+/** Remember that this suggestion's starter prompt was closed. */
+export function dismissStarter(uid: string, id: string): void {
+  if (!uid || !id) return
+  const dismissed = dismissedStarterIds(uid)
+  if (dismissed.has(id)) return
+  writeJSON(
+    STARTER_DISMISSED_PREFIX + uid,
+    [...dismissed, id].slice(-SEEN_LIMIT)
+  )
+}
+
 /** The strongest open suggestion sure enough to offer, if any. */
 export function strongestRecommendation(
-  recommendations: WorkflowRecommendation[]
+  recommendations: WorkflowRecommendation[],
+  dismissed: ReadonlySet<string> = new Set()
 ): WorkflowRecommendation | undefined {
   let best: WorkflowRecommendation | undefined
   for (const r of recommendations) {
     if (r.status !== "open" || r.confidence < STARTER_MIN_CONFIDENCE) continue
+    if (dismissed.has(r.id)) continue
     if (!best || r.confidence > best.confidence) best = r
   }
   return best
@@ -210,22 +238,24 @@ export function strongestRecommendation(
 
 /**
  * At most one starter a week. Within a week of first offering one, only that
- * same suggestion may be offered again (and not after it was used); once the
- * week is over, the strongest suggestion starts a new week. Returns the one to
- * show, and the record to store when showing it starts a new week.
+ * same suggestion may be offered again (and not after it was used or closed);
+ * once the week is over, the strongest suggestion that was never closed
+ * starts a new week. Returns the one to show, and the record to store when
+ * showing it starts a new week.
  */
 export function starterDecision(
   recommendations: WorkflowRecommendation[],
   record: StarterRecord | undefined,
-  now: number
+  now: number,
+  dismissed: ReadonlySet<string> = new Set()
 ): { show?: WorkflowRecommendation; start?: StarterRecord } {
   if (record && now - record.at < STARTER_WINDOW_MS) {
-    if (record.used) return {}
+    if (record.used || dismissed.has(record.id)) return {}
     const same = recommendations.find(
       (r) => r.id === record.id && r.status === "open"
     )
     return same ? { show: same } : {}
   }
-  const best = strongestRecommendation(recommendations)
+  const best = strongestRecommendation(recommendations, dismissed)
   return best ? { show: best, start: { id: best.id, at: now } } : {}
 }

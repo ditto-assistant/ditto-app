@@ -345,13 +345,14 @@ export function simulatorWorkflowSuggestion(
 }
 
 // Mirrors the backend: `open` can take any answer; `dismissed` ("Not now")
-// can still be accepted or muted later from the Details row; `accepted` and
-// `muted` are final. The status on record is always returned.
+// can still be accepted or muted later, and a muted one accepted (creating
+// the workflow after all); `accepted` is final. The status on record is
+// always returned.
 const ALLOWED: Record<WorkflowSuggestion["status"], string[]> = {
   open: ["accepted", "dismissed", "muted"],
   dismissed: ["accepted", "muted"],
   accepted: [],
-  muted: [],
+  muted: ["accepted"],
 }
 
 export function answerSimulatorWorkflowSuggestion(

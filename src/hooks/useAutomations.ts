@@ -154,8 +154,16 @@ export function useAutomationByKey(
 /**
  * `quietSuccess`: the caller shows the outcome itself (the workflow editor
  * opens the new workflow's page, which shows its schedule), so no toast.
+ * `quietError`: likewise for a failure the caller reports in place.
  */
-export function useCreateAutomation(opts: { quietSuccess?: boolean } = {}) {
+export function useCreateAutomation(
+  opts: {
+    quietSuccess?: boolean
+    // The caller says the failure itself, in place ("The workflow was
+    // created, but its schedule wasn't saved."), so no toast.
+    quietError?: boolean
+  } = {}
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -188,11 +196,13 @@ export function useCreateAutomation(opts: { quietSuccess?: boolean } = {}) {
         description: when || undefined,
       })
     },
-    onError: (e) =>
+    onError: (e) => {
+      if (opts.quietError) return
       notifyError(e, t, {
         operation: t(msg("Couldn't schedule the workflow")),
         where: "Workflows › schedule",
-      }),
+      })
+    },
   }))
 }
 

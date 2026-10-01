@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  isRehearsalBusy,
+  isRehearsalDailyLimit,
   isRehearsalUnavailable,
   RecipeRehearsalSchema,
 } from "@/api/recipeRehearsals"
@@ -12,7 +14,10 @@ import {
   heldSentence,
   missingUsualValues,
   rehearsalKey,
+  repairChanges,
   repairedDraft,
+  repairWidensAuthority,
+  tryInputs,
 } from "./workflowRehearsal"
 
 const t = (text: string, vars?: Record<string, unknown>) =>
@@ -149,10 +154,43 @@ describe("the rehearsal answer", () => {
     })
     expect(r.checks).toHaveLength(1)
     expect(r.steps[0].error).toBe("")
+    // Absent on an older backend: no limits, never undefined.
+    expect(r.limits).toEqual([])
     expect(fellShort(r)).toBe(true)
     expect(
       RecipeRehearsalSchema.parse({ id: "r", status: "weird" }).status
     ).toBe("running")
+  })
+
+  it("keeps what a try couldn't cover, as sentences only", () => {
+    const r = RecipeRehearsalSchema.parse({
+      id: "r1",
+      status: "partial",
+      limits: [
+        '"Check each provider" was tried on the first 2 of 4 items. A real run does all of them.',
+        "",
+        42,
+        null,
+      ],
+    })
+    expect(r.limits).toEqual([
+      '"Check each provider" was tried on the first 2 of 4 items. A real run does all of them.',
+    ])
+  })
+
+  it("tells the two refusals apart from switched off and from each other", () => {
+    const limit = new DittoHTTPError(429, "limit", {
+      payload: { code: "workflow_rehearsal_daily_limit" },
+    })
+    const busy = new DittoHTTPError(429, "busy", {
+      payload: { code: "workflow_rehearsal_busy" },
+    })
+    expect(isRehearsalDailyLimit(limit)).toBe(true)
+    expect(isRehearsalBusy(limit)).toBe(false)
+    expect(isRehearsalBusy(busy)).toBe(true)
+    expect(isRehearsalDailyLimit(busy)).toBe(false)
+    expect(isRehearsalUnavailable(limit)).toBe(false)
+    expect(isRehearsalUnavailable(busy)).toBe(false)
   })
 
   it("treats the flag-off 404 as unavailable", () => {
@@ -161,5 +199,197 @@ describe("the rehearsal answer", () => {
     })
     expect(isRehearsalUnavailable(off)).toBe(true)
     expect(isRehearsalUnavailable(new DittoHTTPError(429, "busy"))).toBe(false)
+  })
+})
+
+describe("values for a try", () => {
+  const topic = {
+    name: "topic",
+    label: "Topic",
+    type: "string" as const,
+    required: true,
+    description: "",
+  }
+  const days = {
+    name: "days_back",
+    type: "number" as const,
+    required: true,
+    default: 7,
+    description: "",
+  }
+
+  it("uses the usual values, plus what was typed for a needed input with none", () => {
+    expect(tryInputs([topic, days])).toEqual({ ok: false, missing: [topic] })
+    expect(tryInputs([topic, days], { topic: "  " })).toMatchObject({
+      ok: false,
+    })
+    expect(tryInputs([topic, days], { topic: "AI news" })).toEqual({
+      ok: true,
+      inputs: { topic: "AI news", days_back: 7 },
+    })
+  })
+
+  it("reads what was typed as the input's kind, and waits when it doesn't fit", () => {
+    const count = {
+      name: "count",
+      type: "number" as const,
+      required: true,
+      description: "",
+    }
+    const list = {
+      name: "repos",
+      type: "array" as const,
+      required: true,
+      description: "",
+    }
+    expect(tryInputs([count], { count: "three" })).toMatchObject({
+      ok: false,
+    })
+    expect(
+      tryInputs([count, list], { count: "3", repos: "backend, app" })
+    ).toEqual({ ok: true, inputs: { count: 3, repos: ["backend", "app"] } })
+  })
+
+  it("never asks for an input a run doesn't need", () => {
+    expect(
+      tryInputs([
+        { name: "note", type: "string", required: false, description: "" },
+      ])
+    ).toEqual({ ok: true, inputs: {} })
+  })
+})
+
+describe("a fix never widens what a workflow may do", () => {
+  const script = {
+    kind: "script",
+    name: "Gather",
+    script:
+      "const r = tools.read_links({ urls: [] }); return tools.github__list_pull_requests({})",
+    autoApproveTools: ["read_links"],
+  }
+  const writer = {
+    kind: "agentic",
+    name: "Write",
+    goal: "Write it",
+    allowedTools: ["slack__send_message"],
+  }
+
+  it("allows a script turned into an AI step that uses the same tools", () => {
+    expect(
+      repairWidensAuthority(
+        [script, writer],
+        [
+          {
+            kind: "agentic",
+            name: "Gather and read",
+            allowedTools: ["github__list_pull_requests", "read_links"],
+            autoApproveTools: ["read_links"],
+          },
+          writer,
+        ]
+      )
+    ).toBe(false)
+    // Steps may merge: the comparison is against the whole first draft.
+    expect(
+      repairWidensAuthority(
+        [script, writer],
+        [
+          {
+            kind: "agentic",
+            allowedTools: ["read_links", "slack__send_message"],
+          },
+        ]
+      )
+    ).toBe(false)
+  })
+
+  it("refuses a tool, an approval, or a free-for-all step the draft didn't have", () => {
+    const fixed = (over: Record<string, unknown>) => [
+      {
+        kind: "agentic",
+        allowedTools: ["read_links"],
+        autoApproveTools: ["read_links"],
+        ...over,
+      },
+      writer,
+    ]
+    expect(
+      repairWidensAuthority(
+        [script, writer],
+        fixed({ allowedTools: ["read_links", "search_memories"] })
+      )
+    ).toBe(true)
+    expect(
+      repairWidensAuthority(
+        [script, writer],
+        fixed({ autoApproveTools: ["read_links", "slack__send_message"] })
+      )
+    ).toBe(true)
+    // A tool only its new script calls counts too.
+    expect(
+      repairWidensAuthority(
+        [script, writer],
+        [{ kind: "script", script: "return tools.gmail_send({})" }, writer]
+      )
+    ).toBe(true)
+    // An AI step with no tool list may use anything.
+    expect(
+      repairWidensAuthority([script, writer], fixed({ allowedTools: [] }))
+    ).toBe(true)
+    // …unless the draft already had one.
+    expect(
+      repairWidensAuthority(
+        [script, { kind: "agentic", goal: "Anything" }],
+        [
+          { kind: "agentic", goal: "Gather" },
+          { kind: "agentic", goal: "x" },
+        ]
+      )
+    ).toBe(false)
+  })
+})
+
+describe("what a fix changes", () => {
+  const before = [
+    { kind: "script", name: "Gather", script: "return 1" },
+    { kind: "agentic", name: "Write", goal: "Write it" },
+  ]
+
+  it("says each change in one short line", () => {
+    expect(
+      repairChanges(
+        before,
+        [
+          { kind: "agentic", name: "Find and read", goal: "Find them" },
+          { kind: "agentic", name: "Write", goal: "Write it" },
+        ],
+        t
+      )
+    ).toEqual(["Step 1 becomes an AI step: Find and read"])
+    expect(
+      repairChanges(
+        before,
+        [
+          before[0],
+          { kind: "agentic", name: "Write", goal: "Write all of it" },
+          { kind: "agentic", name: "Check", goal: "Check it" },
+        ],
+        t
+      )
+    ).toEqual(["Step 2 is rewritten", "Adds step 3: Check"])
+    expect(repairChanges(before, [before[0]], t)).toEqual([
+      "Removes the last step",
+    ])
+  })
+
+  it("keeps the list short", () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({
+      kind: "agentic",
+      name: `Step ${i}`,
+      goal: `Goal ${i}`,
+    }))
+    const lines = repairChanges([], many, t)
+    expect(lines).toHaveLength(4)
+    expect(lines[3]).toBe("And 4 more changes")
   })
 })

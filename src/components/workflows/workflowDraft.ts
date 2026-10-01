@@ -4,6 +4,7 @@ import type {
   RecipeWriteSpec,
   SuggestedSchedule,
 } from "@/api/recipes"
+import type { WorkflowEntry } from "@/lib/workflowEvents"
 import type { SimpleSeedStep } from "./simpleStepSpec"
 
 /**
@@ -22,6 +23,26 @@ export interface WorkflowDraft {
   steps: SimpleSeedStep[]
 }
 
+/**
+ * How long drafting may take before the app stops waiting. A compile is
+ * usually 10–20 s; past a minute it is stuck, and "Drafting…" with no end is
+ * worse than being told to try again.
+ */
+export const DRAFT_TIMEOUT_MS = 60_000
+
+/**
+ * Where a draft was started, and the offer it answers. Opening a draft never
+ * consumes the offer: the chip or the suggested workflow is marked accepted
+ * only when the workflow is actually created, so cancelling leaves it there.
+ */
+export interface WorkflowDraftOrigin {
+  entry: WorkflowEntry
+  // The chat turn whose "save this as a workflow?" offer this answers.
+  suggestionPairId?: string
+  // The suggested workflow (Workflows › Suggested for you) this answers.
+  recommendationId?: string
+}
+
 /** A draft waiting for the Workflows editor to open it (see workflowNavigation). */
 export interface PendingWorkflowDraft {
   draft: WorkflowDraft
@@ -31,6 +52,11 @@ export interface PendingWorkflowDraft {
   toolsNotInTrace?: string[]
   // How often the chat said to do it, to prefill "When it runs".
   suggestedSchedule?: SuggestedSchedule
+  origin?: WorkflowDraftOrigin
+  // The draft is already kept as a draft workflow (it finished while the
+  // person was elsewhere): the editor continues that row instead of
+  // autosaving a second one.
+  draftId?: string
 }
 
 export function synthesisToWorkflowDraft(

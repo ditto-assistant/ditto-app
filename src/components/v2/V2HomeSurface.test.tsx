@@ -95,11 +95,13 @@ vi.mock("@/hooks/useAuth", () => ({
 const starterMocks = vi.hoisted(() => ({
   recommendation: undefined as { id: string; title: string } | undefined,
   open: vi.fn(),
+  dismiss: vi.fn(),
 }))
 vi.mock("@/hooks/useWorkflowRecommendations", () => ({
   useWorkflowStarter: () => ({
     recommendation: () => starterMocks.recommendation,
     open: starterMocks.open,
+    dismiss: starterMocks.dismiss,
   }),
 }))
 
@@ -130,7 +132,8 @@ describe("V2ThreadEmptyState", () => {
     render(() => <V2ThreadEmptyState />)
 
     const starters = screen.getByRole("group", { name: "Start with a prompt" })
-    expect(starters.querySelectorAll("button")).toHaveLength(3)
+    // Two everyday starters, the suggested workflow, and its small ×.
+    expect(starters.querySelectorAll("button")).toHaveLength(4)
     expect(
       screen.queryByRole("button", { name: "Unblock a team priority" })
     ).not.toBeInTheDocument()
@@ -141,6 +144,18 @@ describe("V2ThreadEmptyState", () => {
     )
     expect(starterMocks.open).toHaveBeenCalledWith(recommendation)
     // It opens Workflows; nothing lands in the composer.
+    expect(composeMocks.setMessage).not.toHaveBeenCalled()
+  })
+
+  it("closes the suggested workflow starter with its ×, without opening it", () => {
+    const recommendation = { id: "rec-1", title: "Weekly PR digest" }
+    starterMocks.recommendation = recommendation
+    render(() => <V2ThreadEmptyState />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don't show this suggestion" })
+    )
+    expect(starterMocks.dismiss).toHaveBeenCalledWith(recommendation)
+    expect(starterMocks.open).not.toHaveBeenCalled()
     expect(composeMocks.setMessage).not.toHaveBeenCalled()
   })
 

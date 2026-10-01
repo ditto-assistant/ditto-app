@@ -18,6 +18,7 @@ import type {
 import { findSimulatorRecipe, saveSimulatorRecipe } from "../mockRecipes"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import { failure, route, type SimulatorRoute } from "./router"
+import { simulatorFlagOn } from "../simulatorFlags"
 
 const USER = "/api/v2/users/:userId"
 const nowISO = () => new Date().toISOString()
@@ -245,6 +246,36 @@ function runOutcome(run: RecipeRun): RecipeRun["outcome"] {
   return blank ? "empty" : "ok"
 }
 
+/**
+ * The first-run check (backend §11.3): on a workflow saved from a chat, its
+ * first completed run is checked against what the chat did, and only that
+ * run carries the verdict. Off with the `workflow_from_chat` flag. The
+ * verdict is scripted through `__dittoSimulator.setFirstRunCheck`.
+ */
+type FirstRunCheck = NonNullable<RecipeRun["firstRunCheck"]>
+const DEFAULT_FIRST_RUN_CHECK: FirstRunCheck = {
+  verdict: "passed",
+  summary: "It covered what your chat covered.",
+}
+let firstRunCheck: FirstRunCheck | null = DEFAULT_FIRST_RUN_CHECK
+export function setSimulatorFirstRunCheck(check: FirstRunCheck | null) {
+  firstRunCheck = check
+}
+function firstRunCheckFor(
+  run: RecipeRun,
+  recipe: Recipe
+): RecipeRun["firstRunCheck"] {
+  if (!recipe.sourceSessionId || !simulatorFlagOn("workflow_from_chat"))
+    return null
+  const earlier = runs.some(
+    (other) =>
+      other.id !== run.id &&
+      other.recipeId === run.recipeId &&
+      other.status === "completed"
+  )
+  return earlier ? null : firstRunCheck
+}
+
 function syncRecipe(run: RecipeRun) {
   const recipe = findSimulatorRecipe(run.recipeId)
   if (!recipe) return
@@ -299,6 +330,7 @@ function advance(run: RecipeRun) {
     if (!step) {
       run.status = "completed"
       run.outcome = runOutcome(run)
+      run.firstRunCheck = firstRunCheckFor(run, recipe)
       run.finishedAt = new Date(cursor.stepStartedMs).toISOString()
       run.currentStep = Math.max(0, steps.length - 1)
       pushEvent(run, "run_completed", {})
@@ -420,6 +452,7 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     costMillicents: 0,
     errorMessage: "",
     outcome: null,
+    firstRunCheck: null,
     createdAt: at,
     stepRuns: [],
     actions: [],

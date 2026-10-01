@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest"
 import type { WorkflowRecommendation } from "@/api/workflowRecommendations"
 import {
   cadenceLine,
+  dismissedStarterIds,
+  dismissStarter,
   evidenceLine,
   markRecommendationsSeen,
   readStarterRecord,
@@ -200,5 +202,32 @@ describe("the weekly starter", () => {
     writeStarterRecord("u1", { id: "a", at: now })
     expect(readStarterRecord("u1")).toEqual({ id: "a", at: now })
     expect(readStarterRecord("u2")).toBeUndefined()
+  })
+
+  it("never offers a starter that was closed, this week or any other", () => {
+    const record = { id: "a", at: now - 1000 }
+    const closed = new Set(["a"])
+    // This week's offer was closed: nothing takes its place.
+    expect(
+      starterDecision([rec("a", 0.9), rec("b", 0.95)], record, now, closed)
+    ).toEqual({})
+    // Next week the closed one is skipped for the next strongest.
+    const old = { id: "a", at: now - STARTER_WINDOW_MS }
+    expect(
+      starterDecision([rec("a", 0.99), rec("b", 0.9)], old, now, closed)
+    ).toEqual({
+      show: expect.objectContaining({ id: "b" }),
+      start: { id: "b", at: now },
+    })
+    expect(starterDecision([rec("a", 0.99)], old, now, closed)).toEqual({})
+  })
+
+  it("remembers closed starters per user and per suggestion", () => {
+    expect(dismissedStarterIds("u1").size).toBe(0)
+    dismissStarter("u1", "a")
+    dismissStarter("u1", "a")
+    dismissStarter("u1", "b")
+    expect([...dismissedStarterIds("u1")]).toEqual(["a", "b"])
+    expect(dismissedStarterIds("u2").size).toBe(0)
   })
 })

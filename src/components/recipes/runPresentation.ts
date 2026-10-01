@@ -651,3 +651,67 @@ export function findNextSteps(steps: RecipeStepRun[]): NextStep[] {
   }
   return []
 }
+
+// --- A run that found nothing ------------------------------------------------
+
+/**
+ * How a run that finished with nothing to show reads.
+ *
+ * - `fault`: "Finished, but found nothing", with Fix it. A workflow's first
+ *   run that comes back empty probably has something wrong with it, and so
+ *   does one whose first-run check failed.
+ * - `quiet`: "Finished. Nothing new this time." A workflow that has worked
+ *   before and finds nothing on a later run has usually just had a quiet
+ *   week; the copy doesn't assume a fault.
+ */
+export type EmptyRunTone = "fault" | "quiet"
+
+/** A history this long may be cut off, so its oldest run proves nothing. */
+const RUN_HISTORY_MAY_BE_CUT = 50
+
+/**
+ * Whether `run` is the workflow's first run to complete, as far as the
+ * history shows. Undefined while the history isn't known.
+ */
+export function isFirstCompletedRun(
+  run: Pick<RecipeRun, "id" | "createdAt" | "firstRunCheck">,
+  history: readonly Pick<RecipeRun, "id" | "createdAt" | "status">[] | undefined
+): boolean | undefined {
+  // The backend checks a workflow's first completed run, and only that one.
+  if (run.firstRunCheck) return true
+  if (!history) return undefined
+  const earlier = history.some(
+    (other) =>
+      other.id !== run.id &&
+      other.status === "completed" &&
+      other.createdAt < run.createdAt
+  )
+  if (earlier) return false
+  return history.length >= RUN_HISTORY_MAY_BE_CUT ? false : true
+}
+
+export function emptyRunTone(
+  run: Pick<RecipeRun, "firstRunCheck">,
+  firstRun: boolean | undefined
+): EmptyRunTone {
+  if (run.firstRunCheck?.verdict === "failed") return "fault"
+  // Not known yet: say the calm thing rather than raise a false alarm.
+  return firstRun ? "fault" : "quiet"
+}
+
+/** The first-run check's sentence, with a plain default when it has none. */
+export function firstRunCheckSummary(
+  check: NonNullable<RecipeRun["firstRunCheck"]>,
+  t: TranslateFn
+): string {
+  const summary = check.summary.trim()
+  if (summary) return summary
+  switch (check.verdict) {
+    case "passed":
+      return t(msg("It did what was asked."))
+    case "partial":
+      return t(msg("It missed part of what was asked."))
+    case "failed":
+      return t(msg("It didn't do what was asked."))
+  }
+}

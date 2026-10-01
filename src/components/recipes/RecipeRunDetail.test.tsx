@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   run: undefined as Record<string, unknown> | undefined,
+  // The workflow's run history; undefined while it hasn't loaded.
+  history: undefined as Record<string, unknown>[] | undefined,
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -21,6 +23,14 @@ vi.mock("@/hooks/useRecipes", () => ({
     isSuccess: true,
     isLoading: false,
     data: { id: "r1", name: "Weekly AI news", steps: [], edges: [] },
+  }),
+  useRecipeRuns: () => ({
+    get isSuccess() {
+      return !!mocks.history
+    },
+    get data() {
+      return mocks.history ? { runs: mocks.history } : undefined
+    },
   }),
   useResolveRecipeAction: () => ({ mutate: vi.fn() }),
 }))
@@ -70,6 +80,7 @@ const step = (over: Record<string, unknown>) => ({
   finishedAt: "2026-09-30T00:00:05Z",
   ...over,
 })
+const FIRST = "2026-09-30T00:00:00Z"
 const run = (over: Record<string, unknown>) => ({
   id: "run-1",
   recipeId: "r1",
@@ -91,6 +102,8 @@ const run = (over: Record<string, unknown>) => ({
 
 beforeEach(() => {
   mocks.run = undefined
+  // By default the run on screen is the workflow's only one: its first.
+  mocks.history = [{ id: "run-1", status: "completed", createdAt: FIRST }]
 })
 afterEach(cleanup)
 
@@ -124,6 +137,101 @@ describe("RecipeRunDetail", () => {
     expect(screen.queryByText("Result")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
     expect(onFix).toHaveBeenCalledWith("r1")
+  })
+
+  it("doesn't assume a fault when a later run finds nothing", () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      id: "run-9",
+      outcome: "empty",
+      createdAt: "2026-10-07T00:00:00Z",
+      stepRuns: [step({ output: "" })],
+    })
+    // It has worked before: an earlier completed run.
+    mocks.history = [
+      { id: "run-9", status: "completed", createdAt: "2026-10-07T00:00:00Z" },
+      { id: "run-1", status: "completed", createdAt: FIRST },
+    ]
+    render(() => (
+      <RecipeRunDetail runId="run-9" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getAllByText("Finished. Nothing new this time.")
+    ).toHaveLength(1)
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(
+      document.querySelector('[data-run-empty-tone="quiet"]')
+    ).not.toBeNull()
+    // Fixing it is still one tap away, but it is not the filled action.
+    const fix = screen.getByRole("button", { name: "Fix it" })
+    expect(fix).not.toHaveClass("bg-primary")
+    fireEvent.click(fix)
+    expect(onFix).toHaveBeenCalledWith("r1")
+  })
+
+  it("reads an empty run as a fault when its first-run check failed", () => {
+    mocks.run = run({
+      outcome: "empty",
+      firstRunCheck: { verdict: "failed", summary: "It found no AI news." },
+      stepRuns: [step({ output: "I couldn't find anything this week." })],
+    })
+    // Even with no history to go by.
+    mocks.history = undefined
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={vi.fn()} />
+    ))
+    expect(screen.getByText("Finished, but found nothing")).toBeVisible()
+    expect(
+      screen.getByText("First run check: It found no AI news.")
+    ).toBeVisible()
+    expect(
+      document.querySelector('[data-first-run-check="failed"]')
+    ).not.toBeNull()
+    // One Fix it: the empty run's own.
+    expect(screen.getAllByRole("button", { name: "Fix it" })).toHaveLength(1)
+  })
+
+  it("shows what the first-run check found on the first run's page", () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      firstRunCheck: {
+        verdict: "partial",
+        summary: "Only found 1 of 4 providers.",
+      },
+      stepRuns: [step({ output: "Pinecone pricing: …" })],
+    })
+    const view = render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getByText("First run check: Only found 1 of 4 providers.")
+    ).toBeVisible()
+    // It has a result, so the way to fix it sits on the check's own line and
+    // asks for what was missing.
+    fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    expect(onFix).toHaveBeenCalledWith(
+      "r1",
+      "The first run fell short: Only found 1 of 4 providers. Fix the workflow so it does all of it."
+    )
+    view.unmount()
+
+    // Passed: said, with nothing to fix. Absent: nothing at all.
+    mocks.run = run({
+      firstRunCheck: { verdict: "passed", summary: "" },
+      stepRuns: [step({ output: "Four providers compared." })],
+    })
+    const passed = render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getByText("First run check: It did what was asked.")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    passed.unmount()
+
+    mocks.run = run({ stepRuns: [step({ output: "Done." })] })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    expect(screen.queryByText(/First run check/)).toBeNull()
   })
 
   it("keeps step data behind Show data, with a short plain preview, and the result in full", () => {

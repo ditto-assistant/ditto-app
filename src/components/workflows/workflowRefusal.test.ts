@@ -40,4 +40,18 @@ describe("readWorkflowRefusal", () => {
       text: "Step 2: reads Step 1, which Step 3 never writes",
     })
   })
+
+  it("reads web reading beside private data as that step's problem", () => {
+    const raw =
+      'step 2 (Write the digest): it opens web pages without asking (read_links, browser_open) and is handed what "Collect my notes" read from your private data. A web page could then trick it into sending that data out. Read the web in an earlier step, before your private data is read, or stop read_links running without asking on this step.'
+    expect(readWorkflowRefusal(raw, steps)).toEqual({
+      kind: "webAndPrivate",
+      step: 2,
+      tools: ["read_links", "browser_open"],
+    })
+    // A step the editor doesn't have: shown as written.
+    expect(
+      readWorkflowRefusal(raw.replace("step 2", "step 9"), steps).kind
+    ).toBe("other")
+  })
 })

@@ -5,9 +5,12 @@ import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
 import type { Memory } from "@/types/memory"
 import {
   applyWorkflowSuggestion,
+  claimWorkflowSuggestionSeen,
   clearWorkflowSuggestions,
   detailsRowSaveSource,
+  markWorkflowSuggestionAsked,
   newestOpenSuggestionPairId,
+  releaseWorkflowSuggestionSeen,
   saveAsWorkflowSourceFor,
   workflowSuggestionFor,
   workflowSuggestionOffer,
@@ -163,37 +166,87 @@ describe("who is offered it", () => {
   it("asks only on the newest open offer in a thread", () => {
     const rows = [
       { id: "pair-1", metadata: { workflowSuggestion: open } },
-      { id: "pair-2", metadata: { workflowSuggestion: open } },
       {
-        id: "pair-3",
+        id: "pair-2",
         authorUID: "someone-else",
         metadata: { workflowSuggestion: open },
       },
-      { id: "pair-4" },
+      { id: "pair-3", metadata: { workflowSuggestion: open } },
     ]
-    const newest = newestOpenSuggestionPairId(rows, {
-      sessionId: "main",
-      actorUID: "user-1",
-    })
-    // pair-3 is another member's turn; pair-4 has no offer.
-    expect(newest).toBe("pair-2")
+    const viewer = { sessionId: "main", actorUID: "user-1" }
+    const newest = newestOpenSuggestionPairId(rows, viewer)
+    // pair-2 is another member's turn; pair-3 is the thread's latest.
+    expect(newest).toBe("pair-3")
     const older = saveAsWorkflowSourceFor({ ...own, pairId: "pair-1" })
     expect(
       workflowSuggestionOffer(older, { workflowSuggestion: open }, newest)
     ).toBeUndefined()
-    // The older turn falls back to its Details-row button.
+    // The older turn keeps its Details-row button; saving from it still
+    // answers its offer, once the workflow is created.
     expect(detailsRowSaveSource(older, undefined)).toEqual(older)
+    expect(
+      detailsRowSaveSource(older, undefined, { workflowSuggestion: open })
+    ).toEqual({ ...older, suggested: true })
     // Answering the newest does not make an older one start asking.
     applyWorkflowSuggestion(undefined, {
-      pairId: "pair-2",
+      pairId: "pair-3",
       suggestion: { ...open, status: "dismissed" },
     })
+    expect(newestOpenSuggestionPairId(rows, viewer)).toBeUndefined()
+  })
+
+  it("keeps a late offer quiet: it never starts asking under an older turn", () => {
+    const viewer = { sessionId: "main", actorUID: "user-1" }
+    const late = { id: "pair-1", metadata: { workflowSuggestion: open } }
+    // The person already sent another message: a newer row exists.
     expect(
-      newestOpenSuggestionPairId(rows, {
-        sessionId: "main",
-        actorUID: "user-1",
-      })
+      newestOpenSuggestionPairId([late, { id: "pair-2" }], viewer)
     ).toBeUndefined()
+    // …or the next reply is still streaming below it.
+    expect(
+      newestOpenSuggestionPairId([late], viewer, { newerTurnPending: true })
+    ).toBeUndefined()
+    // Nothing is added under its turn: the Details-row action stays put.
+    const source = saveAsWorkflowSourceFor({ ...own, pairId: "pair-1" })
+    expect(
+      workflowSuggestionOffer(source, late.metadata, undefined)
+    ).toBeUndefined()
+    expect(detailsRowSaveSource(source, undefined, late.metadata)).toEqual({
+      ...source,
+      suggested: true,
+    })
+    // Under the latest turn, with nothing newer on its way, it asks.
+    expect(newestOpenSuggestionPairId([late], viewer)).toBe("pair-1")
+  })
+
+  it("keeps asking once it was on screen, even after the next message is sent", () => {
+    const viewer = { sessionId: "main", actorUID: "user-1" }
+    const rows = [{ id: "pair-1", metadata: { workflowSuggestion: open } }]
+    expect(newestOpenSuggestionPairId(rows, viewer)).toBe("pair-1")
+    // The chip mounted: taking it away now would move the page.
+    markWorkflowSuggestionAsked("pair-1")
+    expect(
+      newestOpenSuggestionPairId(rows, viewer, { newerTurnPending: true })
+    ).toBe("pair-1")
+    expect(
+      newestOpenSuggestionPairId([...rows, { id: "pair-2" }], viewer)
+    ).toBe("pair-1")
+    // A newer offer under the latest turn replaces it (only the newest asks).
+    expect(
+      newestOpenSuggestionPairId(
+        [...rows, { id: "pair-2", metadata: { workflowSuggestion: open } }],
+        viewer
+      )
+    ).toBe("pair-2")
+  })
+
+  it("claims a chip's seen report once, until it is released", () => {
+    expect(claimWorkflowSuggestionSeen("pair-1")).toBe(true)
+    expect(claimWorkflowSuggestionSeen("pair-1")).toBe(false)
+    expect(claimWorkflowSuggestionSeen("pair-2")).toBe(true)
+    // The report failed: a later sighting may try again.
+    releaseWorkflowSuggestionSeen("pair-1")
+    expect(claimWorkflowSuggestionSeen("pair-1")).toBe(true)
   })
 })
 

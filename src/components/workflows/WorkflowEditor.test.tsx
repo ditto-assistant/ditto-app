@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, type JSX, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
@@ -17,6 +18,12 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   promote: vi.fn(),
+  // The schedule (automation) writes, and the hook options they were made with.
+  createSchedule: vi.fn(),
+  scheduleHookOptions: [] as unknown[],
+  // The person's tool catalog (undefined: not loaded).
+  toolCatalog: undefined as { name: string }[] | undefined,
+  track: vi.fn(),
   saveHookOptions: [] as unknown[],
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
@@ -43,6 +50,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
     triedKey: () => null,
     start: vi.fn(),
     adopt: vi.fn(),
+    cancel: vi.fn(),
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
@@ -58,11 +66,34 @@ vi.mock("@/hooks/useRecipes", () => ({
 vi.mock("@/hooks/useAutomations", () => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() })
   return {
-    useCreateAutomation: mutation,
+    useCreateAutomation: (opts: unknown) => {
+      state.scheduleHookOptions.push(opts)
+      return { isPending: false, mutateAsync: state.createSchedule }
+    },
     useUpdateAutomation: mutation,
     useDeleteAutomation: mutation,
+    useAutomationTools: () => ({
+      get isSuccess() {
+        return !!state.toolCatalog
+      },
+      dataUpdatedAt: 1,
+      get data() {
+        return state.toolCatalog ? { tools: state.toolCatalog } : undefined
+      },
+    }),
   }
 })
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/lib/analytics", () => ({ track: state.track }))
+// The connect flow has its own surface; here it is the link the editor shows.
+vi.mock("./ConnectAppButton", () => ({
+  ConnectAppButton: (props: { requirement: { app: string } }) => (
+    <button type="button">Connect {props.requirement.app}</button>
+  ),
+}))
 vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
@@ -91,6 +122,11 @@ beforeEach(() => {
   state.synthesizeFromThread.mockReset()
   state.saveHookOptions = []
   state.copied = []
+  state.createSchedule.mockReset().mockResolvedValue({ id: "schedule-1" })
+  state.scheduleHookOptions = []
+  state.toolCatalog = undefined
+  state.track.mockReset()
+  setTestFlags(WORKFLOW_FLAGS_ON)
 })
 afterEach(cleanup)
 
@@ -288,7 +324,7 @@ describe("a workflow drafted from a chat", () => {
   it("says so, plainly, when the draft adds tools the chat never used", () => {
     renderDraft(["notify_me"])
     expect(
-      screen.getByText("Also uses: sends you a notification")
+      screen.getByText("Your chat didn't do this: sends you a notification")
     ).toBeInTheDocument()
     cleanup()
     renderDraft()
@@ -626,19 +662,64 @@ describe("things that change each time", () => {
     expect(within(section()).queryByLabelText("Name")).toBeNull()
   })
 
-  it("warns that a scheduled run cannot ask for a required input", () => {
+  it("won't create a scheduled workflow whose needed input has no usual value", async () => {
     renderInputs({
       inputs: [{ ...topic, required: true, default: undefined }],
     })
+    const create = () => screen.getByRole("button", { name: "Create workflow" })
+    // Started by hand, you are asked: nothing is wrong.
     expect(
       screen.getByText("You'll fill this in each time you start a run.")
     ).toBeVisible()
+    expect(create()).not.toBeDisabled()
+
+    // On a schedule nobody is there to ask: said on the input, with both
+    // ways out, and Create waits (with a pointer to the input beside it).
     fireEvent.click(screen.getByLabelText("On a schedule"))
+    const usual = within(section()).getByLabelText("Usually")
+    const message = screen.getByText(
+      "A scheduled run can't ask for this. Add a usual value, or run it only when you start it."
+    )
+    expect(message).toBeVisible()
+    expect(usual).toHaveAttribute("aria-invalid", "true")
+    expect(usual).toHaveAttribute("aria-describedby", message.id)
+    expect(create()).toBeDisabled()
     expect(
       screen.getByText(
-        "Scheduled runs can't ask for this, so they'll stop without a usual value."
+        "“Topic” needs a usual value before this can be scheduled."
       )
     ).toBeVisible()
+    fireEvent.submit(create().closest("form")!)
+    await Promise.resolve()
+    expect(state.promote).not.toHaveBeenCalled()
+
+    // Either way out works: a usual value…
+    fireEvent.input(usual, { target: { value: "AI news" } })
+    expect(create()).not.toBeDisabled()
+    expect(screen.queryByText(/A scheduled run can't ask for this/)).toBeNull()
+    // …or running it only when started.
+    fireEvent.input(usual, { target: { value: "" } })
+    expect(create()).toBeDisabled()
+    fireEvent.click(screen.getByLabelText("Only when I start it"))
+    expect(create()).not.toBeDisabled()
+  })
+
+  it("never says a scheduled workflow's input is asked each run", () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Digest"
+        seedSteps={[{ type: "agentic", goal: "Summarize inputs.topic" }]}
+        seedInputs={[{ ...topic, required: false, default: undefined }]}
+        onDone={vi.fn()}
+      />
+    ))
+    const summary = () =>
+      screen.getByRole("region", { name: "Things that change each time" })
+    expect(summary()).toHaveTextContent("Topic · asked each run")
+    fireEvent.click(screen.getByLabelText("On a schedule"))
+    expect(summary()).toHaveTextContent("Topic · no usual value")
+    expect(summary()).not.toHaveTextContent("asked each run")
   })
 })
 
@@ -997,7 +1078,7 @@ describe("the editor opened on a draft from a chat", () => {
   it("keeps the order: name, inputs, steps, when it runs, disclosure, Create", () => {
     renderFromChat(["notify_me"])
     expect(
-      screen.getByText("Also uses: sends you a notification")
+      screen.getByText("Your chat didn't do this: sends you a notification")
     ).toBeVisible()
     // The name is the title: there is no second Name field.
     expect(
@@ -1040,11 +1121,19 @@ describe("the editor opened on a draft from a chat", () => {
         onDone={vi.fn()}
       />
     ))
-    expect(screen.getByText("Also uses: reads from GitHub")).toBeVisible()
-    expect(screen.getByText("Posts to Slack every time it runs.")).toBeVisible()
-    // Never the raw tool name, and nothing floating under the title.
+    expect(
+      screen.getByText("Your chat didn't do this: reads from GitHub")
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "Posts to Slack every time it runs. Your chat didn't do this."
+      )
+    ).toBeVisible()
+    // Never the raw tool name, nothing floating under the title, and never
+    // the old wording, which didn't say the chat never did it.
     expect(screen.queryByText(/slack send message/i)).toBeNull()
-    expect(screen.getAllByText(/^Also uses:/)).toHaveLength(1)
+    expect(screen.getAllByText(/^Your chat didn't do this:/)).toHaveLength(1)
+    expect(screen.queryByText(/Also uses/)).toBeNull()
   })
 
   it("shows each input as one line, with Edit opening the form", () => {
@@ -1177,15 +1266,337 @@ describe("the editor opened on a draft from a chat", () => {
     await waitFor(() =>
       expect(screen.getByText("Gather PRs and email me")).toBeVisible()
     )
-    expect(state.synthesizeFromThread).toHaveBeenCalledWith("workflow-user", {
-      sessionId: "main",
-      pairIds: ["pair-1"],
-      request: "also email me the result",
-    })
+    expect(state.synthesizeFromThread.mock.calls[0].slice(0, 2)).toEqual([
+      "workflow-user",
+      {
+        sessionId: "main",
+        pairIds: ["pair-1"],
+        request: "also email me the result",
+        entry: undefined,
+      },
+    ])
     // Folded away again, with what the new draft adds said on its step.
     expect(screen.queryByLabelText("What should change?")).toBeNull()
     expect(
       screen.getByText("Sends an email every time it runs, without asking.")
     ).toBeVisible()
+  })
+})
+
+describe("creating a workflow once", () => {
+  const source = { sessionId: "main", pairIds: ["pair-1"] }
+  function renderReview(
+    opts: {
+      schedule?: boolean
+      entry?: "chip" | "recommendation"
+      draftId?: string
+    } = {}
+  ) {
+    const onSaved = vi.fn()
+    const onCreated = vi.fn()
+    const onDone = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        entry={opts.entry ?? "chip"}
+        seedDraftId={opts.draftId}
+        seedName="Weekly PR digest"
+        seedSteps={[{ type: "agentic", goal: "Gather the merged PRs" }]}
+        seedSchedule={
+          opts.schedule === false
+            ? undefined
+            : {
+                runMode: "cron",
+                cronExpr: "0 9 * * 1",
+                timezone: "America/New_York",
+                suggestedNote: "Mondays at 9:00",
+              }
+        }
+        source={source}
+        onSaved={onSaved}
+        onCreated={onCreated}
+        onDone={onDone}
+      />
+    ))
+    return { onSaved, onCreated, onDone }
+  }
+  const press = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }))
+
+  beforeEach(() => {
+    state.promote.mockReset().mockResolvedValue({ id: "recipe-1" })
+  })
+
+  it("sends one key for the review, where it started, and whether it is scheduled", async () => {
+    const { onSaved, onCreated } = renderReview()
+    press("Create workflow")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(state.promote).toHaveBeenCalledOnce()
+    const spec = state.promote.mock.calls[0][0]
+    expect(spec).toMatchObject({
+      name: "Weekly PR digest",
+      status: "active",
+      source,
+      entry: "chip",
+      scheduled: true,
+    })
+    expect(spec.idempotencyKey).toMatch(/^wf-/)
+    // The schedule carries a key of its own, derived from the review's.
+    const schedule = state.createSchedule.mock.calls[0][0]
+    expect(schedule).toMatchObject({
+      recipeId: "recipe-1",
+      cronExpr: "0 9 * * 1",
+      timezone: "America/New_York",
+    })
+    expect(schedule.idempotencyKey.startsWith(spec.idempotencyKey)).toBe(true)
+    expect(onSaved).toHaveBeenCalledWith({
+      recipeId: "recipe-1",
+      automationId: "schedule-1",
+    })
+    // The workflow became real exactly once: that is when its offer is
+    // accepted, and what the created event reports.
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("recipe-1")
+    expect(state.track).toHaveBeenCalledWith("workflows", {
+      action: "workflow_created",
+      entry: "chip",
+      scheduled: true,
+    })
+  })
+
+  it("says a workflow built by hand is manual, with no schedule", async () => {
+    const onSaved = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        seedName="Research"
+        seedSteps={[{ type: "agentic", goal: "Original goal" }]}
+        onSaved={onSaved}
+        onDone={vi.fn()}
+      />
+    ))
+    press("Create workflow")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    const spec = state.promote.mock.calls[0][0]
+    expect(spec.scheduled).toBe(false)
+    expect(spec).not.toHaveProperty("entry")
+    expect(state.createSchedule).not.toHaveBeenCalled()
+    expect(state.track).toHaveBeenCalledWith("workflows", {
+      action: "workflow_created",
+      entry: "manual",
+      scheduled: false,
+    })
+  })
+
+  it("never makes a second workflow when the schedule fails: a retry only saves the schedule", async () => {
+    state.createSchedule
+      .mockReset()
+      .mockRejectedValueOnce(new Error("schedule service down"))
+      .mockResolvedValue({ id: "schedule-1" })
+    const { onSaved, onCreated, onDone } = renderReview()
+    press("Create workflow")
+    const message = await screen.findByText(
+      "The workflow was created, but its schedule wasn't saved. Try again."
+    )
+    expect(message).toHaveAttribute("role", "alert")
+    // The editor stays open, and says nothing that isn't true: no error text,
+    // no "Create workflow", no "Cancel" (it exists now).
+    expect(onDone).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(screen.queryByText(/schedule service down/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Create workflow" })).toBeNull()
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("recipe-1")
+    // The failure is said here, so it isn't also a toast.
+    expect(state.scheduleHookOptions[0]).toMatchObject({ quietError: true })
+
+    press("Try again")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    // One workflow write in all; two schedule writes under the same key.
+    expect(state.promote).toHaveBeenCalledOnce()
+    expect(state.createSchedule).toHaveBeenCalledTimes(2)
+    expect(state.createSchedule.mock.calls[1][0].recipeId).toBe("recipe-1")
+    expect(state.createSchedule.mock.calls[1][0].idempotencyKey).toBe(
+      state.createSchedule.mock.calls[0][0].idempotencyKey
+    )
+    expect(onSaved).toHaveBeenCalledWith({
+      recipeId: "recipe-1",
+      automationId: "schedule-1",
+    })
+    expect(onCreated).toHaveBeenCalledOnce()
+    // Created once, reported once.
+    expect(
+      state.track.mock.calls.filter(
+        ([, props]) => props.action === "workflow_created"
+      )
+    ).toHaveLength(1)
+  })
+
+  it("updates the workflow it already created if it was edited before the retry", async () => {
+    state.createSchedule
+      .mockReset()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue({ id: "schedule-1" })
+    const { onSaved } = renderReview()
+    press("Create workflow")
+    await screen.findByText(/its schedule wasn't saved/)
+    // The first write was a create; a changed workflow is written to the
+    // same id, never created again, and never turned back into a draft.
+    fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }))
+    fireEvent.input(screen.getByLabelText("Goal for step 1"), {
+      target: { value: "Gather the merged PRs and their notes" },
+    })
+    await new Promise((done) => setTimeout(done, 1_000))
+    expect(state.create).not.toHaveBeenCalled()
+    expect(state.update).not.toHaveBeenCalled()
+    press("Try again")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(state.promote).toHaveBeenCalledTimes(2)
+    expect(state.promote.mock.calls[1][0]).toMatchObject({
+      id: "recipe-1",
+      spec: { status: "active" },
+    })
+    expect(state.promote.mock.calls[1][0].spec).not.toHaveProperty(
+      "idempotencyKey"
+    )
+  })
+
+  it("can open the created workflow without its schedule", async () => {
+    state.createSchedule.mockReset().mockRejectedValue(new Error("down"))
+    const { onSaved, onDone } = renderReview()
+    press("Create workflow")
+    await screen.findByText(/its schedule wasn't saved/)
+    press("Open it without a schedule")
+    expect(onSaved).toHaveBeenCalledWith({ recipeId: "recipe-1" })
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(state.promote).toHaveBeenCalledOnce()
+  })
+
+  it("continues a draft that was kept while the person was elsewhere", async () => {
+    const { onSaved } = renderReview({ schedule: false, draftId: "kept-1" })
+    press("Create workflow")
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    // Promoted in place: no second row.
+    expect(state.promote.mock.calls[0][0]).toMatchObject({
+      id: "kept-1",
+      spec: { status: "active", scheduled: false },
+    })
+    expect(state.create).not.toHaveBeenCalled()
+  })
+
+  it("shows the schedule's timezone next to the schedule", () => {
+    renderReview()
+    const line = document.querySelector("[data-suggested-schedule]")
+    expect(line).toHaveTextContent(
+      "Mondays at 9:00 · America/New York · Suggested from your chat"
+    )
+    // A schedule the person sets themselves says it too.
+    cleanup()
+    render(() => (
+      <WorkflowEditor
+        seedName="Research"
+        seedSteps={[{ type: "agentic", goal: "Original goal" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "Europe/Berlin",
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(
+        "Runs on a repeating schedule. Times are in Europe/Berlin."
+      )
+    ).toBeVisible()
+    fireEvent.click(screen.getByLabelText("Only when I start it"))
+    expect(screen.getByText("Runs only when you start it.")).toBeVisible()
+    expect(screen.queryByText(/Times are in/)).toBeNull()
+  })
+
+  it("doesn't repeat a timezone the chat's note already names", () => {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Digest"
+        seedSteps={[{ type: "agentic", goal: "Gather" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * 1",
+          timezone: "America/Chicago",
+          suggestedNote: "Weekly on Mon at 9:00 AM (America/Chicago)",
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+    expect(document.querySelector("[data-schedule-timezone]")).toBeNull()
+    expect(
+      document.querySelector("[data-suggested-schedule]")
+    ).toHaveTextContent(
+      "Weekly on Mon at 9:00 AM (America/Chicago) · Suggested from your chat"
+    )
+  })
+})
+
+describe("apps a workflow needs", () => {
+  function renderWithSlack() {
+    render(() => (
+      <WorkflowEditor
+        fromChat
+        seedName="Digest"
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Gather PRs",
+            allowedTools: ["github__list_pull_requests"],
+          },
+          {
+            type: "agentic",
+            goal: "Post it",
+            allowedTools: ["slack__send_message"],
+            autoApproveTools: ["slack__send_message"],
+          },
+        ]}
+        onDone={vi.fn()}
+      />
+    ))
+  }
+  const steps = () => document.querySelectorAll("[data-step-card]")
+
+  it("says which app isn't connected on the step that needs it, and never blocks Create silently", () => {
+    // GitHub is connected; nothing of Slack's is in the catalog.
+    state.toolCatalog = [
+      { name: "search_web" },
+      { name: "github__get_pull_request" },
+    ]
+    renderWithSlack()
+    const second = steps()[1] as HTMLElement
+    expect(second.querySelector("[data-connect-app]")).toHaveTextContent(
+      "Connect Slack to use this."
+    )
+    expect(
+      within(second).getByRole("button", { name: "Connect Slack" })
+    ).toBeVisible()
+    // GitHub has a tool in the catalog (another one): connected.
+    expect(steps()[0].querySelector("[data-connect-app]")).toBeNull()
+    // Create still works, and says what will happen.
+    const note = screen.getByText(
+      "Slack isn't connected yet. You can create this now; runs will stop where it's needed until you connect it."
+    )
+    const create = screen.getByRole("button", { name: "Create workflow" })
+    expect(create).not.toBeDisabled()
+    expect(create.getAttribute("aria-describedby")).toContain(note.id)
+  })
+
+  it("claims nothing before the catalog has loaded, or once the app is connected", () => {
+    state.toolCatalog = undefined
+    renderWithSlack()
+    expect(document.querySelector("[data-connect-app]")).toBeNull()
+    expect(document.querySelector("[data-missing-apps]")).toBeNull()
+    cleanup()
+    state.toolCatalog = [
+      { name: "github__list_pull_requests" },
+      { name: "slack__send_message" },
+    ]
+    renderWithSlack()
+    expect(document.querySelector("[data-connect-app]")).toBeNull()
+    expect(document.querySelector("[data-missing-apps]")).toBeNull()
   })
 })

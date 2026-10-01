@@ -10,6 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
 import { openWorkflowTarget } from "./workflowNavigation"
 
@@ -44,6 +45,8 @@ const state = vi.hoisted(() => ({
   answerRecommendation: vi.fn(),
   openThread: vi.fn(),
   events: [] as string[],
+  answerSuggestion: vi.fn(),
+  pairLookup: vi.fn(),
 }))
 
 const automation = {
@@ -151,6 +154,18 @@ vi.mock("@solidjs/router", async () => {
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "workflow-user" }) }),
 }))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/api/workflowSuggestions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/workflowSuggestions")>()),
+  setWorkflowSuggestionStatus: (...args: unknown[]) => {
+    state.events.push(`chip:${String(args[2])}`)
+    return state.answerSuggestion(...args)
+  },
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: state.openThread }),
 }))
@@ -174,6 +189,8 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (url: string) => state.fetch(url),
+  // Only the "does this chat still exist" check goes through here.
+  fetchDittoAPI: (url: string) => state.pairLookup(url),
 }))
 vi.mock("@/api/automations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/automations")>()
@@ -267,9 +284,20 @@ vi.mock("./WorkflowEditor", () => ({
     fromChat?: boolean
     seedSchedule?: unknown
     revisePrompt?: string
+    entry?: string
+    seedDraftId?: string
+    onCreated?: (recipeId: string) => void
+    onDone: () => void
   }) => (
     <>
       <p>Editor: {props.seedName || "New workflow"}</p>
+      {/* Stand-ins for the editor's Create and Cancel. */}
+      <button type="button" onClick={() => props.onCreated?.("recipe-new")}>
+        Editor creates it
+      </button>
+      <button type="button" onClick={() => props.onDone()}>
+        Editor cancels
+      </button>
       <pre data-testid="editor-seed">
         {JSON.stringify({
           steps: props.seedSteps?.length ?? 0,
@@ -279,6 +307,8 @@ vi.mock("./WorkflowEditor", () => ({
           toolsNotInTrace: props.toolsNotInTrace,
           fromChat: props.fromChat,
           schedule: props.seedSchedule,
+          ...(props.entry ? { entry: props.entry } : {}),
+          ...(props.seedDraftId ? { draftId: props.seedDraftId } : {}),
           ...(props.revisePrompt ? { revisePrompt: props.revisePrompt } : {}),
         })}
       </pre>
@@ -329,6 +359,9 @@ beforeEach(() => {
   state.draftRecommendation.mockReset()
   state.answerRecommendation.mockReset().mockResolvedValue({ ok: undefined })
   state.openThread.mockReset()
+  state.answerSuggestion.mockReset().mockResolvedValue({ ok: undefined })
+  state.pairLookup.mockReset().mockResolvedValue({ ok: {} })
+  setTestFlags(WORKFLOW_FLAGS_ON)
   window.localStorage.clear()
   state.automationsPending = undefined
   state.recipesPending = undefined
@@ -737,7 +770,7 @@ describe("suggested workflows", () => {
   const client = () =>
     new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-  it("Create opens the review editor on the draft, then records accepted", async () => {
+  it("Create opens the review editor on the draft; the suggestion is accepted only when the workflow is created", async () => {
     state.recommendations = [digest]
     state.draftRecommendation.mockImplementation(async () => {
       state.events.push("draft")
@@ -799,13 +832,93 @@ describe("suggested workflows", () => {
       timezone: "",
       suggestedNote: "Mondays at 9:00",
     })
-    // Accepted only once the editor is open.
-    expect(state.events).toEqual(["draft", "status:accepted"])
-    expect(state.answerRecommendation).toHaveBeenCalledWith(
+    expect(seed.entry).toBe("recommendation")
+    // Opening the draft is not an answer.
+    expect(state.events).toEqual(["draft"])
+    expect(state.answerRecommendation).not.toHaveBeenCalled()
+
+    // Cancelled: the suggestion is still there, untouched.
+    fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    expect(
+      await screen.findByRole("heading", { name: "Weekly PR digest" })
+    ).toBeVisible()
+    expect(state.answerRecommendation).not.toHaveBeenCalled()
+
+    // Created: now it is accepted, and gone from the list.
+    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+    await screen.findByText("Editor: Weekly backend PR digest")
+    fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
+    expect(state.events).toEqual(["draft", "draft", "status:accepted"])
+    expect(state.answerRecommendation).toHaveBeenCalledExactlyOnceWith(
       "workflow-user",
       "rec-digest",
       "accepted"
     )
+    fireEvent.click(screen.getByRole("button", { name: "Editor cancels" }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Weekly PR digest" })
+      ).not.toBeInTheDocument()
+    )
+  })
+
+  it("accepts a chat's offer when the workflow drafted from it is created, not when its draft opens", async () => {
+    state.answerSuggestion.mockResolvedValue({
+      ok: {
+        pairId: "pair-7",
+        suggestion: {
+          version: 1,
+          status: "accepted",
+          stepCount: 9,
+          toolCount: 3,
+          integrations: [],
+          title: "Weekly PR digest",
+          signature: "sig",
+        },
+      },
+    })
+    renderSurface(client())
+    openWorkflowTarget({
+      draft: {
+        draft: {
+          name: "Weekly PR digest",
+          needsGraph: false,
+          spec: { name: "Weekly PR digest", steps: [], inputSchema: [] },
+          steps: [{ type: "agentic", goal: "Collect merged PRs" }],
+        },
+        source: { sessionId: "main", pairIds: ["pair-7"] },
+        origin: { entry: "chip", suggestionPairId: "pair-7" },
+        draftId: "kept-1",
+      },
+    })
+    await screen.findByText("Editor: Weekly PR digest")
+    const seed = JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    expect(seed.entry).toBe("chip")
+    // A draft kept while the person was elsewhere is continued, not copied.
+    expect(seed.draftId).toBe("kept-1")
+    expect(state.answerSuggestion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Editor creates it" }))
+    expect(state.answerSuggestion).toHaveBeenCalledExactlyOnceWith(
+      "workflow-user",
+      "pair-7",
+      "accepted"
+    )
+    expect(state.answerRecommendation).not.toHaveBeenCalled()
+  })
+
+  it("shows no suggestions with workflow_recommendations off", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    state.recommendations = [digest]
+    renderSurface(client())
+    await screen.findByRole("button", { name: /Daily project brief/ })
+    expect(
+      screen.queryByRole("heading", { name: "Suggested for you" })
+    ).not.toBeInTheDocument()
+    expect(
+      state.fetch.mock.calls.some(([url]) =>
+        String(url).includes("workflow-recommendations")
+      )
+    ).toBe(false)
   })
 
   it("opens a chat a suggestion came from, imported ones included", async () => {
@@ -815,7 +928,9 @@ describe("suggested workflows", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /PR digest \(ChatGPT\)/ })
     )
-    expect(state.openThread).toHaveBeenCalledWith("imported-1")
+    await waitFor(() =>
+      expect(state.openThread).toHaveBeenCalledWith("imported-1")
+    )
   })
 
   it("brings the starter prompt's suggestion into view", async () => {

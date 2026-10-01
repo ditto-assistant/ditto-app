@@ -7,11 +7,14 @@ import type {
 } from "@/api/recipes"
 import {
   elapsedMs,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  firstRunCheckSummary,
   formatDuration,
   hasBranching,
   humanize,
+  isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
   runProgress,
@@ -516,5 +519,89 @@ describe("JSON text and previews", () => {
     expect(long.length).toBeLessThanOrEqual(41)
     expect(long.endsWith("…")).toBe(true)
     expect(outputPreview(null)).toBe("")
+  })
+})
+
+describe("a run that found nothing", () => {
+  const run = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "run-2",
+      createdAt: "2026-10-07T09:00:00Z",
+      firstRunCheck: null,
+      ...over,
+    }) as Parameters<typeof isFirstCompletedRun>[0]
+  const earlier = {
+    id: "run-1",
+    createdAt: "2026-09-30T09:00:00Z",
+    status: "completed" as const,
+  }
+  const self = {
+    id: "run-2",
+    createdAt: "2026-10-07T09:00:00Z",
+    status: "completed" as const,
+  }
+
+  it("knows a first completed run from a later one", () => {
+    expect(isFirstCompletedRun(run(), undefined)).toBeUndefined()
+    expect(isFirstCompletedRun(run(), [self])).toBe(true)
+    expect(isFirstCompletedRun(run(), [self, earlier])).toBe(false)
+    // An earlier run that never completed doesn't count as having worked.
+    expect(
+      isFirstCompletedRun(run(), [self, { ...earlier, status: "failed" }])
+    ).toBe(true)
+    // The check is only ever on the first completed run.
+    expect(
+      isFirstCompletedRun(
+        run({ firstRunCheck: { verdict: "passed", summary: "" } }),
+        undefined
+      )
+    ).toBe(true)
+    // A history long enough to be cut off proves nothing about "first".
+    const long = Array.from({ length: 50 }, (_, i) => ({
+      id: `r${i}`,
+      createdAt: `2026-11-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`,
+      status: "completed" as const,
+    }))
+    expect(
+      isFirstCompletedRun(
+        run({ id: "r0", createdAt: "2026-01-01T00:00:00Z" }),
+        long
+      )
+    ).toBe(false)
+  })
+
+  it("reads a first empty run, or a failed check, as a fault; a later one as quiet", () => {
+    expect(emptyRunTone(run(), true)).toBe("fault")
+    expect(emptyRunTone(run(), false)).toBe("quiet")
+    // Not known yet: no false alarm.
+    expect(emptyRunTone(run(), undefined)).toBe("quiet")
+    expect(
+      emptyRunTone(
+        run({ firstRunCheck: { verdict: "failed", summary: "" } }),
+        undefined
+      )
+    ).toBe("fault")
+    expect(
+      emptyRunTone(
+        run({ firstRunCheck: { verdict: "passed", summary: "" } }),
+        true
+      )
+    ).toBe("fault")
+  })
+
+  it("has a plain sentence for a check with no summary", () => {
+    const t = (text: string) => text
+    expect(
+      firstRunCheckSummary({ verdict: "partial", summary: " 1 of 4 " }, t)
+    ).toBe("1 of 4")
+    expect(firstRunCheckSummary({ verdict: "passed", summary: "" }, t)).toBe(
+      "It did what was asked."
+    )
+    expect(firstRunCheckSummary({ verdict: "partial", summary: "" }, t)).toBe(
+      "It missed part of what was asked."
+    )
+    expect(firstRunCheckSummary({ verdict: "failed", summary: "" }, t)).toBe(
+      "It didn't do what was asked."
+    )
   })
 })

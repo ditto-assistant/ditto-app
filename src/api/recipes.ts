@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { getErrorStatus } from "@/types/errors"
+import type { ChatWorkflowEntry, WorkflowEntry } from "@/lib/workflowEvents"
 import {
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
@@ -84,6 +85,22 @@ export const RunOutcomeSchema = z
   .catch(undefined)
   .transform((v) => v ?? null)
 export type RunOutcome = "ok" | "empty" | null
+
+// The check the backend runs on a workflow's first completed run, when the
+// workflow came from a chat: did it do what the chat did? Present on that run
+// only. A malformed one reads as absent rather than rejecting the run.
+export const FirstRunCheckSchema = z
+  .object({
+    verdict: z.enum(["passed", "partial", "failed"]),
+    summary: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+  })
+  .nullish()
+  .catch(undefined)
+  .transform((v) => v ?? null)
+export type FirstRunCheck = NonNullable<z.infer<typeof FirstRunCheckSchema>>
 
 /** A completed run that found nothing. */
 export const foundNothing = (run: {
@@ -334,6 +351,8 @@ export const RecipeRunSchema = z.object({
   // Set when a run completes: "empty" means it finished but produced nothing
   // (its last step was skipped, failed under continue, or returned nothing).
   outcome: RunOutcomeSchema,
+  // On a chat workflow's first completed run only (see FirstRunCheckSchema).
+  firstRunCheck: FirstRunCheckSchema,
   createdAt: z.string(),
   // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z
@@ -430,6 +449,12 @@ export interface RecipeWriteSpec {
   idempotencyKey?: string
   // The chat this workflow was saved from (create only).
   source?: RecipeSource
+  // Read by the backend for its `workflow_created` event and never stored:
+  // where the person started (see WorkflowEntry), and whether the editor is
+  // giving the workflow a schedule (that is a separate request, so the
+  // backend can't know otherwise).
+  entry?: WorkflowEntry
+  scheduled?: boolean
 }
 
 const userBase = (userId: string) =>
@@ -793,11 +818,15 @@ export interface SynthesizeFromThreadRequest {
   // this chat"). Works for chats without tool activity, imported ones
   // included: the backend then drafts from what was asked and answered.
   wholeChat?: boolean
+  // Where the person started, for the backend's draft events. Analytics only.
+  entry?: ChatWorkflowEntry
 }
 
 export function synthesizeRecipeFromThread(
   userId: string,
-  req: SynthesizeFromThreadRequest
+  req: SynthesizeFromThreadRequest,
+  // Drafting takes a while; the caller may give up on it (Cancel, a timeout).
+  signal?: AbortSignal
 ): Promise<Result<RecipeThreadSynthesis>> {
   return fetchDittoAPI(
     `${base(userId)}/synthesize-from-thread`,
@@ -811,7 +840,9 @@ export function synthesizeRecipeFromThread(
         request: req.request?.trim() || undefined,
         model: req.model || undefined,
         wholeChat: req.wholeChat || undefined,
+        entry: req.entry || undefined,
       },
+      signal,
     }
   )
 }

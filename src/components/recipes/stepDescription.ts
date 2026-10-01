@@ -112,6 +112,21 @@ function connectedTool(
   return { appName, verb: appVerb(app, bare), action: bare }
 }
 
+/**
+ * The connected app a tool belongs to ("slack__send_message" → Slack), for
+ * the apps Ditto knows by name. A tool from anything else (a custom server, a
+ * built-in) has no app here.
+ */
+export function toolApp(
+  name: string
+): { id: string; name: string } | undefined {
+  const parts = name.split("__")
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined
+  const id = parts[0].toLowerCase()
+  const known = APP_NAMES[id]
+  return known ? { id, name: known } : undefined
+}
+
 /** A tool as a short action phrase, e.g. "searches the web", "posts to Slack". */
 export function toolAction(name: string, t: TranslateFn): string {
   const known = TOOL_ACTIONS[name]

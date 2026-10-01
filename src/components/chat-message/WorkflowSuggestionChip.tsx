@@ -1,13 +1,16 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
+  createEffect,
   createSignal,
+  createUniqueId,
   Match,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import {
+  INLINE_SUGGESTIONS_UNAVAILABLE_CODE,
   setWorkflowSuggestionStatus,
   type WorkflowSuggestion,
   type WorkflowSuggestionAnswer,
@@ -19,14 +22,28 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Loader2, MoreHorizontal } from "@/components/v2/V2AppIcons"
+import {
+  FLAG_WORKFLOW_FROM_CHAT,
+  FLAG_WORKFLOW_INLINE_SUGGESTIONS,
+} from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { cn } from "@/lib/utils"
-import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
+import { whenSeen } from "@/lib/whenSeen"
+import { trackWorkflow } from "@/lib/workflowEvents"
+import {
+  applyWorkflowSuggestion,
+  claimWorkflowSuggestionSeen,
+  markWorkflowSuggestionAsked,
+  releaseWorkflowSuggestionSeen,
+} from "@/lib/workflowSuggestions"
+import { getErrorCode } from "@/types/errors"
 import {
   ActionRow,
   cardBox,
+  helperText,
   PrimaryAction,
   SecondaryAction,
   secondaryActionClass,
@@ -49,6 +66,12 @@ interface WorkflowSuggestionChipProps {
  * the chip renders the status the server returns; once answered it settles
  * into a small "Save as workflow" in the same place.
  *
+ * Opening the draft is not an answer: the offer is marked accepted only when
+ * the workflow is created (the Workflows page does that), so cancelling the
+ * review leaves the chip here. The chip reports itself seen once it has been
+ * at least half on screen for a second, which is what lets the backend tell
+ * an ignored offer from one that was never looked at.
+ *
  * It names no step count: the chat's count of tool calls is not the number of
  * steps the drafted workflow ends up with, and the two disagreeing reads as a
  * mistake.
@@ -60,11 +83,17 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const saveAsWorkflow = useSaveAsWorkflow()
+  // Behind its flag (and the one its only action needs): with either off the
+  // offer is not there, whatever the pair's metadata says.
+  const suggestionsOn = useFeature(FLAG_WORKFLOW_INLINE_SUGGESTIONS)
+  const fromChatOn = useFeature(FLAG_WORKFLOW_FROM_CHAT)
+  const enabled = () => suggestionsOn() && fromChatOn()
   const [answering, setAnswering] = createSignal<WorkflowSuggestionAnswer>()
   // Muted from this row, this session: the chip settles into a one-line
   // receipt instead of vanishing without a trace. A pair that loads already
   // muted shows nothing.
   const [mutedHere, setMutedHere] = createSignal(false)
+  const muteHelpId = createUniqueId()
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -101,13 +130,33 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
     }
   }
 
-  const save = async () => {
+  const save = () => {
     if (busy()) return
-    const opened = await saveAsWorkflow.save(props.source)
-    // The editor has the draft: record the answer alongside. A failed record
-    // leaves the offer open, which is what the server still says.
-    if (opened) void answer("accepted", { quiet: true })
+    void saveAsWorkflow.save({ ...props.source, entry: "chip" })
   }
+
+  // Seen: half of the chip on screen for a second, in a visible tab. Reported
+  // once per chip; a failed report is let go so a later sighting can retry.
+  const [card, setCard] = createSignal<HTMLElement>()
+  const reportSeen = async (pairId: string) => {
+    const uid = user()?.uid
+    if (!uid || !claimWorkflowSuggestionSeen(pairId)) return
+    trackWorkflow({ action: "chip_seen" })
+    const res = await setWorkflowSuggestionStatus(uid, pairId, "seen")
+    if (
+      res.err &&
+      getErrorCode(res.err) !== INLINE_SUGGESTIONS_UNAVAILABLE_CODE
+    )
+      releaseWorkflowSuggestionSeen(pairId)
+  }
+  createEffect(() => {
+    const el = card()
+    if (!el || !enabled() || props.suggestion.status !== "open") return
+    const pairId = props.source.pairId
+    // On screen now: it keeps asking even if another message is sent.
+    markWorkflowSuggestionAsked(pairId)
+    onCleanup(whenSeen(el, () => void reportSeen(pairId)))
+  })
 
   const mute = async () => {
     if (await answer("muted")) setMutedHere(true)
@@ -118,8 +167,10 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
   return (
     <div aria-live="polite" class="w-full empty:hidden">
       <Switch>
+        <Match when={!enabled()}>{null}</Match>
         <Match when={props.suggestion.status === "open"}>
           <div
+            ref={setCard}
             role="group"
             aria-label={t(msg("Workflow suggestion"))}
             data-workflow-suggestion
@@ -136,7 +187,7 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                 data-workflow-suggestion-save
                 aria-busy={saveAsWorkflow.working()}
                 disabled={busy()}
-                onClick={() => void save()}
+                onClick={save}
               >
                 {saveAsWorkflow.working() && (
                   <Loader2
@@ -149,37 +200,62 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                   ? t(msg("Drafting…"))
                   : t(msg("Save as workflow"))}
               </PrimaryAction>
-              <SecondaryAction
-                aria-busy={answering() === "dismissed"}
-                disabled={busy()}
-                onClick={() => void answer("dismissed")}
+              <Show
+                when={!saveAsWorkflow.working()}
+                fallback={
+                  // Drafting takes a while: the way out replaces the answers.
+                  <SecondaryAction
+                    data-workflow-suggestion-cancel
+                    onClick={() => saveAsWorkflow.cancel()}
+                  >
+                    {t(msg("Cancel"))}
+                  </SecondaryAction>
+                }
               >
-                {t(msg("Not now"))}
-              </SecondaryAction>
-              {/* Wide enough: said outright. On a phone it waits in a small
-                  menu so the row stays on one line. */}
-              <SecondaryAction
-                class="hidden sm:inline-flex"
-                aria-busy={answering() === "muted"}
-                disabled={busy()}
-                onClick={() => void mute()}
-              >
-                {t(msg("Don't suggest this"))}
-              </SecondaryAction>
-              <DropdownMenu placement="bottom-end">
-                <DropdownMenuTrigger
-                  class={cn(secondaryActionClass, "min-w-11 px-0 sm:hidden")}
-                  aria-label={t(msg("More options"))}
+                <SecondaryAction
+                  aria-busy={answering() === "dismissed"}
                   disabled={busy()}
+                  onClick={() => void answer("dismissed")}
                 >
-                  <MoreHorizontal size={16} aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent class="w-52">
-                  <DropdownMenuItem onSelect={() => void mute()}>
+                  {t(msg("Not now"))}
+                </SecondaryAction>
+                {/* Wide enough: said outright, with what it covers. On a
+                    phone it waits in a small menu so the row stays on one
+                    line. */}
+                <span class="hidden items-center gap-x-1 sm:inline-flex">
+                  <SecondaryAction
+                    aria-busy={answering() === "muted"}
+                    aria-describedby={muteHelpId}
+                    disabled={busy()}
+                    onClick={() => void mute()}
+                  >
                     {t(msg("Don't suggest this"))}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  </SecondaryAction>
+                  <span id={muteHelpId} class={helperText}>
+                    {t(msg("for tasks like this one"))}
+                  </span>
+                </span>
+                <DropdownMenu placement="bottom-end">
+                  <DropdownMenuTrigger
+                    class={cn(secondaryActionClass, "min-w-11 px-0 sm:hidden")}
+                    aria-label={t(msg("More options"))}
+                    disabled={busy()}
+                  >
+                    <MoreHorizontal size={16} aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent class="w-56">
+                    <DropdownMenuItem
+                      class="flex-col items-start gap-0"
+                      onSelect={() => void mute()}
+                    >
+                      <span>{t(msg("Don't suggest this"))}</span>
+                      <span class={helperText}>
+                        {t(msg("for tasks like this one"))}
+                      </span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </Show>
             </ActionRow>
           </div>
         </Match>
@@ -192,12 +268,14 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
           >
             <Show when={props.suggestion.status === "muted" && mutedHere()}>
               <p data-workflow-suggestion-receipt class="m-0">
-                {t(msg("Won't suggest this again."))}
+                {t(msg("Won't suggest tasks like this one again."))}
               </p>
             </Show>
             <SaveAsWorkflowButton
               sessionId={props.source.sessionId}
               pairId={props.source.pairId}
+              suggested={props.suggestion.status !== "accepted"}
+              entry="chip"
             />
           </ActionRow>
         </Match>

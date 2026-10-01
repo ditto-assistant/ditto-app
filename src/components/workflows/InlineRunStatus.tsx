@@ -3,8 +3,10 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
 import {
   ACTIVE_RUN_STATUSES,
+  emptyRunTone,
   findNextSteps,
   findSavedFiles,
+  isFirstCompletedRun,
   outputToMarkdown,
   type SavedFile,
   selectResultStep,
@@ -17,7 +19,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { foundNothing } from "@/api/recipes"
-import { useRecipeRunDetail } from "@/hooks/useRecipes"
+import { useRecipeRunDetail, useRecipeRuns } from "@/hooks/useRecipes"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
 import { T } from "@/i18n"
@@ -64,6 +66,18 @@ export const InlineRunStatus: Component<{
     const r = data()
     return !!r && foundNothing(r)
   }
+  // Only an empty run asks whether it was the first: a first run with
+  // nothing to show reads as a fault ("Fix it"), a later one as a quiet week.
+  const history = useRecipeRuns(() => (empty() ? props.recipeId : undefined))
+  const quietEmpty = () => {
+    const r = data()
+    if (!r || !empty()) return false
+    const first = isFirstCompletedRun(
+      r,
+      history.isSuccess ? history.data?.runs : undefined
+    )
+    return emptyRunTone(r, first) === "quiet"
+  }
   const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
 
   return (
@@ -96,13 +110,28 @@ export const InlineRunStatus: Component<{
                     </>
                   }
                 >
-                  <AlertTriangle
-                    size={14}
-                    class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
-                  />
-                  <span class="truncate" data-run-outcome="empty">
-                    <T>Finished, but found nothing</T>
-                  </span>
+                  <Show
+                    when={!quietEmpty()}
+                    fallback={
+                      <>
+                        <Check
+                          size={14}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                        <span class="truncate" data-run-outcome="empty">
+                          <T>Finished. Nothing new this time.</T>
+                        </span>
+                      </>
+                    }
+                  >
+                    <AlertTriangle
+                      size={14}
+                      class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+                    />
+                    <span class="truncate" data-run-outcome="empty">
+                      <T>Finished, but found nothing</T>
+                    </span>
+                  </Show>
                 </Show>
               </Show>
             }
@@ -123,7 +152,7 @@ export const InlineRunStatus: Component<{
           </Show>
         </span>
         <span class="flex shrink-0 items-center gap-2">
-          <Show when={empty()}>
+          <Show when={empty() && !quietEmpty()}>
             <SecondaryAction onClick={fix}>
               <T>Fix it</T>
             </SecondaryAction>

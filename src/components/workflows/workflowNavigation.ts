@@ -22,6 +22,9 @@ export interface WorkflowTarget {
   runId?: string
   draft?: PendingWorkflowDraft
   recommendationId?: string
+  // The suggested workflow was reached from the chat home's starter prompt,
+  // so a draft made from it now records that as where it started.
+  fromStarter?: boolean
   fixRecipeId?: string
 }
 
