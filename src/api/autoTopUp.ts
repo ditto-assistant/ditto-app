@@ -10,6 +10,7 @@ export const AutoTopUpSchema = z.object({
   monthlyReservedCents: z.number().int().nonnegative(),
   pending: z.boolean(),
   status: z.enum([
+    "unavailable",
     "disabled",
     "ready",
     "pending",

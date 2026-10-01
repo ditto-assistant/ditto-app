@@ -212,6 +212,22 @@ describe("automatic credit top-up controls", () => {
     expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
     expect(mocks.get).not.toHaveBeenCalled()
   })
+  it.each([undefined, "org-1"])(
+    "hides gated auto-top-up controls for payer %s without suspending ordinary billing",
+    async (companyId) => {
+      mocks.get.mockResolvedValue(configuration({ status: "unavailable" }))
+      renderCard(companyId)
+      await waitFor(() => {
+        expect(mocks.get).toHaveBeenCalledWith(companyId)
+        expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+      })
+      expect(screen.getByText("Billing shell")).toBeTruthy()
+      expect(screen.queryByText("Outer suspended")).toBeNull()
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(mocks.patch).not.toHaveBeenCalled()
+      expect(mocks.setup).not.toHaveBeenCalled()
+    }
+  )
   it("blocks actions if settings fail to load", async () => {
     mocks.get.mockRejectedValue(new Error("Unavailable"))
     renderCard()

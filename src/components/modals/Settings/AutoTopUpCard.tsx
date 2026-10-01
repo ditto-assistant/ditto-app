@@ -88,7 +88,11 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
     )
   }
   const actionReady = () =>
-    !!config() && !query.isError && !query.isPending && !busy()
+    !!config() &&
+    config()?.status !== "unavailable" &&
+    !query.isError &&
+    !query.isPending &&
+    !busy()
   const report = (error: unknown) => {
     const displayed = notifyError(error, t, {
       operation: t(msg("Unable to update auto-top-up")),
@@ -147,227 +151,230 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   }
   const prefix = () => `auto-top-up-${props.companyId ?? "personal"}`
   return (
-    <V2SettingsGroup
-      title={<T>Automatic credit top-ups</T>}
-      description={
-        <T>
-          Buy overage credits at face value when this balance falls below your
-          threshold, plus applicable tax. Your monthly auto-top-up budget
-          includes tax and resets at the start of each calendar month in UTC.
-          Automatic charges are off until you enable them.
-        </T>
-      }
-    >
-      <div class="space-y-3 p-4">
-        <Show when={query.isPending && !config()}>
-          <p role="status">
-            <T>Loading auto-top-up settings…</T>
-          </p>
-        </Show>
-        <Show when={query.isError}>
-          <p role="alert">
-            <T>
-              Auto-top-up settings are unavailable. Try again before making
-              changes.
-            </T>
-          </p>
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            <T>Try again</T>
-          </Button>
-        </Show>
-        <Show when={config()}>
-          {(current) => (
-            <>
-              <p role="status" class="text-sm">
-                <Show
-                  when={current().pending || current().status === "pending"}
-                  fallback={
-                    <Show
-                      when={current().status === "requires_action"}
-                      fallback={
-                        <Show
-                          when={current().status === "failed"}
-                          fallback={
-                            <Show
-                              when={current().status === "budget_exhausted"}
-                              fallback={
-                                <Show
-                                  when={current().enabled}
-                                  fallback={<T>Auto-top-up is off.</T>}
-                                >
-                                  <T>Auto-top-up is on.</T>
-                                </Show>
-                              }
-                            >
-                              <T>
-                                Monthly auto-top-up budget reached. Increase
-                                your budget or buy credits manually.
-                              </T>
-                            </Show>
-                          }
-                        >
-                          <T>
-                            The automatic payment failed. Check your payment
-                            method. Credits are added only after payment
-                            succeeds.
-                          </T>
-                        </Show>
-                      }
-                    >
-                      <T>
-                        Your bank requires authentication. Update your payment
-                        method in Stripe before enabling auto-top-up again.
-                      </T>
-                    </Show>
-                  }
-                >
-                  <T>
-                    A top-up payment is pending. Credits are added after payment
-                    succeeds. Disabling stops future charges; a payment already
-                    in progress may still complete.
-                  </T>
-                </Show>
-              </p>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Automatic charges this month:{" "}
-                  <Var>{dollars(current().monthlySpentCents)}</Var>. Pending
-                  charges: <Var>{dollars(current().monthlyReservedCents)}</Var>.
-                  Manual purchases and your subscription are separate.
-                </T>
-              </p>
-              <form
-                class="space-y-3"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void save(true)
-                }}
-              >
-                <div class="grid gap-3 sm:grid-cols-3">
-                  <label for={`${prefix()}-threshold`} class="text-sm">
-                    <T>Balance threshold (USD)</T>
-                    <Input
-                      id={`${prefix()}-threshold`}
-                      type="text"
-                      inputmode="decimal"
-                      value={threshold()}
-                      onInput={(e) => {
-                        setThreshold(e.currentTarget.value)
-                        setDirty(true)
-                      }}
-                    />
-                  </label>
-                  <label for={`${prefix()}-amount`} class="text-sm">
-                    <T>Top-up amount (USD)</T>
-                    <Input
-                      id={`${prefix()}-amount`}
-                      type="text"
-                      inputmode="decimal"
-                      value={amount()}
-                      onInput={(e) => {
-                        setAmount(e.currentTarget.value)
-                        setDirty(true)
-                      }}
-                    />
-                  </label>
-                  <label for={`${prefix()}-budget`} class="text-sm">
-                    <T>Monthly auto-top-up budget (USD)</T>
-                    <Input
-                      id={`${prefix()}-budget`}
-                      type="text"
-                      inputmode="decimal"
-                      value={budget()}
-                      placeholder=""
-                      onInput={(e) => {
-                        setBudget(e.currentTarget.value)
-                        setDirty(true)
-                      }}
-                    />
-                  </label>
-                </div>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    Each top-up must be $5–$1,000. Set a monthly budget between
-                    one top-up and $10,000. The threshold cannot exceed the
-                    top-up amount.
-                  </T>
-                </p>
-                <Show when={!current().enabled}>
-                  <label class="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={consent()}
-                      onChange={(e) => setConsent(e.currentTarget.checked)}
-                      class="mt-1"
-                    />
-                    <span>
-                      <T>
-                        I authorize Ditto to charge my saved payment method
-                        automatically, including while I am away, up to the
-                        monthly budget I set.
-                      </T>
-                    </span>
-                  </label>
-                </Show>
-                <div class="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!actionReady()}
-                    onClick={() => void setup()}
-                  >
-                    <Show
-                      when={current().paymentMethodReady}
-                      fallback={<T>Set up payment method in Stripe</T>}
-                    >
-                      <T>Update payment method in Stripe</T>
-                    </Show>
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !actionReady() ||
-                      !valid() ||
-                      !current().paymentMethodReady ||
-                      (!current().enabled && !consent())
+    <Show when={query.isError || config()?.status !== "unavailable"}>
+      <V2SettingsGroup
+        title={<T>Automatic credit top-ups</T>}
+        description={
+          <T>
+            Buy overage credits at face value when this balance falls below your
+            threshold, plus applicable tax. Your monthly auto-top-up budget
+            includes tax and resets at the start of each calendar month in UTC.
+            Automatic charges are off until you enable them.
+          </T>
+        }
+      >
+        <div class="space-y-3 p-4">
+          <Show when={query.isPending && !config()}>
+            <p role="status">
+              <T>Loading auto-top-up settings…</T>
+            </p>
+          </Show>
+          <Show when={query.isError}>
+            <p role="alert">
+              <T>
+                Auto-top-up settings are unavailable. Try again before making
+                changes.
+              </T>
+            </p>
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              <T>Try again</T>
+            </Button>
+          </Show>
+          <Show when={config()?.status !== "unavailable" && config()}>
+            {(current) => (
+              <>
+                <p role="status" class="text-sm">
+                  <Show
+                    when={current().pending || current().status === "pending"}
+                    fallback={
+                      <Show
+                        when={current().status === "requires_action"}
+                        fallback={
+                          <Show
+                            when={current().status === "failed"}
+                            fallback={
+                              <Show
+                                when={current().status === "budget_exhausted"}
+                                fallback={
+                                  <Show
+                                    when={current().enabled}
+                                    fallback={<T>Auto-top-up is off.</T>}
+                                  >
+                                    <T>Auto-top-up is on.</T>
+                                  </Show>
+                                }
+                              >
+                                <T>
+                                  Monthly auto-top-up budget reached. Increase
+                                  your budget or buy credits manually.
+                                </T>
+                              </Show>
+                            }
+                          >
+                            <T>
+                              The automatic payment failed. Check your payment
+                              method. Credits are added only after payment
+                              succeeds.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Your bank requires authentication. Update your payment
+                          method in Stripe before enabling auto-top-up again.
+                        </T>
+                      </Show>
                     }
                   >
-                    <Show
-                      when={current().enabled}
-                      fallback={<T>Enable auto-top-up</T>}
-                    >
-                      <T>Save auto-top-up limits</T>
-                    </Show>
-                  </Button>
-                  <Show when={current().enabled}>
+                    <T>
+                      A top-up payment is pending. Credits are added after
+                      payment succeeds. Disabling stops future charges; a
+                      payment already in progress may still complete.
+                    </T>
+                  </Show>
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Automatic charges this month:{" "}
+                    <Var>{dollars(current().monthlySpentCents)}</Var>. Pending
+                    charges:{" "}
+                    <Var>{dollars(current().monthlyReservedCents)}</Var>. Manual
+                    purchases and your subscription are separate.
+                  </T>
+                </p>
+                <form
+                  class="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void save(true)
+                  }}
+                >
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <label for={`${prefix()}-threshold`} class="text-sm">
+                      <T>Balance threshold (USD)</T>
+                      <Input
+                        id={`${prefix()}-threshold`}
+                        type="text"
+                        inputmode="decimal"
+                        value={threshold()}
+                        onInput={(e) => {
+                          setThreshold(e.currentTarget.value)
+                          setDirty(true)
+                        }}
+                      />
+                    </label>
+                    <label for={`${prefix()}-amount`} class="text-sm">
+                      <T>Top-up amount (USD)</T>
+                      <Input
+                        id={`${prefix()}-amount`}
+                        type="text"
+                        inputmode="decimal"
+                        value={amount()}
+                        onInput={(e) => {
+                          setAmount(e.currentTarget.value)
+                          setDirty(true)
+                        }}
+                      />
+                    </label>
+                    <label for={`${prefix()}-budget`} class="text-sm">
+                      <T>Monthly auto-top-up budget (USD)</T>
+                      <Input
+                        id={`${prefix()}-budget`}
+                        type="text"
+                        inputmode="decimal"
+                        value={budget()}
+                        placeholder=""
+                        onInput={(e) => {
+                          setBudget(e.currentTarget.value)
+                          setDirty(true)
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Each top-up must be $5–$1,000. Set a monthly budget
+                      between one top-up and $10,000. The threshold cannot
+                      exceed the top-up amount.
+                    </T>
+                  </p>
+                  <Show when={!current().enabled}>
+                    <label class="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={consent()}
+                        onChange={(e) => setConsent(e.currentTarget.checked)}
+                        class="mt-1"
+                      />
+                      <span>
+                        <T>
+                          I authorize Ditto to charge my saved payment method
+                          automatically, including while I am away, up to the
+                          monthly budget I set.
+                        </T>
+                      </span>
+                    </label>
+                  </Show>
+                  <div class="flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="outline"
                       disabled={!actionReady()}
-                      onClick={() => void save(false)}
+                      onClick={() => void setup()}
                     >
-                      <T>Disable auto-top-up</T>
+                      <Show
+                        when={current().paymentMethodReady}
+                        fallback={<T>Set up payment method in Stripe</T>}
+                      >
+                        <T>Update payment method in Stripe</T>
+                      </Show>
                     </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        !actionReady() ||
+                        !valid() ||
+                        !current().paymentMethodReady ||
+                        (!current().enabled && !consent())
+                      }
+                    >
+                      <Show
+                        when={current().enabled}
+                        fallback={<T>Enable auto-top-up</T>}
+                      >
+                        <T>Save auto-top-up limits</T>
+                      </Show>
+                    </Button>
+                    <Show when={current().enabled}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!actionReady()}
+                        onClick={() => void save(false)}
+                      >
+                        <T>Disable auto-top-up</T>
+                      </Button>
+                    </Show>
+                  </div>
+                  <Show when={!current().paymentMethodReady}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Save a reusable payment method in Stripe, then return
+                        here to enable auto-top-up. Setting up a card does not
+                        enable automatic charges.
+                      </T>
+                    </p>
                   </Show>
-                </div>
-                <Show when={!current().paymentMethodReady}>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Save a reusable payment method in Stripe, then return here
-                      to enable auto-top-up. Setting up a card does not enable
-                      automatic charges.
-                    </T>
-                  </p>
-                </Show>
-              </form>
-            </>
-          )}
-        </Show>
-        <Show when={failure()}>
-          <p role="alert">{failure()}</p>
-        </Show>
-      </div>
-    </V2SettingsGroup>
+                </form>
+              </>
+            )}
+          </Show>
+          <Show when={failure()}>
+            <p role="alert">{failure()}</p>
+          </Show>
+        </div>
+      </V2SettingsGroup>
+    </Show>
   )
 }
 
