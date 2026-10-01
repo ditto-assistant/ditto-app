@@ -17,6 +17,12 @@ export type OAuthAuthorizeRequest = {
   code_challenge_method: string
   response_type: string
   scope?: string
+  /**
+   * RFC 8707 resource indicator from the authorize request. Bound to the code
+   * at consent; the token exchange must name the same resource, so dropping
+   * it here makes every non-MCP client fail with invalid_grant.
+   */
+  resource?: string
   state: string
   /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
   spend_limit_tokens?: number

@@ -8,7 +8,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
-import OAuthConsent, { isAccountAgentID } from "./OAuthConsent"
+import { connectionDurationSeconds } from "@/api/chatAgents"
+import OAuthConsent, {
+  isAccountAgentID,
+  oauthClientDisplayName,
+  usesAgentConnection,
+} from "./OAuthConsent"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -43,6 +48,7 @@ const mocks = vi.hoisted(() => ({
     response_type: "code",
     scope: "credits:spend",
     nonce: "nonce-value",
+    resource: "",
     _api_base: "",
   },
   navigate: vi.fn(),
@@ -305,6 +311,7 @@ describe("OAuth spending consent UI", () => {
       err: new Error("Test stops before redirect"),
     })
     mocks.params.scope = "credits:spend"
+    mocks.params.resource = ""
     mocks.profile = null
     mocks.params._api_base = ""
     mocks.navigate.mockReset()
@@ -314,13 +321,23 @@ describe("OAuth spending consent UI", () => {
     mocks.addAccount.mockResolvedValue(undefined)
   })
   afterEach(cleanup)
-  it("hides app permissions and spending consent for MCP connections", async () => {
+  it("renders a sign-in request as only the permissions it asks for", async () => {
     render(withQuery(() => <OAuthConsent />))
+    // A listed spending permission always comes with its opt-in, off by
+    // default, even for a client with no app profile.
     expect(
-      screen.queryByRole("checkbox", { name: "Spend your Ditto credits" })
-    ).toBeNull()
-    expect(screen.queryByLabelText("Requested permissions")).toBeNull()
+      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+    ).not.toBeChecked()
+    // A sign-in lists exactly the requested scopes, even for a client with no
+    // app profile, and none of the agent-connection controls.
+    expect(screen.getByLabelText("Requested permissions")).toBeVisible()
+    expect(
+      screen.getByText("Spend your Ditto credits (up to a daily limit you set)")
+    ).toBeVisible()
+    expect(screen.queryByText("Connection name")).toBeNull()
+    expect(screen.queryByText("Expires")).toBeNull()
     expect(screen.queryByLabelText("Daily spending limit (USD)")).toBeNull()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].scope).toBe("openid")
@@ -332,6 +349,81 @@ describe("OAuth spending consent UI", () => {
     )
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty(
       "spend_limit_tokens"
+    )
+    expect(
+      mocks.authorize.mock.calls[0][0].authorization_duration_seconds
+    ).toBe(connectionDurationSeconds("1mo"))
+  })
+  it("forwards only the first of repeated resource parameters", async () => {
+    ;(mocks.params as { resource: unknown }).resource = [
+      "https://api.heyditto.ai/admin",
+      "https://api.heyditto.ai/mcp",
+    ]
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0].resource).toBe(
+      "https://api.heyditto.ai/admin"
+    )
+  })
+  it("treats a Backroom-style identity request as a sign-in, not a connection", async () => {
+    // The exact scope string Backroom sends: offline_access must not turn a
+    // sign-in into an agent connection.
+    mocks.params.scope = "openid email profile org offline_access"
+    render(withQuery(() => <OAuthConsent />))
+    expect(screen.getByText("Signing in as")).toBeVisible()
+    expect(screen.queryByText("Connect agents")).toBeNull()
+    expect(screen.queryByText("Connection name")).toBeNull()
+    expect(screen.getByText("Stay connected while you're away")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
+  })
+  it("names an unnamed client by the site it returns to, never its raw id", () => {
+    const id = "ditto-9588e2526f5173791e0f1555d7d553f4006587b687c5fd5c"
+    expect(
+      oauthClientDisplayName(id, "https://backroom.heyditto.ai/auth/callback")
+    ).toBe("backroom.heyditto.ai")
+    // A native-app redirect has no meaningful host; keep the id.
+    expect(oauthClientDisplayName(id, "cursor://anysphere/callback")).toBe(id)
+    // Nor does a loopback listener.
+    for (const loopback of [
+      "http://127.0.0.1:49152/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(oauthClientDisplayName(id, loopback)).toBe(id)
+    }
+    expect(oauthClientDisplayName(id)).toBe(id)
+    expect(
+      oauthClientDisplayName(
+        "https://claude.ai/oauth/mcp-oauth-client-metadata"
+      )
+    ).toBe("Claude")
+  })
+  it("classifies scopes into sign-ins and agent connections", () => {
+    expect(usesAgentConnection("openid email profile org offline_access")).toBe(
+      false
+    )
+    expect(usesAgentConnection("openid credits:spend")).toBe(false)
+    // offline_access alone, or nothing, keeps the legacy MCP connection.
+    expect(usesAgentConnection("offline_access")).toBe(true)
+    expect(usesAgentConnection("")).toBe(true)
+    expect(usesAgentConnection("openid mcp:read offline_access")).toBe(true)
+    expect(usesAgentConnection("memory:read memory:write offline_access")).toBe(
+      true
+    )
+  })
+  it("binds the requested resource indicator to the code it mints", async () => {
+    // The token exchange must name the resource approved at consent; a code
+    // minted without it is an MCP code and an admin-resource exchange fails
+    // with invalid_grant.
+    mocks.params.resource = "https://api.heyditto.ai/admin"
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0].resource).toBe(
+      "https://api.heyditto.ai/admin"
     )
   })
   it("shows app permissions and submits an explicit app spending opt-in", async () => {
@@ -345,8 +437,9 @@ describe("OAuth spending consent UI", () => {
     mocks.params.scope = "openid credits:spend"
     render(withQuery(() => <OAuthConsent />))
     expect(await screen.findByLabelText("Requested permissions")).toBeVisible()
+    // Spending is offered only once the app profile has loaded.
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+      await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
     )
     fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
       target: { value: "5" },

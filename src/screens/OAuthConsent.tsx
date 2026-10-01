@@ -80,9 +80,31 @@ function ReturnHint(props: { redirectUri: string }) {
 }
 
 /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
-export function oauthClientDisplayName(id: string): string {
+export function oauthClientDisplayName(
+  id: string,
+  redirectUri?: string
+): string {
   if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
     return "Claude"
+  }
+  // A generated client_id ("ditto-<hex>") means nothing to the person
+  // consenting; the site they will be sent back to does. Only reached when
+  // the client has no registered client_name.
+  try {
+    const url = new URL(redirectUri ?? "")
+    const host = url.hostname.toLowerCase().replace(/\.$/, "")
+    // A loopback redirect (a native app's local listener) names a port on
+    // this machine, not the app.
+    const loopback =
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host === "[::1]" ||
+      /^127\./.test(host)
+    if ((url.protocol === "https:" || url.protocol === "http:") && !loopback) {
+      return host
+    }
+  } catch {
+    // Not a URL: fall through to the id.
   }
   return id
 }
@@ -153,9 +175,16 @@ export function isAccountAgentID(agentId: string): boolean {
   return agentId !== MAIN_AGENT_ID && agentId !== NEW_AGENT_ID
 }
 
-/** Identity and spending grants do not write into an agent. Empty scopes retain legacy MCP behavior. */
+/**
+ * Identity and spending grants do not write into an agent. `offline_access`
+ * only asks for a refresh token, so it rides along with either kind without
+ * deciding which one a request is. Empty scopes (or offline_access alone)
+ * retain legacy MCP behavior.
+ */
 export function usesAgentConnection(scope?: string): boolean {
-  const scopes = scope?.trim().split(/\s+/).filter(Boolean) ?? []
+  const scopes = (scope?.trim().split(/\s+/).filter(Boolean) ?? []).filter(
+    (value) => value !== "offline_access"
+  )
   return (
     scopes.length === 0 ||
     scopes.some(
@@ -178,6 +207,7 @@ export function buildConsentRequest(
     code_challenge_method: string
     response_type: string
     scope?: string
+    resource?: string
     state: string
     nonce?: string
   },
@@ -236,6 +266,7 @@ export default function OAuthConsent() {
     code_challenge?: string
     code_challenge_method?: string
     scope?: string
+    resource?: string
     _api_base?: string
   }>()
   const { user, isLoading } = useAuth()
@@ -256,7 +287,8 @@ export default function OAuthConsent() {
     retry: false,
   }))
   const profile = () => (profileQuery.isSuccess ? profileQuery.data : null)
-  const appName = () => profile()?.name || oauthClientDisplayName(clientId())
+  const appName = () =>
+    profile()?.name || oauthClientDisplayName(clientId(), redirectUri())
   const redirectUri = () => searchParams.redirect_uri ?? ""
   const state = () => searchParams.state ?? ""
   const nonce = () => searchParams.nonce ?? ""
@@ -264,6 +296,17 @@ export default function OAuthConsent() {
   const codeChallengeMethod = () => searchParams.code_challenge_method ?? ""
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
+  // RFC 8707 allows one resource per request here; a repeated parameter
+  // arrives as an array, so forward only the first value.
+  const resource = () => {
+    const value: string | string[] | undefined = searchParams.resource
+    return (Array.isArray(value) ? value[0] : value) || undefined
+  }
+  // A request with only identity/spending scopes is a sign-in, not an agent
+  // connection: the screen shows exactly what the client asked for and
+  // nothing else, so the client decides what its users see by the scopes it
+  // requests.
+  const signInOnly = () => !usesAgentConnection(scope())
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
@@ -300,8 +343,13 @@ export default function OAuthConsent() {
   // Connection fields: name defaults to the client, 7 days recommended.
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({
-      duration: "1w",
-      name: oauthClientDisplayName(searchParams.client_id ?? ""),
+      // A sign-in renews its own tokens, so it takes the longest grant rather
+      // than asking the user to choose; a connection recommends a week.
+      duration: usesAgentConnection(searchParams.scope ?? "") ? "1w" : "1mo",
+      name: oauthClientDisplayName(
+        searchParams.client_id ?? "",
+        searchParams.redirect_uri
+      ),
     })
   )
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
@@ -340,10 +388,14 @@ export default function OAuthConsent() {
         code_challenge_method: codeChallengeMethod(),
         response_type: responseType(),
         scope: scope() || undefined,
+        resource: resource(),
         state: state(),
         nonce: nonce() || undefined,
       },
-      connection(),
+      // A sign-in renews its own tokens: it always takes the longest grant,
+      // whatever the connection form last held, so a scope change while
+      // mounted cannot submit a stale duration.
+      signInOnly() ? { ...connection(), duration: "1mo" } : connection(),
       spendingEnabled(),
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds()
@@ -466,20 +518,34 @@ export default function OAuthConsent() {
               )}
             </Show>
           </div>
-          <CardTitle class="text-2xl">
-            <Show when={profile()} fallback={<T>Authorize Application</T>}>
+          <CardTitle class="text-2xl [overflow-wrap:anywhere]">
+            <Show
+              when={profile() || signInOnly()}
+              fallback={<T>Authorize Application</T>}
+            >
               <T>
                 Sign in to <Var>{appName()}</Var> with Ditto
               </T>
             </Show>
           </CardTitle>
-          <p class="text-sm text-muted-foreground mt-2">
+          <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
             <Show
               when={hasValidParams()}
               fallback={<T>Invalid or missing OAuth parameters.</T>}
             >
-              <T>Allow</T> <strong>{appName()}</strong>{" "}
-              <T>to connect to your Ditto account?</T>
+              <Show
+                when={signInOnly()}
+                fallback={
+                  <>
+                    <T>Allow</T> <strong>{appName()}</strong>{" "}
+                    <T>to connect to your Ditto account?</T>
+                  </>
+                }
+              >
+                <T>
+                  <Var>{appName()}</Var> will receive the details below.
+                </T>
+              </Show>
             </Show>
           </p>
           <Show when={profile()?.ownerName || profile()?.description}>
@@ -522,7 +588,9 @@ export default function OAuthConsent() {
                       the new user. */}
                   <ActingAccountChooser
                     id="oauth-consent"
-                    heading={<T>Connecting as</T>}
+                    heading={
+                      signInOnly() ? <T>Signing in as</T> : <T>Connecting as</T>
+                    }
                     disabled={busy()}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
@@ -547,7 +615,8 @@ export default function OAuthConsent() {
                   </Show>
                   <Show
                     when={
-                      profile() !== null && consentScopes(scope()).length > 0
+                      (profile() !== null || signInOnly()) &&
+                      consentScopes(scope()).length > 0
                     }
                   >
                     <ul
@@ -571,7 +640,12 @@ export default function OAuthConsent() {
                       </For>
                     </ul>
                   </Show>
-                  <Show when={profile() !== null && requestsSpending(scope())}>
+                  <Show
+                    when={
+                      (profile() !== null || signInOnly()) &&
+                      requestsSpending(scope())
+                    }
+                  >
                     <fieldset
                       class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
                       disabled={busy()}
@@ -863,27 +937,28 @@ export default function OAuthConsent() {
                       </Show>
                     </fieldset>
                   </Show>
-                  <fieldset disabled={busy()}>
-                    <AgentConnectionForm
-                      idPrefix="oauth-consent"
-                      value={connection()}
-                      onChange={setConnection}
-                      agents={agents()}
-                      showAgent={false}
-                      showCooldown={usesAgentConnection(scope())}
-                      durations={CONSENT_DURATIONS}
-                      namePlaceholder={appName()}
-                      disabled={busy()}
-                      class="[&_button]:min-h-11 [&_input]:min-h-11"
-                    />
-                  </fieldset>
+                  <Show when={!signInOnly()}>
+                    <fieldset disabled={busy()}>
+                      <AgentConnectionForm
+                        idPrefix="oauth-consent"
+                        value={connection()}
+                        onChange={setConnection}
+                        agents={agents()}
+                        showAgent={false}
+                        showCooldown={usesAgentConnection(scope())}
+                        durations={CONSENT_DURATIONS}
+                        namePlaceholder={appName()}
+                        disabled={busy()}
+                        class="[&_button]:min-h-11 [&_input]:min-h-11"
+                      />
+                    </fieldset>
+                  </Show>
                   <p class="text-xs leading-relaxed text-muted-foreground">
                     <Show
                       when={usesAgentConnection(scope())}
                       fallback={
                         <T>
-                          You can review and revoke this connection any time
-                          from Settings → Apps.
+                          You can revoke access any time from Settings → Apps.
                         </T>
                       }
                     >
@@ -912,7 +987,9 @@ export default function OAuthConsent() {
                       onClick={handleDeny}
                       disabled={busy()}
                     >
-                      <T>Deny</T>
+                      <Show when={signInOnly()} fallback={<T>Deny</T>}>
+                        <T>Cancel</T>
+                      </Show>
                     </Button>
                   </div>
                 </>
