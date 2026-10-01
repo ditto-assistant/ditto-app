@@ -77,22 +77,7 @@ vi.mock("sonner-solid", () => ({
 vi.mock("@/api/buyTokens", () => ({
   DEFAULT_TOKEN_TOPUP_USD: 5,
   MIN_TOKEN_TOPUP_USD: 5,
-  estimateTokenTopUpTokens: (usd: number) => {
-    switch (usd) {
-      case 10:
-        return 11_000_000_000
-      case 25:
-        return 30_000_000_000
-      case 50:
-        return 65_000_000_000
-      case 75:
-        return 100_000_000_000
-      case 100:
-        return 150_000_000_000
-      default:
-        return usd * 1_000_000_000
-    }
-  },
+  estimateTokenTopUpTokens: (usd: number) => usd * 1_000_000_000,
   startTokenCheckout: mocks.startTokenCheckout,
 }))
 
@@ -205,7 +190,7 @@ describe("CreditTopUpCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
     await waitFor(() => {
-      expect(screen.getByText("30.000B credits")).toBeInTheDocument()
+      expect(screen.getByText("25.000B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))

@@ -54,6 +54,7 @@ import {
 import { cn } from "@/lib/utils"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
+import AutoTopUpCard from "./AutoTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 import ReferralInviteNote from "./ReferralInviteNote"
@@ -258,6 +259,7 @@ const WebBillingTabContent: Component<{
     >
       <ReferralInviteNote />
       <CreditTopUpCard showBalance={props.showBalance} />
+      <AutoTopUpCard />
       <V2SettingsGroup
         title={
           <span class="flex items-center gap-2">

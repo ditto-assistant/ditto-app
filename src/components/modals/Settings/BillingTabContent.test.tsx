@@ -77,6 +77,10 @@ vi.mock("./CreditTopUpCard", () => ({
   ),
 }))
 
+vi.mock("./AutoTopUpCard", () => ({
+  default: () => <div>Automatic credit top-ups</div>,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ email: "test@example.com", uid: "user-1" }),
@@ -145,6 +149,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+    expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
   })
 
   it("hides both embedded balance copies while preserving billing controls", () => {
@@ -251,6 +256,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("Credit top-up")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
   })
 
   it("keeps browser handoff billing for other native platforms", () => {
@@ -262,6 +268,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
   })
 
   it("shows Stripe portal management only when a Stripe customer is present", () => {

@@ -22,20 +22,7 @@ export function normalizeTokenTopUpUsd(usd: number): number {
 }
 
 export function estimateTokenTopUpTokens(usd: number): number {
-  switch (normalizeTokenTopUpUsd(usd)) {
-    case 10:
-      return 11_000_000_000
-    case 25:
-      return 30_000_000_000
-    case 50:
-      return 65_000_000_000
-    case 75:
-      return 100_000_000_000
-    case 100:
-      return 150_000_000_000
-    default:
-      return usd * 1_000_000_000
-  }
+  return normalizeTokenTopUpUsd(usd) * 1_000_000_000
 }
 
 /**

@@ -1,0 +1,224 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, Suspense } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { AutoTopUp } from "@/api/autoTopUp"
+import AutoTopUpCard from "./AutoTopUpCard"
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  patch: vi.fn(),
+  setup: vi.fn(),
+  native: false,
+}))
+let authUser = () => ({ uid: "me" })
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => authUser() }),
+}))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
+vi.mock("sonner-solid", () => ({ toast: { error: vi.fn() } }))
+vi.mock("@/lib/errors", async (original) => {
+  const actual = await original<typeof import("@/lib/errors")>()
+  return { ...actual, notifyError: vi.fn(actual.toUserFacingError) }
+})
+vi.mock("@/api/autoTopUp", async (original) => ({
+  ...(await original<typeof import("@/api/autoTopUp")>()),
+  getAutoTopUp: mocks.get,
+  updateAutoTopUp: mocks.patch,
+  setupAutoTopUp: mocks.setup,
+}))
+
+function configuration(overrides: Partial<AutoTopUp> = {}): AutoTopUp {
+  return {
+    enabled: false,
+    amountCents: 2500,
+    thresholdCents: 500,
+    monthlyBudgetCents: 0,
+    monthlySpentCents: 0,
+    monthlyReservedCents: 0,
+    pending: false,
+    status: "disabled",
+    paymentMethodReady: true,
+    ...overrides,
+  }
+}
+function renderCard(companyId?: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Suspense fallback={<div>Outer suspended</div>}>
+        <div>Billing shell</div>
+        <AutoTopUpCard companyId={companyId} />
+      </Suspense>
+    </QueryClientProvider>
+  ))
+  return client
+}
+async function loaded() {
+  await screen.findByRole("button", { name: "Enable auto-top-up" })
+}
+const enableButton = () =>
+  screen.getByRole("button", {
+    name: "Enable auto-top-up",
+  }) as HTMLButtonElement
+const budgetInput = () =>
+  screen.getByLabelText("Monthly auto-top-up budget (USD)") as HTMLInputElement
+
+describe("automatic credit top-up controls", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs()
+    authUser = () => ({ uid: "me" })
+    mocks.native = false
+    mocks.get.mockReset().mockResolvedValue(configuration())
+    mocks.patch.mockReset().mockResolvedValue(
+      configuration({
+        enabled: true,
+        status: "ready",
+        monthlyBudgetCents: 5000,
+      })
+    )
+    mocks.setup.mockReset()
+  })
+  it("requires both explicit consent and a customer-selected monthly budget", async () => {
+    renderCard()
+    await loaded()
+    expect(budgetInput().value).toBe("")
+    expect(enableButton().disabled).toBe(true)
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    expect(enableButton().disabled).toBe(true)
+    fireEvent.click(screen.getByRole("checkbox"))
+    expect(enableButton().disabled).toBe(false)
+    fireEvent.click(enableButton())
+    await waitFor(() =>
+      expect(mocks.patch).toHaveBeenCalledWith(
+        {
+          enabled: true,
+          amountCents: 2500,
+          thresholdCents: 500,
+          monthlyBudgetCents: 5000,
+        },
+        undefined
+      )
+    )
+  })
+  it("requires a reusable payment method and does not opt in while setting one up", async () => {
+    mocks.get.mockResolvedValue(configuration({ paymentMethodReady: false }))
+    mocks.setup.mockRejectedValue(new Error("Stripe setup unavailable"))
+    renderCard()
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    expect(enableButton().disabled).toBe(true)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up payment method in Stripe" })
+    )
+    await screen.findByRole("alert")
+    expect(screen.queryByText("Stripe setup unavailable")).toBeNull()
+    expect(mocks.setup).toHaveBeenCalledWith(undefined)
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+  it("rejects an insufficient budget and a threshold greater than the refill", async () => {
+    renderCard()
+    await loaded()
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.input(budgetInput(), { target: { value: "24.99" } })
+    expect(enableButton().disabled).toBe(true)
+    fireEvent.input(budgetInput(), { target: { value: "50" } })
+    fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
+      target: { value: "26" },
+    })
+    expect(enableButton().disabled).toBe(true)
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+  it("disables future charges even while a company payment is pending", async () => {
+    mocks.get.mockResolvedValue(
+      configuration({
+        enabled: true,
+        status: "pending",
+        pending: true,
+        monthlyReservedCents: 2500,
+        monthlyBudgetCents: 5000,
+      })
+    )
+    mocks.patch.mockResolvedValue(configuration())
+    renderCard("org-1")
+    const disable = await screen.findByRole("button", {
+      name: "Disable auto-top-up",
+    })
+    expect(
+      screen.getByText(/a payment already in progress may still complete/)
+    ).toBeTruthy()
+    fireEvent.click(disable)
+    await waitFor(() =>
+      expect(mocks.patch).toHaveBeenCalledWith({ enabled: false }, "org-1")
+    )
+  })
+  it.each(["requires_action", "failed", "budget_exhausted"] as const)(
+    "shows an actionable %s status without initiating another charge",
+    async (status) => {
+      mocks.get.mockResolvedValue(
+        configuration({ enabled: true, status, monthlyBudgetCents: 5000 })
+      )
+      renderCard()
+      await screen.findByRole("button", { name: "Disable auto-top-up" })
+      const message =
+        status === "requires_action"
+          ? /Your bank requires authentication/
+          : status === "failed"
+            ? /automatic payment failed/
+            : /budget reached/
+      expect(screen.getByText(message)).toBeTruthy()
+      expect(mocks.patch).not.toHaveBeenCalled()
+    }
+  )
+  it("retains a typed budget through refresh without suspending the billing shell", async () => {
+    const client = renderCard()
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "72" } })
+    let resolve!: (value: AutoTopUp) => void
+    mocks.get.mockReturnValueOnce(
+      new Promise<AutoTopUp>((done) => {
+        resolve = done
+      })
+    )
+    const refresh = client.resetQueries({ queryKey: ["autoTopUp"] })
+    expect(screen.getByText("Billing shell")).toBeTruthy()
+    expect(screen.queryByText("Outer suspended")).toBeNull()
+    expect(budgetInput().value).toBe("72")
+    resolve(configuration())
+    await refresh
+    expect(budgetInput().value).toBe("72")
+  })
+  it("clears the previous payer's draft and consent when the signed-in user changes", async () => {
+    const [currentUser, setCurrentUser] = createSignal({ uid: "me" })
+    authUser = currentUser
+    renderCard()
+    await loaded()
+    fireEvent.input(budgetInput(), { target: { value: "72" } })
+    fireEvent.click(screen.getByRole("checkbox"))
+    setCurrentUser({ uid: "other-user" })
+    await waitFor(() => expect(budgetInput().value).toBe(""))
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
+      false
+    )
+    expect(enableButton().disabled).toBe(true)
+  })
+  it("does not load Stripe controls in native builds", () => {
+    mocks.native = true
+    renderCard()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+    expect(mocks.get).not.toHaveBeenCalled()
+  })
+  it("blocks actions if settings fail to load", async () => {
+    mocks.get.mockRejectedValue(new Error("Unavailable"))
+    renderCard()
+    await screen.findByRole("alert")
+    expect(
+      screen.queryByRole("button", { name: "Enable auto-top-up" })
+    ).toBeNull()
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+})

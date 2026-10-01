@@ -102,13 +102,13 @@ describe("startTokenCheckout", () => {
     expect(submitSpy).not.toHaveBeenCalled()
   })
 
-  it("estimates bonus credits for known Stripe top-up amounts", () => {
+  it("estimates face-value credits without a top-up bonus", () => {
     expect(estimateTokenTopUpTokens(5)).toBe(5_000_000_000)
-    expect(estimateTokenTopUpTokens(10)).toBe(11_000_000_000)
-    expect(estimateTokenTopUpTokens(25)).toBe(30_000_000_000)
-    expect(estimateTokenTopUpTokens(50)).toBe(65_000_000_000)
-    expect(estimateTokenTopUpTokens(75)).toBe(100_000_000_000)
-    expect(estimateTokenTopUpTokens(100)).toBe(150_000_000_000)
+    expect(estimateTokenTopUpTokens(10)).toBe(10_000_000_000)
+    expect(estimateTokenTopUpTokens(25)).toBe(25_000_000_000)
+    expect(estimateTokenTopUpTokens(50)).toBe(50_000_000_000)
+    expect(estimateTokenTopUpTokens(75)).toBe(75_000_000_000)
+    expect(estimateTokenTopUpTokens(100)).toBe(100_000_000_000)
     expect(estimateTokenTopUpTokens(17)).toBe(17_000_000_000)
   })
 

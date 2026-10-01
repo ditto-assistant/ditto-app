@@ -24,6 +24,7 @@ import {
 } from "@/hooks/useOrgInference"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasErrorStatus } from "@/types/errors"
+import AutoTopUpCard from "./AutoTopUpCard"
 
 const fmt = (n: number) => n.toLocaleString()
 
@@ -270,6 +271,13 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             </Show>
             <T>Transfer credits to org</T>
           </Button>
+        </div>
+      </Show>
+      <Show
+        when={props.company.role === "owner" || props.company.role === "admin"}
+      >
+        <div class="mt-4">
+          <AutoTopUpCard companyId={props.company.id} />
         </div>
       </Show>
     </div>

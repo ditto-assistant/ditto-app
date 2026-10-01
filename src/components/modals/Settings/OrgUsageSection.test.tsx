@@ -5,6 +5,12 @@ import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import OrgUsageSection from "./OrgUsageSection"
 
+vi.mock("./AutoTopUpCard", () => ({
+  default: (props: { companyId?: string }) => (
+    <div data-testid="org-auto-top-up">{props.companyId}</div>
+  ),
+}))
+
 const mocks = vi.hoisted(() => ({
   transfer: vi.fn(),
   companies: [] as unknown[],
@@ -164,7 +170,17 @@ describe("OrgUsageSection", () => {
     expect(
       screen.queryByRole("button", { name: /Transfer credits to org/ })
     ).toBeNull()
+    expect(screen.queryByTestId("org-auto-top-up")).toBeNull()
   })
+
+  it.each(["owner", "admin"])(
+    "lets an organization %s manage its own automatic top-ups",
+    (role) => {
+      mocks.companies = [{ ...acme, role }]
+      renderSection()
+      expect(screen.getByTestId("org-auto-top-up")).toHaveTextContent("c1")
+    }
+  )
 
   it("does not carry a transfer draft across users when the same org reappears", async () => {
     const [authUser, setAuthUser] = createSignal({ uid: "user-a" })
