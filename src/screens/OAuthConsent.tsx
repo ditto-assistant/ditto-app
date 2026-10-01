@@ -483,7 +483,7 @@ export default function OAuthConsent() {
               )}
             </Show>
           </div>
-          <CardTitle class="text-2xl">
+          <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
               when={profile() || signInOnly()}
               fallback={<T>Authorize Application</T>}
@@ -493,7 +493,7 @@ export default function OAuthConsent() {
               </T>
             </Show>
           </CardTitle>
-          <p class="text-sm text-muted-foreground mt-2">
+          <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
             <Show
               when={hasValidParams()}
               fallback={<T>Invalid or missing OAuth parameters.</T>}
