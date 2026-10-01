@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
     response_type: "code",
     scope: "credits:spend",
     nonce: "nonce-value",
+    resource: "",
     _api_base: "",
   },
   navigate: vi.fn(),
@@ -305,6 +306,7 @@ describe("OAuth spending consent UI", () => {
       err: new Error("Test stops before redirect"),
     })
     mocks.params.scope = "credits:spend"
+    mocks.params.resource = ""
     mocks.profile = null
     mocks.params._api_base = ""
     mocks.navigate.mockReset()
@@ -314,13 +316,21 @@ describe("OAuth spending consent UI", () => {
     mocks.addAccount.mockResolvedValue(undefined)
   })
   afterEach(cleanup)
-  it("hides app permissions and spending consent for MCP connections", async () => {
+  it("renders a sign-in request as only the permissions it asks for", async () => {
     render(withQuery(() => <OAuthConsent />))
     expect(
       screen.queryByRole("checkbox", { name: "Spend your Ditto credits" })
     ).toBeNull()
-    expect(screen.queryByLabelText("Requested permissions")).toBeNull()
+    // A sign-in lists exactly the requested scopes, even for a client with no
+    // app profile, and none of the agent-connection controls.
+    expect(screen.getByLabelText("Requested permissions")).toBeVisible()
+    expect(
+      screen.getByText("Spend your Ditto credits (up to a daily limit you set)")
+    ).toBeVisible()
+    expect(screen.queryByText("Connection name")).toBeNull()
+    expect(screen.queryByText("Expires")).toBeNull()
     expect(screen.queryByLabelText("Daily spending limit (USD)")).toBeNull()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].scope).toBe("openid")
@@ -334,6 +344,18 @@ describe("OAuth spending consent UI", () => {
       "spend_limit_tokens"
     )
   })
+  it("binds the requested resource indicator to the code it mints", async () => {
+    // The token exchange must name the resource approved at consent; a code
+    // minted without it is an MCP code and an admin-resource exchange fails
+    // with invalid_grant.
+    mocks.params.resource = "https://api.heyditto.ai/admin"
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0].resource).toBe(
+      "https://api.heyditto.ai/admin"
+    )
+  })
   it("shows app permissions and submits an explicit app spending opt-in", async () => {
     mocks.profile = {
       appID: "example-app",
@@ -345,8 +367,9 @@ describe("OAuth spending consent UI", () => {
     mocks.params.scope = "openid credits:spend"
     render(withQuery(() => <OAuthConsent />))
     expect(await screen.findByLabelText("Requested permissions")).toBeVisible()
+    // Spending is offered only once the app profile has loaded.
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+      await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
     )
     fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
       target: { value: "5" },
