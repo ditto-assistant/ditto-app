@@ -148,6 +148,24 @@ describe("workflow approval errors", () => {
     expect(ue.message).toContain("Reject it to clear it")
     expect(ue.reportable).toBe(false)
   })
+
+  it("tells the user an expired one-time schedule needs a new time", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message:
+            "This one-time run's time has already passed. Set a new time to schedule it again.",
+          code: "schedule_expired",
+          action: "fix_input",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This one-time run already happened")
+    expect(ue.message).toContain("Set a new time")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+  })
 })
 
 describe("error references", () => {

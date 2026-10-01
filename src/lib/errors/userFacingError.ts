@@ -288,6 +288,16 @@ function classify(
       reportable: true,
     }
   }
+  // A paused one-time workflow whose time passed has nothing left to resume.
+  if (code === "schedule_expired") {
+    return {
+      title: t(msg("This one-time run already happened")),
+      message: t(msg("Set a new time to schedule it again, or run it now.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "workflow_run_ended") {
     return {
       title: t(msg("This workflow run already ended")),
