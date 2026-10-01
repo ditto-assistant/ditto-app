@@ -306,10 +306,17 @@ export function scriptDescription(script: string, t: TranslateFn): string {
 // Templates append a standing instruction to every AI goal; it is for the
 // model, not the reader.
 const UNATTENDED = /\s*This runs unattended:[\s\S]*$/
-// And the answer format a suggestNextSteps step is given (recipes/nextsteps.go).
+// The answer format a suggestNextSteps step runs with (recipes/nextsteps.go).
+// The backend no longer sends it: a step comes back with its goal as written
+// and `suggestNextSteps: true`. This is only for a goal that still carries it
+// (a card or a cached workflow from before that), and it only ever changes
+// what is shown; the goal itself is never rewritten here.
 const NEXT_STEPS = /\s*Finish with your answer as JSON:[\s\S]*$/
 
-/** The goal an AI step pursues, without instructions meant only for the model. */
+/**
+ * The goal an AI step pursues, as shown: without instructions meant only for
+ * the model. For display only.
+ */
 export function goalDescription(goal: string): string {
   return goal.replace(NEXT_STEPS, "").replace(UNATTENDED, "").trim()
 }

@@ -17,10 +17,14 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  runAgainFixes,
+  runFailure,
+  runInputs,
   runProgress,
   selectFinalOutput,
   selectResultStep,
   stepToolNames,
+  stoppedAtLine,
   toolLabel,
   triggerLabel,
   upcomingSteps,
@@ -603,5 +607,112 @@ describe("a run that found nothing", () => {
     expect(firstRunCheckSummary({ verdict: "failed", summary: "" }, t)).toBe(
       "It didn't do what was asked."
     )
+  })
+})
+
+describe("a failed run", () => {
+  const t = (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? ""))
+  const DETAIL =
+    "output_format: the step's answer did not match its declared output: the answer was not JSON"
+  const REASON =
+    "Ditto finished the work but couldn't format the result. Run it again."
+  const failed = (over: Partial<RecipeStepRun> = {}) =>
+    step({
+      id: "sr1",
+      stepId: "st1",
+      name: "Research and compare pricing",
+      status: "failed",
+      errorMessage: DETAIL,
+      ...over,
+    })
+
+  it("reads the plain reason and code, and never calls a step step 0", () => {
+    const f = runFailure(
+      {
+        errorMessage: `step 0 (Research and compare pricing) failed: ${DETAIL}`,
+        failureCode: "output_format",
+        failureReason: REASON,
+      },
+      [failed()]
+    )
+    expect(f).toEqual({
+      reason: REASON,
+      code: "output_format",
+      step: { number: 1, name: "Research and compare pricing" },
+      // The step is named above it; the detail is what went wrong.
+      detail: DETAIL,
+    })
+    expect(runAgainFixes(f)).toBe(true)
+    expect(stoppedAtLine(f, t)).toBe(
+      "Stopped at step 1: Research and compare pricing."
+    )
+  })
+
+  it("takes the reason from the failed step when the run carries none", () => {
+    const f = runFailure({ errorMessage: "" }, [
+      failed({ failureCode: "output_format", failureReason: REASON }),
+    ])
+    expect(f.reason).toBe(REASON)
+    expect(f.code).toBe("output_format")
+    expect(f.detail).toBe(DETAIL)
+  })
+
+  it("numbers the step as the editor lists it, whatever the runner called it", () => {
+    const linear = {
+      ...recipe(["agentic", "agentic"]),
+      steps: [
+        { id: "st2", position: 5, name: "Write it up", kind: "agentic" },
+        { id: "st1", position: 2, name: "Research", kind: "agentic" },
+      ],
+    } as unknown as Recipe
+    // The editor lists steps in position order: st1 first, st2 second.
+    const f = runFailure(
+      { errorMessage: "step 5 (Write it up) failed: boom" },
+      [failed({ stepId: "st2", position: 5, name: "Write it up" })],
+      linear
+    )
+    expect(f.step).toEqual({ number: 2, name: "Write it up" })
+    expect(f.detail).toBe("boom")
+    // With no workflow loaded, the step run's own place, counted from one.
+    expect(
+      runFailure({ errorMessage: "" }, [
+        failed({ position: 2, name: "Write it up" }),
+      ]).step
+    ).toEqual({ number: 3, name: "Write it up" })
+  })
+
+  it("names the step from the error text when no step run failed", () => {
+    const f = runFailure(
+      { errorMessage: "step 0 (Find news (weekly)) failed: timed out" },
+      []
+    )
+    expect(f.step).toEqual({ number: 1, name: "Find news (weekly)" })
+    expect(f.detail).toBe("timed out")
+    expect(f.reason).toBe("")
+    expect(runAgainFixes(f)).toBe(false)
+  })
+
+  it("has no step to name for a failure outside any step", () => {
+    const f = runFailure({ errorMessage: "context deadline exceeded" }, [])
+    expect(f.step).toBeNull()
+    expect(f.detail).toBe("context deadline exceeded")
+    expect(stoppedAtLine(f, t)).toBe("")
+  })
+
+  it("only offers running again as the remedy for a format failure", () => {
+    expect(runAgainFixes({ code: "output_format" })).toBe(true)
+    expect(runAgainFixes({ code: "" })).toBe(false)
+    expect(runAgainFixes({ code: "budget_exceeded" })).toBe(false)
+  })
+
+  it("reads the inputs a run was started with", () => {
+    expect(
+      runInputs({ context: { inputs: { repo: "a/b", days: 7 }, merged: [] } })
+    ).toEqual({ repo: "a/b", days: 7 })
+    expect(runInputs({ context: { inputs: {} } })).toBeUndefined()
+    expect(runInputs({ context: { merged: [] } })).toBeUndefined()
+    expect(runInputs({ context: undefined })).toBeUndefined()
+    expect(runInputs({ context: "inputs" })).toBeUndefined()
   })
 })

@@ -455,6 +455,10 @@ const WorkflowsSurface: Component = () => {
       autoApproveTools: s.autoApproveTools,
       inputMapping: s.inputMapping,
       outputKey: s.outputKey,
+      // What the step answers with: a schema of its own, or suggested next
+      // steps. Neither has a control in the editor, so both ride through.
+      outputSchema: s.outputSchema,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control,
       condition: s.condition,
       onError: s.onError,
@@ -566,6 +570,8 @@ const WorkflowsSurface: Component = () => {
         model: s.model,
         outputKey: s.outputKey,
         inputMapping: s.inputMapping,
+        outputSchema: s.outputSchema,
+        suggestNextSteps: s.suggestNextSteps,
         onError: s.onError,
       })),
       inputs: r.inputSchema,
@@ -782,6 +788,9 @@ const WorkflowsSurface: Component = () => {
               // only these schemas) and lets a script call what it pre-approved.
               allowedTools: step.allowedTools ?? [],
               autoApproveTools: step.autoApproveTools ?? [],
+              // What the template's step answers with.
+              outputSchema: step.outputSchema,
+              suggestNextSteps: step.suggestNextSteps,
             },
           ],
           schedule,
@@ -915,6 +924,7 @@ const WorkflowsSurface: Component = () => {
                           runId={selectedRunId() as string}
                           onBack={() => openRun(null)}
                           onFix={fixWorkflow}
+                          onOpenRun={openRun}
                         />
                       </Show>
                     }

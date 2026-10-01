@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { RecipeRehearsal } from "@/api/recipeRehearsals"
+import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
@@ -173,6 +173,16 @@ const settled = (over: Partial<RecipeRehearsal>): RecipeRehearsal => ({
   ...over,
 })
 
+/** One step of a try, as the parsed answer holds it. */
+const tried = (over: Partial<RehearsalStep>): RehearsalStep => ({
+  name: "Gather pricing pages",
+  status: "completed",
+  outputPreview: "",
+  error: "",
+  failureReason: "",
+  ...over,
+})
+
 const createButton = () =>
   screen.getByRole("button", { name: "Create workflow" })
 
@@ -219,12 +229,28 @@ const fixedSpec = (firstStep: Record<string, unknown> = {}) => ({
     },
   ],
 })
-const withFix = (firstStep?: Record<string, unknown>) =>
+// As the backend sends it: the steps are the fix's try; the first try is a
+// status and a summary (its own steps only when the backend sends them).
+const withFix = (
+  firstStep?: Record<string, unknown>,
+  firstTrySteps: RehearsalStep[] = []
+) =>
   settled({
     status: "passed",
     summary: "Found all 4 providers",
     repairNote: "Made the first step an AI step so it reads every page.",
-    firstTry: { status: "partial", summary: "Only found 1 of 4 providers" },
+    steps: [
+      tried({
+        name: "Find and read pricing pages",
+        outputPreview: "Pinecone, Weaviate, Qdrant and Milvus, with prices",
+      }),
+      tried({ name: "Compare plans", outputPreview: "A table of 4 plans" }),
+    ],
+    firstTry: {
+      status: "partial",
+      summary: "Only found 1 of 4 providers",
+      steps: firstTrySteps,
+    },
     repairedSpec: fixedSpec(firstStep),
   })
 const stepCard = (n: number) =>
@@ -368,6 +394,80 @@ describe("what a try reports", () => {
     })
   })
 
+  it("opens a try that worked to what happened too", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      settled({
+        steps: [
+          tried({ outputPreview: "4 pricing pages, one per provider" }),
+          tried({ name: "Compare plans", outputPreview: "A table of 4 plans" }),
+        ],
+      })
+    )
+    await screen.findByText("Tried it: Found all 4 providers")
+    const see = screen.getByRole("button", { name: /Show what happened/ })
+    expect(see).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("A table of 4 plans")).toBeNull()
+    fireEvent.click(see)
+    expect(see).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("4 pricing pages, one per provider")).toBeVisible()
+    expect(screen.getByText("A table of 4 plans")).toBeVisible()
+    // It worked: nothing to try again, nothing above Create.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
+  it("says why a step failed in the backend's plain words when the step carries them", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      settled({
+        status: "failed",
+        summary: 'It stopped at "Gather pricing pages".',
+        steps: [
+          tried({
+            status: "failed",
+            error:
+              "output_format: the step's answer did not match its declared output: the answer was not JSON",
+            failureReason:
+              "Ditto finished the work but couldn't format the result. Run it again.",
+          }),
+          tried({ name: "Compare plans", status: "skipped" }),
+        ],
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Show what happened/ })
+    )
+    expect(
+      screen.getByText(
+        "Ditto finished the work but couldn't format the result. Run it again."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/output_format|not JSON/)).toBeNull()
+  })
+
+  it("falls back to the step's own error when it carries no plain reason", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      settled({
+        status: "failed",
+        summary: 'It stopped at "Gather pricing pages".',
+        steps: [
+          tried({ status: "failed", error: "The page didn't open in time." }),
+        ],
+      })
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Show what happened/ })
+    )
+    expect(screen.getByText("The page didn't open in time.")).toBeVisible()
+  })
+
   it("shows a try that fell short: what happened, what it held back, what it couldn't cover, and one sentence above Create", async () => {
     renderDraft()
     startTry()
@@ -377,18 +477,8 @@ describe("what a try reports", () => {
         status: "partial",
         summary: "Only found 1 of 4 providers",
         steps: [
-          {
-            name: "Gather pricing pages",
-            status: "completed",
-            outputPreview: "Pinecone: $70 a month",
-            error: "",
-          },
-          {
-            name: "Compare plans",
-            status: "skipped",
-            outputPreview: "",
-            error: "",
-          },
+          tried({ outputPreview: "Pinecone: $70 a month" }),
+          tried({ name: "Compare plans", status: "skipped" }),
         ],
         held: [
           {
@@ -528,6 +618,87 @@ describe("a fix Ditto has is an offer", () => {
       verdict: "partial",
       repair_offered: true,
     })
+  })
+
+  it("still opens to what happened while the fix is on offer", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle("done", withFix())
+    await screen.findByRole("button", { name: "Use fix" })
+    // The line reports the first try, and it can be opened.
+    expect(
+      screen.getByText("Tried it: Only found 1 of 4 providers")
+    ).toBeVisible()
+    const see = screen.getByRole("button", { name: /Show what happened/ })
+    fireEvent.click(see)
+    // What Ditto's changed draft did when it was tried, named as that.
+    expect(
+      screen.getByText("With Ditto's fix: Found all 4 providers")
+    ).toBeVisible()
+    expect(
+      screen.getByText("Pinecone, Weaviate, Qdrant and Milvus, with prices")
+    ).toBeVisible()
+    expect(screen.getByText("A table of 4 plans")).toBeVisible()
+    // Opening it changed nothing: the fix is still only an offer.
+    expect(stepCard(1).textContent).toContain("Gather pricing pages")
+    expect(screen.getByRole("button", { name: "Use fix" })).toBeVisible()
+    expect(rh.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the first try's own steps under the offer when the backend sends them", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      withFix(undefined, [
+        tried({ outputPreview: "Pinecone: $70 a month" }),
+        tried({
+          name: "Compare plans",
+          status: "failed",
+          error: "output_format: the answer was not JSON",
+          failureReason:
+            "Ditto finished the work but couldn't format the result. Run it again.",
+        }),
+      ])
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Show what happened/ })
+    )
+    const tries = [...document.querySelectorAll("[data-rehearsal-try]")].map(
+      (el) => el.textContent ?? ""
+    )
+    expect(tries).toHaveLength(2)
+    // The first try first: its steps, a short preview, and the plain reason.
+    expect(tries[0]).toContain("First try: Only found 1 of 4 providers")
+    expect(tries[0]).toContain("Pinecone: $70 a month")
+    expect(tries[0]).toContain(
+      "Ditto finished the work but couldn't format the result. Run it again."
+    )
+    expect(tries[0]).not.toContain("not JSON")
+    expect(tries[1]).toContain("With Ditto's fix: Found all 4 providers")
+    expect(tries[1]).toContain("A table of 4 plans")
+  })
+
+  it("keeps the first try behind the disclosure once the fix is taken", async () => {
+    renderDraft()
+    startTry()
+    rh.ctl!.settle(
+      "done",
+      withFix(undefined, [tried({ outputPreview: "Pinecone: $70 a month" })])
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Use fix" }))
+    await waitFor(() =>
+      expect(screen.getByText("Tried it: Found all 4 providers")).toBeVisible()
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Show what happened/ }))
+    const tries = [...document.querySelectorAll("[data-rehearsal-try]")].map(
+      (el) => el.textContent ?? ""
+    )
+    expect(tries[0]).toContain("First try: Only found 1 of 4 providers")
+    expect(tries[0]).toContain("Pinecone: $70 a month")
+    // The try being reported is now the fix's: its steps, with no second label.
+    expect(tries[1]).toContain("A table of 4 plans")
+    expect(screen.queryByText(/With Ditto's fix:/)).toBeNull()
   })
 
   it("Use fix applies it, marks what changed, and Undo puts the draft back", async () => {

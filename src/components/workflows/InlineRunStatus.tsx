@@ -8,8 +8,10 @@ import {
   findSavedFiles,
   isFirstCompletedRun,
   outputToMarkdown,
+  runFailure,
   type SavedFile,
   selectResultStep,
+  stoppedAtLine,
 } from "@/components/recipes/runPresentation"
 import {
   AlertTriangle,
@@ -22,7 +24,7 @@ import { foundNothing } from "@/api/recipes"
 import { useRecipeRunDetail, useRecipeRuns } from "@/hooks/useRecipes"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
-import { T } from "@/i18n"
+import { T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 // Long enough to read the gist in chat; the run page has the rest.
@@ -37,6 +39,7 @@ export const InlineRunStatus: Component<{
   recipeId: string
   runId: string
 }> = (props) => {
+  const t = useT()
   const run = useRecipeRunDetail(() => props.runId)
   const data = () => (run.isSuccess ? run.data : undefined)
   const status = () => data()?.status
@@ -79,11 +82,26 @@ export const InlineRunStatus: Component<{
     return emptyRunTone(r, first) === "quiet"
   }
   const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
+  // A run that didn't finish says why in the backend's plain sentence, else
+  // where it stopped. The raw error is on the run page, under its details.
+  const failureLine = () => {
+    const r = data()
+    if (!r || active() || status() === "completed") return ""
+    const failure = runFailure(r, steps())
+    return failure.reason || stoppedAtLine(failure, t)
+  }
 
   return (
     <div class={cn("mt-3", insetBox)} aria-live="polite">
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <span class="flex min-w-0 items-center gap-1.5 text-sm">
+        <span
+          class="flex min-w-0 gap-1.5 text-sm"
+          classList={{
+            "items-center": !failureLine(),
+            // A failure's sentence wraps; its icon stays on the first line.
+            "items-start": !!failureLine(),
+          }}
+        >
           <Show
             when={active()}
             fallback={
@@ -94,9 +112,10 @@ export const InlineRunStatus: Component<{
                     <AlertTriangle
                       size={14}
                       class="shrink-0 text-destructive"
+                      classList={{ "mt-[3px]": !!failureLine() }}
                     />
-                    <span class="truncate">
-                      {data()?.errorMessage || <T>The run didn't finish</T>}
+                    <span class="min-w-0 break-words" data-run-outcome="failed">
+                      {failureLine() || <T>The run didn't finish</T>}
                     </span>
                   </>
                 }
@@ -167,7 +186,9 @@ export const InlineRunStatus: Component<{
           </SecondaryAction>
         </span>
       </div>
-      <Show when={!active() && !empty() && result()}>
+      {/* Only a run that finished has a result: an earlier step's output
+          under a failure would read as what the run produced. */}
+      <Show when={status() === "completed" && !empty() && result()}>
         <div class="mt-2 max-h-72 overflow-y-auto text-sm">
           <MarkdownRenderer>{result()}</MarkdownRenderer>
         </div>

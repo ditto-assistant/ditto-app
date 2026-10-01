@@ -11,7 +11,11 @@ import {
   simulatorSeenSuggestions,
 } from "./routes/chatToWorkflow"
 import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
-import { setSimulatorFirstRunCheck } from "./routes/agentsRecipes"
+import {
+  failNextSimulatorRun,
+  setSimulatorFirstRunCheck,
+  type SimulatorRunFailure,
+} from "./routes/agentsRecipes"
 import { setSimulatorDisconnectedApps } from "./simulatorConnectedApps"
 import { setSimulatorFlags } from "./simulatorFlags"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
@@ -422,6 +426,12 @@ declare global {
           summary: string
         } | null
       ) => void
+      /**
+       * Make the next workflow run started fail at its first AI step:
+       * "output_format" with the backend's code and plain reason, "error"
+       * with a technical error alone. null clears it.
+       */
+      failNextRun: (kind?: SimulatorRunFailure | null) => void
       /** What the app sent, for assertions: tries, draft entries, seen chips. */
       workflowRequestLog: () => {
         tries: readonly Record<string, unknown>[]
@@ -1505,6 +1515,7 @@ export function installSimulatorControls(
     },
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
+    failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
     workflowRequestLog: () => ({
       tries: simulatorRehearsalRequests(),
       draftEntries: simulatorDraftEntries(),

@@ -48,6 +48,8 @@ export const RehearsalStepSchema = z.object({
   status: z.enum(["completed", "failed", "skipped"]).catch("completed"),
   outputPreview: text,
   error: text,
+  // The plain sentence for a failed step, when the backend has one.
+  failureReason: text,
 })
 export type RehearsalStep = z.infer<typeof RehearsalStepSchema>
 
@@ -80,12 +82,20 @@ export const RecipeRehearsalSchema = z.object({
     ),
   // A WriteSpec the backend revised and tried again. It is an offer: the
   // editor applies it only when the person asks ("Use fix"), and validates it
-  // there, so an odd one never breaks the whole result. `repairNote` without
-  // it means no fix was found ("Couldn't fix it automatically.").
+  // there, so an odd one never breaks the whole result. `repairNote` is one
+  // plain sentence on what the fix changed ("Rewrote step 1 so it covers
+  // every service in the list."); without a repairedSpec it means no fix was
+  // found ("Couldn't fix it automatically.").
   repairedSpec: z.unknown().optional(),
   repairNote: text,
+  // The first try, when the result above is the fix's. Its steps are read
+  // when the backend sends them; today it sends the status and summary.
   firstTry: z
-    .object({ status: z.string().catch(""), summary: text })
+    .object({
+      status: z.string().catch(""),
+      summary: text,
+      steps: list(RehearsalStepSchema),
+    })
     .nullish()
     .catch(undefined),
   costMillicents: z.number().catch(0).optional(),

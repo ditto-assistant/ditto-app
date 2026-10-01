@@ -30,6 +30,7 @@ import {
 } from "solid-js"
 import {
   foundNothing,
+  PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeProposedAction,
   type RecipeRun,
   type RecipeRunEvent,
@@ -45,6 +46,7 @@ import {
   useRecipeRunDetail,
   useRecipeRuns,
   useResolveRecipeAction,
+  useRunRecipeNow,
 } from "@/hooks/useRecipes"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -87,6 +89,9 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  runAgainFixes,
+  runFailure,
+  runInputs,
   runProgress,
   selectResultStep,
   stepKindLabel,
@@ -108,8 +113,8 @@ import {
  * - parked actions the user can Apply (runs the tool now and resumes the run)
  *   or Reject — kept prominent, directly under the header;
  * - on completion: the final output rendered as markdown, plus any file the run
- *   saved; on failure: a readable message, a next step, and the raw error
- *   behind Details.
+ *   saved; on failure: where it stopped and why in plain words, what to do
+ *   about it, and the technical error behind "Show error details".
  */
 export const RecipeRunDetail: Component<{
   runId: string
@@ -124,6 +129,8 @@ export const RecipeRunDetail: Component<{
   // check found something missing): open the workflow's editor asking what
   // should change, with `ask` already filled in when given.
   onFix?: (recipeId: string, ask?: string) => void
+  // Open another run of this workflow: where "Run again" lands.
+  onOpenRun?: (runId: string) => void
 }> = (props) => {
   const t = useT()
   const detail = useRecipeRunDetail(() => props.runId)
@@ -215,11 +222,28 @@ export const RecipeRunDetail: Component<{
       ? selectResultStep(steps(), savedFiles().length > 0)
       : null
   })
-  const failedStep = createMemo(() =>
-    steps().find((s) => s.status === "failed")
-  )
-  const failureDetail = () =>
-    run()?.errorMessage || failedStep()?.errorMessage || ""
+  // Why a failed run failed, in plain words when the backend has them, and
+  // the step it stopped at as the editor numbers it.
+  const failure = createMemo(() => {
+    const r = run()
+    return r && r.status === "failed"
+      ? runFailure(r, steps(), recipeData())
+      : undefined
+  })
+  // Running it again, with the inputs this run had, when that is the remedy.
+  const rerun = useRunRecipeNow()
+  const runAgain = () => {
+    const r = run()
+    if (!r || rerun.isPending) return
+    rerun.mutate(
+      {
+        id: r.recipeId,
+        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        inputs: runInputs(r),
+      },
+      { onSuccess: (next) => props.onOpenRun?.(next.id) }
+    )
+  }
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
   // times, for loops), which failed, and which edges the executor followed.
@@ -617,53 +641,94 @@ export const RecipeRunDetail: Component<{
               </section>
             </Show>
 
-            <Show when={r().status === "failed"}>
-              <section
-                aria-labelledby="run-failure-heading"
-                class="rounded-xl border border-destructive/40 bg-destructive/5 p-4"
-              >
-                <h3
-                  id="run-failure-heading"
-                  class={cn("flex items-center gap-2", cardTitle)}
+            <Show when={failure()}>
+              {(f) => (
+                <section
+                  aria-labelledby="run-failure-heading"
+                  data-run-failure={f().code || "other"}
+                  class="rounded-xl border border-destructive/40 bg-destructive/5 p-4"
                 >
-                  <CircleX size={18} class="text-destructive" />
+                  <h3
+                    id="run-failure-heading"
+                    class={cn("flex items-start gap-2", cardTitle)}
+                  >
+                    <CircleX
+                      size={18}
+                      class="mt-0.5 shrink-0 text-destructive"
+                      aria-hidden="true"
+                    />
+                    <span class="min-w-0 break-words">
+                      <Show
+                        when={f().step}
+                        fallback={<T>This run didn't finish.</T>}
+                      >
+                        {(at) =>
+                          t(
+                            msg("This run stopped at step {{n}}: “{{name}}”."),
+                            { n: at().number, name: at().name }
+                          )
+                        }
+                      </Show>
+                    </span>
+                  </h3>
+                  {/* The backend's plain reason says what happened and what to
+                      do. Without one, point at the workflow. */}
+                  <p
+                    class="mt-1 break-words text-sm text-muted-foreground"
+                    data-run-failure-reason
+                  >
+                    <Show
+                      when={f().reason}
+                      fallback={
+                        <T>
+                          Check that step's instructions and tools in the
+                          workflow, then run it again. The error details say
+                          exactly what went wrong.
+                        </T>
+                      }
+                    >
+                      {f().reason}
+                    </Show>
+                  </p>
                   <Show
-                    when={failedStep()}
-                    fallback={<T>This run didn't finish.</T>}
+                    when={runAgainFixes(f())}
+                    fallback={
+                      <Show when={props.onBack}>
+                        <ActionRow class="mt-3">
+                          <PrimaryAction onClick={() => props.onBack?.()}>
+                            <T>Open workflow</T>
+                          </PrimaryAction>
+                        </ActionRow>
+                      </Show>
+                    }
                   >
-                    {(fs) => (
-                      <T>
-                        This run stopped at “<Var>{fs().name}</Var>”.
-                      </T>
-                    )}
+                    <ActionRow class="mt-3">
+                      <PrimaryAction
+                        onClick={runAgain}
+                        disabled={rerun.isPending}
+                      >
+                        <T>Run again</T>
+                      </PrimaryAction>
+                      <Show when={props.onBack}>
+                        <SecondaryAction onClick={() => props.onBack?.()}>
+                          <T>Open workflow</T>
+                        </SecondaryAction>
+                      </Show>
+                    </ActionRow>
                   </Show>
-                </h3>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  <T>
-                    Check that step's instructions and tools in the workflow,
-                    then run it again. The error details say exactly what went
-                    wrong.
-                  </T>
-                </p>
-                <Show when={props.onBack}>
-                  <ActionRow class="mt-3">
-                    <PrimaryAction onClick={() => props.onBack?.()}>
-                      <T>Open workflow</T>
-                    </PrimaryAction>
-                  </ActionRow>
-                </Show>
-                <Show when={failureDetail()}>
-                  <Disclosure
-                    show={t(msg("Show error details"))}
-                    hide={t(msg("Hide error details"))}
-                    class="mt-3"
-                  >
-                    <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs text-muted-foreground">
-                      {failureDetail()}
-                    </pre>
-                  </Disclosure>
-                </Show>
-              </section>
+                  <Show when={f().detail}>
+                    <Disclosure
+                      show={t(msg("Show error details"))}
+                      hide={t(msg("Hide error details"))}
+                      class="mt-3"
+                    >
+                      <pre class="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs text-muted-foreground">
+                        {f().detail}
+                      </pre>
+                    </Disclosure>
+                  </Show>
+                </section>
+              )}
             </Show>
 
             <Show when={r().status === "cancelled"}>
@@ -1115,7 +1180,14 @@ const StepRow: Component<{
     return formatDuration(ms)
   }
   // Skipped steps carry the run-only-if explanation, which is readable prose.
-  const note = () => (s().status === "skipped" ? s().errorMessage : "")
+  // A failed step says why only in the backend's plain sentence; its raw
+  // error stays under the run's details.
+  const note = () =>
+    s().status === "skipped"
+      ? s().errorMessage
+      : s().status === "failed"
+        ? (s().failureReason ?? "")
+        : ""
   // Only data opens; a skipped step's reason is short enough to read in the
   // row itself.
   const expandable = () => !!markdown()

@@ -82,6 +82,19 @@
  * A live turn's chip arrives about 3s after the reply, on the user stream,
  * without moving the reply.
  *
+ * Failed runs explain themselves (both widths): "Pricing comparison" fails
+ * its first run because the step's answer couldn't be formatted. Its run page
+ * says "This run stopped at step 1: “Research and compare pricing”." and the
+ * backend's plain reason, with Run again as the one filled button and Open
+ * workflow beside it; the technical error waits under "Show error details",
+ * and "step 0" is nowhere. Run again lands on a new run that completes. A
+ * failure with no plain reason keeps the usual copy and Open workflow. In a
+ * chat, a card's inline run status says the reason, or "Stopped at step 2:
+ * …", never the raw error, and keeps Open run. While a fix is on offer, "Show
+ * what happened" opens to what the fix did when Ditto tried it. A step that
+ * finishes with suggested next steps is created with `suggestNextSteps: true`
+ * from the review and from a chat card.
+ *
  * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
  * SIMULATOR_URL). Screenshots land in WORKFLOW_FROM_CHAT_SHOTS (default
  * .tmp/sim-shots-v5). PLAYWRIGHT_CHROME_PATH runs a local Chrome instead of
@@ -183,6 +196,7 @@ type SimExtras = {
   setDisconnectedApps: (apps: string[]) => Promise<void>
   failNextScheduleSave: (count?: number) => void
   setFirstRunCheck: (check: { verdict: string; summary: string } | null) => void
+  failNextRun: (kind: "output_format" | "error" | null) => void
   openSettingsTab: (tab: string) => void
   openThread: (id: string | null) => void
   emitChatFrame: (frame: Record<string, unknown>) => boolean
@@ -573,7 +587,13 @@ interface WriteSpec {
     type: string
     default?: unknown
   }>
-  steps: Array<{ name: string; kind: string; autoApproveTools?: string[] }>
+  steps: Array<{
+    name: string
+    kind: string
+    goal?: string
+    autoApproveTools?: string[]
+    suggestNextSteps?: boolean
+  }>
   source?: { sessionId: string; pairIds: string[] }
 }
 interface RecipeWrite {
@@ -616,6 +636,18 @@ async function createAndVerify(
       ["agentic", ["slack__send_message"]],
     ],
     `${label}: autoApproveTools is sent per step`
+  )
+  // The draft's research step finishes with suggested next steps. Neither
+  // editor has a control for it, so it is sent as it was drafted: said on
+  // that step, with its goal as written, and left out everywhere else.
+  assert.deepEqual(
+    body.steps.map((s) => s.suggestNextSteps ?? null),
+    [null, true, null],
+    `${label}: suggestNextSteps is sent on the step that has it`
+  )
+  assert(
+    body.steps.every((s) => !(s.goal ?? "").includes("as JSON")),
+    `${label}: no answer-format instruction in a saved goal`
   )
   assert.deepEqual(
     body.inputSchema?.map((i) => [i.name, i.label, i.type, i.default]),
@@ -1147,6 +1179,37 @@ async function rehearsal(
     )?.filter((w) => w.body?.status === "draft") ?? []
   assert.equal(drafts.length, 0, `${label}: an offered fix is not saved`)
   await shot(page, `${label}-03-fix-offered`)
+
+  // While the fix is on offer the try still opens to what happened: what the
+  // fix did when Ditto tried it, step by step, under the first try's line.
+  const see = status.getByRole("button", { name: /Show what happened/ })
+  assert.equal(await see.getAttribute("aria-expanded"), "false")
+  await see.click()
+  const details = status.locator("[data-rehearsal-details]")
+  await details
+    .getByText(`With Ditto's fix: ${FIXED_TRY}`, { exact: true })
+    .waitFor()
+  await details
+    .getByText("Find merged pull requests and read their notes", {
+      exact: true,
+    })
+    .waitFor()
+  await details
+    .getByText(/Read the notes for 2 of 4 dependency bumps/)
+    .waitFor()
+  assert.equal(
+    await details.locator("li").count(),
+    3,
+    `${label}: every step of the fix's try is listed`
+  )
+  // Opening it changed nothing: the fix is still only an offer.
+  await fix.getByRole("button", { name: "Use fix" }).waitFor()
+  await step1.getByText("Collect merged pull requests").waitFor()
+  assert.equal((await requestLog(page)).tries.length, 1)
+  await status.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-03b-fix-offered-what-happened`)
+  await status.getByRole("button", { name: /Hide what happened/ }).click()
+  await details.waitFor({ state: "detached" })
 
   // Use fix: the draft changes, the changed step is marked, Undo is offered.
   await fix.getByRole("button", { name: "Use fix" }).click()
@@ -1842,8 +1905,202 @@ async function proposalCard(
     0,
     `${label}: no toast over the chat`
   )
+  // The card's second step finishes with suggested next steps: Create sends
+  // that, as the card carried it.
+  const created = (await createWrites(page)).at(-1)
+  assert.deepEqual(
+    created?.body.steps.map((s) => s.suggestNextSteps ?? null),
+    [null, true],
+    `${label}: the card's suggestNextSteps is sent on Create`
+  )
   await shot(page, `${label}-02-created`)
   await page.context().close()
+}
+
+const FAILURE_REASON =
+  "Ditto finished the work but couldn't format the result. Run it again."
+const FAILURE_DETAIL =
+  "output_format: the step's answer did not match its declared output: the answer was not JSON"
+const USUAL_FAILURE_COPY =
+  "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong."
+// What a failed run must never put in front of the person unasked.
+const RAW_ERROR = /step 0|output_format|not JSON|declared output|timed out/
+
+/**
+ * A failed run says what happened in plain words: on its page, and inline on
+ * the chat card that started it. The technical error is under "Show error
+ * details" only, and no step is ever "step 0".
+ */
+async function failedRun(
+  viewport: { width: number; height: number },
+  tag: string
+) {
+  const label = `failed-${tag}`
+  const page = await openScenario(viewport)
+  await simCall(page, "openSettingsTab", "workflows")
+  const row = page
+    .locator("#main-content .workflow-directory-row", {
+      hasText: "Pricing comparison",
+    })
+    .first()
+  await row.waitFor({ timeout: 20_000 })
+  await row.getByRole("button", { name: /Pricing comparison/ }).click()
+
+  // Its first run can't format the first step's answer.
+  await main(page).getByRole("button", { name: "Run now" }).first().click()
+  const card = main(page).locator("[data-run-failure]")
+  await card.waitFor({ timeout: 20_000 })
+  assert.equal(await card.getAttribute("data-run-failure"), "output_format")
+  await card
+    .getByText("This run stopped at step 1: “Research and compare pricing”.", {
+      exact: true,
+    })
+    .waitFor()
+  assert.equal(
+    (await card.locator("[data-run-failure-reason]").innerText()).trim(),
+    FAILURE_REASON,
+    `${label}: the plain reason is the explanation`
+  )
+  assert.equal(
+    await card.getByText(USUAL_FAILURE_COPY).count(),
+    0,
+    `${label}: the reason replaces the usual copy`
+  )
+  // One filled action, Run again; Open workflow beside it, quiet.
+  const actions = await card
+    .locator("button")
+    .evaluateAll((buttons) =>
+      buttons.map((b) => [
+        b.textContent?.trim() ?? "",
+        b.classList.contains("bg-primary"),
+      ])
+    )
+  assert.deepEqual(
+    actions,
+    [
+      ["Run again", true],
+      ["Open workflow", false],
+      ["Show error details", false],
+    ],
+    `${label}: Run again is the one filled action`
+  )
+  // The failed step says the same reason in its row; nothing raw anywhere.
+  assert(
+    (
+      await main(page)
+        .getByRole("button", { name: /Research and compare pricing/ })
+        .innerText()
+    ).includes(FAILURE_REASON),
+    `${label}: the failed step says why`
+  )
+  assert(
+    !RAW_ERROR.test(await main(page).innerText()),
+    `${label}: no raw error on the run page`
+  )
+  await card.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-01-run-page`)
+
+  // The technical error, when asked for: the detail, and still no "step 0".
+  await card.getByRole("button", { name: "Show error details" }).click()
+  await card.getByText(FAILURE_DETAIL, { exact: true }).waitFor()
+  assert(
+    !(await main(page).innerText()).includes("step 0"),
+    `${label}: no "step 0" in the error details`
+  )
+  await shot(page, `${label}-02-error-details`)
+
+  // Run again: a new run, which completes.
+  const failedUrl = page.url()
+  await card.getByRole("button", { name: "Run again" }).click()
+  await page.waitForFunction((before) => location.href !== before, failedUrl)
+  await main(page)
+    .getByText(/^Completed in /)
+    .waitFor({ timeout: 25_000 })
+  assert.equal(await main(page).locator("[data-run-failure]").count(), 0)
+  await shot(page, `${label}-03-ran-again`)
+
+  // A failure the backend has no plain reason for: the usual copy, the step
+  // numbered as the editor numbers it, and Open workflow as the action.
+  await main(page)
+    .getByRole("button", { name: "Back to workflow", exact: true })
+    .click()
+  await simCall(page, "failNextRun", "error")
+  await main(page).getByRole("button", { name: "Run now" }).first().click()
+  await card.waitFor({ timeout: 20_000 })
+  assert.equal(await card.getAttribute("data-run-failure"), "other")
+  await card
+    .getByText("This run stopped at step 1: “Research and compare pricing”.", {
+      exact: true,
+    })
+    .waitFor()
+  assert.equal(
+    (await card.locator("[data-run-failure-reason]").innerText())
+      .replace(/\s+/g, " ")
+      .trim(),
+    USUAL_FAILURE_COPY
+  )
+  assert.equal(await card.getByRole("button", { name: "Run again" }).count(), 0)
+  assert(
+    await card
+      .getByRole("button", { name: "Open workflow" })
+      .evaluate((b) => b.classList.contains("bg-primary")),
+    `${label}: Open workflow is the action when the workflow needs a look`
+  )
+  assert(
+    !RAW_ERROR.test(await main(page).innerText()),
+    `${label}: no raw error without a reason either`
+  )
+  await card.scrollIntoViewIfNeeded()
+  await shot(page, `${label}-04-run-page-no-reason`)
+  await page.context().close()
+
+  // In a chat: the card that started the run says why it failed, inline.
+  const chat = await openScenario(viewport)
+  await simCall(chat, "openThread", "sim-workflow-proposal-long")
+  const proposal = chat
+    .locator(
+      '[data-message-id="sim-workflow-proposal-long-card"] [data-recipe-proposal-card]'
+    )
+    .first()
+  await proposal.waitFor({ timeout: 20_000 })
+  await proposal.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  await proposal.getByRole("button", { name: "Create workflow" }).click()
+  const runNow = proposal.getByRole("button", { name: "Run now" })
+  await runNow.waitFor({ timeout: 15_000 })
+  const inline = proposal.locator('[data-run-outcome="failed"]')
+  await simCall(chat, "failNextRun", "output_format")
+  await runNow.click()
+  await inline.waitFor({ timeout: 25_000 })
+  assert.equal((await inline.innerText()).trim(), FAILURE_REASON)
+  assert(
+    !RAW_ERROR.test(await proposal.innerText()),
+    `${label}: no raw error inline`
+  )
+  await proposal.getByRole("button", { name: "Open run" }).waitFor()
+  await proposal.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  await shot(chat, `${label}-05-inline-reason`)
+
+  // With no plain reason: where it stopped, numbered as the editor does.
+  await simCall(chat, "failNextRun", "error")
+  await runNow.click()
+  await proposal
+    .getByText("Stopped at step 2: Draft morning digest.", { exact: true })
+    .waitFor({ timeout: 25_000 })
+  assert(
+    !RAW_ERROR.test(await proposal.innerText()),
+    `${label}: no raw error inline without a reason`
+  )
+  await proposal.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  await shot(chat, `${label}-06-inline-stopped-at`)
+
+  // Open run leads to the run page, which says the same.
+  await proposal.getByRole("button", { name: "Open run" }).click()
+  await main(chat)
+    .getByText("This run stopped at step 2: “Draft morning digest”.", {
+      exact: true,
+    })
+    .waitFor({ timeout: 20_000 })
+  await chat.context().close()
 }
 
 /**
@@ -2020,6 +2277,7 @@ try {
     await section("outcome", () => outcomes(viewport, tag))
     await section("inputs", () => runInputs(viewport, tag))
     await section("card", () => proposalCard(viewport, tag))
+    await section("failed", () => failedRun(viewport, tag))
   }
   await section("late", lateChip)
   await section("suggestions", recommendationsOff)

@@ -1057,18 +1057,29 @@ export const WorkflowEditor: Component<{
       : "partial"
   // What the status line reports: the try of the draft that is on screen.
   // When a fix came back and hasn't been taken, that is the first try; the
-  // result's own status and steps are the fixed draft's.
+  // result's own status and steps are the fixed draft's (see fixTry).
+  const reportsFirstTry = () => {
+    const r = rehearsal.result()
+    return !!r?.repairedSpec && !!r.firstTry && !usedFix()
+  }
   const tryView = createMemo((): RehearsalView | undefined => {
     const r = rehearsal.result()
     if (!r) return undefined
-    if (r.repairedSpec && r.firstTry && !usedFix())
+    if (reportsFirstTry())
       return {
-        status: verdict(r.firstTry.status),
-        summary: r.firstTry.summary,
-        steps: [],
+        status: verdict(r.firstTry!.status),
+        summary: r.firstTry!.summary,
+        steps: r.firstTry!.steps ?? [],
       }
     return { status: r.status, summary: r.summary, steps: r.steps }
   })
+  // What the fix on offer did when Ditto tried it, for "Show what happened".
+  const fixTry = () => {
+    const r = rehearsal.result()
+    return r && reportsFirstTry() && offeredFix()
+      ? { summary: r.summary, steps: r.steps }
+      : undefined
+  }
   const tryStale = () =>
     !!rehearsal.triedKey() && rehearsal.triedKey() !== currentKey()
   // A try of this very draft that fell short: said once, above Create.
@@ -2124,9 +2135,13 @@ export const WorkflowEditor: Component<{
             }
             firstTry={
               usedFix() && rehearsal.result()?.firstTry?.summary
-                ? { summary: rehearsal.result()!.firstTry!.summary }
+                ? {
+                    summary: rehearsal.result()!.firstTry!.summary,
+                    steps: rehearsal.result()!.firstTry!.steps,
+                  }
                 : undefined
             }
+            fixTry={fixTry()}
             onUseFix={useFix}
             onUndoFix={undoFix}
             canTry={canTry()}

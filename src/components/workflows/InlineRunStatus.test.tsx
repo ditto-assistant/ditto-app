@@ -38,7 +38,8 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
-  useT: () => (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? "")),
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
 }))
@@ -139,5 +140,102 @@ describe("InlineRunStatus", () => {
     expect(screen.queryByText("Done")).toBeNull()
     expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
     expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+  })
+
+  describe("a run that failed", () => {
+    const RAW =
+      "step 0 (Find news) failed: output_format: the step's answer did not match its declared output: the answer was not JSON"
+    const REASON =
+      "Ditto finished the work but couldn't format the result. Run it again."
+    const failed = (over: Record<string, unknown>) => ({
+      id: "run-1",
+      createdAt: "2026-09-30T00:00:00Z",
+      status: "failed",
+      outcome: null,
+      errorMessage: RAW,
+      stepRuns: [
+        { ...step(null, "failed"), errorMessage: "the answer was not JSON" },
+      ],
+      actions: [],
+      events: [],
+      ...over,
+    })
+    const line = () =>
+      document.querySelector('[data-run-outcome="failed"]')?.textContent
+
+    it("says why in the backend's plain words, never the raw error", () => {
+      mocks.run = failed({
+        failureCode: "output_format",
+        failureReason: REASON,
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe(REASON)
+      expect(container.textContent).not.toMatch(
+        /step 0|output_format|not JSON|declared output/
+      )
+      // The run page is still one click away.
+      fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+      expect(mocks.open).toHaveBeenLastCalledWith({
+        recipeId: "r1",
+        runId: "run-1",
+      })
+    })
+
+    it("reads the reason off the failed step when the run has none", () => {
+      mocks.run = failed({
+        stepRuns: [{ ...step(null, "failed"), failureReason: REASON }],
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(line()).toBe(REASON)
+    })
+
+    it("says where it stopped when there is no plain reason", () => {
+      mocks.run = failed({
+        errorMessage: "step 1 (Write the briefing) failed: boom",
+        stepRuns: [
+          step("Three stories this week."),
+          {
+            ...step(null, "failed"),
+            id: "s2",
+            stepId: "st2",
+            position: 1,
+            name: "Write the briefing",
+            errorMessage: "boom",
+          },
+        ],
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      // Numbered from one, as the editor numbers its steps.
+      expect(line()).toBe("Stopped at step 2: Write the briefing.")
+      expect(container.textContent).not.toMatch(/step 1 \(|boom/)
+      // A failed run shows no result preview from the steps before it.
+      expect(container.textContent).not.toContain("Three stories this week.")
+      expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+    })
+
+    it("names the step from the error when no step run is there to read", () => {
+      mocks.run = failed({ stepRuns: [] })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe("Stopped at step 1: Find news.")
+      expect(container.textContent).not.toContain("not JSON")
+    })
+
+    it("says only that it didn't finish when nothing else is known", () => {
+      mocks.run = failed({
+        errorMessage: "context deadline exceeded",
+        stepRuns: [],
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe("The run didn't finish")
+      expect(container.textContent).not.toContain("deadline")
+    })
   })
 })

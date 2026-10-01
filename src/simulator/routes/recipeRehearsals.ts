@@ -9,7 +9,9 @@
  * otherwise, so an app that starts one by itself fails here), it is refused
  * with 404 `workflow_rehearsal_unavailable` when the `workflow_from_chat` flag
  * is off, and a repair never adds a tool or an approval the first draft
- * didn't have.
+ * didn't have. The repair note is one plain sentence on what changed, and
+ * the repaired spec's steps are as authored (no next-steps instruction on a
+ * goal).
  *
  * A scripted progression, so every state can be seen and tested: each try is
  * "running" for REHEARSAL_RUNNING_MS, then settles by the script. The default
@@ -23,6 +25,7 @@
  */
 import type { RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
+import { authoredStep } from "../mockRecipes"
 import { simulatorFlagOn } from "../simulatorFlags"
 import { reply, route, type SimulatorRoute } from "./router"
 
@@ -161,7 +164,10 @@ function repairedSpec(spec: RecipeWriteSpec): RecipeWriteSpec {
       ...steps[0],
       goal: `${steps[0].goal ?? ""} Cover every item; don't stop at the first.`.trim(),
     }
-  return { ...spec, steps }
+  // As every spec the backend returns: each step as its author wrote it. A
+  // step that finishes with suggested next steps says `suggestNextSteps:
+  // true`, with no instruction on the end of its goal and no output schema.
+  return { ...spec, steps: steps.map((step) => authoredStep(step)) }
 }
 
 /** What a try can't cover, in the backend's sentences (§11.2). */

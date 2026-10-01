@@ -185,3 +185,54 @@ describe("synthesisToWorkflowDraft", () => {
     expect(d.steps[1].autoApproveTools).toEqual(["send_email"])
   })
 })
+
+describe("a draft step that finishes with suggested next steps", () => {
+  // As the backend returns a spec: the goal as written, the flag, no schema.
+  const authored = (suggestNextSteps?: boolean) =>
+    synthesisToWorkflowDraft(
+      synthesis({
+        name: "Pricing comparison",
+        steps: [
+          {
+            name: "Research and compare pricing",
+            kind: "agentic",
+            goal: "Compare what each service charges.",
+            outputKey: "pricing",
+            ...(suggestNextSteps === undefined ? {} : { suggestNextSteps }),
+          },
+          { name: "Format", kind: "script", script: "return context.pricing" },
+        ],
+      }),
+      "New workflow"
+    )
+
+  it("says so on both the graph spec and the simple steps, goal untouched", () => {
+    const d = authored(true)
+    expect(d.spec.steps[0]).toMatchObject({
+      goal: "Compare what each service charges.",
+      suggestNextSteps: true,
+    })
+    expect(d.spec.steps[0].outputSchema).toBeUndefined()
+    expect(d.steps[0].suggestNextSteps).toBe(true)
+    const [saved] = simpleStepsToSpec(
+      d.steps.map((s) => ({ ...s, goal: s.goal ?? "", script: s.script ?? "" }))
+    )
+    expect(saved).toMatchObject({
+      goal: "Compare what each service charges.",
+      suggestNextSteps: true,
+    })
+  })
+
+  it("says false when the draft turned them off", () => {
+    const d = authored(false)
+    expect(d.spec.steps[0].suggestNextSteps).toBe(false)
+    expect(d.steps[0].suggestNextSteps).toBe(false)
+  })
+
+  it("leaves it out when the draft never said, and never puts it on a code step", () => {
+    const d = authored()
+    expect(d.spec.steps[0].suggestNextSteps).toBeUndefined()
+    expect(d.spec.steps[1].suggestNextSteps).toBeUndefined()
+    expect(d.steps[1].suggestNextSteps).toBeUndefined()
+  })
+})

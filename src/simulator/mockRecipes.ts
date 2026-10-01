@@ -53,6 +53,44 @@ function writeTime(): string {
   return new Date(lastWriteAt).toISOString()
 }
 
+// The instruction a next-steps step runs with (recipes/nextsteps.go). It is
+// stored with the step and never sent back to a client.
+const NEXT_STEPS_INSTRUCTION = "Finish with your answer as JSON:"
+
+type StoredRecipe = ReturnType<typeof RecipeSchema.parse>
+
+/**
+ * A step as the backend answers with it: as its author wrote it. A step that
+ * finishes with suggested next steps has its goal alone, `suggestNextSteps:
+ * true` and no output schema (recipes.AuthoredRecipe). What decides whether
+ * it is one, as on save (applyNextSteps, keepNextSteps): `suggestNextSteps`
+ * true turns it on and false off; left out, a step sent with its id keeps
+ * what the stored step had, and a goal that still carries the instruction
+ * counts as on. Only an AI step without a schema of its own qualifies.
+ */
+export function authoredStep(
+  step: RecipeWriteSpec["steps"][number],
+  stored?: StoredRecipe
+) {
+  const rawGoal = step.goal ?? ""
+  const at = rawGoal.indexOf(NEXT_STEPS_INSTRUCTION)
+  const goal = at >= 0 ? rawGoal.slice(0, at).trimEnd() : rawGoal
+  const declaresSchema = step.outputSchema != null
+  const had =
+    !!step.id && !!stored?.steps.find((s) => s.id === step.id)?.suggestNextSteps
+  const asked =
+    typeof step.suggestNextSteps === "boolean"
+      ? step.suggestNextSteps
+      : at >= 0 || had
+  const on = asked && step.kind === "agentic" && !declaresSchema
+  const { suggestNextSteps: _flag, ...rest } = step
+  return {
+    ...rest,
+    ...(step.goal === undefined ? {} : { goal }),
+    ...(on ? { suggestNextSteps: true } : {}),
+  }
+}
+
 function writeRecipe(
   userId: string,
   id: string,
@@ -61,7 +99,7 @@ function writeRecipe(
 ) {
   const existing = recipes.get(id)
   const steps = spec.steps.map((step, index) => ({
-    ...step,
+    ...authoredStep(step, existing),
     id: step.id || `${id}-step-${index + 1}`,
     recipeId: id,
     position: index,
@@ -340,6 +378,47 @@ export function handleMockRecipes(
         lastRunStatus: "completed",
         lastRunOutcome: "empty",
       })
+      // "Pricing comparison": the failure a real preview run hit. Its first
+      // step declares the fields it answers with, and its first run can't
+      // put the answer in that shape (see agentsRecipes
+      // SIM_PRICING_RECIPE_ID). Its last step finishes with suggested next
+      // steps, in the form the backend returns: the goal as written and
+      // `suggestNextSteps: true`, with no output schema.
+      writeRecipe(
+        userId,
+        "sim-recipe-pricing",
+        {
+          name: "Pricing comparison",
+          description:
+            "Compares what three services charge and says which fits.",
+          status: "active",
+          steps: [
+            {
+              name: "Research and compare pricing",
+              kind: "agentic",
+              goal: "Look up the current plans for each service, open its pricing page, and compare price, limits and what each plan leaves out.",
+              allowedTools: ["search_web"],
+              outputKey: "pricing",
+              outputSchema: {
+                type: "object",
+                properties: {
+                  services: { type: "array", items: { type: "object" } },
+                },
+                required: ["services"],
+              },
+            },
+            {
+              name: "Recommend one",
+              kind: "agentic",
+              goal: "Say which service fits best and why, in a short write-up.",
+              outputKey: "recommendation",
+              inputMapping: { pricing: "pricing" },
+              suggestNextSteps: true,
+            },
+          ],
+        },
+        timestamp
+      )
       persist()
     }
   }

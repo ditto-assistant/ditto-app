@@ -225,6 +225,84 @@ function scriptFailure(step: Recipe["steps"][number]) {
   return thrown ? `script error: Error: ${thrown[2]}` : ""
 }
 
+/**
+ * "Pricing comparison" (workflow-from-chat scenario): the failure a real
+ * preview run hit. Its first step does the research, then its answer can't be
+ * put in the output the step declares, so the run fails with the
+ * `output_format` code. Nothing in the workflow is wrong: its first run
+ * fails this way and running it again completes.
+ */
+export const SIM_PRICING_RECIPE_ID = "sim-recipe-pricing"
+
+/**
+ * How a scripted run fails. `output_format` is the failure the backend
+ * explains (failureCode and failureReason on the run and the step, with the
+ * technical text in errorMessage); `error` is any other failure, which
+ * carries errorMessage alone.
+ */
+export type SimulatorRunFailure = "output_format" | "error"
+const FAILURES: Record<
+  SimulatorRunFailure,
+  { error: string; code?: string; reason?: string }
+> = {
+  output_format: {
+    error:
+      "output_format: the step's answer did not match its declared output: the answer was not JSON",
+    code: "output_format",
+    // pkg/services/recipes/types.go failureOutputFormatReason.
+    reason:
+      "Ditto finished the work but couldn't format the result. Run it again.",
+  },
+  error: { error: "search_web: the request timed out after 30s" },
+}
+
+let nextRunFailure: SimulatorRunFailure | null = null
+const scriptedFailures = new Map<string, SimulatorRunFailure>()
+/**
+ * Make the next run started fail at its first AI step (its first step when it
+ * has none). Scripted through `__dittoSimulator.failNextRun`.
+ */
+export function failNextSimulatorRun(kind: SimulatorRunFailure | null) {
+  nextRunFailure = kind
+}
+
+/** The step a scripted failure stops at. */
+const failsAt = (steps: Recipe["steps"], index: number) => {
+  const firstAI = steps.findIndex((s) => s.kind === "agentic")
+  return index === (firstAI >= 0 ? firstAI : 0)
+}
+
+/**
+ * Fails the run at a step, as the runner records it: the step keeps its own
+ * error, and the run's says which step, counting from zero ("step 0 (Name)
+ * failed: …", pkg/services/recipes/runner.go). A failure the backend knows
+ * also carries its code and plain reason on both.
+ */
+function failStep(
+  run: RecipeRun,
+  step: Recipe["steps"][number],
+  stepRun: RecipeStepRun,
+  finishedAt: string,
+  failure: { error: string; code?: string; reason?: string }
+) {
+  const known = failure.code
+    ? { failureCode: failure.code, failureReason: failure.reason }
+    : {}
+  Object.assign(stepRun, {
+    status: "failed",
+    errorMessage: failure.error,
+    finishedAt,
+    ...known,
+  })
+  Object.assign(run, {
+    status: "failed",
+    errorMessage: `step ${step.position} (${step.name}) failed: ${failure.error}`,
+    finishedAt,
+    ...known,
+  })
+  pushEvent(run, "run_failed", { error: run.errorMessage })
+}
+
 function totals(run: RecipeRun) {
   run.inputTokens = run.stepRuns.reduce((sum, s) => sum + s.inputTokens, 0)
   run.outputTokens = run.stepRuns.reduce((sum, s) => sum + s.outputTokens, 0)
@@ -412,17 +490,14 @@ function advance(run: RecipeRun) {
       cursor.stepStartedMs = doneAt
       continue
     }
-    const failure = step.kind === "script" ? scriptFailure(step) : ""
-    if (failure) {
-      Object.assign(stepRun, {
-        status: "failed",
-        errorMessage: failure,
-        finishedAt,
-      })
-      run.status = "failed"
-      run.errorMessage = `step "${step.name}": ${failure}`
-      run.finishedAt = finishedAt
-      pushEvent(run, "run_failed", { error: run.errorMessage })
+    const scripted = scriptedFailures.get(run.id)
+    if (scripted && failsAt(steps, cursor.index)) {
+      failStep(run, step, stepRun, finishedAt, FAILURES[scripted])
+      break
+    }
+    const thrown = step.kind === "script" ? scriptFailure(step) : ""
+    if (thrown) {
+      failStep(run, step, stepRun, finishedAt, { error: thrown })
       break
     }
     completeStep(run, recipe, step, stepRun, finishedAt)
@@ -459,6 +534,14 @@ function runRecipe(recipe: Recipe, kgId: string): RecipeRun {
     events: [],
   }
   pushEvent(run, "run_started", { trigger: "manual" })
+  // The pricing comparison's first run can't format its answer; any run can
+  // be scripted to fail.
+  const firstPricingRun =
+    recipe.id === SIM_PRICING_RECIPE_ID &&
+    !runs.some((other) => other.recipeId === recipe.id)
+  const scripted = nextRunFailure ?? (firstPricingRun ? "output_format" : null)
+  nextRunFailure = null
+  if (scripted) scriptedFailures.set(run.id, scripted)
   cursors.set(run.id, { index: 0, stepStartedMs: Date.parse(at) })
   runs.unshift(run)
   advance(run)

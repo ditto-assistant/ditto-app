@@ -76,6 +76,7 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
 import { RECIPE_TIPS } from "./recipeTemplates"
 import {
   type WorkflowTemplate,
@@ -193,6 +194,9 @@ interface StepForm {
   // The fields an AI step promises in its answer (a JSON Schema the backend
   // enforces), preserved verbatim: authored in chat or by synthesis, not here.
   outputSchema: unknown
+  // Whether an AI step finishes with suggested next steps, as loaded: true,
+  // false, or not said. No control here either; it rides through a save.
+  suggestNextSteps?: boolean
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -275,6 +279,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -316,6 +321,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -367,6 +373,7 @@ function recipeToForm(r: Recipe): FormState {
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
       outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -458,6 +465,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputKey: s.outputKey.trim(),
     outputSchema:
       s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,

@@ -7,6 +7,11 @@ const mocks = vi.hoisted(() => ({
   run: undefined as Record<string, unknown> | undefined,
   // The workflow's run history; undefined while it hasn't loaded.
   history: undefined as Record<string, unknown>[] | undefined,
+  // The workflow's steps, as the editor lists them.
+  recipeSteps: [] as Record<string, unknown>[],
+  // "Run again": what it was asked to start, and the run it answers with.
+  rerun: vi.fn(),
+  rerunPending: false,
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -22,7 +27,20 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecipe: () => ({
     isSuccess: true,
     isLoading: false,
-    data: { id: "r1", name: "Weekly AI news", steps: [], edges: [] },
+    get data() {
+      return {
+        id: "r1",
+        name: "Weekly AI news",
+        steps: mocks.recipeSteps,
+        edges: [],
+      }
+    },
+  }),
+  useRunRecipeNow: () => ({
+    get isPending() {
+      return mocks.rerunPending
+    },
+    mutate: mocks.rerun,
   }),
   useRecipeRuns: () => ({
     get isSuccess() {
@@ -101,6 +119,9 @@ const run = (over: Record<string, unknown>) => ({
 })
 
 beforeEach(() => {
+  mocks.recipeSteps = []
+  mocks.rerun.mockReset()
+  mocks.rerunPending = false
   mocks.run = undefined
   // By default the run on screen is the workflow's only one: its first.
   mocks.history = [{ id: "run-1", status: "completed", createdAt: FIRST }]
@@ -280,6 +301,180 @@ describe("RecipeRunDetail", () => {
         .getAllByTestId("markdown")
         .some((el) => el.textContent?.includes("### Results"))
     ).toBe(true)
+  })
+
+  describe("a failed run", () => {
+    // What a real preview run stored: the runner counts steps from zero.
+    const RAW =
+      "step 0 (Research and compare pricing) failed: output_format: the step's answer did not match its declared output: the answer was not JSON"
+    const REASON =
+      "Ditto finished the work but couldn't format the result. Run it again."
+    const failedStep = (over: Record<string, unknown> = {}) =>
+      step({
+        name: "Research and compare pricing",
+        status: "failed",
+        errorMessage:
+          "output_format: the step's answer did not match its declared output: the answer was not JSON",
+        ...over,
+      })
+    const text = () => document.body.textContent ?? ""
+
+    it("explains itself in the backend's plain words, with Run again first", () => {
+      const onBack = vi.fn()
+      const onOpenRun = vi.fn()
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        context: { inputs: { services: ["Notion", "Coda"] }, pricing: null },
+        stepRuns: [
+          failedStep({ failureCode: "output_format", failureReason: REASON }),
+        ],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={onBack} onOpenRun={onOpenRun} />
+      ))
+      expect(
+        screen.getByText(
+          "This run stopped at step 1: “Research and compare pricing”."
+        )
+      ).toBeVisible()
+      // The reason is the explanation: said in the card, and on the step.
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(REASON)
+      expect(
+        document.querySelector('[data-run-failure="output_format"]')
+      ).not.toBeNull()
+      expect(
+        screen.getByRole("button", { name: /Research and compare pricing/ })
+          .textContent
+      ).toContain(REASON)
+      expect(screen.queryByText(/Check that step's instructions/)).toBeNull()
+      // Nothing technical is on the page until it is asked for.
+      expect(text()).not.toMatch(
+        /step 0|output_format|not JSON|declared output/
+      )
+
+      // One filled action: Run again. Open workflow is the quiet one.
+      const again = screen.getByRole("button", { name: "Run again" })
+      const openWorkflow = screen.getByRole("button", { name: "Open workflow" })
+      expect(again).toHaveClass("bg-primary")
+      expect(openWorkflow).not.toHaveClass("bg-primary")
+      expect(
+        again.compareDocumentPosition(openWorkflow) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      fireEvent.click(openWorkflow)
+      expect(onBack).toHaveBeenCalledTimes(1)
+
+      // Run again starts it the way this run was started, and opens the new run.
+      fireEvent.click(again)
+      expect(mocks.rerun).toHaveBeenCalledTimes(1)
+      const [vars, opts] = mocks.rerun.mock.calls[0] as [
+        Record<string, unknown>,
+        { onSuccess: (next: { id: string }) => void },
+      ]
+      expect(vars).toEqual({
+        id: "r1",
+        kgId: "",
+        inputs: { services: ["Notion", "Coda"] },
+      })
+      opts.onSuccess({ id: "run-2" })
+      expect(onOpenRun).toHaveBeenCalledWith("run-2")
+    })
+
+    it("keeps the technical error under Show error details, without step 0", () => {
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [failedStep()],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      const show = screen.getByRole("button", { name: "Show error details" })
+      expect(show).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(show)
+      expect(
+        screen.getByText(
+          "output_format: the step's answer did not match its declared output: the answer was not JSON"
+        )
+      ).toBeVisible()
+      expect(text()).not.toContain("step 0")
+    })
+
+    it("keeps the usual copy without a reason, naming the step as the editor does", () => {
+      const onBack = vi.fn()
+      // The second step of the workflow failed; the runner calls it step 1.
+      mocks.recipeSteps = [
+        { id: "st1", position: 0, name: "Find pricing pages", kind: "agentic" },
+        { id: "st2", position: 1, name: "Compare plans", kind: "agentic" },
+      ]
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 1 (Compare plans) failed: search_web: the request timed out",
+        stepRuns: [
+          step({ name: "Find pricing pages", output: "Four pages." }),
+          step({
+            id: "s2",
+            stepId: "st2",
+            position: 1,
+            name: "Compare plans",
+            status: "failed",
+            errorMessage: "search_web: the request timed out",
+          }),
+        ],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={onBack} onOpenRun={vi.fn()} />
+      ))
+      expect(
+        screen.getByText("This run stopped at step 2: “Compare plans”.")
+      ).toBeVisible()
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(
+        "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong."
+      )
+      // The workflow is what needs looking at: Open workflow is the action.
+      const open = screen.getByRole("button", { name: "Open workflow" })
+      expect(open).toHaveClass("bg-primary")
+      expect(screen.queryByRole("button", { name: "Run again" })).toBeNull()
+      fireEvent.click(open)
+      expect(onBack).toHaveBeenCalledTimes(1)
+      // The failed step's row doesn't show its raw error.
+      expect(text()).not.toContain("timed out")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show error details" })
+      )
+      expect(
+        screen.getByText("search_web: the request timed out")
+      ).toBeVisible()
+      expect(text()).not.toMatch(/step 1 \(Compare plans\)/)
+    })
+
+    it("doesn't start a second run while one is starting", () => {
+      mocks.rerunPending = true
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [failedStep()],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      const again = screen.getByRole("button", { name: "Run again" })
+      expect(again).toBeDisabled()
+      fireEvent.click(again)
+      expect(mocks.rerun).not.toHaveBeenCalled()
+    })
   })
 
   it("goes back to the workflow", () => {

@@ -162,6 +162,77 @@ describe("the rehearsal answer", () => {
     ).toBe("running")
   })
 
+  it("reads a step's plain failure reason, and the first try's steps when sent", () => {
+    const r = RecipeRehearsalSchema.parse({
+      id: "r1",
+      status: "passed",
+      summary: "Found all 4 providers",
+      steps: [
+        { name: "Gather", status: "completed", outputPreview: "4 pages" },
+      ],
+      repairNote: "Rewrote step 1 so it covers every service in the list.",
+      repairedSpec: { name: "Pricing", steps: [] },
+      firstTry: {
+        status: "failed",
+        summary: 'It stopped at "Gather".',
+        steps: [
+          {
+            name: "Gather",
+            status: "failed",
+            error: "output_format: the answer was not JSON",
+            failureReason:
+              "Ditto finished the work but couldn't format the result. Run it again.",
+          },
+          { nonsense: true },
+        ],
+      },
+    })
+    expect(r.repairNote).toBe(
+      "Rewrote step 1 so it covers every service in the list."
+    )
+    expect(r.steps[0].failureReason).toBe("")
+    expect(r.firstTry?.steps).toHaveLength(2)
+    expect(r.firstTry?.steps[0]).toMatchObject({
+      status: "failed",
+      failureReason:
+        "Ditto finished the work but couldn't format the result. Run it again.",
+    })
+    // Today's backend sends the first try as a status and a summary alone.
+    const today = RecipeRehearsalSchema.parse({
+      id: "r2",
+      status: "partial",
+      firstTry: { status: "failed", summary: "Read none of the notes" },
+    })
+    expect(today.firstTry).toEqual({
+      status: "failed",
+      summary: "Read none of the notes",
+      steps: [],
+    })
+  })
+
+  it("takes a repaired spec as authored: the goal as written and the flag", () => {
+    const d = repairedDraft(
+      {
+        name: "Pricing",
+        steps: [
+          {
+            name: "Research and compare pricing",
+            kind: "agentic",
+            goal: "Compare what each service charges.",
+            suggestNextSteps: true,
+          },
+        ],
+      },
+      "x"
+    )
+    expect(d?.steps[0]).toMatchObject({
+      goal: "Compare what each service charges.",
+      suggestNextSteps: true,
+    })
+    expect(d?.spec.steps[0].suggestNextSteps).toBe(true)
+    expect(d?.steps[0].outputSchema).toBeUndefined()
+  })
+
   it("keeps what a try couldn't cover, as sentences only", () => {
     const r = RecipeRehearsalSchema.parse({
       id: "r1",

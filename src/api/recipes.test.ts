@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { RecipeWriteSpecSchema } from "./recipeSpecSchema"
 import {
+  FAILURE_OUTPUT_FORMAT,
   listPendingRecipeActions,
   PendingRecipeActionsResponseSchema,
   RecipeRunSchema,
@@ -320,5 +322,118 @@ describe("the review's contract additions", () => {
         firstRunCheck: { verdict: "unsure", summary: "?" },
       }).firstRunCheck
     ).toBeNull()
+  })
+})
+
+describe("why a run failed", () => {
+  const REASON =
+    "Ditto finished the work but couldn't format the result. Run it again."
+  const failedRun = (over: Record<string, unknown>) => ({
+    id: "run1",
+    recipeId: "r1",
+    userId: "u1",
+    status: "failed",
+    trigger: "manual",
+    createdAt: "2026-10-01T00:00:00Z",
+    errorMessage:
+      "step 0 (Research) failed: output_format: the answer was not JSON",
+    ...over,
+  })
+
+  it("reads the code and the plain reason on the run and on its step", () => {
+    const run = RecipeRunSchema.parse(
+      failedRun({
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [
+          {
+            id: "sr1",
+            recipeRunId: "run1",
+            position: 0,
+            name: "Research",
+            kind: "agentic",
+            status: "failed",
+            errorMessage: "output_format: the answer was not JSON",
+            failureCode: "output_format",
+            failureReason: REASON,
+            createdAt: "2026-10-01T00:00:00Z",
+          },
+        ],
+      })
+    )
+    expect(run.failureCode).toBe(FAILURE_OUTPUT_FORMAT)
+    expect(run.failureReason).toBe(REASON)
+    expect(run.stepRuns[0].failureCode).toBe("output_format")
+    expect(run.stepRuns[0].failureReason).toBe(REASON)
+    // The technical text is kept apart from it.
+    expect(run.errorMessage).toContain("not JSON")
+  })
+
+  it("has neither for any other failure, and survives a malformed one", () => {
+    const plain = RecipeRunSchema.parse(failedRun({}))
+    expect(plain.failureCode).toBeUndefined()
+    expect(plain.failureReason).toBeUndefined()
+    const odd = RecipeRunSchema.parse(
+      failedRun({ failureCode: 7, failureReason: null })
+    )
+    expect(odd.status).toBe("failed")
+    expect(odd.failureCode).toBeUndefined()
+    expect(odd.failureReason).toBeUndefined()
+  })
+})
+
+describe("a step that finishes with suggested next steps", () => {
+  const stored = (step: Record<string, unknown>) =>
+    RecipeSchema.parse({
+      id: "r1",
+      userId: "u1",
+      name: "Pricing comparison",
+      enabled: true,
+      createdAt: "2026-10-01T00:00:00Z",
+      updatedAt: "2026-10-01T00:00:00Z",
+      steps: [
+        {
+          id: "s1",
+          recipeId: "r1",
+          position: 0,
+          name: "Research and compare pricing",
+          kind: "agentic",
+          goal: "Compare what each service charges.",
+          allowedTools: null,
+          autoApproveTools: null,
+          createdAt: "2026-10-01T00:00:00Z",
+          updatedAt: "2026-10-01T00:00:00Z",
+          ...step,
+        },
+      ],
+    }).steps[0]
+
+  it("comes back as authored: the goal as written, the flag, no schema", () => {
+    const step = stored({ suggestNextSteps: true })
+    expect(step.suggestNextSteps).toBe(true)
+    expect(step.goal).toBe("Compare what each service charges.")
+    expect(step.outputSchema).toBeUndefined()
+  })
+
+  it("is absent when off, or from a backend that predates the field", () => {
+    expect(stored({}).suggestNextSteps).toBeUndefined()
+    expect(stored({ suggestNextSteps: "yes" }).suggestNextSteps).toBeUndefined()
+  })
+
+  it("survives a card's or a template's spec, which strips unknown keys", () => {
+    const spec = RecipeWriteSpecSchema.parse({
+      name: "Morning news",
+      steps: [
+        {
+          name: "Draft the digest",
+          kind: "agentic",
+          goal: "Write the digest.",
+          suggestNextSteps: true,
+        },
+        { name: "Collect", kind: "script", script: "return 1" },
+      ],
+    })
+    expect(spec.steps[0].suggestNextSteps).toBe(true)
+    expect(spec.steps[1].suggestNextSteps).toBeUndefined()
   })
 })

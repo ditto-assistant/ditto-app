@@ -57,8 +57,16 @@ export interface RehearsalStatusProps {
   fixUsed?: { note: string }
   /** Ditto looked for a fix and has none ("Couldn't fix it automatically."). */
   fixNote?: string
-  /** The first try, when a fix followed it. */
-  firstTry?: { summary: string }
+  /**
+   * The first try, when the try being reported is the fix's (the person took
+   * the fix). Its steps are shown when the backend sent them.
+   */
+  firstTry?: { summary: string; steps?: RehearsalStep[] }
+  /**
+   * The try of the fix on offer: what Ditto's changed draft did when it was
+   * tried. The line above then reports the first try, of the draft on screen.
+   */
+  fixTry?: { summary: string; steps: RehearsalStep[] }
   onUseFix?: () => void
   onUndoFix?: () => void
   /** The draft can be tried as it stands. */
@@ -81,10 +89,12 @@ const warningText = "text-[var(--v2-warning,var(--foreground))]"
  * A try never starts by itself: it runs real reads on a workflow the person
  * hasn't agreed to yet, so it waits for a tap on "Try it once", which says
  * what it does and that it is free. While it runs it says nothing is posted
- * or sent, and can be cancelled. Then what came of it: a try that fell short
- * opens to the steps it ran; anything it held back (posting, sending) and
- * anything it couldn't cover are said plainly; a fix Ditto has is offered
- * with what it would change, and is only applied on "Use fix". Renders
+ * or sent, and can be cancelled. Then what came of it: every try opens to the
+ * steps it ran ("Show what happened"), and so does the first try while a fix
+ * is on offer, so the person can see why it fell short before taking the fix;
+ * anything it held back (posting, sending) and anything it couldn't cover are
+ * said plainly; a fix Ditto has is offered with what it would change, and is
+ * only applied on "Use fix". Renders
  * nothing when trying is unavailable, or on a workflow that isn't complete.
  */
 export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
@@ -95,7 +105,14 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
   const shortOf = () =>
     props.view?.status === "partial" || props.view?.status === "failed"
   const held = () => heldSentence(props.held ?? [], t)
-  const canExplain = () => shortOf() && (props.view?.steps.length ?? 0) > 0
+  // "Show what happened" is there for every try that has steps to show: the
+  // one being reported, the first try before it, and the try of a fix on
+  // offer. A try that worked opens too.
+  const viewSteps = () => props.view?.steps ?? []
+  const firstSteps = () => props.firstTry?.steps ?? []
+  const fixSteps = () => props.fixTry?.steps ?? []
+  const canExplain = () =>
+    viewSteps().length + firstSteps().length + fixSteps().length > 0
   const summary = () =>
     props.view?.summary.trim() ||
     (shortOf() ? t(msg("it didn't work fully")) : t(msg("it worked")))
@@ -365,23 +382,48 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
             </ActionRow>
           </Show>
           <Show when={open() && canExplain()}>
-            <ol
+            <div
               id={detailsId}
-              class="ml-[23px] flex flex-col gap-1.5 border-l border-border pl-3 text-xs"
+              class="ml-[23px] flex flex-col gap-3 border-l border-border pl-3 text-xs"
+              data-rehearsal-details
             >
+              {/* The fix was taken: the try reported is the fix's, and this
+                  is the one before it. */}
               <Show when={props.firstTry}>
                 {(first) => (
-                  <li class="text-muted-foreground">
-                    {t(msg("First try: {{summary}}"), {
+                  <TriedSteps
+                    label={t(msg("First try: {{summary}}"), {
                       summary: first().summary,
                     })}
-                  </li>
+                    steps={firstSteps()}
+                  />
                 )}
               </Show>
-              <For each={props.view!.steps}>
-                {(step) => <TriedStep step={step} />}
-              </For>
-            </ol>
+              {/* With a fix on offer the try reported is the first one, so it
+                  is named to tell it from the fix's. */}
+              <Show when={viewSteps().length > 0}>
+                <TriedSteps
+                  label={
+                    props.fixTry
+                      ? t(msg("First try: {{summary}}"), { summary: summary() })
+                      : undefined
+                  }
+                  steps={viewSteps()}
+                />
+              </Show>
+              <Show when={props.fixTry}>
+                {(fixed) => (
+                  <TriedSteps
+                    label={t(msg("With Ditto's fix: {{summary}}"), {
+                      summary:
+                        fixed().summary.trim() ||
+                        t(msg("it didn't work fully")),
+                    })}
+                    steps={fixSteps()}
+                  />
+                )}
+              </Show>
+            </div>
           </Show>
         </div>
       </Match>
@@ -407,6 +449,22 @@ export const RehearsalStatus: Component<RehearsalStatusProps> = (props) => {
   )
 }
 
+/** One try's steps, under a line saying which try it was. */
+const TriedSteps: Component<{ label?: string; steps: RehearsalStep[] }> = (
+  props
+) => (
+  <div class="flex flex-col gap-1.5" data-rehearsal-try>
+    <Show when={props.label}>
+      <p class="break-words text-muted-foreground">{props.label}</p>
+    </Show>
+    <Show when={props.steps.length > 0}>
+      <ol class="flex flex-col gap-1.5">
+        <For each={props.steps}>{(step) => <TriedStep step={step} />}</For>
+      </ol>
+    </Show>
+  </div>
+)
+
 const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
   const t = useT()
   const word = () =>
@@ -415,6 +473,7 @@ const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
       : props.step.status === "skipped"
         ? t(msg("Skipped"))
         : t(msg("Done"))
+  const why = () => props.step.failureReason?.trim() || props.step.error
   return (
     <li class="flex flex-col gap-0.5">
       <span class="flex items-center gap-1.5 font-medium text-foreground">
@@ -435,19 +494,19 @@ const TriedStep: Component<{ step: RehearsalStep }> = (props) => {
         <span class="min-w-0 break-words">{props.step.name}</span>
         <span class="sr-only">{word()}</span>
       </span>
-      <Show when={props.step.error}>
-        <span class={`break-words ${warningText}`}>{props.step.error}</span>
+      {/* Why it failed: the backend's plain sentence when the step carries
+          one, else the error it reported. */}
+      <Show when={why()}>
+        <span class={`break-words ${warningText}`}>{why()}</span>
       </Show>
-      <Show when={!props.step.error && props.step.outputPreview}>
+      <Show when={!why() && props.step.outputPreview}>
         <span class="line-clamp-2 break-words text-muted-foreground">
           {props.step.outputPreview}
         </span>
       </Show>
       <Show
         when={
-          !props.step.error &&
-          !props.step.outputPreview &&
-          props.step.status !== "failed"
+          !why() && !props.step.outputPreview && props.step.status !== "failed"
         }
       >
         <span class="text-muted-foreground">

@@ -17,8 +17,9 @@ export interface SimpleStep {
   outputKey?: string
   inputMapping?: unknown
   // The fields an AI step promises in its answer, and whether it finishes with
-  // suggested next steps. A drafted step carries these; losing them on save
-  // changes what the step returns.
+  // suggested next steps. A drafted or loaded step carries these; losing them
+  // on save changes what the step returns. suggestNextSteps is as loaded:
+  // true, false, or not said.
   outputSchema?: unknown
   suggestNextSteps?: boolean
   onError?: "stop" | "continue"
@@ -46,8 +47,8 @@ export type SimpleSeedStep = Omit<SimpleStep, "goal" | "script"> & {
  * inputMapping, condition keys, fanout sourceKey), so they silently read
  * `undefined` or, after a reorder, another step's output; without
  * `inputMapping` a step lost the names it reads earlier results by; without
- * `outputSchema`/`suggestNextSteps` a drafted AI step stopped answering in the
- * shape later steps read.
+ * `outputSchema`/`suggestNextSteps` an AI step stopped answering in the shape
+ * later steps read, or stopped suggesting what to do next.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -82,7 +83,24 @@ export function simpleStepsToSpec(
       s.type === "agentic" && s.outputSchema != null
         ? s.outputSchema
         : undefined,
-    suggestNextSteps:
-      s.type === "agentic" && s.suggestNextSteps ? true : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.type, s.suggestNextSteps),
   }))
+}
+
+/**
+ * suggestNextSteps as a save sends it. The backend reads three states: true
+ * is on, false is off, and left out keeps what the stored step has (for a
+ * step sent with its id). So what was loaded goes back as it was, said out
+ * loud: an AI step that has next steps says true, one that had them turned
+ * off says false, and only a step that never said is left out. Only an AI
+ * step can suggest next steps, so one changed into anything else says false.
+ * Neither editor has a control for it yet; this is what keeps the loaded
+ * value through a save.
+ */
+export function suggestNextStepsToSend(
+  kind: string,
+  loaded: boolean | null | undefined
+): boolean | undefined {
+  if (typeof loaded !== "boolean") return undefined
+  return kind === "agentic" ? loaded : false
 }

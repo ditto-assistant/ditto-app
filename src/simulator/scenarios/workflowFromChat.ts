@@ -722,6 +722,9 @@ export function digestWorkflowSynthesis(
         goal: "For each dependency bump in the merged pull requests, read its release notes and search the web for anything they leave unclear. Note what affects us: breaking changes, deprecations, security fixes.",
         allowedTools: ["search_web"],
         inputMapping: { merged: "merged" },
+        // As the compiler's draft comes back: the goal as written, with the
+        // flag that this step finishes with suggested next steps.
+        suggestNextSteps: true,
       }),
       step({
         name: "Write and post the digest",

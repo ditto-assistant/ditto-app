@@ -36,11 +36,13 @@ import {
 } from "@/api/recipeRehearsals"
 import {
   createRecipe,
+  getRecipe,
   getRecipeRun,
   listRecipes,
   type RecipeWriteSpec,
   runRecipeNow,
   synthesizeRecipeFromThread,
+  updateRecipe,
 } from "@/api/recipes"
 import {
   draftWorkflowFromRecommendation,
@@ -49,6 +51,7 @@ import {
 } from "@/api/workflowRecommendations"
 import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { missingApps } from "@/components/workflows/workflowConnections"
+import { runFailure } from "@/components/recipes/runPresentation"
 import {
   repairedDraft,
   repairWidensAuthority,
@@ -69,7 +72,10 @@ import { SIMULATOR_USER_ID as uid } from "../simulatorConfig"
 import { setSimulatorDisconnectedApps } from "../simulatorConnectedApps"
 import { resetSimulatorFlags, setSimulatorFlags } from "../simulatorFlags"
 import { failNextSimulatorScheduleSaves } from "./agentsAutomations"
-import { setSimulatorFirstRunCheck } from "./agentsRecipes"
+import {
+  failNextSimulatorRun,
+  setSimulatorFirstRunCheck,
+} from "./agentsRecipes"
 import {
   resetSimulatorChatToWorkflowLog,
   simulatorDraftEntries,
@@ -121,6 +127,7 @@ beforeEach(() => {
     verdict: "passed",
     summary: "It covered what your chat covered.",
   })
+  failNextSimulatorRun(null)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -488,5 +495,174 @@ describe("the tool catalog", () => {
         connect: { kind: "slack" },
       },
     ])
+  })
+})
+
+describe("a run that failed", () => {
+  const REASON =
+    "Ditto finished the work but couldn't format the result. Run it again."
+  const pricing = () =>
+    createRecipe(uid, {
+      name: "Pricing comparison",
+      status: "active",
+      steps: [
+        { name: "Collect links", kind: "script", script: "return []" },
+        {
+          name: "Research and compare pricing",
+          kind: "agentic",
+          goal: "Compare what each service charges.",
+        },
+      ],
+      inputSchema: [],
+    })
+  const finish = async (recipeId: string) => {
+    const run = await runRecipeNow(uid, recipeId, "")
+    if (run.err) throw run.err
+    vi.setSystemTime(Date.now() + 60_000)
+    const done = await getRecipeRun(uid, run.ok.id)
+    if (done.err) throw done.err
+    return done.ok
+  }
+
+  it("explains an answer it couldn't format: a code, a plain reason, and the detail kept apart", async () => {
+    const recipe = await pricing()
+    if (recipe.err) throw recipe.err
+    failNextSimulatorRun("output_format")
+    const run = await finish(recipe.ok.id)
+    expect(run.status).toBe("failed")
+    expect(run.failureCode).toBe("output_format")
+    expect(run.failureReason).toBe(REASON)
+    // The technical text, as the runner writes it: steps counted from zero.
+    expect(run.errorMessage).toBe(
+      "step 1 (Research and compare pricing) failed: output_format: the step's answer did not match its declared output: the answer was not JSON"
+    )
+    const failed = run.stepRuns.find((s) => s.status === "failed")
+    expect(failed).toMatchObject({
+      name: "Research and compare pricing",
+      failureCode: "output_format",
+      failureReason: REASON,
+    })
+    // What the app shows from it: the reason, and step 2 as the editor has it.
+    expect(runFailure(run, run.stepRuns, recipe.ok)).toEqual({
+      reason: REASON,
+      code: "output_format",
+      step: { number: 2, name: "Research and compare pricing" },
+      detail:
+        "output_format: the step's answer did not match its declared output: the answer was not JSON",
+    })
+    // Running it again is the remedy: the next run completes.
+    const again = await finish(recipe.ok.id)
+    expect(again.status).toBe("completed")
+    expect(again.failureCode).toBeUndefined()
+  })
+
+  it("carries no code or reason for any other failure", async () => {
+    const recipe = await pricing()
+    if (recipe.err) throw recipe.err
+    failNextSimulatorRun("error")
+    const run = await finish(recipe.ok.id)
+    expect(run.status).toBe("failed")
+    expect(run.failureCode).toBeUndefined()
+    expect(run.failureReason).toBeUndefined()
+    expect(run.errorMessage).toMatch(
+      /^step 1 \(Research and compare pricing\) failed: /
+    )
+    expect(runFailure(run, run.stepRuns, recipe.ok).reason).toBe("")
+  })
+})
+
+describe("steps come back as authored", () => {
+  const INSTRUCTION =
+    ' Finish with your answer as JSON: your final message must be ONLY this JSON object. {"summary": …}'
+  const spec = (step: Partial<RecipeWriteSpec["steps"][number]>) =>
+    ({
+      name: "Pricing comparison",
+      status: "active",
+      steps: [
+        {
+          name: "Research and compare pricing",
+          kind: "agentic",
+          goal: "Compare what each service charges.",
+          ...step,
+        },
+      ],
+      inputSchema: [],
+    }) satisfies RecipeWriteSpec
+
+  it("answers a next-steps step with its goal as written, the flag and no schema", async () => {
+    const made = await createRecipe(uid, spec({ suggestNextSteps: true }))
+    if (made.err) throw made.err
+    expect(made.ok.steps[0]).toMatchObject({
+      goal: "Compare what each service charges.",
+      suggestNextSteps: true,
+    })
+    expect(made.ok.steps[0].outputSchema).toBeUndefined()
+    const read = await getRecipe(uid, made.ok.id)
+    if (read.err) throw read.err
+    expect(read.ok.steps[0].suggestNextSteps).toBe(true)
+    expect(read.ok.steps[0].goal).not.toContain("JSON")
+  })
+
+  it("never sends back the instruction an older client saved with the goal", async () => {
+    const made = await createRecipe(
+      uid,
+      spec({ goal: `Compare what each service charges.${INSTRUCTION}` })
+    )
+    if (made.err) throw made.err
+    expect(made.ok.steps[0]).toMatchObject({
+      goal: "Compare what each service charges.",
+      suggestNextSteps: true,
+    })
+  })
+
+  it("on an edit: left out keeps it, false turns it off, true turns it on", async () => {
+    const made = await createRecipe(uid, spec({ suggestNextSteps: true }))
+    if (made.err) throw made.err
+    const id = made.ok.steps[0].id
+    const edit = async (step: Partial<RecipeWriteSpec["steps"][number]>) => {
+      const res = await updateRecipe(uid, made.ok.id, spec(step))
+      if (res.err) throw res.err
+      return res.ok.steps[0].suggestNextSteps
+    }
+    // An editor that doesn't know the field sends the step back by its id.
+    expect(await edit({ id, goal: "Compare prices and limits." })).toBe(true)
+    expect(await edit({ id, suggestNextSteps: false })).toBeUndefined()
+    // Off stays off when it is left out again.
+    expect(await edit({ id })).toBeUndefined()
+    expect(await edit({ id, suggestNextSteps: true })).toBe(true)
+    // A step sent without its id is a new step: it has none unless it says.
+    expect(await edit({})).toBeUndefined()
+  })
+
+  it("drafts from a chat and repairs a try in the same form", async () => {
+    const draft = await synthesizeRecipeFromThread(uid, {
+      sessionId: SESSION,
+      anchorPairId: PAIR,
+    })
+    if (draft.err) throw draft.err
+    const next = draft.ok.steps.filter((s) => s.suggestNextSteps)
+    expect(next).toHaveLength(1)
+    expect(next[0].goal).not.toContain("Finish with your answer as JSON")
+    expect(next[0].outputSchema).toBeUndefined()
+
+    const started = await startRecipeRehearsal(uid, {
+      spec: {
+        ...digest,
+        steps: [
+          digest.steps[0],
+          { ...digest.steps[1], suggestNextSteps: true },
+        ],
+      },
+    })
+    if (started.err) throw started.err
+    const result = await settle(started.ok.rehearsalId)
+    const fixed = repairedDraft(result.repairedSpec, "x")
+    expect(fixed?.steps[1]).toMatchObject({
+      goal: "Post it to #eng-updates.",
+      suggestNextSteps: true,
+    })
+    // The repair note is one plain sentence on what changed.
+    expect(result.repairNote).toMatch(/^[A-Z][^.\n]*\.$/)
+    expect(result.repairNote.length).toBeLessThanOrEqual(120)
   })
 })

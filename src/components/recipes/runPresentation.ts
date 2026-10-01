@@ -1,9 +1,10 @@
-import type {
-  Recipe,
-  RecipeProposedAction,
-  RecipeRun,
-  RecipeRunEvent,
-  RecipeStepRun,
+import {
+  FAILURE_OUTPUT_FORMAT,
+  type Recipe,
+  type RecipeProposedAction,
+  type RecipeRun,
+  type RecipeRunEvent,
+  type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
 
@@ -714,4 +715,100 @@ export function firstRunCheckSummary(
     case "failed":
       return t(msg("It didn't do what was asked."))
   }
+}
+
+// --- A run that failed -------------------------------------------------------
+
+/** A step as the editor numbers and names it: "Step 1", "Research pricing". */
+export interface StepRef {
+  number: number
+  name: string
+}
+
+export interface RunFailure {
+  /**
+   * Why it failed, in the backend's one plain sentence for the workflow's
+   * owner ("Ditto finished the work but couldn't format the result. Run it
+   * again."). Empty when the backend has no plain reason for this failure.
+   */
+  reason: string
+  /** The failure's code ("output_format"), or "". */
+  code: string
+  /** The step it stopped at, when one can be named. */
+  step: StepRef | null
+  /** The technical text. It belongs under "Show error details" only. */
+  detail: string
+}
+
+// The runner writes a failed run's error as "step 0 (Name) failed: detail",
+// counting steps from zero. Nobody reads a workflow as starting at step 0.
+const STEP_ERROR = /^step (\d+) \((.*?)\) failed:\s*/
+
+/** The step's place in the workflow as the editor lists it, from 1. */
+function stepNumber(sr: RecipeStepRun, recipe: Recipe | undefined): number {
+  if (recipe && sr.stepId) {
+    const i = [...recipe.steps]
+      .sort((a, b) => a.position - b.position)
+      .findIndex((s) => s.id === sr.stepId)
+    if (i >= 0) return i + 1
+  }
+  return sr.position + 1
+}
+
+/**
+ * What a failed run says: the plain reason when the backend gives one, the
+ * step it stopped at (numbered and named as the editor shows it, never
+ * "step 0"), and the technical text for the details view.
+ */
+export function runFailure(
+  run: Pick<RecipeRun, "errorMessage" | "failureCode" | "failureReason">,
+  steps: RecipeStepRun[],
+  recipe?: Recipe
+): RunFailure {
+  const failed = steps.find((s) => s.status === "failed")
+  const raw = (run.errorMessage || failed?.errorMessage || "").trim()
+  const named = STEP_ERROR.exec(raw)
+  const step: StepRef | null = failed
+    ? { number: stepNumber(failed, recipe), name: failed.name }
+    : named
+      ? { number: Number(named[1]) + 1, name: named[2] }
+      : null
+  return {
+    reason: (run.failureReason || failed?.failureReason || "").trim(),
+    code: run.failureCode || failed?.failureCode || "",
+    step,
+    // The step is already named above it, in the editor's numbering.
+    detail: named && step ? raw.slice(named[0].length) : raw,
+  }
+}
+
+/**
+ * Whether running it again is the remedy: nothing in the workflow needs
+ * fixing, the answer just didn't come out in shape this time.
+ */
+export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
+  failure.code === FAILURE_OUTPUT_FORMAT
+
+/** "Stopped at step 2: Write the digest.", or "" when no step can be named. */
+export function stoppedAtLine(
+  failure: Pick<RunFailure, "step">,
+  t: TranslateFn
+): string {
+  const step = failure.step
+  if (!step) return ""
+  const name = step.name.trim()
+  return name
+    ? t(msg("Stopped at step {{n}}: {{name}}."), { n: step.number, name })
+    : t(msg("Stopped at step {{n}}."), { n: step.number })
+}
+
+/**
+ * The inputs a run was started with, to start it again the same way. The
+ * runner keeps them in the run's context under "inputs".
+ */
+export function runInputs(
+  run: Pick<RecipeRun, "context">
+): Record<string, unknown> | undefined {
+  const inputs = asRecord(asRecord(run.context)?.inputs)
+  return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
 }

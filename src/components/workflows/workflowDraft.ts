@@ -5,7 +5,7 @@ import type {
   SuggestedSchedule,
 } from "@/api/recipes"
 import type { WorkflowEntry } from "@/lib/workflowEvents"
-import type { SimpleSeedStep } from "./simpleStepSpec"
+import { type SimpleSeedStep, suggestNextStepsToSend } from "./simpleStepSpec"
 
 /**
  * A synthesized workflow, shaped for the editor: the full write spec for the
@@ -90,7 +90,8 @@ export function synthesisToWorkflowDraft(
       allowedTools: s.allowedTools,
       autoApproveTools: s.autoApproveTools,
       outputSchema: s.outputSchema,
-      suggestNextSteps: s.suggestNextSteps,
+      // As drafted, said out loud: true when on, false when off.
+      suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
       inputMapping: s.inputMapping ?? undefined,
     })),
     edges: d.edges.map((e) => ({

@@ -301,6 +301,19 @@ vi.mock("./WorkflowEditor", () => ({
       <pre data-testid="editor-seed">
         {JSON.stringify({
           steps: props.seedSteps?.length ?? 0,
+          // Whether each step finishes with suggested next steps, as the
+          // editor (simple or graph) was handed it; absent when none says.
+          ...(() => {
+            const flags = (
+              (props.seedSteps ??
+                (props.seedAdvancedSpec as { steps?: unknown[] } | undefined)
+                  ?.steps ??
+                []) as { suggestNextSteps?: boolean }[]
+            ).map((step) => step.suggestNextSteps ?? null)
+            return flags.some((flag) => flag !== null)
+              ? { nextSteps: flags }
+              : {}
+          })(),
           inputs: props.seedInputs,
           graph: !!props.seedAdvancedSpec,
           source: props.source,
@@ -446,6 +459,60 @@ describe("workflow edit loading", () => {
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ steps: 1, inputs: inputSchema, graph: false })
+  })
+
+  it("hands either editor a step's suggested next steps as the workflow has them", async () => {
+    state.showRecipes = true
+    const step = (id: string, over: Record<string, unknown>) => ({
+      id,
+      recipeId: "recipe-edit",
+      position: 0,
+      name: "Research",
+      kind: "agentic",
+      goal: "Research the topic",
+      allowedTools: [],
+      autoApproveTools: [],
+      createdAt: "2026-09-19",
+      updatedAt: "2026-09-19",
+      ...over,
+    })
+    // As the backend returns it: the goal as written and the flag.
+    const steps = [
+      step("step-1", { suggestNextSteps: true }),
+      step("step-2", { position: 1, name: "Tidy" }),
+    ]
+    state.recipeDetail.mockResolvedValue({ ...recipe, steps })
+    const linear = renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    await screen.findByText("Editor: Research workflow")
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ graph: false, nextSteps: [true, null] })
+    linear.unmount()
+
+    // A workflow with a branch opens in the graph editor: same flags.
+    state.recipeDetail.mockResolvedValue({
+      ...recipe,
+      steps,
+      edges: [
+        {
+          id: "e1",
+          recipeId: "recipe-edit",
+          fromStepId: "step-1",
+          toStepId: "step-2",
+          kind: "branch",
+          guard: null,
+          ordinal: 0,
+          maxIterations: 0,
+        },
+      ],
+    })
+    renderSurface(client())
+    fireEvent.click(await configure(/Research workflow/))
+    await screen.findByText("Editor: Research workflow")
+    expect(
+      JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
+    ).toMatchObject({ graph: true, nextSteps: [true, null] })
   })
 
   it.each(["New", "Daily project brief"])(

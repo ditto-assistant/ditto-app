@@ -151,9 +151,13 @@ const workflowProposal = {
         autoApproveTools: ["read_links"],
       },
       {
+        // As the backend sends a card's step: the goal as written, and the
+        // flag that it finishes with suggested next steps (no output schema,
+        // no instruction on the end of the goal).
         name: "Draft morning digest",
         kind: "agentic",
         goal: "Write a concise morning news digest with direct links.",
+        suggestNextSteps: true,
       },
     ],
     edges: [],

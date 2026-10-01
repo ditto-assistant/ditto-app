@@ -99,3 +99,24 @@ describe("goalDescription with next steps", () => {
     ).toBe("List my open promises.")
   })
 })
+
+describe("goalDescription tolerance for an old stored goal", () => {
+  it("hides the instruction in the wording the backend stores today", () => {
+    expect(
+      goalDescription(
+        'Compare what each service charges. Finish with your answer as JSON: your final message must be ONLY this JSON object, with nothing before or after it and no code fence. {"summary": the full result itself in markdown, "suggestions": up to 3 things I can do next}'
+      )
+    ).toBe("Compare what each service charges.")
+  })
+
+  it("leaves a goal as written when it carries no instruction", () => {
+    // What the backend sends now: the goal alone, with suggestNextSteps true.
+    expect(goalDescription("Compare what each service charges.")).toBe(
+      "Compare what each service charges."
+    )
+    // A goal that only mentions JSON is the author's own words.
+    expect(goalDescription("Return the prices as JSON.")).toBe(
+      "Return the prices as JSON."
+    )
+  })
+})

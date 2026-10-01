@@ -128,6 +128,10 @@ export const RecipeStepSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().default(""),
   outputSchema: z.unknown().optional(),
+  // True on an AI step that finishes with suggested next steps. Such a step
+  // comes back as its author wrote it: the goal alone and no outputSchema.
+  // Absent means off (or a backend that predates the field).
+  suggestNextSteps: z.boolean().optional().catch(undefined),
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control: NodeControlSchema.nullish().transform((v) => v ?? null),
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),
@@ -255,6 +259,19 @@ export const RecipeListResponseSchema = z.object({
     .transform((v) => v ?? []),
 })
 
+/** The step did its work, but its answer couldn't be put in its output shape. */
+export const FAILURE_OUTPUT_FORMAT = "output_format"
+
+// Why a run or a step failed, when the backend knows the failure: a code
+// ("output_format") and one plain sentence written for the workflow's owner
+// ("Ditto finished the work but couldn't format the result. Run it again.").
+// Both are absent for every other failure, and a malformed one reads as
+// absent rather than rejecting the run.
+const failureFields = {
+  failureCode: z.string().optional().catch(undefined),
+  failureReason: z.string().optional().catch(undefined),
+}
+
 export const RecipeStepRunSchema = z.object({
   id: z.string(),
   recipeRunId: z.string(),
@@ -280,7 +297,9 @@ export const RecipeStepRunSchema = z.object({
   // is the id of the edge the executor followed out of this node (path highlight).
   iteration: z.number().default(0),
   edgeTaken: z.string().default(""),
+  // The technical detail. What a person reads is failureReason.
   errorMessage: z.string().default(""),
+  ...failureFields,
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
   createdAt: z.string(),
@@ -347,7 +366,9 @@ export const RecipeRunSchema = z.object({
   inputTokens: z.number().default(0),
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
+  // The technical detail. What a person reads is failureReason.
   errorMessage: z.string().default(""),
+  ...failureFields,
   // Set when a run completes: "empty" means it finished but produced nothing
   // (its last step was skipped, failed under continue, or returned nothing).
   outcome: RunOutcomeSchema,
@@ -401,7 +422,9 @@ export interface RecipeStepSpec {
   outputKey?: string
   outputSchema?: unknown
   // suggestNextSteps asks an AI step to finish with suggested next steps; the
-  // server turns it into the step's output schema.
+  // server turns it into the step's output schema and goal instruction. It has
+  // three states: true is on, false is off, and left out keeps what the stored
+  // step has (when the step is sent with its id; a new step has none).
   suggestNextSteps?: boolean
   // control is kind-specific config for control nodes (fanout/subrecipe).
   control?: NodeControl | null
