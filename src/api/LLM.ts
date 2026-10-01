@@ -5,6 +5,10 @@ import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
 import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
+import {
+  type ConversationStart,
+  conversationStartMetadata,
+} from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -791,8 +795,20 @@ export async function prompt(opts: {
   // must use this typed context to expose Gen UI tools/instructions; it is not
   // a hidden user prompt and must not be inferred from the session title.
   surfaceContext?: ConversationSurfaceContext
+  // Where the user began this turn when that was not inside its thread (a
+  // message typed on Home). The backend records it on the saved pair.
+  conversationStart?: ConversationStart
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
+    // The simulator's stand-in for the backend recording where a turn started,
+    // so a divider drawn at send time is still there after the feed refetches.
+    const recordSimulatorTurn: typeof addSimulatorConversation = (...args) => {
+      const memory = addSimulatorConversation(...args)
+      if (opts.conversationStart) {
+        memory.metadata = conversationStartMetadata(opts.conversationStart)
+      }
+      return memory
+    }
     opts.onOpen?.()
     const inputText = opts.input
       .map((part) => (typeof part.content === "string" ? part.content : ""))
@@ -806,7 +822,7 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 120))
       const text = `Got it, noted: ${inputText.slice(0, 120)}`
       opts.textCallback?.(text)
-      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text
     }
@@ -825,7 +841,7 @@ export async function prompt(opts: {
         await new Promise((resolve) => setTimeout(resolve, 45))
         opts.textCallback?.(chunk)
       }
-      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text
     }
@@ -839,7 +855,7 @@ export async function prompt(opts: {
       })
       const text = "Here is the card."
       opts.textCallback?.(text)
-      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text
     }
@@ -885,7 +901,7 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 90))
       opts.textCallback?.(text.slice(14))
 
-      const memory = addSimulatorConversation(
+      const memory = recordSimulatorTurn(
         opts.sessionId,
         opts.input,
         text,
@@ -925,7 +941,7 @@ export async function prompt(opts: {
       const text = "Simulator verified tool argument streaming."
       opts.textCallback?.(text)
 
-      const memory = addSimulatorConversation(
+      const memory = recordSimulatorTurn(
         opts.sessionId,
         opts.input,
         text,
@@ -975,7 +991,7 @@ export async function prompt(opts: {
       )
       opts.textCallback?.(chunk)
     }
-    const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
     opts.onPairID?.(memory.id)
     return text
   }
@@ -1043,6 +1059,9 @@ export async function prompt(opts: {
     }
     if (opts.surfaceContext) {
       body.surfaceContext = opts.surfaceContext
+    }
+    if (opts.conversationStart) {
+      body.conversationStart = opts.conversationStart
     }
 
     const headers: Record<string, string> = {

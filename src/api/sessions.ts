@@ -42,6 +42,13 @@ export const SessionMetadataSchema = z
     // the marker in backend-owned session metadata lets the Cards surface
     // rehydrate without inventing a second message or persistence API.
     searchCard: SearchCardMetadataSchema.optional(),
+    // A chat that a conversation was moved out into records the chat it came
+    // from, which is what lets the move be undone ("Move back"). An unusable
+    // record reads as absent: the chat is then an ordinary one.
+    movedFrom: z
+      .object({ threadID: z.string().min(1), at: z.string().optional() })
+      .optional()
+      .catch(undefined),
     // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.

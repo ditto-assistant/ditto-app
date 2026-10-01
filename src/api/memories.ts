@@ -84,6 +84,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   authorUID: z.string().optional(),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
+  // Caller-owned and therefore arbitrary JSON on agent-saved pairs. `catch`
+  // keeps a non-object value from failing the whole feed's validation.
+  metadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),

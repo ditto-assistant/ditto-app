@@ -7,12 +7,17 @@ import {
 import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import {
   createSimulatorSession,
+  deleteSimulatorSession,
   type SimulatorChatAgentRow,
   simulatorChatAgentRows,
   simulatorConversationsBySession,
   simulatorSessionAgentId,
   simulatorSessions,
 } from "./mockChatState"
+import {
+  mergeCachedConversation,
+  splitCachedConversation,
+} from "@/lib/conversationMove"
 import {
   type MockChatSidebarResult,
   simulatorChatAgentsForGraph,
@@ -206,7 +211,7 @@ export function handleMockChatAgents(
   hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
   const match = url.pathname.match(
-    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions)(?:\/([^/]+)\/title)?)?)?$/
+    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
   const method = options.method ?? "GET"
@@ -215,6 +220,7 @@ export function handleMockChatAgents(
   let id = match[1] ? decodeURIComponent(match[1]) : ""
   const sub = match[2]
   const threadIdInPath = match[3] ? decodeURIComponent(match[3]) : ""
+  const threadAction = match[4] ?? ""
   if (!id) {
     if (method === "GET")
       return {
@@ -254,7 +260,57 @@ export function handleMockChatAgents(
         ),
       }
     }
-    return { handled: true, status: 405, body: { error: "method not allowed" } }
+    return {
+      handled: true,
+      status: 405,
+      body: { error: "method not allowed" },
+    }
+  }
+
+  if (sub === "placement") {
+    // POST /placement — where a message typed on Home belongs. The backend
+    // asks a decision model; the simulator answers deterministically so a
+    // scenario can steer it: a message that names one of the agent's chats by
+    // its title is placed there, and anything else belongs in Main.
+    if (method !== "POST") return { handled: true, status: 405, body: {} }
+    const message = String(body.message ?? "")
+      .trim()
+      .toLowerCase()
+    const main = resolveSimulatorMainSession(id, kg, false)
+    const agentID = main?.id ?? id
+    const match = message
+      ? simulatorSessions.find(
+          (session) =>
+            // The fixtures' plain chats name no agent; like the app, treat
+            // them as Main's.
+            (simulatorSessionAgentId(session) || "main") === agentID &&
+            session.id !== agentID &&
+            session.type !== "external" &&
+            (session.threadKind ?? "normal") === "normal" &&
+            session.status === "active" &&
+            !isPlaceholderSimulatorTitle(session.title) &&
+            message.includes(session.title.trim().toLowerCase())
+        )
+      : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: match
+        ? {
+            placed: true,
+            threadID: match.id,
+            title: match.title,
+            reason: "matched",
+            confidence: 0.95,
+          }
+        : {
+            placed: false,
+            threadID: "",
+            title: "",
+            reason: message ? "no_match" : "empty_message",
+            confidence: 0,
+          },
+    }
   }
 
   if (
@@ -295,6 +351,112 @@ export function handleMockChatAgents(
     }
   if (sub === "sessions" && method === "GET")
     return { handled: true, status: 200, body: { sessions: [] } }
+  if (sub === "threads" && threadAction === "move") {
+    // POST /threads/{thread_id}/move — a conversation leaves the chat it was
+    // placed in for a new one under the same agent. The split is the one the
+    // app applies to its own cache, so the mock and the client cannot disagree
+    // about which pairs a conversation holds.
+    if (method !== "POST") return { handled: true, status: 405, body: {} }
+    const sourceId =
+      threadIdInPath === "main" ? agent.mainThreadId : threadIdInPath
+    const split = splitCachedConversation(
+      {
+        pages: [
+          {
+            items: simulatorConversationsBySession.get(sourceId) ?? [],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      },
+      String(body.fromPairID ?? "")
+    )
+    if (!split)
+      return {
+        handled: true,
+        status: 404,
+        body: {
+          code: "move_not_found",
+          message: "that message is no longer in this chat",
+        },
+      }
+    if (split.remaining.pages[0]!.items.length === 0)
+      return {
+        handled: true,
+        status: 409,
+        body: {
+          code: "move_nothing_before",
+          message: "this conversation is already at the start of its chat",
+        },
+      }
+    const thread = createThread({ id: agent.id, kgId: kg }, "New Thread")
+    // The new chat remembers where it came from; that is what "Move back"
+    // reads. Recorded before the thread is persisted for the next reload.
+    thread.metadata = { ...thread.metadata, movedFrom: { threadID: sourceId } }
+    persistCreatedChats()
+    simulatorConversationsBySession.set(
+      sourceId,
+      split.remaining.pages[0]!.items
+    )
+    simulatorConversationsBySession.set(thread.id, split.moved.toReversed())
+    return {
+      handled: true,
+      status: 201,
+      body: { thread, movedPairs: split.moved.length },
+    }
+  }
+  if (sub === "threads" && threadAction === "move-back") {
+    // POST /threads/{thread_id}/move-back — undo a move: everything in the
+    // chat returns to the chat it came from, and the emptied chat is retired.
+    if (method !== "POST") return { handled: true, status: 405, body: {} }
+    const moved = simulatorSessions.find((row) => row.id === threadIdInPath)
+    const originId = moved?.metadata?.movedFrom?.threadID
+    if (!moved || !originId)
+      return {
+        handled: true,
+        status: 409,
+        body: {
+          code: "move_no_origin",
+          message: "this chat was not moved from another one",
+        },
+      }
+    const originExists =
+      originId === agent.mainThreadId ||
+      simulatorSessions.some(
+        (row) => row.id === originId && row.status === "active"
+      )
+    if (!originExists)
+      return {
+        handled: true,
+        status: 409,
+        body: {
+          code: "move_origin_gone",
+          message: "the chat this came from is no longer there",
+        },
+      }
+    const returning = simulatorConversationsBySession.get(moved.id) ?? []
+    const merged = mergeCachedConversation(
+      {
+        pages: [
+          {
+            items: simulatorConversationsBySession.get(originId) ?? [],
+            nextCursor: "",
+          },
+        ],
+        pageParams: [""],
+      },
+      returning
+    )
+    simulatorConversationsBySession.set(originId, merged!.pages[0]!.items)
+    deleteSimulatorSession(moved.id)
+    createdThreads.delete(moved.id)
+    persistCreatedChats()
+    return {
+      handled: true,
+      status: 200,
+      body: { originThreadID: originId, movedPairs: returning.length },
+    }
+  }
   if (sub === "threads") {
     // POST /threads/{thread_id}/title — the interactive titler. Answers with
     // the same shape the backend does so the sidebar shimmer, the optimistic

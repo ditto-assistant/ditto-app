@@ -55,8 +55,17 @@ vi.mock("@/api/chatAgents", () => ({
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
+const homePlacement = vi.hoisted(() => ({
+  enabled: false,
+  resolve: vi.fn(),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () => key === "gen_ui" && localCards.enabled,
+  useFeature: (key: string) => () =>
+    (key === "gen_ui" && localCards.enabled) ||
+    (key === "chat_placement" && homePlacement.enabled),
+}))
+vi.mock("@/lib/homePlacement", () => ({
+  resolveHomePlacement: homePlacement.resolve,
 }))
 vi.mock("@/components/chat-message/useTaskCards", () => ({
   useTaskCards: () => ({}),
@@ -1523,6 +1532,8 @@ beforeEach(() => {
   setPersonalMainIsEmpty(false)
   agentThreads.kgID = undefined
   agentThreads.ensureSpaceMain.mockReset()
+  homePlacement.enabled = false
+  homePlacement.resolve.mockReset().mockResolvedValue({ kind: "main" })
   agentThreads.create.mockReset().mockResolvedValue({
     ok: { id: "owned-chat", agentId: "main", title: "New chat" },
   })
@@ -6074,6 +6085,25 @@ describe("SendMessage", () => {
       ).toMatchObject({ memorySourceProviders: ["telegram"] })
     })
 
+    it("marks a turn sent from Home in queued metadata, and no other turn", () => {
+      const input = [{ type: "text" as const, content: "Continue the trip." }]
+      expect(
+        queuedPromptMetadata(
+          input,
+          "",
+          false,
+          undefined,
+          undefined,
+          [],
+          [],
+          "home"
+        )
+      ).toMatchObject({ conversationStart: "home" })
+      expect(queuedPromptMetadata(input, "")).not.toHaveProperty(
+        "conversationStart"
+      )
+    })
+
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "owned-space",
@@ -10304,6 +10334,124 @@ describe("local card submission", () => {
       invalidateConversations: false,
     })
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  describe("chat placement from Home", () => {
+    const sendFromHome = (text: string) => {
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: text },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+    }
+
+    it("sends a message that continues an existing chat into that chat and creates nothing", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+
+      sendFromHome("how do I get from the airport to Alfama")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).toHaveBeenCalledExactlyOnceWith({
+        agentId: "main",
+        message: "how do I get from the airport to Alfama",
+        kgID: "",
+      })
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-lisbon", {
+        invalidateConversations: false,
+      })
+      expect(pendingAgentThread()).toBeNull()
+      // The turn is marked as the start of a new conversation in that chat,
+      // on the bubble shown now and on the request the backend saves from.
+      expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+        sessionId: "thread-lisbon",
+        conversationStart: "home",
+      })
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        expect.anything(),
+        "thread-lisbon",
+        expect.any(String),
+        { conversationStart: "home" }
+      )
+    })
+
+    it("sends a message that continues nothing into Main, not a new child thread", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({ kind: "main" })
+
+        sendFromHome("what is the weather tomorrow")
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+          sessionId: null,
+          conversationStart: "home",
+        })
+        // Home becomes Main's conversation, which now holds the turn.
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("leaves an unused Main's first message unmarked when nothing matches", async () => {
+      setPersonalMainIsEmpty(true)
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({ kind: "main" })
+
+      sendFromHome("first words")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
+
+    it("does not place an explicit New Thread", async () => {
+      homePlacement.enabled = true
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "a deliberate new thread" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
+
+    it("keeps today's child thread while the feature is off", async () => {
+      sendFromHome("how do I get from the airport to Alfama")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
   })
 
   it("keeps an explicit New Thread on an unused Main a child thread", async () => {

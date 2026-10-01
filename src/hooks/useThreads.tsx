@@ -183,6 +183,11 @@ interface ThreadContextType {
     params: UpdateSessionParams
   ) => Promise<void>
   deleteThread: (sessionId: string) => Promise<void>
+  /**
+   * Drop every loaded copy of a thread the server has already retired (moving
+   * a conversation back empties and retires the chat it was in). Sends nothing.
+   */
+  forgetThread: (sessionId: string) => void
   /** Optimistically bump a session's updatedAt to now (e.g. on message send) */
   touchSession: (sessionId: string) => void
 }
@@ -976,6 +981,17 @@ export function ThreadProvider(props: {
     })
   }
 
+  const forgetThread = (sessionId: string): void => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return
+    pruneRegisteredSession(sessionId, kgID, uid)
+    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    queryClient.removeQueries({
+      queryKey: ["conversations", uid, kgID, sessionId],
+    })
+  }
+
   const registerThreadMetadata = (
     session: Session,
     agents: readonly ChatAgent[] = []
@@ -1061,6 +1077,7 @@ export function ThreadProvider(props: {
         applyThreadTitle,
         updateThread,
         deleteThread,
+        forgetThread,
         touchSession,
       }}
     >

@@ -1476,6 +1476,85 @@ describe("first-send optimistic visibility (integration)", () => {
   })
 })
 
+describe("conversation start on a turn sent from Home", () => {
+  const input = [{ type: "text" as const, content: "continue the trip" }]
+  const start = (id: string) => renderedMessage(id)?.metadata?.conversationStart
+  let get: () => ConversationContext
+  const renderedMessage = (id: string) =>
+    get()
+      .messages()
+      .find((message) => message.id === id)
+
+  it("marks the optimistic row, and leaves an ordinary turn unmarked", () => {
+    get = renderProvider()
+
+    const marked = get().addOptimisticMessage(input, "main", "", {
+      conversationStart: "home",
+    })
+
+    expect(start(marked)).toBe("home")
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.metadata !== undefined)
+    ).toHaveLength(1)
+  })
+
+  it("keeps the mark when a cold thread's history replaces the cache mid-turn", async () => {
+    get = renderProvider()
+    const pendingId = get().addOptimisticMessage(input, "main", "", {
+      conversationStart: "home",
+    })
+
+    // Opening an existing chat for the first time fetches its history, and
+    // that answer does not contain the pair still being written. The pending
+    // row is then rebuilt from the in-flight turn, which must still know where
+    // the conversation began or the divider vanishes while the reply streams.
+    queryClient.setQueryData(["conversations", "user-1", "", "main"], {
+      pages: [
+        {
+          items: [
+            {
+              id: "pair-earlier",
+              timestamp: new Date("2026-09-01T10:00:00Z"),
+              input: [{ type: "text", content: "earlier" }],
+              output: [],
+            },
+          ],
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+
+    await waitFor(() => expect(renderedMessage("pair-earlier")).toBeDefined())
+    expect(start(pendingId)).toBe("home")
+  })
+
+  it("carries a command turn's mark onto the stream that follows it", () => {
+    get = renderProvider()
+
+    const commandId = get().addCommandMessage(input, "main", "turn-home", {
+      conversationStart: "home",
+    })
+    get().startRemoteStream("main", "continue the trip", "", {
+      turnID: "turn-home",
+    })
+
+    expect(commandId).toBe("remote-turn-home")
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(commandId)
+    expect(start(commandId)).toBe("home")
+
+    // A plain command turn stays unmarked.
+    get().addCommandMessage(input, "thread-b", "turn-plain")
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.metadata !== undefined)
+    ).toHaveLength(1)
+  })
+})
+
 describe("scoped optimistic rollback", () => {
   it("removes only the captured thread while another thread owns the active stream", () => {
     const get = renderProvider()

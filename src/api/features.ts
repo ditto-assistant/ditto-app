@@ -37,6 +37,11 @@ export const FLAG_GEN_UI = "gen_ui"
 // it (the backend only binds codes whose referrer has the flag).
 export const FLAG_REFERRALS = "referrals"
 
+// Gates chat placement: a message sent from Home goes into the existing chat it
+// most plausibly continues, or Main chat. It changes where a message lands, so
+// the frontend fails closed while flags are unresolved.
+export const FLAG_CHAT_PLACEMENT = "chat_placement"
+
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

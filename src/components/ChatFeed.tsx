@@ -43,6 +43,10 @@ import {
   CompactionMarker,
   CompactionSummaryDialog,
 } from "@/components/chat/ThreadCompactionGhost"
+import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
+import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
+import { movedFromOrigin } from "@/lib/conversationMove"
+import { useMoveConversation } from "@/hooks/useMoveConversation"
 import {
   type LiveCompaction,
   useThreadCompactions,
@@ -69,7 +73,11 @@ import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
-import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import {
+  getMemoryText,
+  isAgentSavedMemoryPair,
+  isClientPlaceholderPairId,
+} from "@/lib/memory-utils"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -1063,6 +1071,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // First-run setup lives on its own route (/onboarding) now; the feed only
   // ever renders real history.
   const chatDisplayMessages = displayMessages
+  // Moving a conversation that was placed in the wrong chat into one of its
+  // own, from the divider above it. Its first message names the new chat.
+  const moveConversation = useMoveConversation()
+  const moveConversationFrom = (pairId: string): void => {
+    const first = chatDisplayMessages().find((message) => message.id === pairId)
+    void moveConversation.move(pairId, first ? getMemoryText(first).prompt : "")
+  }
+  // The way back: a chat created by a move says where it came from, above its
+  // first message, and offers to return there.
+  const movedFrom = createMemo(() =>
+    movedFromOrigin(activeThreadId(), sessions())
+  )
   const collectedAttentionCards = createMemo<{
     cards: V2AttentionCard[]
     freshCardIDs: string[]
@@ -1780,6 +1800,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           isSummarizing={liveMode.isSummarizing()}
                           compactions={threadCompaction.entries()}
                           liveCompaction={threadCompaction.live()}
+                          hasEarlierMessages={
+                            conversationHistory.hasNextPage() ||
+                            conversationHistory.hasUnrevealedPages()
+                          }
+                          movingConversationPairId={moveConversation.movingPairId()}
+                          onMoveConversation={moveConversationFrom}
+                          movedFrom={movedFrom()}
+                          movingConversationBack={moveConversation.movingBack()}
+                          onMoveConversationBack={() =>
+                            void moveConversation.moveBack()
+                          }
                           retryAvailable={chatSocket.supports(
                             CHAT_FAILED_TURN_RETRY_CAPABILITY
                           )}
@@ -1966,6 +1997,18 @@ interface MessagesListProps {
   isSummarizing: boolean
   compactions?: ThreadCompactionEntry[]
   liveCompaction?: LiveCompaction | null
+  /** Older messages exist beyond the loaded window (see buildChatTimeline). */
+  hasEarlierMessages: boolean
+  /** The conversation being moved to a new chat, by its first pair, if any. */
+  movingConversationPairId: string | null
+  /** Move the conversation that starts at this pair to a new chat. */
+  onMoveConversation: (pairId: string) => void
+  /** Set when this chat was created by a move: where its conversation came from. */
+  movedFrom?: { threadId: string; title?: string }
+  /** The move back is in flight. */
+  movingConversationBack: boolean
+  /** Return everything in this chat to the chat it was moved from. */
+  onMoveConversationBack: () => void
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
@@ -2279,9 +2322,28 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   return (
     <div ref={containerRef} class="messages-list">
+      {/* Above the chat's first message, so only once that message is loaded:
+          while older pages remain, the top of the window is not the top of the
+          chat. Not while a reply is being written, which the backend refuses. */}
+      <Show when={!props.hasEarlierMessages && props.movedFrom}>
+        {(origin) => (
+          <MovedFromMarker
+            from={origin().title}
+            onMoveBack={
+              props.streamingAssistant
+                ? undefined
+                : props.onMoveConversationBack
+            }
+            moving={props.movingConversationBack}
+          />
+        )}
+      </Show>
       <ServerMessages
         messages={props.messages}
         compactions={props.compactions ?? []}
+        hasEarlierMessages={props.hasEarlierMessages}
+        movingConversationPairId={props.movingConversationPairId}
+        onMoveConversation={props.onMoveConversation}
         onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
@@ -2364,6 +2426,9 @@ interface ServerMessagesProps {
   failedPrompts: ChatSocketEvent[]
   /** Compaction history (newest first); rendered as markers in the timeline. */
   compactions?: ThreadCompactionEntry[]
+  hasEarlierMessages: boolean
+  movingConversationPairId: string | null
+  onMoveConversation: (pairId: string) => void
   onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
@@ -2625,7 +2690,8 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     buildChatTimeline(
       props.messages,
       props.failedPrompts,
-      props.compactions ?? []
+      props.compactions ?? [],
+      { hasEarlierMessages: props.hasEarlierMessages }
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
@@ -2656,8 +2722,29 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "compaction" ? current.entry : undefined
         }
+        const conversationStart = () => {
+          const current = entry()
+          return current?.kind === "conversation-start" ? current : undefined
+        }
         return (
           <>
+            <Show when={conversationStart()}>
+              {(start) => (
+                <ConversationStartMarker
+                  at={start().at}
+                  // Not while the conversation's first message is still being
+                  // sent, nor while any reply in this thread is being written:
+                  // the backend refuses both, so the action is not offered.
+                  onMove={
+                    isClientPlaceholderPairId(start().pairId) ||
+                    props.streamingAssistant
+                      ? undefined
+                      : () => props.onMoveConversation(start().pairId)
+                  }
+                  moving={props.movingConversationPairId === start().pairId}
+                />
+              )}
+            </Show>
             <Show when={compaction()}>
               {(item) => (
                 <CompactionMarker

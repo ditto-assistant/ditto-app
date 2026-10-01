@@ -26,6 +26,11 @@ import {
   ToolCallInfo,
 } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
+import {
+  type ConversationStart,
+  conversationStartMetadata,
+  conversationStartOf,
+} from "@/lib/conversationStart"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -58,6 +63,24 @@ import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
 const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
 const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
+
+/** What an optimistic row carries beyond its content. */
+export interface OptimisticMessageOptions {
+  /**
+   * The turn began a new conversation in its thread (sent from Home). The
+   * backend records the same mark on the saved pair; setting it here draws the
+   * divider at once, and the finalize steps keep it because they spread the
+   * pending row.
+   */
+  conversationStart?: ConversationStart
+}
+
+const optimisticMessageMetadata = (
+  options: OptimisticMessageOptions
+): Pick<Memory, "metadata"> =>
+  options.conversationStart
+    ? { metadata: conversationStartMetadata(options.conversationStart) }
+    : {}
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -153,6 +176,10 @@ interface SessionStreamState {
   pendingSessionId: string | null
   pendingGraphID: string
   pendingInput: PromptV2Content[]
+  // The turn began a new conversation in its thread (see OptimisticMessageOptions).
+  // Kept on the slot because the slot, not the cache, is what the pending row
+  // is rebuilt from when a cold thread's history replaces the cache mid-turn.
+  conversationStart?: ConversationStart
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
   // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
@@ -227,7 +254,8 @@ interface ConversationContextType {
   addOptimisticMessage: (
     input: PromptV2Content[],
     sessionId?: string | null,
-    clientMessageID?: string
+    clientMessageID?: string,
+    options?: OptimisticMessageOptions
   ) => string
   /**
    * Insert a server-confirmed command turn into the feed before its websocket
@@ -237,7 +265,8 @@ interface ConversationContextType {
   addCommandMessage: (
     input: PromptV2Content[],
     sessionId: string | null,
-    turnID: string
+    turnID: string,
+    options?: OptimisticMessageOptions
   ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
@@ -1336,6 +1365,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         score: 0,
         vector_distance: 0,
         depth: 0,
+        ...optimisticMessageMetadata(slot),
       },
       ...visibleItems,
     ]
@@ -1464,7 +1494,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addOptimisticMessage = (
     input: PromptV2Content[],
     sessionId: string | null = activeThreadId(),
-    clientMessageID = ""
+    clientMessageID = "",
+    options: OptimisticMessageOptions = {}
   ): string => {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
@@ -1481,6 +1512,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...optimisticMessageMetadata(options),
     }
 
     // Optimistically bump thread's updatedAt so it sorts to top immediately
@@ -1524,6 +1556,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingSessionId: cacheSessionId,
       pendingGraphID: graphID,
       pendingInput: input,
+      conversationStart: options.conversationStart,
       // Recorded so the socket bridge suppresses only THIS turn's own WS echo
       // (per-turn dedupe), letting a concurrent turn on the same session render.
       clientMessageID,
@@ -1542,7 +1575,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addCommandMessage = (
     input: PromptV2Content[],
     sessionId: string | null,
-    turnID: string
+    turnID: string,
+    options: OptimisticMessageOptions = {}
   ): string => {
     const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
@@ -1556,6 +1590,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...optimisticMessageMetadata(options),
     }
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
@@ -1857,6 +1892,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const pendingSessionId = slot?.pendingSessionId ?? "main"
     const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
     const pendingInput = slot?.pendingInput ?? []
+    const pendingMetadata = optimisticMessageMetadata(slot ?? {})
     const streamedOutput = slot?.output ?? []
 
     if (!pendingId) {
@@ -1896,6 +1932,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...pendingMetadata,
     }
 
     queryClient.setQueryData(
@@ -2541,6 +2578,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...optimisticMessageMetadata(slot),
     }
     queryClient.setQueryData(
       queryKey,
@@ -2567,6 +2605,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Begin (or preserve) a remote streaming slot for a session.
+  const commandMessageConversationStart = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string
+  ): ConversationStart | undefined => {
+    const row = pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find((message) => message.id === pendingMessageId)
+    return row ? conversationStartOf(row) : undefined
+  }
+
   const startRemoteStream = (
     sessionId: string,
     content: string,
@@ -2597,6 +2652,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
+      // A command-driven local send marked its confirmed row; the stream that
+      // follows is the same turn under the same `remote-<turnID>` id.
+      conversationStart: existingRemote
+        ? existing.conversationStart
+        : commandMessageConversationStart(
+            sessionId,
+            graphID,
+            `remote-${stableRemoteID}`
+          ),
       // A command-driven local send already has the complete uploaded input,
       // including image/file parts. Keep that richer optimistic bubble when the
       // backend's later stream.start echo carries only its text summary.
@@ -3177,6 +3241,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         score: 0,
         vector_distance: 0,
         depth: 0,
+        ...optimisticMessageMetadata(slot),
       }
       queryClient.setQueryData(
         queryKey,

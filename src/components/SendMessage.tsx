@@ -51,7 +51,11 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
-import { FLAG_DOCX_ARTIFACTS, FLAG_GEN_UI } from "@/api/features"
+import {
+  FLAG_CHAT_PLACEMENT,
+  FLAG_DOCX_ARTIFACTS,
+  FLAG_GEN_UI,
+} from "@/api/features"
 import {
   type ConversationSurfaceContext,
   TEMPORARY_CHAT_SURFACE_CONTEXT,
@@ -155,6 +159,11 @@ import {
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
+import {
+  CONVERSATION_START_HOME,
+  type ConversationStart,
+} from "@/lib/conversationStart"
+import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { generateThreadTitle } from "@/api/threadTitles"
 import {
   markThreadTitlePending,
@@ -410,7 +419,8 @@ export const queuedPromptMetadata = (
   a2uiAction?: A2UIClientAction,
   surfaceContext?: ConversationSurfaceContext,
   memorySourceProviders: string[] = [],
-  contextMentions: PromptContextMention[] = []
+  contextMentions: PromptContextMention[] = [],
+  conversationStart?: ConversationStart
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -423,6 +433,10 @@ export const queuedPromptMetadata = (
   ...(contextMentions.length > 0 ? { contextMentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
+  // Where the user began this turn when that was not inside its thread. The
+  // worker carries it onto the saved pair, which is what draws the feed's
+  // "new conversation" divider after a reload.
+  ...(conversationStart ? { conversationStart } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -689,6 +703,9 @@ interface SendMessageProps {
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
+/** How long typing must pause on Home before the draft's placement is asked. */
+const HOME_PLACEMENT_PREFETCH_DEBOUNCE_MS = 400
+
 /** How long an accepted stop may wait for its terminal frame before Stop is
  * offered again. */
 const STOP_TERMINAL_GRACE_MS = 10_000
@@ -696,6 +713,7 @@ export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1418,6 +1436,35 @@ export default function SendMessage(props: SendMessageProps) {
     }
     // Keep the outgoing content mounted until the shared card has retracted.
     const timer = setTimeout(() => setIsMobileModelPickerMounted(false), 320)
+    onCleanup(() => clearTimeout(timer))
+  })
+  // Chat placement is asked while a Home draft is still being typed, a short
+  // pause after the last keystroke, so the answer is normally ready by the time
+  // the message is sent and the send does not wait on it. A draft that changes
+  // afterwards is simply asked about again at send time.
+  const homePlacementPrefetch = createHomePlacementPrefetch()
+  createEffect(() => {
+    const pending = pendingAgentThread()
+    const draft = composerText()
+    const kgID = activeKgID()
+    if (
+      !pending?.main ||
+      activeThreadId() ||
+      !chatPlacementEnabled() ||
+      temporaryComposerActive() ||
+      codeComposerActive()
+    ) {
+      return
+    }
+    const timer = setTimeout(
+      () =>
+        homePlacementPrefetch.warm({
+          agentId: pending.agentId,
+          message: draft,
+          kgID,
+        }),
+      HOME_PLACEMENT_PREFETCH_DEBOUNCE_MS
+    )
     onCleanup(() => clearTimeout(timer))
   })
   const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
@@ -4861,7 +4908,63 @@ export default function SendMessage(props: SendMessageProps) {
         !!pendingAgent &&
         !targetThreadId &&
         composerSurfaces.mainDraftWritesMain()
-      if (pendingAgent && draftWritesMain) {
+      // Chat placement: a Main draft is Home, and a message typed there goes
+      // into the existing chat it continues, or Main when none fits. Asked
+      // before any thread is created, so a placed message creates nothing. An
+      // explicit New Thread is never placed: the user already chose.
+      let homePlacement: "thread" | "main" | null = null
+      if (
+        pendingAgent?.main &&
+        !targetThreadId &&
+        chatPlacementEnabled() &&
+        messageText.trim().length > 0
+      ) {
+        const placement = await homePlacementPrefetch.take({
+          agentId: pendingAgent.agentId,
+          message: messageText,
+          kgID: target.kgID,
+        })
+        if (
+          authUser()?.uid !== userID ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          pendingAgentThread() !== pendingAgent
+        ) {
+          return {
+            status: "blocked",
+            reason: "The chat target changed before the message was sent.",
+          }
+        }
+        if (placement.kind === "thread") {
+          homePlacement = "thread"
+          targetThreadId = placement.threadId
+          clearPendingAgentThread()
+          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        } else if (!draftWritesMain) {
+          // Main already has a conversation. Its thread is known unless Main
+          // has no row yet, and then the branches below keep their behavior.
+          const mainThread = composerSurfaces.mainDraftMainThread()
+          if (mainThread !== undefined) {
+            homePlacement = "main"
+            targetThreadId = mainThread
+            clearPendingAgentThread()
+          }
+        }
+      }
+      // The turn starts a new conversation in a thread that already holds one,
+      // so the feed marks where it begins.
+      const conversationStart: ConversationStart | undefined = homePlacement
+        ? CONVERSATION_START_HOME
+        : undefined
+      // Passed only when set, so an ordinary turn's optimistic row is built
+      // exactly as before.
+      const conversationStartOptions:
+        | []
+        | [{ conversationStart: ConversationStart }] = conversationStart
+        ? [{ conversationStart }]
+        : []
+      if (homePlacement) {
+        // Placed: the target is an existing thread, so nothing is created.
+      } else if (pendingAgent && draftWritesMain) {
         if (target.kgID) {
           const ensured = await ensureSpaceMain(userID, target.kgID)
           if (ensured.err || !ensured.ok) {
@@ -4948,7 +5051,11 @@ export default function SendMessage(props: SendMessageProps) {
       // before this turn's stream starts: ChatFeed leaves the draft surface
       // the moment a stream begins on the displayed feed, and a surface change
       // the draft did not carry reads as the chat having changed under it.
-      if (draftWritesMain && !targetThreadId && mainSurface() !== "chat") {
+      if (
+        (draftWritesMain || homePlacement === "main") &&
+        !targetThreadId &&
+        mainSurface() !== "chat"
+      ) {
         const mayTransferDraft = composerRevisions.owns(
           submissionRevision,
           observeComposerRevision()
@@ -5170,7 +5277,8 @@ export default function SendMessage(props: SendMessageProps) {
           optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
-            interactiveClientMessageID
+            interactiveClientMessageID,
+            ...conversationStartOptions
           )
           // The bubble may keep its optimistic id for a while (or, in the
           // simulator, indefinitely) — the provenance chip must not wait for
@@ -5257,7 +5365,8 @@ export default function SendMessage(props: SendMessageProps) {
             optimisticPairID = addOptimisticMessage(
               optimisticInput,
               targetThreadId,
-              interactiveClientMessageID
+              interactiveClientMessageID,
+              ...conversationStartOptions
             )
           }
           addToolResult({
@@ -5306,7 +5415,8 @@ export default function SendMessage(props: SendMessageProps) {
                 submittedGenUIAction,
                 surfaceContext,
                 memorySourceProviders(),
-                contextMentions
+                contextMentions,
+                conversationStart
               ),
             },
           })
@@ -5318,7 +5428,8 @@ export default function SendMessage(props: SendMessageProps) {
           addCommandMessage(
             optimisticInput,
             targetThreadId,
-            result.command.turnID
+            result.command.turnID,
+            ...conversationStartOptions
           )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
@@ -5360,6 +5471,7 @@ export default function SendMessage(props: SendMessageProps) {
           contextMentions,
           a2uiAction: submittedGenUIAction,
           surfaceContext,
+          conversationStart,
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
             updateOptimisticResponse(chunk)
