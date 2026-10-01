@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchMemoryBySourcePairID, fetchSingleMemory } from "./getSingleMemory"
+import { DittoHTTPError } from "@/types/errors"
+import {
+  fetchBookmarkedMemory,
+  fetchMemoryBySourcePairID,
+  fetchSingleMemory,
+} from "./getSingleMemory"
 
 // ============================================================================
 // Mock Setup
@@ -767,5 +772,65 @@ describe("fetchMemoryBySourcePairID", () => {
     await expect(fetchMemoryBySourcePairID("source-pair-1")).rejects.toThrow(
       "Network failure"
     )
+  })
+})
+
+// ============================================================================
+// fetchBookmarkedMemory
+// ============================================================================
+
+describe("fetchBookmarkedMemory", () => {
+  beforeEach(() => {
+    // Reset, not clear: a queued once-value must not leak between cases.
+    mockFetchDittoAPIOrThrow.mockReset()
+  })
+
+  const urlOf = (call: unknown[]) =>
+    typeof call[0] === "function"
+      ? (call[0] as (uid: string) => string)("viewer-uid")
+      : String(call[0])
+
+  it("reads the bookmarker's own pair by its source pair id", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValueOnce(makeSingleMemoryResponse())
+    await fetchBookmarkedMemory({
+      sourcePairID: "11111111-1111-4111-8111-111111111111",
+      metadata: { conversationId: "pair-own" },
+    })
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    expect(urlOf(mockFetchDittoAPIOrThrow.mock.calls[0])).toBe(
+      "/api/v5/memories/11111111-1111-4111-8111-111111111111"
+    )
+  })
+
+  // A company/shared graph's pair is stored under the graph's storage owner,
+  // so the self-scoped read is a 404 for every other member; the bookmark must
+  // still open, through the graph-authorized read pinned to its graph.
+  it("falls back to the graph-authorized read when the pair is not the viewer's", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new DittoHTTPError(404, "memory not found"))
+      .mockResolvedValueOnce(makeSingleMemoryResponse())
+    const memory = await fetchBookmarkedMemory({
+      sourcePairID: "11111111-1111-4111-8111-111111111111",
+      kgId: "app_team_owner",
+      metadata: { conversationId: "pair-shared" },
+    })
+    expect(memory.input?.[0]).toMatchObject({ content: "Hello" })
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+    expect(urlOf(mockFetchDittoAPIOrThrow.mock.calls[1])).toBe(
+      "/api/v5/users/viewer-uid/conversations/pair-shared?graph=app_team_owner"
+    )
+  })
+
+  it("surfaces a failure that is not a missing pair instead of retrying it elsewhere", async () => {
+    const failure = new DittoHTTPError(500, "failed to read memory")
+    mockFetchDittoAPIOrThrow.mockRejectedValueOnce(failure)
+    await expect(
+      fetchBookmarkedMemory({
+        sourcePairID: "11111111-1111-4111-8111-111111111111",
+        kgId: "app_team_owner",
+        metadata: { conversationId: "pair-shared" },
+      })
+    ).rejects.toBe(failure)
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
   })
 })

@@ -64,6 +64,7 @@ import {
   onMount,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
@@ -95,7 +96,7 @@ import {
   redeployAgentApp,
 } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
-import { fetchMemoryBySourcePairID } from "@/api/getSingleMemory"
+import { fetchBookmarkedMemory } from "@/api/getSingleMemory"
 import {
   type ArtifactPresentedEventData,
   prompt,
@@ -11138,7 +11139,7 @@ const bookmarkPairText = (parts: ContentV2[] | undefined) =>
     .join("")
     .trim() || undefined
 
-const BookmarkArtifactBody: Component<{
+export const BookmarkArtifactBody: Component<{
   artifact: AgentArtifact
   class?: string
 }> = (props) => {
@@ -11153,35 +11154,44 @@ const BookmarkArtifactBody: Component<{
     assistant?: string
   }>()
   const [pairLoading, setPairLoading] = createSignal(false)
+  // A failed read is shown as a failure. Folding it into the empty state told
+  // the viewer the bookmark had nothing saved when the pair was there and only
+  // the read (a revoked share, a graph key that could not be opened) failed.
+  const [pairError, setPairError] = createSignal(false)
+  const bookmarkPairKey = () => {
+    if (storedUserMessage() || storedAssistantMessage()) return ""
+    const conversationId = metadataString(props.artifact, "conversationId")
+    if (!props.artifact.sourcePairID && !conversationId) return ""
+    return [props.artifact.sourcePairID, conversationId, props.artifact.kgId]
+      .map((part) => part ?? "")
+      .join("\u0000")
+  }
   createEffect(
-    on(
-      () =>
-        storedUserMessage() || storedAssistantMessage()
-          ? ""
-          : props.artifact.sourcePairID,
-      (sourcePairID) => {
-        setPairText(undefined)
-        setPairLoading(false)
-        if (!sourcePairID) return
-        let live = true
-        onCleanup(() => {
-          live = false
+    on(bookmarkPairKey, (key) => {
+      setPairText(undefined)
+      setPairLoading(false)
+      setPairError(false)
+      if (!key) return
+      let live = true
+      onCleanup(() => {
+        live = false
+      })
+      setPairLoading(true)
+      fetchBookmarkedMemory(untrack(() => props.artifact))
+        .then((memory) => {
+          if (!live) return
+          setPairText({
+            user: bookmarkPairText(memory.input),
+            assistant: bookmarkPairText(memory.output),
+          })
         })
-        setPairLoading(true)
-        fetchMemoryBySourcePairID(sourcePairID)
-          .then((memory) => {
-            if (!live) return
-            setPairText({
-              user: bookmarkPairText(memory.input),
-              assistant: bookmarkPairText(memory.output),
-            })
-          })
-          .catch(() => undefined)
-          .finally(() => {
-            if (live) setPairLoading(false)
-          })
-      }
-    )
+        .catch(() => {
+          if (live) setPairError(true)
+        })
+        .finally(() => {
+          if (live) setPairLoading(false)
+        })
+    })
   )
   const userMessage = () => storedUserMessage() || pairText()?.user
   const assistantMessage = () =>
@@ -11222,7 +11232,32 @@ const BookmarkArtifactBody: Component<{
           </div>
         </Show>
 
-        <Show when={!pairLoading() && !userMessage() && !assistantMessage()}>
+        <Show when={!pairLoading() && pairError()}>
+          <div
+            role="alert"
+            class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center"
+          >
+            <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
+            <p class="text-sm font-medium">
+              <T>Couldn't open this bookmark</T>
+            </p>
+            <p class="max-w-sm text-xs text-muted-foreground">
+              <T>
+                The saved conversation could not be loaded. Close and reopen the
+                bookmark to try again.
+              </T>
+            </p>
+          </div>
+        </Show>
+
+        <Show
+          when={
+            !pairLoading() &&
+            !pairError() &&
+            !userMessage() &&
+            !assistantMessage()
+          }
+        >
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
             <p class="text-sm font-medium">

@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ContentV2Schema } from "@/api/memories"
+import { hasErrorStatus } from "@/types/errors"
 
 // Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
 const SingleMemorySchema = z.object({
@@ -81,4 +82,43 @@ export function fetchMemoryByPairID(pairID: string, graphKgID?: string) {
       `/api/v5/users/${userID}/conversations/${encodeURIComponent(pairID)}${query}`,
     V5MemoryResponseSchema
   )
+}
+
+/** The fields of a bookmark artifact that locate its memory pair. */
+export interface BookmarkPairRef {
+  sourcePairID?: string
+  kgId?: string
+  metadata?: Record<string, unknown>
+}
+
+/**
+ * Opens the memory pair a bookmark artifact points at, for a bookmark whose
+ * metadata carries no copy of the exchange (every bookmark in an encrypted
+ * graph).
+ *
+ * GET /api/v5/memories/{sourcePairID} is self-scoped: it only finds a pair the
+ * viewer stores. A bookmark in a company or shared graph points at a pair
+ * stored under the graph's storage owner, so for every other member that read
+ * is a 404. Those fall back to the KG-aware read by the pair's
+ * firestore id (metadata.conversationId), pinned to the bookmark's graph, which
+ * authorizes the viewer's current read access to that graph. Any other
+ * failure is thrown: the caller must show it, not an empty bookmark.
+ */
+export async function fetchBookmarkedMemory(bookmark: BookmarkPairRef) {
+  const conversationId =
+    typeof bookmark.metadata?.conversationId === "string"
+      ? bookmark.metadata.conversationId.trim()
+      : ""
+  const readByGraph = () =>
+    fetchMemoryByPairID(conversationId, bookmark.kgId || undefined)
+  if (!bookmark.sourcePairID) {
+    if (!conversationId) throw new Error("This bookmark has no memory pair.")
+    return readByGraph()
+  }
+  try {
+    return await fetchMemoryBySourcePairID(bookmark.sourcePairID)
+  } catch (error) {
+    if (!conversationId || !hasErrorStatus(error, 404)) throw error
+    return readByGraph()
+  }
 }
