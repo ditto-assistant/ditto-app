@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import OAuthConsent, {
   isAccountAgentID,
+  oauthClientDisplayName,
   usesAgentConnection,
 } from "./OAuthConsent"
 
@@ -359,6 +360,20 @@ describe("OAuth spending consent UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
+  })
+  it("names an unnamed client by the site it returns to, never its raw id", () => {
+    const id = "ditto-9588e2526f5173791e0f1555d7d553f4006587b687c5fd5c"
+    expect(
+      oauthClientDisplayName(id, "https://backroom.heyditto.ai/auth/callback")
+    ).toBe("backroom.heyditto.ai")
+    // A native-app redirect has no meaningful host; keep the id.
+    expect(oauthClientDisplayName(id, "cursor://anysphere/callback")).toBe(id)
+    expect(oauthClientDisplayName(id)).toBe(id)
+    expect(
+      oauthClientDisplayName(
+        "https://claude.ai/oauth/mcp-oauth-client-metadata"
+      )
+    ).toBe("Claude")
   })
   it("classifies scopes into sign-ins and agent connections", () => {
     expect(usesAgentConnection("openid email profile org offline_access")).toBe(

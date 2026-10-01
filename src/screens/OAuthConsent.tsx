@@ -80,9 +80,23 @@ function ReturnHint(props: { redirectUri: string }) {
 }
 
 /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
-export function oauthClientDisplayName(id: string): string {
+export function oauthClientDisplayName(
+  id: string,
+  redirectUri?: string
+): string {
   if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
     return "Claude"
+  }
+  // A generated client_id ("ditto-<hex>") means nothing to the person
+  // consenting; the site they will be sent back to does. Only reached when
+  // the client has no registered client_name.
+  try {
+    const url = new URL(redirectUri ?? "")
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return url.hostname
+    }
+  } catch {
+    // Not a URL: fall through to the id.
   }
   return id
 }
@@ -265,7 +279,8 @@ export default function OAuthConsent() {
     retry: false,
   }))
   const profile = () => (profileQuery.isSuccess ? profileQuery.data : null)
-  const appName = () => profile()?.name || oauthClientDisplayName(clientId())
+  const appName = () =>
+    profile()?.name || oauthClientDisplayName(clientId(), redirectUri())
   const redirectUri = () => searchParams.redirect_uri ?? ""
   const state = () => searchParams.state ?? ""
   const nonce = () => searchParams.nonce ?? ""
@@ -317,7 +332,10 @@ export default function OAuthConsent() {
       // A sign-in renews its own tokens, so it takes the longest grant rather
       // than asking the user to choose; a connection recommends a week.
       duration: usesAgentConnection(searchParams.scope ?? "") ? "1w" : "1mo",
-      name: oauthClientDisplayName(searchParams.client_id ?? ""),
+      name: oauthClientDisplayName(
+        searchParams.client_id ?? "",
+        searchParams.redirect_uri
+      ),
     })
   )
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
