@@ -915,12 +915,14 @@ type MockRepoMentionPopoverProps = {
   onClose?: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
-  vi.fn((_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
-    data: [],
-    isLoading: false,
-    isPending: false,
-    status: "success",
-  }))
+  vi.fn(
+    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+      data: [],
+      isLoading: false,
+      isPending: false,
+      status: "success",
+    })
+  )
 )
 const mockUseGitHubStatus = vi.hoisted(() =>
   vi.fn(() => ({
@@ -966,13 +968,15 @@ type MockComposioAppsResult = {
   status: "success" | "pending" | "error"
 }
 const mockUseComposioApps = vi.hoisted(() =>
-  vi.fn((_options?: () => unknown): MockComposioAppsResult => ({
-    data: { pages: [] },
-    dataUpdatedAt: 0,
-    fetchStatus: "idle",
-    isPending: false,
-    status: "success",
-  }))
+  vi.fn(
+    (_options?: () => unknown): MockComposioAppsResult => ({
+      data: { pages: [] },
+      dataUpdatedAt: 0,
+      fetchStatus: "idle",
+      isPending: false,
+      status: "success",
+    })
+  )
 )
 const mockRepoMentionPopover = vi.hoisted(() =>
   vi.fn((_: MockRepoMentionPopoverProps) => null)
