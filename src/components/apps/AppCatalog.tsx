@@ -66,9 +66,12 @@ import {
 } from "@/hooks/useComposioApps"
 import {
   clearComposioCallbackParam,
+  clearComposioConnectParam,
   isComposioCallbackPage,
+  matchesComposioConnectSlug,
   onComposioConnectionComplete,
   openComposioConnectPopup,
+  readComposioConnectParam,
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
@@ -705,6 +708,48 @@ export const AppCatalog: Component<{
     (catalog.isPending || catalog.isPlaceholderData)
   const catalogError = () =>
     currentCatalogData() === undefined && catalog.isError
+
+  // `?connect=<app>`: the Router's link for an endpoint that needs this
+  // person's own connection. Search the catalog for it and open its panel; the
+  // person's click on Continue starts the hosted flow, because a popup cannot
+  // open without one. Read once, so a refresh after it is handled cannot
+  // reopen it.
+  let connectRequest = isComposioCallbackPage()
+    ? ""
+    : readComposioConnectParam()
+  const connectSearch = connectRequest.replace(/_/g, " ")
+  if (connectRequest) {
+    if (props.connectionDirectory) setDirectoryView("browse")
+    setSearchInput(connectSearch)
+  }
+  createEffect(() => {
+    if (!connectRequest) return
+    const requested = connectRequest
+    const app = apps().find((candidate) =>
+      matchesComposioConnectSlug(candidate.slug, requested)
+    )
+    if (!app) {
+      // The search for it came back without it: leave the results on screen
+      // and stop waiting, rather than opening a panel later for a search the
+      // person has since changed.
+      if (
+        query() === connectSearch &&
+        !catalogPending() &&
+        !catalog.isFetching
+      ) {
+        connectRequest = ""
+        clearComposioConnectParam()
+      }
+      return
+    }
+    connectRequest = ""
+    clearComposioConnectParam()
+    untrack(() =>
+      app.connectionStatus === "connected"
+        ? setManagedAppSlug(app.slug)
+        : reviewConnection(app)
+    )
+  })
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)

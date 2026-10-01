@@ -804,6 +804,49 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("opens the requested app's connection panel from a ?connect= link", async () => {
+    // The Router sends a member here when an endpoint needs their own Jira.
+    // It must land on that app's panel, browsing, without starting the hosted
+    // flow: the popup needs the person's own click.
+    window.history.replaceState({}, "", "/settings/apps?connect=notion&tab=x")
+    const open = vi.spyOn(window, "open").mockReturnValue({
+      location: { href: "" },
+      opener: null,
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window)
+    render(() => <AppCatalog connectionDirectory />)
+
+    const review = await screen.findByRole(
+      "region",
+      { name: "Review Notion connection" },
+      { timeout: 2000 }
+    )
+    expect(review).toHaveTextContent("What this connection adds")
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(window.location.search).toBe("?tab=x")
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Notion" }))
+    expect(mocks.connect).toHaveBeenCalledWith(
+      { slug: "notion" },
+      expect.any(Object)
+    )
+    open.mockRestore()
+  })
+
+  it("stops waiting for a ?connect= app the catalog does not have", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=jira")
+    render(() => <AppCatalog connectionDirectory />)
+
+    await waitFor(() => expect(window.location.search).toBe(""), {
+      timeout: 2000,
+    })
+    expect(
+      screen.queryByRole("region", { name: /^Review .* connection$/ })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("browses available services and limits attention to reported connection problems", () => {
     const change = vi.fn()
     render(() => (
