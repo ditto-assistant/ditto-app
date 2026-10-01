@@ -26,15 +26,20 @@ export type ChatPlacementResponse = z.infer<typeof ChatPlacementResponseSchema>
 
 const seg = (v: string) => encodeURIComponent(v)
 
+/**
+ * `signal` cancels a question nobody is waiting on any more: a draft the user
+ * kept typing past, or a send that stopped waiting and went to Main.
+ */
 export function placeChatMessage(
   agentID: string,
   message: string,
-  kg?: string
+  kg?: string,
+  signal?: AbortSignal
 ): Promise<Result<ChatPlacementResponse>> {
   const path = `/api/v5/chat-agents/${seg(agentID)}/placement`
   return fetchDittoAPI(
     kg ? `${path}?kg=${encodeURIComponent(kg)}` : path,
     ChatPlacementResponseSchema,
-    { method: "POST", body: { message } }
+    { method: "POST", body: { message }, signal }
   )
 }

@@ -35,7 +35,12 @@ describe("resolveHomePlacement", () => {
       threadId: "thread-lisbon",
       title: "Lisbon trip in May",
     })
-    expect(place).toHaveBeenCalledWith("main", input.message, undefined)
+    expect(place).toHaveBeenCalledWith(
+      "main",
+      input.message,
+      undefined,
+      expect.any(AbortSignal)
+    )
   })
 
   it("passes the active space through", async () => {
@@ -43,7 +48,12 @@ describe("resolveHomePlacement", () => {
 
     await resolveHomePlacement({ ...input, kgID: "app_1_owner", place })
 
-    expect(place).toHaveBeenCalledWith("main", input.message, "app_1_owner")
+    expect(place).toHaveBeenCalledWith(
+      "main",
+      input.message,
+      "app_1_owner",
+      expect.any(AbortSignal)
+    )
   })
 
   it.each([
@@ -76,9 +86,39 @@ describe("resolveHomePlacement", () => {
       await vi.advanceTimersByTimeAsync(50)
 
       await expect(pending).resolves.toEqual({ kind: "main" })
+      // The request it stopped waiting on is cancelled, not left running.
+      const signal = place.mock.calls[0]![3] as AbortSignal
+      expect(signal.aborted).toBe(true)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("cancels the request and sends to Main when the caller stops waiting", async () => {
+    const place = vi.fn().mockReturnValue(new Promise(() => {}))
+    const caller = new AbortController()
+    const pending = resolveHomePlacement({
+      ...input,
+      place,
+      signal: caller.signal,
+    })
+
+    caller.abort()
+
+    await expect(pending).resolves.toEqual({ kind: "main" })
+    const signal = place.mock.calls[0]![3] as AbortSignal
+    expect(signal.aborted).toBe(true)
+  })
+
+  it("does not ask when the caller already stopped waiting", async () => {
+    const place = vi.fn()
+    const caller = new AbortController()
+    caller.abort()
+
+    await expect(
+      resolveHomePlacement({ ...input, place, signal: caller.signal })
+    ).resolves.toEqual({ kind: "main" })
+    expect(place).not.toHaveBeenCalled()
   })
 
   it("does not ask about a message with no text", async () => {

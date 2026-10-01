@@ -276,6 +276,7 @@ const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
+const mockAIDataConsentAccepted = vi.fn(() => true)
 const mockQueryClient = {
   fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
     Promise.resolve().then(options.queryFn)
@@ -612,6 +613,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
 vi.mock("@/hooks/useAIDataConsent", () => ({
   useAIDataConsent: () => ({
     ensureAIDataConsent: mockEnsureAIDataConsent,
+    hasAccepted: mockAIDataConsentAccepted,
   }),
 }))
 
@@ -1686,6 +1688,7 @@ beforeEach(() => {
   mockRegisterReturnFocusCallback.mockImplementation(() => vi.fn())
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
+  mockAIDataConsentAccepted.mockReset().mockReturnValue(true)
   mockPrompt.mockResolvedValue("response")
   mockEnqueueChatMessageREST.mockImplementation(
     async (
@@ -10342,7 +10345,7 @@ describe("local card submission", () => {
   })
 
   describe("chat placement from Home", () => {
-    const sendFromHome = (text: string) => {
+    const typeOnHome = (text: string) => {
       startNewAgentThread({
         agentId: "main",
         agentName: "Main Ditto",
@@ -10352,8 +10355,13 @@ describe("local card submission", () => {
       fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
         target: { value: text },
       })
+    }
+    const sendFromHome = (text: string) => {
+      typeOnHome(text)
       fireEvent.click(screen.getByLabelText("Send message"))
     }
+    /** Longer than the pause after typing that asks for a draft's placement. */
+    const PAST_PREFETCH_DEBOUNCE_MS = 1_000
 
     it("sends a message that continues an existing chat into that chat and creates nothing", async () => {
       homePlacement.enabled = true
@@ -10501,8 +10509,84 @@ describe("local card submission", () => {
       expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
     })
 
-    it("keeps today's child thread while the feature is off", async () => {
+    it("asks where a Home draft belongs once typing pauses", () => {
+      vi.useFakeTimers()
+      homePlacement.enabled = true
+
+      typeOnHome("how do I get from the airport to Alfama")
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+
+      expect(homePlacement.resolve).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          agentId: "main",
+          message: "how do I get from the airport to Alfama",
+          kgID: "",
+        })
+      )
+    })
+
+    it("does not send an unsent draft for placement before AI processing is allowed", () => {
+      vi.useFakeTimers()
+      homePlacement.enabled = true
+      mockAIDataConsentAccepted.mockReturnValue(false)
+
+      typeOnHome("how do I get from the airport to Alfama")
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      // Typing never opens the consent prompt; that belongs to the send.
+      expect(mockEnsureAIDataConsent).not.toHaveBeenCalled()
+    })
+
+    it("keeps the message and says so when the chat changes while placement is asked", async () => {
+      homePlacement.enabled = true
+      let answer!: (placement: { kind: "main" }) => void
+      homePlacement.resolve.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+
       sendFromHome("how do I get from the airport to Alfama")
+      await waitFor(() => expect(homePlacement.resolve).toHaveBeenCalled())
+      // The user starts over in another draft while the send waits.
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "something else entirely" },
+      })
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      answer({ kind: "main" })
+
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "The chat changed before your message was sent. Your message was kept."
+        )
+      )
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      // The newer draft is untouched and the unsent one is kept for recovery.
+      expect(
+        (screen.getByPlaceholderText("Message Ditto") as HTMLTextAreaElement)
+          .value
+      ).toBe("something else entirely")
+      const kept = document.querySelector("[data-failed-submission]")
+      expect(kept?.textContent).toContain(
+        "how do I get from the airport to Alfama"
+      )
+    })
+
+    it("keeps today's child thread while the feature is off", async () => {
+      vi.useFakeTimers()
+      typeOnHome("how do I get from the airport to Alfama")
+      // Past the typing pause, so a prefetch would have been asked by now.
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      vi.useRealTimers()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
       expect(homePlacement.resolve).not.toHaveBeenCalled()

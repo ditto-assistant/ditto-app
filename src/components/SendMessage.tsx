@@ -1452,7 +1452,15 @@ export default function SendMessage(props: SendMessageProps) {
   // pause after the last keystroke, so the answer is normally ready by the time
   // the message is sent and the send does not wait on it. A draft that changes
   // afterwards is simply asked about again at send time.
+  //
+  // Asking sends the unsent draft to the backend, which passes it to a model,
+  // so it is only done once the user has already allowed AI processing. The
+  // consent prompt belongs to the send; typing never opens it, and without
+  // consent the send asks at send time, after the user has agreed.
+  const { ensureAIDataConsent, hasAccepted: aiDataConsentAccepted } =
+    useAIDataConsent()
   const homePlacementPrefetch = createHomePlacementPrefetch()
+  onCleanup(() => homePlacementPrefetch.clear())
   createEffect(() => {
     const pending = pendingAgentThread()
     const draft = composerText()
@@ -1461,6 +1469,7 @@ export default function SendMessage(props: SendMessageProps) {
       !pending?.main ||
       activeThreadId() ||
       !chatPlacementEnabled() ||
+      !aiDataConsentAccepted() ||
       temporaryComposerActive() ||
       codeComposerActive()
     ) {
@@ -1499,7 +1508,6 @@ export default function SendMessage(props: SendMessageProps) {
     return undefined
   })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
-  const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const currentModelProvider = createMemo(() =>
     (
@@ -4940,9 +4948,32 @@ export default function SendMessage(props: SendMessageProps) {
           !activeGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
+          // Nothing was sent. The draft is still in the composer unless the
+          // user moved on while placement was asked; then it is kept for
+          // recovery with its original chat, as when the chat changes above.
+          if (
+            !composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
+            )
+          ) {
+            retainFailedSubmission(
+              submissionRevision,
+              submittedDraft,
+              submittedMentions
+            )
+          }
+          toast.info(
+            t(
+              msg(
+                "The chat changed before your message was sent. Your message was kept."
+              )
+            )
+          )
           return {
             status: "blocked",
-            reason: "The chat target changed before the message was sent.",
+            reason:
+              "The chat target changed before the message was sent. Your original draft is kept for recovery.",
           }
         }
         if (placement.kind === "thread") {
@@ -5360,7 +5391,6 @@ export default function SendMessage(props: SendMessageProps) {
             ownedSubmission.revision = submissionRevision
           }
         }
-
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {

@@ -85,6 +85,34 @@ describe("createHomePlacementPrefetch", () => {
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 
+  it("cancels the question for a draft the user kept typing past", () => {
+    const resolve = vi.fn().mockReturnValue(new Promise(() => {}))
+    const prefetch = createHomePlacementPrefetch(resolve)
+
+    prefetch.warm(input(draft))
+    prefetch.warm(input(`${draft} and back`))
+
+    const first = resolve.mock.calls[0]![0].signal as AbortSignal
+    const second = resolve.mock.calls[1]![0].signal as AbortSignal
+    expect(first.aborted).toBe(true)
+    expect(second.aborted).toBe(false)
+  })
+
+  it("lets a taken question finish, and cancels a cleared one", () => {
+    const resolve = vi.fn().mockReturnValue(new Promise(() => {}))
+    const prefetch = createHomePlacementPrefetch(resolve)
+
+    prefetch.warm(input(draft))
+    void prefetch.take(input(draft))
+    const taken = resolve.mock.calls[0]![0].signal as AbortSignal
+    expect(taken.aborted).toBe(false)
+
+    prefetch.warm(input(draft))
+    prefetch.clear()
+    const cleared = resolve.mock.calls[1]![0].signal as AbortSignal
+    expect(cleared.aborted).toBe(true)
+  })
+
   it("forgets the draft when cleared", async () => {
     const resolve = vi.fn().mockResolvedValue(thread)
     const prefetch = createHomePlacementPrefetch(resolve)

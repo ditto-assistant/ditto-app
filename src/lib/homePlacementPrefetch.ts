@@ -28,6 +28,8 @@ const HOME_PLACEMENT_PREFETCH_MIN_CHARS = 12
  * back that same in-flight answer if the text has not changed, or asks afresh
  * if it has. Only one draft is remembered, and a taken answer is spent, so
  * nothing here can place a message by an answer given for different text.
+ * A question for a draft that was superseded, went stale or was cleared is
+ * aborted; a taken one is left to finish, since a send is waiting on it.
  */
 export function createHomePlacementPrefetch(
   resolve: typeof resolveHomePlacement = resolveHomePlacement,
@@ -37,6 +39,7 @@ export function createHomePlacementPrefetch(
     key: string
     at: number
     answer: Promise<HomePlacement>
+    controller: AbortController
   } | null = null
 
   const keyOf = (input: PlacementInput) =>
@@ -45,6 +48,10 @@ export function createHomePlacementPrefetch(
     entry !== null &&
     entry.key === key &&
     now() - entry.at <= PREFETCH_MAX_AGE_MS
+  const drop = () => {
+    entry?.controller.abort()
+    entry = null
+  }
 
   return {
     warm(input: PlacementInput): void {
@@ -53,16 +60,27 @@ export function createHomePlacementPrefetch(
       }
       const key = keyOf(input)
       if (fresh(key)) return
-      entry = { key, at: now(), answer: resolve(input) }
+      drop()
+      const controller = new AbortController()
+      entry = {
+        key,
+        at: now(),
+        answer: resolve({ ...input, signal: controller.signal }),
+        controller,
+      }
     },
     take(input: PlacementInput): Promise<HomePlacement> {
       const key = keyOf(input)
-      const answer = fresh(key) ? entry!.answer : resolve(input)
-      entry = null
-      return answer
+      if (fresh(key)) {
+        const answer = entry!.answer
+        entry = null
+        return answer
+      }
+      drop()
+      return resolve(input)
     },
     clear(): void {
-      entry = null
+      drop()
     },
   }
 }

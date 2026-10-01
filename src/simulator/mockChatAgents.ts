@@ -351,6 +351,21 @@ export function handleMockChatAgents(
     }
   if (sub === "sessions" && method === "GET")
     return { handled: true, status: 200, body: { sessions: [] } }
+  // A thread this agent may move from or into: the backend refuses another
+  // agent's thread, or a retired one, as if it did not exist. The fixtures'
+  // plain chats name no agent; like placement, treat them as Main's.
+  const threadBelongsToAgent = (threadId: string) =>
+    simulatorSessions.some(
+      (row) =>
+        row.id === threadId &&
+        row.status === "active" &&
+        (simulatorSessionAgentId(row) || "main") === agent.id
+    )
+  const chatAgentNotFound = {
+    handled: true,
+    status: 404,
+    body: { code: "not_found", message: "chat agent not found" },
+  } as const
   if (sub === "threads" && threadAction === "move") {
     // POST /threads/{thread_id}/move — a conversation leaves the chat it was
     // placed in for a new one under the same agent. The split is the one the
@@ -359,6 +374,8 @@ export function handleMockChatAgents(
     if (method !== "POST") return { handled: true, status: 405, body: {} }
     const sourceId =
       threadIdInPath === "main" ? agent.mainThreadId : threadIdInPath
+    if (sourceId !== agent.mainThreadId && !threadBelongsToAgent(sourceId))
+      return chatAgentNotFound
     const split = splitCachedConversation(
       {
         pages: [
@@ -410,8 +427,9 @@ export function handleMockChatAgents(
     // chat returns to the chat it came from, and the emptied chat is retired.
     if (method !== "POST") return { handled: true, status: 405, body: {} }
     const moved = simulatorSessions.find((row) => row.id === threadIdInPath)
-    const originId = moved?.metadata?.movedFrom?.threadID
-    if (!moved || !originId)
+    if (!moved || !threadBelongsToAgent(moved.id)) return chatAgentNotFound
+    const originId = moved.metadata?.movedFrom?.threadID
+    if (!originId)
       return {
         handled: true,
         status: 409,
@@ -420,11 +438,10 @@ export function handleMockChatAgents(
           message: "this chat was not moved from another one",
         },
       }
+    // Only this agent's own chat can take the conversation back; any other
+    // origin reads as gone, as it does on the backend.
     const originExists =
-      originId === agent.mainThreadId ||
-      simulatorSessions.some(
-        (row) => row.id === originId && row.status === "active"
-      )
+      originId === agent.mainThreadId || threadBelongsToAgent(originId)
     if (!originExists)
       return {
         handled: true,
