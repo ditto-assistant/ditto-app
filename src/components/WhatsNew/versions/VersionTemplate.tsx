@@ -65,43 +65,27 @@ export const VersionSection = (props: Section) => (
 )
 
 /**
- * Instructions for creating a new version component:
+ * Adding release notes for a new version:
  *
- * 1. Create a new file named V{version}.tsx
- *    (e.g., V0_11_55.tsx for version 0.11.55)
+ * 1. Bump the version in package.json.
+ * 2. Run `bun run generate:whats-new` — it scaffolds
+ *    src/components/WhatsNew/versions/<version>.json.
+ * 3. Fill the JSON with user-facing notes. Shape (see schema.ts):
+ *    {
+ *      "sections": [
+ *        {
+ *          "title": "Section Title",
+ *          "features": [
+ *            {
+ *              "type": "new", // "new" | "improved" | "fixed"
+ *              "title": "Feature Title",
+ *              "description": "Feature description"
+ *            }
+ *          ]
+ *        }
+ *      ]
+ *    }
  *
- * 2. Import the necessary components:
- *    import { For } from "solid-js"
- *    import { Section, VersionSection } from './VersionTemplate';
- *
- * 3. Define your sections and features:
- *    const sections = [
- *      {
- *        title: "Section Title",
- *        features: [
- *          {
- *            type: "new",
- *            title: "Feature Title",
- *            description: "Feature description"
- *          }
- *        ]
- *      }
- *    ];
- *
- * 4. Create and export your component:
- *    const V0_11_55 = () => (
- *      <div>
- *        <For each={sections}>
- *          {(section) => <VersionSection {...section} />}
- *        </For>
- *      </div>
- *    );
- *    export default V0_11_55;
- *
- * 5. Add the component to the imports and versionComponents map in WhatsNew.tsx:
- *    import V0_11_55 from './versions/V0_11_55';
- *    const versionComponents = {
- *      '0.11.55': V0_11_55,
- *      // Other versions...
- *    };
+ * That's it — versionsList.ts discovers JSON files automatically via
+ * import.meta.glob and renders them with VersionNotesView + this file.
  */

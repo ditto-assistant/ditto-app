@@ -1,0 +1,207 @@
+name: Release Notes
+
+# Automated release-notes PR: after user-facing changes merge to main, a
+# headless OpenCode agent (same pattern as the backend's feedback-triage and
+# mcp-maintenance workflows) bumps the version, scaffolds the What's New JSON
+# (bun run generate:whats-new), writes user-facing notes from the merged
+# commits, and opens a PR for human review. Full agent instructions live in
+# .github/release-notes/prompt.md. Humans review + merge the PR; this workflow
+# never pushes to main directly.
+#
+# Required secrets (human setup):
+#   - OPENCODE_ZEN_API_KEY — OpenCode Zen API key. Already exists in the
+#     backend repo; it must be added to ditto-app (or promoted to an org-level
+#     secret) before this workflow can run.
+#   - RELEASE_NOTES_GITHUB_APP_ID / RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY —
+#     OPTIONAL GitHub App (Contents: R/W + Pull requests: R/W on ditto-app).
+#     Without them the workflow falls back to the default GITHUB_TOKEN, which
+#     works but CI will not auto-run on the PRs it opens.
+#
+# Loop safety — a merged release-notes PR must be a no-op trigger. Three
+# independent guards guarantee it:
+#   1. paths-ignore: the release-notes PR only touches package.json and
+#      src/components/WhatsNew/versions/**, both ignored below, so merging it
+#      does not trigger this workflow at all.
+#   2. Gate step: even if the workflow runs anyway (workflow_dispatch, or a
+#      push mixing other files), BASE is the most recent commit touching
+#      src/components/WhatsNew/versions — i.e. the release-notes merge itself
+#      right after it lands — and the job skips unless a commit AFTER BASE
+#      touches src/** outside the versions directory.
+#   3. Actor guard: pushes authored by bot accounts (github-actions[bot] and
+#      the optional release-notes GitHub App bot) skip the job entirely.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      # Loop safety #1: these are exactly the paths a release-notes PR touches.
+      - "src/components/WhatsNew/versions/**"
+      - "package.json"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model for the release-notes agent (provider/model)"
+        default: "opencode/kimi-k2.6"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  release-notes:
+    # Loop safety #3: skip pushes made by any bot account.
+    if: ${{ !endsWith(github.actor, '[bot]') }}
+    runs-on: [self-hosted]
+    timeout-minutes: 30
+    # Job-level write perms exist only for the fallback default GITHUB_TOKEN
+    # path (push branch + open PR). When the GitHub App secrets are configured,
+    # the minted App token is used instead and carries its own permissions.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          clean: true
+          # Full history + tags: the gate walks commits since the last release
+          # notes, and the agent reads git tags to pick the next version.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Gate — skip unless user-facing code changed
+        id: gate
+        run: |
+          set -euo pipefail
+          # BASE = last commit that touched the release-notes data; everything
+          # after it is not yet covered by release notes.
+          BASE=$(git log -n1 --format=%H -- src/components/WhatsNew/versions)
+          if [ -z "$BASE" ]; then
+            # No release notes exist yet — cover the whole history.
+            BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # Loop safety #2: right after a release-notes PR merges, that merge
+          # commit IS BASE, so BASE..HEAD is empty and we skip. The versions
+          # directory is excluded from the "user-facing" check so a manual
+          # typo-fix to existing notes doesn't count either.
+          if git log --oneline "$BASE"..HEAD -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            # Source material for the agent (removed in Cleanup; the prompt
+            # file forbids committing it).
+            git log --format='%h %s' "$BASE"..HEAD > release-notes-commits.txt
+            echo "Commits since last release notes ($BASE):"
+            cat release-notes-commits.txt
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No user-facing src/ changes since $BASE; skipping."
+          fi
+
+      - name: Check for release-notes GitHub App credentials
+        id: app-check
+        if: steps.gate.outputs.run == 'true'
+        env:
+          APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "has_app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app=false" >> "$GITHUB_OUTPUT"
+            # Fallback: the default GITHUB_TOKEN still pushes the branch and
+            # opens the PR, but GitHub suppresses workflow triggers for
+            # GITHUB_TOKEN-created events — CI will NOT auto-run on the PR
+            # (re-run it manually or push an empty commit). Creating a GitHub
+            # App and setting RELEASE_NOTES_GITHUB_APP_ID /
+            # RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY upgrades this so CI runs
+            # normally on release-notes PRs.
+            echo "No GitHub App secrets; falling back to default GITHUB_TOKEN (CI will not auto-run on the PR)."
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.gate.outputs.run == 'true' && steps.app-check.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+
+      - name: Configure git identity, push auth, and opencode config
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Bot identity (matches the backend automation workflows). The push
+          # itself is authenticated by a [bot] token actor, which the actor
+          # guard above skips (loop safety #3).
+          git config user.name "ditto-bot"
+          git config user.email "bot@heyditto.ai"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+
+          # Ephemeral, CI-only opencode config (torn down in Cleanup). The
+          # top-level "allow" yolo + provider/agent wiring live ONLY here for
+          # the run via $OPENCODE_CONFIG — never as a committed opencode.json
+          # that would auto-apply to anyone running opencode locally. Unlike
+          # feedback-triage's read-only agent, this agent keeps write/edit/bash
+          # enabled (the defaults): it must edit package.json + the versions
+          # JSON and run bun/git/gh.
+          cat > "${RUNNER_TEMP}/opencode-ci.json" <<'JSON'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "permission": "allow",
+            "provider": { "opencode": { "options": { "apiKey": "{env:OPENCODE_API_KEY}" } } },
+            "agent": {
+              "release-notes": {
+                "description": "Automated release-notes PR agent (CI only).",
+                "mode": "primary",
+                "model": "opencode/kimi-k2.6"
+              }
+            }
+          }
+          JSON
+          echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
+
+      - name: Install opencode
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v opencode >/dev/null 2>&1; then
+            curl -fsSL https://opencode.ai/install | bash
+          fi
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      - name: Run release-notes agent
+        if: steps.gate.outputs.run == 'true'
+        # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
+        # can never tie up the self-hosted runner.
+        timeout-minutes: 20
+        env:
+          # OpenCode Zen API key (provider id "opencode"); resolved by the
+          # ephemeral $OPENCODE_CONFIG. Must be added to this repo's secrets —
+          # see the header comment.
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_ZEN_API_KEY }}
+          # Authenticate the agent's `gh` CLI (git pushes use the tokenized
+          # origin URL configured above).
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          MODEL: ${{ github.event.inputs.model || 'opencode/kimi-k2.6' }}
+          BASE_SHA: ${{ steps.gate.outputs.base }}
+        run: |
+          set -euo pipefail
+          opencode --version
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ./release-notes-commits.txt (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release-notes PR end to end: bump the version, scaffold and write the What's New JSON, format and lint, then push a release-notes/v<version> branch and open one PR with gh. If nothing user-facing changed, stop without a branch or PR."
+          opencode run --agent release-notes --model "$MODEL" "$PROMPT"
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f release-notes-commits.txt
+          rm -f "${RUNNER_TEMP}/opencode-ci.json" || true
