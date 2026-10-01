@@ -113,6 +113,10 @@ export function consentScopeLabel(scope: string): string {
       return msg("Publish memories")
     case "offline_access":
       return msg("Stay connected while you're away")
+    case "org":
+      return msg(
+        "See which Ditto organizations you're in and your role in each"
+      )
     default:
       return scope
   }
@@ -124,6 +128,7 @@ export function consentScopes(scope?: string): string[] {
     "openid",
     "email",
     "profile",
+    "org",
     "credits:spend",
     "memory:read",
     "mcp:read",
@@ -155,7 +160,7 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
-        !["openid", "profile", "email", "credits:spend"].includes(value)
+        !["openid", "profile", "email", "org", "credits:spend"].includes(value)
     )
   )
 }
