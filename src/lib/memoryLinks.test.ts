@@ -145,10 +145,24 @@ describe("pasteMemoryLinks punctuation", () => {
         links: findMemoryLinks(pasted),
         shareIds: [ID],
       })
-      expect(result.message).toBe(`see @memory:${ID}${mark}`)
+      // At the end of the composer typing continues after a space.
+      expect(result.message).toBe(`see @memory:${ID}${mark} `)
       expect(memoryMentionShareIds(result.message)).toEqual([ID])
     }
   )
+
+  it("adds no space after the punctuation when text follows the paste", () => {
+    const pasted = `https://share.heyditto.ai/s/${ID}.`
+    const result = pasteMemoryLinks({
+      value: "see  then",
+      start: 4,
+      end: 4,
+      pasted,
+      links: findMemoryLinks(pasted),
+      shareIds: [ID],
+    })
+    expect(result.message).toBe(`see @memory:${ID}. then`)
+  })
 })
 
 describe("regex compatibility", () => {

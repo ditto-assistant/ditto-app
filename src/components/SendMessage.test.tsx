@@ -8603,7 +8603,7 @@ describe("SendMessage", () => {
         expect(memoryChip()).toHaveTextContent("Unavailable memory")
       })
 
-      it("does not call a link unreachable when the lookup itself failed", async () => {
+      it("reports a failed lookup as a failed check, not an unreachable link", async () => {
         mockMemoryShares.get.mockRejectedValue(
           new DittoHTTPError(503, "HTTP 503: unavailable")
         )
@@ -8617,8 +8617,11 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
         )
-        await Promise.resolve()
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        // Says the check failed, not that the link is out of reach.
+        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).toContain(
+          "Couldn't check that memory link"
+        )
         expect(toast.warning).not.toHaveBeenCalled()
         expect(textarea.value).toContain(TOKEN)
       })

@@ -60,7 +60,7 @@ describe("ContextMentionText", () => {
     ).toHaveAttribute("href", "https://github.com/ditto-assistant/ditto-app")
   })
 
-  it("renders a memory chip without a destination until its share is read", () => {
+  it("links a memory chip only once its share is read and available", () => {
     memoryShareState.value = {
       isSuccess: false,
       isError: false,
@@ -88,5 +88,20 @@ describe("ContextMentionText", () => {
     const link = ready.container.querySelector("[data-memory-share-id]")
     expect(link?.getAttribute("href")).toContain("/s/Ab3xYz9K2m")
     expect(link).not.toHaveAttribute("aria-busy")
+    ready.unmount()
+
+    for (const state of [
+      { isSuccess: false, isError: true, dataUpdatedAt: 0, data: undefined },
+      { isSuccess: true, isError: false, dataUpdatedAt: 2, data: null },
+    ]) {
+      memoryShareState.value = state
+      const gone = render(() => (
+        <ContextMentionText text="see @memory:Ab3xYz9K2m" />
+      ))
+      const chip = gone.container.querySelector("[data-memory-share-id]")
+      expect(chip).toHaveAttribute("data-memory-unavailable")
+      expect(chip).not.toHaveAttribute("href")
+      gone.unmount()
+    }
   })
 })

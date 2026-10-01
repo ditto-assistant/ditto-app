@@ -178,7 +178,20 @@ export function pasteMemoryLinks(input: {
     inserted.push({ text: segment, at: start + rewritten.length })
     rewritten += segment
   })
-  rewritten += pasted.slice(cursor)
+  const tail = pasted.slice(cursor)
+  rewritten += tail
+  // A paste that ends in a token plus sentence punctuation still ends at the
+  // chip: add the trailing space after the punctuation, so typing continues
+  // as a new word.
+  const last = links.length - 1
+  if (
+    last >= 0 &&
+    shareIds[last] &&
+    tail.length > 0 &&
+    [...tail].every(isSentencePunctuation) &&
+    value[end] === undefined
+  )
+    rewritten += " "
   return {
     message: value.slice(0, start) + rewritten + value.slice(end),
     caret: start + rewritten.length,

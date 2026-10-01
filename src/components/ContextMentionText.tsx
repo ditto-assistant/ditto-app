@@ -87,8 +87,8 @@ function MemoryMentionChip(props: { shareId: string }) {
     return untrack(() => share.data)
   }
   const unavailable = () => share.isError || data() === null
-  // Until the share is read the chip is neither a working link nor an
-  // unavailable one: render it without a destination.
+  // Only a share the viewer can read gets a destination: none while it is
+  // being read, and none once it turns out to be unavailable.
   const resolved = () => share.isSuccess || share.isError
   const label = () =>
     unavailable()
@@ -98,7 +98,7 @@ function MemoryMentionChip(props: { shareId: string }) {
     resolveContextMentionDisplay("memory", props.shareId, label())
   return (
     <a
-      href={resolved() ? display().href : undefined}
+      href={resolved() && !unavailable() ? display().href : undefined}
       target="_blank"
       rel="noopener noreferrer"
       data-memory-share-id={props.shareId}

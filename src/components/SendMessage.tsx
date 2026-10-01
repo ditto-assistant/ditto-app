@@ -6228,7 +6228,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } catch (error) {
           // Only a refusal says the link is out of reach; a network or server
-          // failure says nothing about it, and the chip retries on its own.
+          // failure says nothing about the link itself.
           const status = getErrorStatus(error)
           if (status === 401 || status === 403 || status === 404) {
             toast.warning(
@@ -6238,6 +6238,11 @@ export default function SendMessage(props: SendMessageProps) {
                 )
               )
             )
+          } else {
+            notifyError(error, t, {
+              operation: t(msg("Couldn't check that memory link")),
+              where: "Chat composer",
+            })
           }
         }
       })
