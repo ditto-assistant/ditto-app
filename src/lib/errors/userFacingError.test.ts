@@ -60,6 +60,20 @@ describe("toUserFacingError", () => {
     ).toBe("update_settings")
   })
 
+  it("sends a missing Ditto handle to Settings instead of asking for access", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 403,
+        message: "Claim a Ditto handle in Settings to create links.",
+        code: "handle_required",
+        action: "update_settings",
+      })
+    )
+    expect(ue.action).toBe("update_settings")
+    expect(ue.title).toBe("Claim a Ditto handle first")
+    expect(ue.reportable).toBe(false)
+  })
+
   it("offers feedback only when the user cannot fix it", () => {
     expect(toUserFacingError(new Error("boom")).reportable).toBe(true)
     expect(toUserFacingError(new AuthRequiredError()).reportable).toBe(false)

@@ -13,9 +13,9 @@ const sections: Section[] = [
       },
       {
         type: "new",
-        title: "Token System",
+        title: "Credit System",
         description:
-          "Purchase and manage tokens for additional usage when you need a boost in capabilities.",
+          "Purchase and manage credits for additional usage when you need a boost in capabilities.",
       },
       {
         type: "new",
