@@ -8648,6 +8648,28 @@ describe("SendMessage", () => {
         expect(toast.error).toHaveBeenCalledTimes(1)
       })
 
+      it("warns once about a paste of several links the user cannot open", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(404, "HTTP 404: share not found")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(toast.warning).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+      })
+
       it("hides the raw token under a memory chip", async () => {
         renderSendMessage()
         const textarea = screen.getByTestId(

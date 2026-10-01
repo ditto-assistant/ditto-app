@@ -6196,7 +6196,8 @@ export default function SendMessage(props: SendMessageProps) {
     inserted: readonly (PastedSegment | null)[]
   ) => {
     const uid = authUser()?.uid
-    // One failed check per paste is enough, however many links it held.
+    // One warning of each kind per paste, however many links it held.
+    let warnedUnreachable = false
     let reportedLookupFailure = false
     await Promise.all(
       originals.map(async (original, index) => {
@@ -6233,6 +6234,8 @@ export default function SendMessage(props: SendMessageProps) {
           // failure says nothing about the link itself.
           const status = getErrorStatus(error)
           if (status === 401 || status === 403 || status === 404) {
+            if (warnedUnreachable) return
+            warnedUnreachable = true
             toast.warning(
               t(
                 msg(
