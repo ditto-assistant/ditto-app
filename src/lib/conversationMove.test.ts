@@ -78,6 +78,24 @@ describe("splitCachedConversation", () => {
     ])
   })
 
+  it("shows nothing early when a pair's time cannot be read", () => {
+    // Guessing where such a pair belongs could sweep it into, or out of, the
+    // conversation being moved. The refetch shows the server's answer.
+    const data = feed()
+    data.pages[0].items[1] = {
+      ...data.pages[0].items[1],
+      timestamp: new Date("not a date"),
+    }
+
+    expect(splitCachedConversation(data, "weather-1")).toBeNull()
+    expect(mergeCachedConversation(data, [pair("late-1", 30)])).toBeNull()
+    expect(
+      mergeCachedConversation(feed(), [
+        { ...pair("late-1", 30), timestamp: new Date("not a date") },
+      ])
+    ).toBeNull()
+  })
+
   it("has nothing to show early for a pair the cache does not hold", () => {
     expect(splitCachedConversation(feed(), "unknown")).toBeNull()
     expect(splitCachedConversation(undefined, "weather-1")).toBeNull()

@@ -165,6 +165,25 @@ describe("useMoveConversation", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("thread-new")
   })
 
+  it("moves a thread from before agents existed under itself, not under Main", async () => {
+    // Such a thread carries no agent id: it is its own agent.
+    mocks.sessions = [{ id: "thread-trip", agentId: "" }]
+    try {
+      const api = mount()
+
+      await api.move("weather-1", "")
+
+      expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
+        "thread-trip",
+        "thread-trip",
+        "weather-1",
+        ""
+      )
+    } finally {
+      mocks.sessions = [{ id: "thread-trip", agentId: "main" }]
+    }
+  })
+
   it("leaves everything as it was when the move is refused, and says why", async () => {
     const refusal = new Error("move_busy")
     mocks.move.mockResolvedValue({ err: refusal })

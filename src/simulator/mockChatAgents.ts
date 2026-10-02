@@ -278,19 +278,29 @@ export function handleMockChatAgents(
       .toLowerCase()
     const main = resolveSimulatorMainSession(id, kg, false)
     const agentID = main?.id ?? id
+    // Like every other route under an agent, an agent that does not exist is
+    // a 404, not an answer.
+    if (
+      !main &&
+      !simulatorChatAgentsForGraph(kg).some((row) => row.id === agentID)
+    )
+      return { handled: true, status: 404, body: { error: "agent not found" } }
     const match = message
-      ? simulatorSessions.find(
-          (session) =>
-            // The fixtures' plain chats name no agent; like the app, treat
-            // them as Main's.
-            (simulatorSessionAgentId(session) || "main") === agentID &&
-            session.id !== agentID &&
-            session.type !== "external" &&
-            (session.threadKind ?? "normal") === "normal" &&
-            session.status === "active" &&
-            !isPlaceholderSimulatorTitle(session.title) &&
-            message.includes(session.title.trim().toLowerCase())
-        )
+      ? simulatorSessions
+          .filter(
+            (session) =>
+              // The fixtures' plain chats name no agent; like the app, treat
+              // them as Main's.
+              (simulatorSessionAgentId(session) || "main") === agentID &&
+              session.id !== agentID &&
+              session.type !== "external" &&
+              (session.threadKind ?? "normal") === "normal" &&
+              session.status === "active" &&
+              !isPlaceholderSimulatorTitle(session.title) &&
+              message.includes(session.title.trim().toLowerCase())
+          )
+          // "Work planning" names that chat, not the one titled "Work".
+          .toSorted((a, b) => b.title.trim().length - a.title.trim().length)[0]
       : undefined
     return {
       handled: true,
@@ -464,7 +474,13 @@ export function handleMockChatAgents(
       },
       returning
     )
-    simulatorConversationsBySession.set(originId, merged!.pages[0]!.items)
+    simulatorConversationsBySession.set(
+      originId,
+      merged?.pages[0]?.items ?? [
+        ...returning,
+        ...(simulatorConversationsBySession.get(originId) ?? []),
+      ]
+    )
     deleteSimulatorSession(moved.id)
     createdThreads.delete(moved.id)
     persistCreatedChats()

@@ -10447,8 +10447,9 @@ describe("local card submission", () => {
       // The request is held for the chat the message went to; the feed carries
       // it out when the reply finishes. Nothing is created or opened here.
       expect(queuedConversationMove()).toEqual({
-        scope: ":thread-lisbon",
+        scope: "test-user-123::thread-lisbon",
         pairId: null,
+        at: expect.any(Number),
       })
       expect(agentThreads.create).not.toHaveBeenCalled()
       // Still held a moment later, so the reply is still being written: the

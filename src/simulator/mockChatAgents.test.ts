@@ -229,6 +229,34 @@ describe("simulator chat placement", () => {
     })
   })
 
+  it("prefers the chat whose whole title the message names", () => {
+    const short = ChatAgentThreadSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents/main/threads", {
+        method: "POST",
+        body: { title: "Garden" },
+      })?.body
+    )
+    const long = ChatAgentThreadSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents/main/threads", {
+        method: "POST",
+        body: { title: "Garden planning" },
+      })?.body
+    )
+
+    // Whichever was created first, "Garden planning" names the longer one.
+    expect(place("main", "more on the garden planning").threadID).toBe(long.id)
+    expect(place("main", "water the garden today").threadID).toBe(short.id)
+  })
+
+  it("answers 404 for an agent that does not exist", () => {
+    expect(
+      handleMockChatAgents("/api/v5/chat-agents/no-such-agent/placement", {
+        method: "POST",
+        body: { message: "anything" },
+      })
+    ).toMatchObject({ status: 404 })
+  })
+
   it("treats the fixtures' agent-less chats as Main's", () => {
     expect(
       place("main", "can you rerun the Workflow Proposal QA checks")

@@ -93,11 +93,12 @@ export function useMoveConversation() {
       threads.sidebarAgents(),
       threads.sessions()
     )
-    const agentId =
-      (sourceThreadId &&
-        threads.sessions().find((session) => session.id === sourceThreadId)
-          ?.agentId) ||
-      main.agentId
+    // A thread names its agent. One from before agents existed carries no
+    // agent id and is its own agent; only Main itself falls back to Main.
+    const source = sourceThreadId
+      ? threads.sessions().find((session) => session.id === sourceThreadId)
+      : undefined
+    const agentId = source ? source.agentId || source.id : main.agentId
     const sourceKey = ["conversations", uid, kgID, sourceThreadId ?? "main"]
 
     setMovingPairId(pairId)
