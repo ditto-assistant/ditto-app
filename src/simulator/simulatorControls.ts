@@ -1444,6 +1444,7 @@ export function installSimulatorControls(
       const run =
         installed.sim.getRun(installed.runId) ??
         installed.sim.createRun(installed.runId, installed.sim.defaultScenario)
+      await run.ready
       return run.action(name, args)
     },
     queryStates: () =>

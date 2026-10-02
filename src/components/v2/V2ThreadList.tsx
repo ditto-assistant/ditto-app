@@ -151,7 +151,8 @@ export default function V2ThreadList(props: {
     if (!query) return []
     const { sessions, agents } = withoutDittoCode(
       serverThreadSearch.sessions(),
-      serverThreadSearch.agents()
+      serverThreadSearch.agents(),
+      directorySessions()
     )
     const source = [...sessions, ...standaloneAgentSessions(sessions, agents)]
     return sortSessionsForDirectory(

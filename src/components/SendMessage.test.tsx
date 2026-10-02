@@ -5902,6 +5902,57 @@ describe("SendMessage", () => {
       }
     })
 
+    it.each(["lookup", "cancel"])(
+      "reports a Code Stop %s failure even when a queue row is present",
+      async (mode) => {
+        const thread = `code-stop-failure-${mode}`
+        rememberCodeThread(thread, "old-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          items: [
+            mockQueueRestEvent(thread, {
+              id: "queued-stop-row",
+              messageID: "queued-stop-row",
+              threadID: thread,
+              status: "running",
+            }),
+          ],
+        }
+        if (mode === "lookup")
+          codeJobs.list.mockRejectedValue(new Error("lookup failed"))
+        else {
+          codeJobs.list.mockResolvedValue({
+            jobs: [
+              {
+                id: "active-stop-job",
+                threadId: thread,
+                status: "running",
+                createdAt: "2026-10-02T12:00:00Z",
+              },
+            ],
+            total: 1,
+          })
+          codeJobs.cancel.mockRejectedValue(new Error("cancel failed"))
+        }
+        try {
+          renderSendMessage()
+          await Promise.resolve()
+          fireEvent.click(screen.getByLabelText("Stop generation"))
+          await waitFor(() => expect(toast.error).toHaveBeenCalled())
+          expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+          expect(mockCancelPrompt).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
+
     it("keeps the response intact until a legacy stop request is acknowledged", async () => {
       const stop = createDeferred<boolean>()
       mockCancelPrompt.mockImplementation(() => stop.promise)

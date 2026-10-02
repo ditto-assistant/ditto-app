@@ -18,6 +18,8 @@ import {
   addSimulatorAgentJob,
   makeSimulatorAgentJob,
   simulatorAgentJobById,
+  simulatorAgentJobList,
+  runSimulatorAgentJob,
 } from "../simulatorAgentData"
 import {
   addSimulatorPartsConversation,
@@ -29,6 +31,96 @@ import {
 
 const dispatch = createRouter(agentJobRoutes)
 describe("Router Code Resume simulator", () => {
+  it("rejects pausing a Router task without changing its running lifecycle", () => {
+    const id = `pause-router-${crypto.randomUUID()}`
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id,
+        prompt: "Router pause control",
+        threadId: `${id}-thread`,
+        status: "running",
+      })
+    )
+    expect(
+      dispatch(`/api/v2/users/qa/agent/jobs/${id}/pause`, "POST", {})!.status
+    ).toBe(409)
+    expect(simulatorAgentJobById(id)!.status).toBe("running")
+  })
+  it("still pauses and resumes an ordinary simulator task with a planned timer", () => {
+    const id = `pause-legacy-${crypto.randomUUID()}`
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id,
+        prompt: "Legacy pause control",
+        status: "running",
+      })
+    )
+    runSimulatorAgentJob(id, {
+      durationMs: 60_000,
+      output: "Done",
+      firstStep: { label: "Work", content: "Starting" },
+      steps: [],
+    })
+    expect(
+      dispatch(`/api/v2/users/qa/agent/jobs/${id}/pause`, "POST", {})!.status
+    ).toBe(200)
+    expect(
+      dispatch(`/api/v2/users/qa/agent/jobs/${id}/resume`, "POST", {})!.status
+    ).toBe(200)
+  })
+  it("starts a fresh continuation without inheriting its failed parent's resumability", () => {
+    const id = `continuation-${crypto.randomUUID()}`
+    const thread = createSimulatorSession({
+      metadata: {
+        codeTask: { jobId: id },
+        inference: { systemKind: "ditto-code" },
+      },
+    }).id
+    addSimulatorAgentJob(
+      makeSimulatorAgentJob({
+        id,
+        prompt: "Failed parent control",
+        threadId: thread,
+        status: "failed",
+        canResume: true,
+      })
+    )
+    const tasks: Array<() => void> = []
+    let counter = 0
+    const ctx = {
+      args: { threadID: thread, prompt: "Continue after failure", tools: 0 },
+      rng: { id: (prefix: string) => `${id}-${prefix}-${++counter}` },
+      clock: {
+        iso: () => "2030-01-01T00:00:00Z",
+        after: (_ms: number, fn: () => void) => tasks.push(fn),
+      },
+      streams: { publish: vi.fn(() => ({ eventID: "continuation-event" })) },
+    }
+    const handler = agentChatStreamsFor(agentChatVariants[0])[0].onMessage!
+    handler(
+      ctx as unknown as Parameters<typeof handler>[0],
+      {
+        subscriptions: new Set(),
+        send: vi.fn(),
+        subscribe: vi.fn(),
+      } as unknown as Parameters<typeof handler>[1],
+      JSON.stringify({
+        type: "command",
+        commandID: id,
+        name: "turn.submit",
+        target: { threadID: thread },
+        payload: { content: "Continue after failure" },
+      })
+    )
+    const job = simulatorAgentJobList().jobs.find(
+      (row) => row.threadId === thread && row.id !== id
+    )!
+    expect(job.status).toBe("running")
+    expect(job.canResume).toBe(false)
+    while (tasks.length) tasks.shift()!()
+    deleteSimulatorSession(thread)
+    deleteSimulatorConversation(thread)
+  })
   beforeEach(() => {
     engine.installed = null
   })

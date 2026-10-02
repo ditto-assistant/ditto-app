@@ -22,6 +22,36 @@ vi.mock("./scenarioSim", () => ({
 }))
 
 describe("first-use scenario actions", () => {
+  it("waits for a newly created run's ready promise before invoking its action", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    let resolveReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve
+    })
+    const action = vi.fn(async () => "done")
+    scenarioMocks.installed = {
+      runId: "first",
+      sim: {
+        getRun: () => undefined,
+        createRun: () => ({ ready, action }),
+        defaultScenario: "agent-chat-live",
+      },
+    }
+    const client = new QueryClient()
+    installSimulatorControls(
+      { setActiveThreadId: vi.fn() } as unknown as Parameters<
+        typeof installSimulatorControls
+      >[0],
+      client
+    )
+    const result = window.__dittoSimulator!.runScenarioAction("action", {})
+    await Promise.resolve()
+    expect(action).not.toHaveBeenCalled()
+    resolveReady()
+    expect(await result).toBe("done")
+    expect(action).toHaveBeenCalledTimes(1)
+    client.clear()
+  })
   afterEach(() => {
     scenarioMocks.installed = null
     vi.unstubAllEnvs()

@@ -32,9 +32,12 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: vi.fn(),
 }))
 
+const authMocks = vi.hoisted(() => ({
+  user: (() => ({ uid: "user-1" })) as () => { uid: string } | null,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => authMocks.user(),
     accountScopedStateVersion: () => 0,
   }),
 }))
@@ -121,6 +124,7 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
   activeThreadIdAccessor = () => null
   const [selectedReadState, setNextSelectedReadState] =
@@ -1395,6 +1399,253 @@ const harnessPrompt = (typed: string) =>
   `You are working in the task's repository.\n\nTASK\n${typed}\n`
 
 describe("Ditto Router turns", () => {
+  it("keeps a retained input hidden under its retired stream until the matching pre-pair failure", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Retain this interrupted input"
+    const id = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "retired-queue-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "retired-queue-row")
+    const identity = routerIdentity("retired-associated-stream")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Later work"),
+      "",
+      routerIdentity("newer-stream")
+    )
+    expect(
+      get()
+        .messages()
+        .filter((message) =>
+          message.input?.some((part) => part.content.includes(typed))
+        )
+    ).toHaveLength(1)
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    get().finishRemoteStream("main", "", "", identity, "Interrupted")
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual([{ type: "text", content: typed }])
+    )
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === id)?.output
+    ).toEqual([{ type: "text", content: "Interrupted" }])
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-newer-stream"
+    )
+  })
+
+  it("keeps an associated input when a late cancel settles after its unsaved stream disappears", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Started but unsaved" }],
+      "main",
+      "started-unsaved-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "started-unsaved-row")
+    const identity = routerIdentity("started-unsaved-stream")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Started but unsaved"),
+      "",
+      identity
+    )
+    get().clearRemoteStream("main", "", identity)
+    get().settleUnstartedRemoteStream("main", "", "started-unsaved-row", {
+      canceled: true,
+    })
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(true)
+  })
+
+  it("never hydrates another account's retained confirmed input", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-1",
+    })
+    authMocks.user = user
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Owned confirmed input" }],
+      "main",
+      "owned-row",
+      { codeTask: true }
+    )
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    setUser({ uid: "user-2" })
+    const other = renderProvider()
+    await vi.waitFor(() => expect(other().isLoading()).toBe(false))
+    expect(
+      other()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+    setUser({ uid: "user-1" })
+    await vi.waitFor(() =>
+      expect(
+        other()
+          .messages()
+          .some((message) => message.id === id)
+      ).toBe(true)
+    )
+  })
+
+  it("restores the original confirmed input when a stream fails before saving a pair", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "Recover these exact edits" },
+    ]
+    const id = get().addCommandMessage(input, "main", "unsaved-row", {
+      codeTask: true,
+    })
+    get().markCommandMessageRunning("main", "", "unsaved-row")
+    const identity = routerIdentity("unsaved-stream")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      identity
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(["remote-unsaved-stream"])
+    get().finishRemoteStream("main", "", "", identity, "Try again")
+    await vi.waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === id)
+      ).toEqual(
+        expect.objectContaining({
+          input,
+          output: [{ type: "text", content: "Try again" }],
+        })
+      )
+    )
+    cleanup()
+    queryClient.clear()
+    // Discard the module mirror, as a reload would, without clearing this tab's
+    // persisted bridge. History remains empty because the gateway never saved.
+    resetPendingCommandMessagesForTesting(true)
+    const reloaded = renderProvider()
+    await vi.waitFor(() =>
+      expect(
+        reloaded()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual(input)
+    )
+  })
+
+  it("retains confirmed input across a reload during a stream and removes it only after pair.created", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const input = [
+      { type: "text" as const, content: "Survive a reload midstream" },
+    ]
+    const id = get().addCommandMessage(input, "main", "reload-row", {
+      codeTask: true,
+    })
+    get().markCommandMessageRunning("main", "", "reload-row")
+    get().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      routerIdentity("reload-stream")
+    )
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    const reloaded = renderProvider()
+    await vi.waitFor(() =>
+      expect(
+        reloaded()
+          .messages()
+          .find((message) => message.id === id)?.input
+      ).toEqual(input)
+    )
+    const identity = routerIdentity("reload-stream")
+    reloaded().startRemoteStream(
+      "main",
+      harnessPrompt(input[0].content),
+      "",
+      identity
+    )
+    expect(
+      reloaded()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(["remote-reload-stream"])
+    reloaded().setRemotePairID("main", "saved-pair", "", identity)
+    reloaded().clearRemoteStream("main", "", identity)
+    expect(
+      reloaded()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+    cleanup()
+    queryClient.clear()
+    resetPendingCommandMessagesForTesting(true)
+    const afterSaved = renderProvider()
+    await vi.waitFor(() => expect(afterSaved().isLoading()).toBe(false))
+    expect(
+      afterSaved()
+        .messages()
+        .some((message) => message.id === id)
+    ).toBe(false)
+  })
+
+  it("clears an ephemeral running association when reactive auth becomes unavailable", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-1",
+    })
+    authMocks.user = user
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const id = get().addCommandMessage(
+      [{ type: "text", content: "Old running row" }],
+      "main",
+      "auth-gap-row",
+      { codeTask: true }
+    )
+    get().markCommandMessageRunning("main", "", "auth-gap-row")
+    setUser(null)
+    await Promise.resolve()
+    get().settleUnstartedRemoteStream("main", "", "auth-gap-row")
+    setUser({ uid: "user-1" })
+    await Promise.resolve()
+    get().startRemoteStream(
+      "main",
+      harnessPrompt("Unrelated work"),
+      "",
+      routerIdentity("after-auth-gap")
+    )
+    expect(
+      get()
+        .messages()
+        .map((message) => message.id)
+    ).toEqual(expect.arrayContaining([id, "remote-after-auth-gap"]))
+  })
+
   it("keeps a finished turn's provenance so it still renders as its trace", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

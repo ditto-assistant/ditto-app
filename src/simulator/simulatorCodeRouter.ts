@@ -14,10 +14,17 @@ import {
  */
 function flag(name: string, storageKey: string): boolean {
   if (typeof window === "undefined") return false
+  const value = new URLSearchParams(window.location.search).get(name)
+  if (value === "1" || value === "0") {
+    try {
+      if (value === "1") sessionStorage.setItem(storageKey, "1")
+      else sessionStorage.removeItem(storageKey)
+    } catch {
+      /* The explicit URL choice does not require storage access. */
+    }
+    return value === "1"
+  }
   try {
-    const value = new URLSearchParams(window.location.search).get(name)
-    if (value === "1") sessionStorage.setItem(storageKey, "1")
-    if (value === "0") sessionStorage.removeItem(storageKey)
     return sessionStorage.getItem(storageKey) === "1"
   } catch {
     return false

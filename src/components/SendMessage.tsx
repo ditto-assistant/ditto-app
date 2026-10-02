@@ -3396,10 +3396,8 @@ export default function SendMessage(props: SendMessageProps) {
       } catch (error) {
         if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
           return
-        if (!queueTurn()) {
-          notifyError(error, t, { operation: t(msg("Couldn't stop the task")) })
-          return
-        }
+        notifyError(error, t, { operation: t(msg("Couldn't stop the task")) })
+        return
       }
       if (!codeThreadComposerActive() || activeCodeThreadId() !== threadId)
         return
@@ -3412,12 +3410,10 @@ export default function SendMessage(props: SendMessageProps) {
           })
           return
         } catch (error) {
-          if (!queueTurn()) {
-            notifyError(error, t, {
-              operation: t(msg("Couldn't stop the task")),
-            })
-            return
-          }
+          notifyError(error, t, {
+            operation: t(msg("Couldn't stop the task")),
+          })
+          return
         }
       } else if (!queueTurn()) {
         // Nothing is running and nothing is waiting to: whatever still says

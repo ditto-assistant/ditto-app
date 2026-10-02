@@ -848,6 +848,7 @@ function startContinuationJob(threadID: string, prompt: string): string {
     makeSimulatorAgentJob({
       ...(parent ?? {}),
       id: `sim-continuation-job-${continuationJobCounter}`,
+      canResume: false,
       prompt,
       status: "running",
       threadId: threadID,
