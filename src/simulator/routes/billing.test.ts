@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import {
+  BillingPlansSchema,
+  BillingResourcesSchema,
+} from "@/api/billingResources"
+import { ResourceSubscriptionSchema } from "@/api/resourceSubscriptions"
 import { AutoTopUpSchema } from "@/api/autoTopUp"
 import { getErrorStatus } from "@/types/errors"
 import { fetchWithDittoHeaders } from "../mockFetch"
@@ -88,4 +93,69 @@ describe.each([
       expect(after.ok?.status).toBe("unavailable")
     }
   )
+})
+
+describe("resource billing simulator", () => {
+  it("compares the approved catalog without activating grants", async () => {
+    const result = await fetchDittoAPI(
+      "/api/v5/billing/plans",
+      BillingPlansSchema
+    )
+    expect(result.ok?.enabled).toBe(false)
+    expect(result.ok?.plans.map((p) => p.planKey)).toEqual([
+      "free",
+      "solo",
+      "pro",
+      "business",
+    ])
+  })
+  it.each(["", "?companyId=demo-company"])(
+    "returns no new resource grants for unavailable scope %s",
+    async (query) => {
+      const result = await fetchDittoAPI(
+        `/api/v5/billing/resources${query}`,
+        BillingResourcesSchema
+      )
+      expect(result.ok?.status).toBe("unavailable")
+      expect(result.ok?.resources).toEqual([])
+      expect(result.ok?.capacities).toEqual([])
+    }
+  )
+  it.each(["users/demo-user", "companies/demo-company"])(
+    "keeps subscription unavailable for %s",
+    async (scope) => {
+      const result = await fetchDittoAPI(
+        `/api/v5/${scope}/billing/subscription`,
+        ResourceSubscriptionSchema
+      )
+      expect(result.ok?.available).toBe(false)
+      expect(result.ok?.assignedMemberUIDs).toEqual([])
+    }
+  )
+  it.each([
+    ["PATCH", "/api/v5/billing/resources/settings"],
+    ["PUT", "/api/v5/companies/demo-company/billing/subscription/seats/member"],
+    ...["users/demo-user", "companies/demo-company"].flatMap((scope) =>
+      [
+        "subscription/checkout",
+        "subscription/preview",
+        "subscription/change",
+        "credit-checkout",
+        "funding/setup",
+      ].map((action) => ["POST", `/api/v5/${scope}/billing/${action}`])
+    ),
+  ])("rejects %s %s without purchases or assignment", async (method, path) => {
+    const before = simulatorUser.balance
+    const response = await fetchWithDittoHeaders(path!, {
+      method,
+      body: JSON.stringify({
+        amountCents: 2500,
+        assigned: true,
+        explicitConsent: true,
+      }),
+    })
+    expect(response.status).toBe(503)
+    expect(await response.json()).not.toHaveProperty("url")
+    expect(simulatorUser.balance).toBe(before)
+  })
 })

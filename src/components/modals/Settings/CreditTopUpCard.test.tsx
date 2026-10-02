@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   revenueCatPurchaseErrorSummary: vi.fn(() => null as string | null),
   refreshRevenueCatCreditPurchase: vi.fn(),
   startTokenCheckout: vi.fn(),
+  setupCreditFunding: vi.fn(),
   toast: {
     error: vi.fn(),
     info: vi.fn(),
@@ -75,10 +76,11 @@ vi.mock("sonner-solid", () => ({
 }))
 
 vi.mock("@/api/buyTokens", () => ({
-  DEFAULT_TOKEN_TOPUP_USD: 5,
-  MIN_TOKEN_TOPUP_USD: 5,
+  DEFAULT_TOKEN_TOPUP_USD: 25,
+  MIN_TOKEN_TOPUP_USD: 25,
   estimateTokenTopUpTokens: (usd: number) => usd * 1_000_000_000,
   startTokenCheckout: mocks.startTokenCheckout,
+  setupCreditFunding: mocks.setupCreditFunding,
 }))
 
 vi.mock("@/api/creditPacks", () => ({
@@ -185,8 +187,8 @@ describe("CreditTopUpCard", () => {
     ).not.toBeNull()
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
-    expect(screen.getByText("5.000B credits")).toBeInTheDocument()
+    expect(screen.getByLabelText("Amount")).toHaveValue(25)
+    expect(screen.getByText("25.000B credits")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
     await waitFor(() => {
@@ -204,7 +206,7 @@ describe("CreditTopUpCard", () => {
     render(() => <CreditTopUpCard showBalance={false} />)
 
     expect(screen.queryByText("Current balance")).toBeNull()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByLabelText("Amount")).toHaveValue(25)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
   })
 
@@ -216,7 +218,7 @@ describe("CreditTopUpCard", () => {
     })
 
     expect(
-      screen.getByText("Enter a whole-dollar amount of at least $5.")
+      screen.getByText("Enter a whole-dollar amount of at least $25.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
     expect(mocks.startTokenCheckout).not.toHaveBeenCalled()

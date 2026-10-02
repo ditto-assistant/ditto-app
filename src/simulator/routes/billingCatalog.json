@@ -1,0 +1,410 @@
+{
+  "enabled": false,
+  "creditUnitsPerUSD": 1000000000,
+  "plans": [
+    {
+      "planKey": "free",
+      "planVersion": "2026_10_resource_buckets_v3",
+      "name": "Ditto Free",
+      "monthlyAmountCents": 0,
+      "payerScope": "personal",
+      "perSeat": false,
+      "minimumSeats": 1,
+      "resources": [
+        {
+          "resource": "inference",
+          "quantityUnit": "credit_unit",
+          "included": 100000000,
+          "creditUnitsPerQuantity": 1,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "voice",
+          "quantityUnit": "active_second",
+          "included": 120,
+          "creditUnitsPerQuantity": 100000000,
+          "rateQuantity": 60
+        },
+        {
+          "resource": "memory_save",
+          "quantityUnit": "standard_unit",
+          "included": 100,
+          "creditUnitsPerQuantity": 5000000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "memory_read",
+          "quantityUnit": "query_unit",
+          "included": 1000,
+          "creditUnitsPerQuantity": 100000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "tool_action",
+          "quantityUnit": "eligible_execution",
+          "included": 1000,
+          "creditUnitsPerQuantity": 500000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "object_storage",
+          "quantityUnit": "decimal_gb_month",
+          "included": 1,
+          "creditUnitsPerQuantity": 20000000,
+          "rateQuantity": 1
+        }
+      ],
+      "capacities": [
+        {
+          "resource": "managed_object_bytes",
+          "limit": 1000000000,
+          "perSeat": false
+        },
+        {
+          "resource": "indexed_memories",
+          "limit": 5000,
+          "perSeat": false
+        },
+        {
+          "resource": "space",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "published_site",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "inference_endpoint",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "active_code_app",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "app",
+          "limit": 0,
+          "perSeat": false
+        },
+        {
+          "resource": "teleport_capsule",
+          "limit": 0,
+          "perSeat": false
+        }
+      ],
+      "features": {
+        "review": false,
+        "customDomains": false,
+        "remoteControl": false
+      },
+      "traceRetentionDays": 7
+    },
+    {
+      "planKey": "solo",
+      "planVersion": "2026_10_resource_buckets_v3",
+      "name": "Ditto Solo",
+      "monthlyAmountCents": 2000,
+      "payerScope": "personal",
+      "perSeat": false,
+      "minimumSeats": 1,
+      "resources": [
+        {
+          "resource": "inference",
+          "quantityUnit": "credit_unit",
+          "included": 5000000000,
+          "creditUnitsPerQuantity": 1,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "voice",
+          "quantityUnit": "active_second",
+          "included": 1800,
+          "creditUnitsPerQuantity": 100000000,
+          "rateQuantity": 60
+        },
+        {
+          "resource": "memory_save",
+          "quantityUnit": "standard_unit",
+          "included": 2000,
+          "creditUnitsPerQuantity": 5000000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "memory_read",
+          "quantityUnit": "query_unit",
+          "included": 30000,
+          "creditUnitsPerQuantity": 100000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "tool_action",
+          "quantityUnit": "eligible_execution",
+          "included": 6000,
+          "creditUnitsPerQuantity": 500000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "object_storage",
+          "quantityUnit": "decimal_gb_month",
+          "included": 50,
+          "creditUnitsPerQuantity": 20000000,
+          "rateQuantity": 1
+        }
+      ],
+      "capacities": [
+        {
+          "resource": "managed_object_bytes",
+          "limit": 50000000000,
+          "perSeat": false
+        },
+        {
+          "resource": "indexed_memories",
+          "limit": 50000,
+          "perSeat": false
+        },
+        {
+          "resource": "space",
+          "limit": 3,
+          "perSeat": false
+        },
+        {
+          "resource": "published_site",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "inference_endpoint",
+          "limit": 3,
+          "perSeat": false
+        },
+        {
+          "resource": "active_code_app",
+          "limit": 2,
+          "perSeat": false
+        },
+        {
+          "resource": "app",
+          "limit": 1,
+          "perSeat": false
+        },
+        {
+          "resource": "teleport_capsule",
+          "limit": 5,
+          "perSeat": false
+        }
+      ],
+      "features": {
+        "review": false,
+        "customDomains": false,
+        "remoteControl": true
+      },
+      "traceRetentionDays": 30
+    },
+    {
+      "planKey": "pro",
+      "planVersion": "2026_10_resource_buckets_v3",
+      "name": "Ditto Pro",
+      "monthlyAmountCents": 10000,
+      "payerScope": "personal",
+      "perSeat": false,
+      "minimumSeats": 1,
+      "resources": [
+        {
+          "resource": "inference",
+          "quantityUnit": "credit_unit",
+          "included": 20000000000,
+          "creditUnitsPerQuantity": 1,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "voice",
+          "quantityUnit": "active_second",
+          "included": 9000,
+          "creditUnitsPerQuantity": 100000000,
+          "rateQuantity": 60
+        },
+        {
+          "resource": "memory_save",
+          "quantityUnit": "standard_unit",
+          "included": 20000,
+          "creditUnitsPerQuantity": 5000000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "memory_read",
+          "quantityUnit": "query_unit",
+          "included": 150000,
+          "creditUnitsPerQuantity": 100000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "tool_action",
+          "quantityUnit": "eligible_execution",
+          "included": 30000,
+          "creditUnitsPerQuantity": 500000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "object_storage",
+          "quantityUnit": "decimal_gb_month",
+          "included": 250,
+          "creditUnitsPerQuantity": 20000000,
+          "rateQuantity": 1
+        }
+      ],
+      "capacities": [
+        {
+          "resource": "managed_object_bytes",
+          "limit": 250000000000,
+          "perSeat": false
+        },
+        {
+          "resource": "indexed_memories",
+          "limit": 500000,
+          "perSeat": false
+        },
+        {
+          "resource": "space",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "published_site",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "inference_endpoint",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "active_code_app",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "app",
+          "limit": 5,
+          "perSeat": false
+        },
+        {
+          "resource": "teleport_capsule",
+          "limit": 25,
+          "perSeat": false
+        }
+      ],
+      "features": {
+        "review": true,
+        "customDomains": true,
+        "remoteControl": true
+      },
+      "traceRetentionDays": 90
+    },
+    {
+      "planKey": "business",
+      "planVersion": "2026_10_resource_buckets_v3",
+      "name": "Ditto Business",
+      "monthlyAmountCents": 2500,
+      "payerScope": "company",
+      "perSeat": true,
+      "minimumSeats": 1,
+      "resources": [
+        {
+          "resource": "inference",
+          "quantityUnit": "credit_unit",
+          "included": 5000000000,
+          "creditUnitsPerQuantity": 1,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "voice",
+          "quantityUnit": "active_second",
+          "included": 1800,
+          "creditUnitsPerQuantity": 100000000,
+          "rateQuantity": 60
+        },
+        {
+          "resource": "memory_save",
+          "quantityUnit": "standard_unit",
+          "included": 2000,
+          "creditUnitsPerQuantity": 5000000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "memory_read",
+          "quantityUnit": "query_unit",
+          "included": 30000,
+          "creditUnitsPerQuantity": 100000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "tool_action",
+          "quantityUnit": "eligible_execution",
+          "included": 6000,
+          "creditUnitsPerQuantity": 500000,
+          "rateQuantity": 1
+        },
+        {
+          "resource": "object_storage",
+          "quantityUnit": "decimal_gb_month",
+          "included": 50,
+          "creditUnitsPerQuantity": 20000000,
+          "rateQuantity": 1
+        }
+      ],
+      "capacities": [
+        {
+          "resource": "managed_object_bytes",
+          "limit": 50000000000,
+          "perSeat": true
+        },
+        {
+          "resource": "indexed_memories",
+          "limit": 50000,
+          "perSeat": true
+        },
+        {
+          "resource": "space",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "published_site",
+          "limit": 5,
+          "perSeat": false
+        },
+        {
+          "resource": "inference_endpoint",
+          "limit": 10,
+          "perSeat": false
+        },
+        {
+          "resource": "active_code_app",
+          "limit": 5,
+          "perSeat": false
+        },
+        {
+          "resource": "app",
+          "limit": 5,
+          "perSeat": false
+        },
+        {
+          "resource": "teleport_capsule",
+          "limit": 100,
+          "perSeat": false
+        }
+      ],
+      "features": {
+        "review": true,
+        "customDomains": true,
+        "remoteControl": true
+      },
+      "traceRetentionDays": 90
+    }
+  ]
+}

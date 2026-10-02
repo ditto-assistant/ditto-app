@@ -54,6 +54,8 @@ import {
 import { cn } from "@/lib/utils"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
+import ResourcePlanCard from "./ResourcePlanCard"
+import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
@@ -106,6 +108,7 @@ const WebBillingTabContent: Component<{
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
   )
+  const [hasResourceCatalog, setHasResourceCatalog] = createSignal(false)
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
@@ -197,6 +200,7 @@ const WebBillingTabContent: Component<{
   }
 
   const handleSubscribe = async () => {
+    if (hasResourceCatalog()) return
     // Stripe redirects would drop a demo visitor out of the page.
     if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
     if (!isUserReady()) {
@@ -260,6 +264,8 @@ const WebBillingTabContent: Component<{
       <ReferralInviteNote />
       <CreditTopUpCard showBalance={props.showBalance} />
       <AutoTopUpCard />
+      <ResourceUsageCard />
+      <ResourcePlanCard onCatalogReady={() => setHasResourceCatalog(true)} />
       <V2SettingsGroup
         title={
           <span class="flex items-center gap-2">
@@ -357,146 +363,147 @@ const WebBillingTabContent: Component<{
           when={isRevenueCatManagedSubscription()}
           fallback={
             <>
-              <Show
-                when={!tiersQuery.isPending}
-                fallback={
-                  <div class="border-t">
-                    <For each={[0, 1, 2]}>
-                      {() => (
-                        <V2SettingsRow
-                          title={<Skeleton class="h-4 w-24 rounded" />}
-                          description={<Skeleton class="h-3 w-44 rounded" />}
-                          action={<Skeleton class="h-5 w-16 rounded" />}
-                        />
-                      )}
-                    </For>
-                  </div>
-                }
-              >
+              <Show when={!hasResourceCatalog()}>
                 <Show
-                  when={paidTiers().length > 0}
+                  when={!tiersQuery.isPending}
                   fallback={
-                    <V2SettingsRow
-                      class="border-t"
-                      title={
-                        <T>Subscription tiers are not available right now.</T>
-                      }
-                      tone="warning"
-                      role="status"
-                      action={
-                        <Button
-                          variant="outline"
-                          onClick={() => void tiersQuery.refetch()}
-                        >
-                          <T>Try again</T>
-                        </Button>
-                      }
-                    />
+                    <div class="border-t">
+                      <For each={[0, 1, 2]}>
+                        {() => (
+                          <V2SettingsRow
+                            title={<Skeleton class="h-4 w-24 rounded" />}
+                            description={<Skeleton class="h-3 w-44 rounded" />}
+                            action={<Skeleton class="h-5 w-16 rounded" />}
+                          />
+                        )}
+                      </For>
+                    </div>
                   }
                 >
-                  <ul class="m-0 list-none border-t p-0">
-                    <For each={paidTiers()}>
-                      {(tier) => {
-                        const isSelected = () =>
-                          selectedTier()?.planTier === tier.planTier
-                        const planLabelID = `billing-plan-${tier.planTier}-label`
-                        const planDescriptionID = `billing-plan-${tier.planTier}-description`
-                        const planPriceID = `billing-plan-${tier.planTier}-price`
-                        return (
-                          <V2SettingsRow
-                            as="li"
-                            class={cn(
-                              "v2-billing-plan-row relative transition-colors",
-                              !isSelected() && "hover:bg-muted/45"
-                            )}
-                            tone={isSelected() ? "positive" : "neutral"}
-                            title={
-                              <>
-                                <button
-                                  type="button"
-                                  class="v2-settings-row-open cursor-pointer bg-transparent"
-                                  aria-labelledby={`${planLabelID} ${planPriceID}`}
-                                  aria-describedby={planDescriptionID}
-                                  aria-pressed={isSelected()}
-                                  onClick={() =>
-                                    setSelectedPlanTier(tier.planTier)
-                                  }
-                                />
-                                <span
-                                  id={planLabelID}
-                                  class="flex flex-wrap items-center gap-2"
-                                >
-                                  {planTierDisplayName(
-                                    tier.planTier,
-                                    tier.name
-                                  )}
-                                  <Show when={tier.mostPopular}>
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-                                      <Sparkles class="h-3 w-3" />
-                                      <T>Recommended</T>
+                  <Show
+                    when={paidTiers().length > 0}
+                    fallback={
+                      <V2SettingsRow
+                        class="border-t"
+                        title={
+                          <T>Subscription tiers are not available right now.</T>
+                        }
+                        tone="warning"
+                        role="status"
+                        action={
+                          <Button
+                            variant="outline"
+                            onClick={() => void tiersQuery.refetch()}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        }
+                      />
+                    }
+                  >
+                    <ul class="m-0 list-none border-t p-0">
+                      <For each={paidTiers()}>
+                        {(tier) => {
+                          const isSelected = () =>
+                            selectedTier()?.planTier === tier.planTier
+                          const planLabelID = `billing-plan-${tier.planTier}-label`
+                          const planDescriptionID = `billing-plan-${tier.planTier}-description`
+                          const planPriceID = `billing-plan-${tier.planTier}-price`
+                          return (
+                            <V2SettingsRow
+                              as="li"
+                              class={cn(
+                                "v2-billing-plan-row relative transition-colors",
+                                !isSelected() && "hover:bg-muted/45"
+                              )}
+                              tone={isSelected() ? "positive" : "neutral"}
+                              title={
+                                <>
+                                  <button
+                                    type="button"
+                                    class="v2-settings-row-open cursor-pointer bg-transparent"
+                                    aria-labelledby={`${planLabelID} ${planPriceID}`}
+                                    aria-describedby={planDescriptionID}
+                                    aria-pressed={isSelected()}
+                                    onClick={() =>
+                                      setSelectedPlanTier(tier.planTier)
+                                    }
+                                  />
+                                  <span
+                                    id={planLabelID}
+                                    class="flex flex-wrap items-center gap-2"
+                                  >
+                                    {planTierDisplayName(
+                                      tier.planTier,
+                                      tier.name
+                                    )}
+                                    <Show when={tier.mostPopular}>
+                                      <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                        <Sparkles class="h-3 w-3" />
+                                        <T>Recommended</T>
+                                      </span>
+                                    </Show>
+                                  </span>
+                                </>
+                              }
+                              description={
+                                <span id={planDescriptionID}>
+                                  {tier.description}
+                                  <Show when={(tier.features?.length ?? 0) > 0}>
+                                    <ul class="mt-2 space-y-1">
+                                      <For each={tier.features ?? []}>
+                                        {(feature) => (
+                                          <li class="flex items-start gap-2 text-foreground/80">
+                                            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                                            <span>{feature}</span>
+                                          </li>
+                                        )}
+                                      </For>
+                                    </ul>
+                                  </Show>
+                                </span>
+                              }
+                              action={
+                                <span class="flex shrink-0 flex-col items-end gap-1 text-right">
+                                  <span
+                                    id={planPriceID}
+                                    class="text-sm font-semibold text-foreground"
+                                  >
+                                    {formatMonthlyPrice(tier)}
+                                  </span>
+                                  <Show
+                                    when={
+                                      isSelected() ||
+                                      currentPlanTier() === tier.planTier
+                                    }
+                                  >
+                                    <span class="flex items-center gap-1 text-xs font-medium text-primary">
+                                      <Check class="h-3.5 w-3.5" />
+                                      {currentPlanTier() === tier.planTier ? (
+                                        <T>Current plan</T>
+                                      ) : (
+                                        <T>Selected</T>
+                                      )}
                                     </span>
                                   </Show>
                                 </span>
-                              </>
-                            }
-                            description={
-                              <span id={planDescriptionID}>
-                                {tier.description}
-                                <Show when={(tier.features?.length ?? 0) > 0}>
-                                  <ul class="mt-2 space-y-1">
-                                    <For each={tier.features ?? []}>
-                                      {(feature) => (
-                                        <li class="flex items-start gap-2 text-foreground/80">
-                                          <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                                          <span>{feature}</span>
-                                        </li>
-                                      )}
-                                    </For>
-                                  </ul>
-                                </Show>
-                              </span>
-                            }
-                            action={
-                              <span class="flex shrink-0 flex-col items-end gap-1 text-right">
-                                <span
-                                  id={planPriceID}
-                                  class="text-sm font-semibold text-foreground"
-                                >
-                                  {formatMonthlyPrice(tier)}
-                                </span>
-                                <Show
-                                  when={
-                                    isSelected() ||
-                                    currentPlanTier() === tier.planTier
-                                  }
-                                >
-                                  <span class="flex items-center gap-1 text-xs font-medium text-primary">
-                                    <Check class="h-3.5 w-3.5" />
-                                    {currentPlanTier() === tier.planTier ? (
-                                      <T>Current plan</T>
-                                    ) : (
-                                      <T>Selected</T>
-                                    )}
-                                  </span>
-                                </Show>
-                              </span>
-                            }
-                          />
-                        )
-                      }}
-                    </For>
-                  </ul>
-                  <p class="m-0 border-t px-4 py-3 text-xs text-muted-foreground">
-                    <T>
-                      Every account starts free with pay-as-you-go credits and
-                      includes memory, threads, and subjects. Bring your own
-                      provider keys under BYOK to unlock higher limits without a
-                      subscription. Prices in USD per month.
-                    </T>
-                  </p>
+                              }
+                            />
+                          )
+                        }}
+                      </For>
+                    </ul>
+                    <p class="m-0 border-t px-4 py-3 text-xs text-muted-foreground">
+                      <T>
+                        Every account starts free with pay-as-you-go credits and
+                        includes memory, threads, and subjects. Bring your own
+                        provider keys under BYOK to unlock higher limits without
+                        a subscription. Prices in USD per month.
+                      </T>
+                    </p>
+                  </Show>
                 </Show>
               </Show>
-
               <Show
                 when={canManageStripeSubscription()}
                 fallback={
@@ -506,6 +513,7 @@ const WebBillingTabContent: Component<{
                       <Button
                         class="w-full"
                         disabled={
+                          hasResourceCatalog() ||
                           billingAction() !== null ||
                           tiersQuery.isPending ||
                           !selectedTier() ||

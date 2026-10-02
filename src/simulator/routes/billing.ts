@@ -1,4 +1,5 @@
 import type { AutoTopUp } from "@/api/autoTopUp"
+import catalog from "./billingCatalog.json"
 import { failure, route, type SimulatorRoute } from "./router"
 
 /** Auto-top-up is unavailable in the simulator, matching the default-off backend. */
@@ -15,10 +16,137 @@ const unavailableAutoTopUp = (): AutoTopUp => ({
 })
 
 const unavailablePayment = () =>
-  failure(503, "Automatic credit top-ups are unavailable in the simulator")
+  failure(503, "Billing mutations are unavailable in the simulator")
 
-// No payment method, checkout URL, purchase, or credit grant is simulated.
+const unavailableSubscription = () => ({
+  available: false,
+  planVersion: "",
+  planKey: "",
+  legacy: false,
+  status: "unavailable",
+  paidSeats: 0,
+  assignedSeats: 0,
+  assignedMemberUIDs: [],
+  periodStart: "",
+  periodEnd: "",
+  price: { amountCents: 0, currency: "usd", interval: "month" },
+  pendingChange: null,
+})
+
+// This catalog mirrors the approved backend catalog for comparison only. No
+// payment method, checkout URL, purchase, subscription or grant is simulated.
 export const billingRoutes: SimulatorRoute[] = [
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/spaces/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/spaces/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/spaces/change",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/spaces/change",
+    unavailablePayment
+  ),
+  route("GET", "/api/v5/billing/plans", () => catalog),
+  route("GET", "/api/v5/billing/resources", ({ query }) => ({
+    enabled: false,
+    status: "unavailable",
+    creditUnitsPerUSD: 1000000000,
+    payerScope: query.has("companyId") ? "company" : "personal",
+    payerId: query.get("companyId") ?? "demo-user",
+    planVersion: "",
+    planKey: "",
+    planName: "",
+    paidSeats: 0,
+    periodStart: "",
+    periodEnd: "",
+    resources: [],
+    capacities: [],
+    wallet: {
+      balance: 0,
+      reserved: 0,
+      available: 0,
+      debt: 0,
+      overageEnabled: false,
+      spendingBudgetCreditUnits: 0,
+    },
+    features: { review: false, customDomains: false, remoteControl: false },
+  })),
+  route("PATCH", "/api/v5/billing/resources/settings", unavailablePayment),
+  route(
+    "GET",
+    "/api/v5/users/:userId/billing/subscription",
+    unavailableSubscription
+  ),
+  route(
+    "GET",
+    "/api/v5/companies/:companyId/billing/subscription",
+    unavailableSubscription
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/preview",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/subscription/change",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/subscription/change",
+    unavailablePayment
+  ),
+  route(
+    "PUT",
+    "/api/v5/companies/:companyId/billing/subscription/seats/:userId",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/credit-checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/credit-checkout",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/users/:userId/billing/funding/setup",
+    unavailablePayment
+  ),
+  route(
+    "POST",
+    "/api/v5/companies/:companyId/billing/funding/setup",
+    unavailablePayment
+  ),
   route("GET", "/api/v5/users/:userId/billing/autotopup", unavailableAutoTopUp),
   route("PATCH", "/api/v5/users/:userId/billing/autotopup", unavailablePayment),
   route(

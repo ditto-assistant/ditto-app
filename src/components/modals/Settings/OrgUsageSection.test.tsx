@@ -10,6 +10,12 @@ vi.mock("./AutoTopUpCard", () => ({
     <div data-testid="org-auto-top-up">{props.companyId}</div>
   ),
 }))
+vi.mock("./ResourceUsageCard", () => ({
+  default: () => <div>Resource usage</div>,
+}))
+vi.mock("./ResourcePlanCard", () => ({
+  default: () => <div>Resource plans</div>,
+}))
 
 const mocks = vi.hoisted(() => ({
   transfer: vi.fn(),

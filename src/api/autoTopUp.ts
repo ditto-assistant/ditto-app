@@ -76,7 +76,7 @@ export function validAutoTopUpLimits(
 ): boolean {
   return (
     amountCents !== null &&
-    amountCents >= 500 &&
+    amountCents >= 2500 &&
     amountCents <= 100_000 &&
     thresholdCents !== null &&
     thresholdCents >= 0 &&

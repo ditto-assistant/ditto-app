@@ -1,0 +1,160 @@
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+export const BillingFeaturesSchema = z.object({
+  review: z.boolean(),
+  customDomains: z.boolean(),
+  remoteControl: z.boolean(),
+})
+export const ResourceAllowanceSchema = z.object({
+  resource: z.string(),
+  quantityUnit: z.string(),
+  included: z.number().nonnegative(),
+  creditUnitsPerQuantity: z.number().nonnegative(),
+  rateQuantity: z.number().positive(),
+})
+export const BillingPlanSchema = z.object({
+  planKey: z.string(),
+  planVersion: z.string(),
+  name: z.string(),
+  monthlyAmountCents: z.number().int().nonnegative(),
+  payerScope: z.enum(["personal", "company"]),
+  perSeat: z.boolean(),
+  minimumSeats: z.number().int().positive(),
+  traceRetentionDays: z.number().int().nonnegative(),
+  resources: z.array(ResourceAllowanceSchema),
+  capacities: z.array(
+    z.object({
+      resource: z.string(),
+      limit: z.number().int(),
+      perSeat: z.boolean(),
+    })
+  ),
+  features: BillingFeaturesSchema,
+})
+export const BillingPlansSchema = z.object({
+  enabled: z.boolean(),
+  creditUnitsPerUSD: z.number().positive(),
+  plans: z.array(BillingPlanSchema),
+})
+export const BillingResourcesSchema = z.object({
+  enabled: z.boolean(),
+  status: z.enum([
+    "active",
+    "legacy",
+    "unavailable",
+    "unfunded",
+    "payment_required",
+  ]),
+  creditUnitsPerUSD: z.number().positive(),
+  payerScope: z.enum(["personal", "company"]),
+  payerId: z.string(),
+  planVersion: z.string(),
+  planKey: z.string(),
+  planName: z.string(),
+  paidSeats: z.number().int().nonnegative(),
+  periodStart: z.string(),
+  periodEnd: z.string(),
+  resources: z.array(
+    ResourceAllowanceSchema.extend({
+      used: z.number().nonnegative(),
+      reserved: z.number().nonnegative(),
+      remaining: z.number().nonnegative(),
+      usedDecimal: z.number().nonnegative().optional(),
+    })
+  ),
+  capacities: z.array(
+    z.object({
+      resource: z.string(),
+      limit: z.number().int(),
+      used: z.number().nonnegative(),
+      reserved: z.number().nonnegative(),
+      graceUntil: z.string().optional(),
+    })
+  ),
+  wallet: z.object({
+    balance: z.number(),
+    reserved: z.number().nonnegative(),
+    available: z.number(),
+    debt: z.number().nonnegative(),
+    overageEnabled: z.boolean(),
+    spendingBudgetCreditUnits: z.number().nonnegative(),
+    hostingSpendEnabled: z.boolean().optional(),
+  }),
+  features: BillingFeaturesSchema,
+  legacy: z
+    .object({ planTier: z.number().int(), priceId: z.string() })
+    .optional(),
+  storageUsage: z
+    .object({
+      usedGBMonths: z.number().nonnegative(),
+      excessGBMonths: z.number().nonnegative(),
+      chargedCreditUnits: z.number().nonnegative(),
+      usedBytes: z.number().nonnegative(),
+      reservedBytes: z.number().nonnegative(),
+      reconciled: z.boolean(),
+    })
+    .optional(),
+})
+export type BillingPlan = z.infer<typeof BillingPlanSchema>
+export type BillingPlans = z.infer<typeof BillingPlansSchema>
+export type BillingResources = z.infer<typeof BillingResourcesSchema>
+export type ResourceAllowance = z.infer<typeof ResourceAllowanceSchema>
+
+export function billingResourcesURL(companyId?: string) {
+  return `/api/v5/billing/resources${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`
+}
+export function getBillingResources(companyId?: string) {
+  return fetchDittoAPIOrThrow(
+    billingResourcesURL(companyId),
+    BillingResourcesSchema
+  )
+}
+export function getBillingPlans() {
+  return fetchDittoAPIOrThrow("/api/v5/billing/plans", BillingPlansSchema)
+}
+export function updateResourceSpending(
+  settings: {
+    overageEnabled: boolean
+    spendingBudgetCreditUnits: number
+    hostingSpendEnabled?: boolean
+  },
+  companyId?: string
+) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/billing/resources/settings${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`,
+    BillingResourcesSchema,
+    { method: "PATCH", body: settings }
+  )
+}
+
+/** Catalog keys/version, rather than historic numeric tiers, own eligibility. */
+export function hasBillingFeature(
+  snapshot: BillingResources | undefined,
+  feature: keyof BillingResources["features"]
+) {
+  return (
+    !!snapshot &&
+    ["active", "legacy"].includes(snapshot.status) &&
+    snapshot.features[feature]
+  )
+}
+export function allowanceQuantity(
+  resource: ResourceAllowance,
+  creditUnitsPerUSD: number
+): number {
+  if (resource.quantityUnit === "active_second") return resource.included / 60
+  if (resource.quantityUnit === "credit_unit")
+    return resource.included / creditUnitsPerUSD
+  return resource.included
+}
+export function capacityQuantity(resource: string, quantity: number): number {
+  return resource === "managed_object_bytes"
+    ? quantity / 1_000_000_000
+    : quantity
+}
+export function billedSeatQuantity(value: string): number | null {
+  if (!/^[1-9]\d*$/.test(value.trim())) return null
+  const seats = Number(value)
+  return Number.isSafeInteger(seats) ? seats : null
+}

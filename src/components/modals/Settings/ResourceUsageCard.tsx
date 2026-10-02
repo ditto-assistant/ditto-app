@@ -1,0 +1,544 @@
+import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  type BillingResources,
+  capacityQuantity,
+  updateResourceSpending,
+} from "@/api/billingResources"
+import { autoTopUpDollarsToCents } from "@/api/autoTopUp"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { msg, T, useT, Var } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { isNativePlatform } from "@/lib/platform"
+
+export function resourceBillingLabel(
+  key: string,
+  t: ReturnType<typeof useT>
+): string {
+  switch (key) {
+    case "inference":
+      return t(msg("Inference credits"))
+    case "voice":
+      return t(msg("Voice minutes"))
+    case "memory_save":
+      return t(msg("Standard memory saves"))
+    case "memory_read":
+      return t(msg("Memory retrieval units"))
+    case "tool_action":
+      return t(msg("Independent tool actions"))
+    case "object_storage":
+      return t(msg("Object storage (GB-month)"))
+    case "managed_object_bytes":
+      return t(msg("Managed object storage (GB)"))
+    case "indexed_memories":
+      return t(msg("Retained indexed-memory units"))
+    case "space":
+      return t(msg("Spaces"))
+    case "published_site":
+      return t(msg("Published sites"))
+    case "inference_endpoint":
+      return t(msg("Inference endpoints"))
+    case "active_code_app":
+      return t(msg("Active Code apps"))
+    case "app":
+      return t(msg("Developer-distribution apps"))
+    case "teleport_capsule":
+      return t(msg("Teleport capsules"))
+    default:
+      return key
+  }
+}
+export function resourceQuantityText(
+  resource: string,
+  unit: string,
+  value: number,
+  creditUnitsPerUSD: number
+): string {
+  if (unit === "credit_unit")
+    return `$${(value / creditUnitsPerUSD).toFixed(2)}`
+  const quantity =
+    unit === "active_second" ? value / 60 : capacityQuantity(resource, value)
+  return quantity.toLocaleString(undefined, { maximumFractionDigits: 2 })
+}
+
+const ResourceUsageCard: Component<{
+  companyId?: string
+  canManage?: boolean
+}> = (props) => {
+  const t = useT()
+  const billing = useResourceBilling(() => props.companyId)
+  const [budget, setBudget] = createSignal("")
+  const [overage, setOverage] = createSignal(false)
+  const [hosting, setHosting] = createSignal(false)
+  const [hostingDirty, setHostingDirty] = createSignal(false)
+  const [dirty, setDirty] = createSignal(false)
+  const [busy, setBusy] = createSignal(false)
+  let payer = ""
+  createEffect(() => {
+    const current = billing.snapshot()
+    const nextPayer = current ? `${current.payerScope}:${current.payerId}` : ""
+    if (nextPayer !== payer) {
+      payer = nextPayer
+      setDirty(false)
+      setBudget("")
+      setOverage(false)
+      setHosting(false)
+      setHostingDirty(false)
+      setBusy(false)
+    }
+    if (current && !dirty()) {
+      setBudget(
+        String(
+          current.wallet.spendingBudgetCreditUnits / current.creditUnitsPerUSD
+        )
+      )
+      setOverage(current.wallet.overageEnabled)
+      setHosting(current.wallet.hostingSpendEnabled ?? false)
+    }
+  })
+  const saveBudget = async () => {
+    const current = billing.snapshot()
+    const cents = autoTopUpDollarsToCents(budget())
+    if (
+      !current ||
+      !current.enabled ||
+      billing.query.isError ||
+      busy() ||
+      cents === null ||
+      !Number.isSafeInteger((cents * current.creditUnitsPerUSD) / 100) ||
+      (hostingDirty() && hosting() && (!overage() || cents === 0))
+    )
+      return
+    const owner = payer
+    setBusy(true)
+    try {
+      await updateResourceSpending(
+        {
+          overageEnabled: overage(),
+          spendingBudgetCreditUnits: (cents * current.creditUnitsPerUSD) / 100,
+          ...(hostingDirty() ? { hostingSpendEnabled: hosting() } : {}),
+        },
+        props.companyId
+      )
+      if (owner !== payer) return
+      setDirty(false)
+      setHostingDirty(false)
+      await billing.query.refetch()
+    } catch (error) {
+      if (owner === payer)
+        notifyError(error, t, {
+          operation: t(msg("Unable to save the usage budget")),
+          where: "Settings › Usage",
+        })
+    } finally {
+      if (owner === payer) setBusy(false)
+    }
+  }
+  const money = (current: BillingResources, value: number) =>
+    `$${((Math.sign(value) * Math.round(Math.abs(value) / (current.creditUnitsPerUSD / 100))) / 100).toFixed(2)}`
+  const ready = () =>
+    !!billing.snapshot() && billing.snapshot()?.status !== "unavailable"
+  return (
+    <Show when={ready() || billing.query.isError}>
+      <V2SettingsGroup
+        title={<T>Resource allowances and overage</T>}
+        description={
+          <T>
+            Included resource buckets stay separate. Purchased credits fund
+            authorized overage across resources.
+          </T>
+        }
+      >
+        <div class="space-y-4 p-4">
+          <Show when={billing.query.isError}>
+            <p role="alert">
+              <T>
+                Resource usage could not be refreshed. Financial changes remain
+                disabled.
+              </T>
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => void billing.query.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          </Show>
+          <Show when={billing.snapshot()}>
+            {(current) => (
+              <>
+                <p class="text-sm font-medium">
+                  {current().planName}
+                  <Show when={current().payerScope === "company"}>
+                    {" "}
+                    ·{" "}
+                    <T>
+                      <Var>{current().paidSeats}</Var> paid seats, pooled
+                    </T>
+                  </Show>
+                </p>
+                <Show
+                  when={
+                    current().status === "payment_required" ||
+                    current().status === "unfunded"
+                  }
+                >
+                  <p role="alert" class="text-sm">
+                    <T>
+                      A paid plan is required before new funded work can run.
+                      Existing data remains available for reading, export and
+                      deletion.
+                    </T>
+                  </p>
+                </Show>
+                <Show when={current().status === "legacy"}>
+                  <p class="text-sm">
+                    <T>
+                      Your legacy flexible credits and existing contract
+                      continue. The new restricted buckets apply only after a
+                      voluntary plan change.
+                    </T>
+                  </p>
+                </Show>
+                <Show when={current().periodEnd}>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Monthly allowances reset:{" "}
+                      <Var>
+                        {new Date(current().periodEnd).toLocaleString()}
+                      </Var>
+                      . Storage and retained memories are concurrent capacities.
+                    </T>
+                  </p>
+                </Show>
+                <For
+                  each={current().resources.filter(
+                    (resource) => resource.resource !== "object_storage"
+                  )}
+                >
+                  {(resource) => (
+                    <div class="space-y-1">
+                      <div class="flex flex-wrap justify-between gap-2 text-sm">
+                        <span>
+                          {resourceBillingLabel(resource.resource, t)}
+                        </span>
+                        <span>
+                          <T>
+                            <Var>
+                              {resourceQuantityText(
+                                resource.resource,
+                                resource.quantityUnit,
+                                resource.used,
+                                current().creditUnitsPerUSD
+                              )}
+                            </Var>{" "}
+                            used of{" "}
+                            <Var>
+                              {resourceQuantityText(
+                                resource.resource,
+                                resource.quantityUnit,
+                                resource.included,
+                                current().creditUnitsPerUSD
+                              )}
+                            </Var>
+                          </T>
+                        </span>
+                      </div>
+                      <progress
+                        class="h-2 w-full"
+                        aria-label={resourceBillingLabel(resource.resource, t)}
+                        max={resource.included || 1}
+                        value={Math.min(
+                          resource.included || 1,
+                          resource.used + resource.reserved
+                        )}
+                      />
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Reserved:{" "}
+                          <Var>
+                            {resourceQuantityText(
+                              resource.resource,
+                              resource.quantityUnit,
+                              resource.reserved,
+                              current().creditUnitsPerUSD
+                            )}
+                          </Var>
+                          . Remaining:{" "}
+                          <Var>
+                            {resourceQuantityText(
+                              resource.resource,
+                              resource.quantityUnit,
+                              resource.remaining,
+                              current().creditUnitsPerUSD
+                            )}
+                          </Var>
+                          .
+                        </T>
+                      </p>
+                    </div>
+                  )}
+                </For>
+                <Show
+                  when={
+                    !current().storageUsage &&
+                    current().resources.find(
+                      (resource) => resource.resource === "object_storage"
+                    )
+                  }
+                >
+                  {(storage) => (
+                    <p class="text-sm">
+                      <T>
+                        Excess storage billed this period:{" "}
+                        <Var>
+                          {(
+                            storage().usedDecimal ?? storage().used
+                          ).toLocaleString(undefined, {
+                            maximumFractionDigits: 6,
+                          })}
+                        </Var>{" "}
+                        GB-month. Included storage is the capacity shown below.
+                      </T>
+                    </p>
+                  )}
+                </Show>
+                <Show when={current().storageUsage}>
+                  {(storage) => (
+                    <div class="space-y-1 text-sm">
+                      <p>
+                        <T>
+                          Physical storage:{" "}
+                          <Var>
+                            {(
+                              storage().usedBytes / 1_000_000_000
+                            ).toLocaleString(undefined, {
+                              maximumFractionDigits: 3,
+                            })}
+                          </Var>{" "}
+                          GB. Reserved uploads:{" "}
+                          <Var>
+                            {(
+                              storage().reservedBytes / 1_000_000_000
+                            ).toLocaleString(undefined, {
+                              maximumFractionDigits: 3,
+                            })}
+                          </Var>{" "}
+                          GB.
+                        </T>
+                      </p>
+                      <p>
+                        <T>
+                          Storage this period:{" "}
+                          <Var>
+                            {storage().usedGBMonths.toLocaleString(undefined, {
+                              maximumFractionDigits: 6,
+                            })}
+                          </Var>{" "}
+                          GB-month. Excess above included capacity:{" "}
+                          <Var>
+                            {storage().excessGBMonths.toLocaleString(
+                              undefined,
+                              { maximumFractionDigits: 6 }
+                            )}
+                          </Var>{" "}
+                          GB-month. Charged:{" "}
+                          <Var>
+                            {money(current(), storage().chargedCreditUnits)}
+                          </Var>
+                          .
+                        </T>
+                      </p>
+                      <Show when={!storage().reconciled}>
+                        <p role="status">
+                          <T>
+                            Storage inventory is being reconciled. New uploads
+                            wait until stored objects are accounted for.
+                          </T>
+                        </p>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
+                <For each={current().capacities}>
+                  {(capacity) => (
+                    <div class="space-y-1">
+                      <div class="flex flex-wrap justify-between gap-2 text-sm">
+                        <span>
+                          {resourceBillingLabel(capacity.resource, t)}
+                        </span>
+                        <span>
+                          {resourceQuantityText(
+                            capacity.resource,
+                            "",
+                            capacity.used,
+                            current().creditUnitsPerUSD
+                          )}{" "}
+                          /{" "}
+                          {capacity.limit < 0
+                            ? t(msg("Unlimited"))
+                            : resourceQuantityText(
+                                capacity.resource,
+                                "",
+                                capacity.limit,
+                                current().creditUnitsPerUSD
+                              )}
+                        </span>
+                      </div>
+                      <Show when={capacity.limit >= 0}>
+                        <progress
+                          class="h-2 w-full"
+                          aria-label={resourceBillingLabel(
+                            capacity.resource,
+                            t
+                          )}
+                          max={capacity.limit || 1}
+                          value={Math.min(
+                            capacity.limit || 1,
+                            capacity.used + capacity.reserved
+                          )}
+                        />
+                      </Show>
+                      <Show when={capacity.graceUntil}>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            Capacity grace ends{" "}
+                            <Var>
+                              {new Date(capacity.graceUntil!).toLocaleString()}
+                            </Var>
+                            . Reads, exports and deletion stay available.
+                          </T>
+                        </p>
+                      </Show>
+                    </div>
+                  )}
+                </For>
+                <dl class="grid grid-cols-2 gap-2 text-sm">
+                  <dt>
+                    <T>Purchased-credit balance</T>
+                  </dt>
+                  <dd>{money(current(), current().wallet.balance)}</dd>
+                  <dt>
+                    <T>Reserved for running work</T>
+                  </dt>
+                  <dd>{money(current(), current().wallet.reserved)}</dd>
+                  <dt>
+                    <T>Available for new work</T>
+                  </dt>
+                  <dd>{money(current(), current().wallet.available)}</dd>
+                  <Show when={current().wallet.debt > 0}>
+                    <dt>
+                      <T>Outstanding usage debt</T>
+                    </dt>
+                    <dd>{money(current(), current().wallet.debt)}</dd>
+                  </Show>
+                </dl>
+                <Show
+                  when={
+                    (props.canManage ?? !props.companyId) &&
+                    !isNativePlatform() &&
+                    current().enabled
+                  }
+                >
+                  <form
+                    class="space-y-3 border-t pt-3"
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      void saveBudget()
+                    }}
+                  >
+                    <label class="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={overage()}
+                        onChange={(e) => {
+                          setOverage(e.currentTarget.checked)
+                          setDirty(true)
+                        }}
+                      />
+                      <span>
+                        <T>
+                          Allow paid overage after an included resource bucket
+                          is exhausted
+                        </T>
+                      </span>
+                    </label>
+                    <Show
+                      when={
+                        current().status === "active" &&
+                        current().wallet.hostingSpendEnabled !== undefined
+                      }
+                    >
+                      <label class="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={hosting()}
+                          onChange={(event) => {
+                            setHosting(event.currentTarget.checked)
+                            setHostingDirty(true)
+                            setDirty(true)
+                          }}
+                        />
+                        <span>
+                          <T>
+                            Authorize hosted apps to spend this payer's
+                            purchased credits within the monthly usage budget
+                          </T>
+                        </span>
+                      </label>
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          Public visits to your hosted apps use your credits.
+                          Hosting requires separate consent, paid overage
+                          enabled, and a positive usage budget. Visitors are not
+                          charged.
+                        </T>
+                      </p>
+                    </Show>
+                    <label class="block text-sm">
+                      <T>Monthly paid usage budget (USD)</T>
+                      <Input
+                        inputmode="decimal"
+                        value={budget()}
+                        onInput={(e) => {
+                          setBudget(e.currentTarget.value)
+                          setDirty(true)
+                        }}
+                      />
+                    </label>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        This caps paid overage execution, including reserved
+                        work. A $0 budget blocks paid overage while included
+                        allowances remain available. The automatic recharge
+                        budget separately caps new payment charges.
+                      </T>
+                    </p>
+                    <Button
+                      type="submit"
+                      disabled={
+                        busy() ||
+                        billing.query.isError ||
+                        autoTopUpDollarsToCents(budget()) === null ||
+                        (hostingDirty() &&
+                          hosting() &&
+                          (!overage() ||
+                            autoTopUpDollarsToCents(budget()) === 0))
+                      }
+                    >
+                      <T>Save usage budget</T>
+                    </Button>
+                  </form>
+                </Show>
+              </>
+            )}
+          </Show>
+        </div>
+      </V2SettingsGroup>
+    </Show>
+  )
+}
+
+export default ResourceUsageCard

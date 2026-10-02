@@ -80,6 +80,12 @@ vi.mock("./CreditTopUpCard", () => ({
 vi.mock("./AutoTopUpCard", () => ({
   default: () => <div>Automatic credit top-ups</div>,
 }))
+vi.mock("./ResourceUsageCard", () => ({
+  default: () => <div>Resource usage</div>,
+}))
+vi.mock("./ResourcePlanCard", () => ({
+  default: () => <div>Resource plans</div>,
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({

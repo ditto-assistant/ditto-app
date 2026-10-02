@@ -1,0 +1,331 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import ResourcePlanCard from "./ResourcePlanCard"
+import {
+  plansFixture,
+  resourcesFixture,
+  subscriptionFixture,
+} from "./resourceBilling.test.fixtures"
+
+const mocks = vi.hoisted(() => ({
+  plans: vi.fn(),
+  resources: vi.fn(),
+  subscription: vi.fn(),
+  preview: vi.fn(),
+  confirm: vi.fn(),
+  checkout: vi.fn(),
+  assign: vi.fn(),
+  spacePreview: vi.fn(),
+  spaceConfirm: vi.fn(),
+  native: false,
+  members: [] as Array<{ userUid: string; name: string; status: string }>,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "me" }) }),
+}))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => mocks.native }))
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanyMembers: () => ({
+    isSuccess: true,
+    isError: false,
+    data: { members: mocks.members },
+  }),
+}))
+vi.mock("@/api/billingResources", async (original) => ({
+  ...(await original<typeof import("@/api/billingResources")>()),
+  getBillingPlans: mocks.plans,
+  getBillingResources: mocks.resources,
+}))
+vi.mock("@/api/resourceSubscriptions", () => ({
+  getResourceSubscription: mocks.subscription,
+  previewSubscriptionChange: mocks.preview,
+  confirmSubscriptionChange: mocks.confirm,
+  startResourceCheckout: mocks.checkout,
+  assignBusinessSeat: mocks.assign,
+  previewSpaceAddon: mocks.spacePreview,
+  confirmSpaceAddon: mocks.spaceConfirm,
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+
+function renderCard(companyId?: string, canManage = true) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <ResourcePlanCard companyId={companyId} canManage={canManage} />
+    </QueryClientProvider>
+  ))
+}
+const quote = {
+  amountDueCents: 2150,
+  currency: "usd",
+  effectiveAt: "2026-11-01T00:00:00Z",
+  planKey: "solo",
+  paidSeats: 1,
+  interval: "month",
+  effective: "renewal",
+  prorationDate: 1790812800,
+  quoteId: "bound-quote",
+}
+
+describe("resource plans and voluntary migrations", () => {
+  beforeEach(() => {
+    mocks.native = false
+    mocks.members = []
+    mocks.plans.mockReset().mockResolvedValue(plansFixture())
+    mocks.resources.mockReset().mockResolvedValue(resourcesFixture())
+    mocks.subscription.mockReset().mockResolvedValue(subscriptionFixture())
+    mocks.preview.mockReset().mockResolvedValue(quote)
+    mocks.confirm.mockReset().mockResolvedValue({
+      subscription: subscriptionFixture({
+        pendingChange: {
+          planKey: "solo",
+          paidSeats: 1,
+          effectiveAt: quote.effectiveAt,
+        },
+      }),
+    })
+    mocks.checkout.mockReset()
+    mocks.assign.mockReset()
+    mocks.spacePreview
+      .mockReset()
+      .mockResolvedValue({
+        quoteId: "space-bound-quote",
+        quantity: 2,
+        amountDueCents: 1000,
+        monthlyAmountCents: 1000,
+        currency: "usd",
+        effectiveAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 600000).toISOString(),
+      })
+    mocks.spaceConfirm.mockReset().mockResolvedValue({})
+  })
+  it("requires a payer-bound preview and separate consent before buying extra spaces", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        status: "active",
+        planKey: "pro",
+        extraSpaceSlots: 0,
+      })
+    )
+    renderCard()
+    const input = await screen.findByLabelText("Total extra space slots")
+    fireEvent.input(input, { target: { value: "2" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: "Preview extra spaces" })
+    )
+    await waitFor(() =>
+      expect(mocks.spacePreview).toHaveBeenCalledWith(2, undefined)
+    )
+    const confirm = await screen.findByRole("button", {
+      name: "Confirm extra spaces",
+    })
+    expect(confirm.hasAttribute("disabled")).toBe(true)
+    expect(mocks.spaceConfirm).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByLabelText(/I authorize this recurring space add-on change/)
+    )
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(mocks.spaceConfirm).toHaveBeenCalledWith(
+        2,
+        "space-bound-quote",
+        undefined
+      )
+    )
+  })
+  it("does not sell new space add-ons to a grandfathered contract", async () => {
+    renderCard()
+    await screen.findByText(/Current legacy subscription/)
+    expect(
+      screen.queryByRole("button", { name: "Preview extra spaces" })
+    ).toBeNull()
+  })
+  it("shows the actual legacy price and preserves it without an automatic migration", async () => {
+    renderCard()
+    await screen.findByText(/Current legacy subscription/)
+    expect(screen.getByText(/\$5.00/)).toBeTruthy()
+    expect(
+      screen.getByText(/price, flexible grants, purchased balance/)
+    ).toBeTruthy()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.checkout).not.toHaveBeenCalled()
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText("Ditto Pro")).toBeTruthy()
+    expect(within(table).getByText("20,000")).toBeTruthy()
+    expect(within(table).getByText("500,000")).toBeTruthy()
+    expect(within(table).getByText("250")).toBeTruthy()
+  })
+  it("defaults to renewal and binds confirmation to a real quote and explicit consent", async () => {
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    await screen.findByText(/Quoted amount due/)
+    expect(mocks.preview).toHaveBeenCalledWith(
+      {
+        planKey: "solo",
+        paidSeats: 1,
+        interval: "month",
+        effective: "renewal",
+      },
+      undefined
+    )
+    expect(screen.getByText(/\$21.50/)).toBeTruthy()
+    const confirm = screen.getByRole("button", {
+      name: "Confirm and continue",
+    }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(screen.getByRole("checkbox"))
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(mocks.confirm).toHaveBeenCalledWith(
+        {
+          planKey: "solo",
+          paidSeats: 1,
+          interval: "month",
+          effective: "renewal",
+        },
+        "bound-quote",
+        undefined
+      )
+    )
+  })
+  it("requires a fresh quote after changing the target or timing", async () => {
+    renderCard()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview plan change" })
+    )
+    await screen.findByText(/Quoted amount due/)
+    fireEvent.change(screen.getByLabelText("New plan"), {
+      target: { value: "pro" },
+    })
+    expect(screen.queryByText(/Quoted amount due/)).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    fireEvent.change(screen.getByLabelText("When to change"), {
+      target: { value: "immediate" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Preview plan change" }))
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenLastCalledWith(
+        {
+          planKey: "pro",
+          paidSeats: 1,
+          interval: "month",
+          effective: "immediate",
+        },
+        undefined
+      )
+    )
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+  it("keeps comparisons visible while the rollout is off, without enabling payment actions", async () => {
+    mocks.plans.mockResolvedValue({ ...plansFixture(), enabled: false })
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ available: false })
+    )
+    renderCard()
+    await screen.findByRole("table")
+    expect(screen.getByText(/new plans are being prepared/)).toBeTruthy()
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Preview plan change",
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true)
+  })
+  it("assigns only a purchased company license and excludes pending invitations", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "business",
+        paidSeats: 1,
+        assignedSeats: 0,
+      })
+    )
+    mocks.members = [
+      { userUid: "member-1", name: "Active member", status: "active" },
+      { userUid: "invite-1", name: "Pending invite", status: "invited" },
+    ]
+    mocks.assign.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "business",
+        assignedSeats: 1,
+        assignedMemberUIDs: ["member-1"],
+      })
+    )
+    renderCard("company-1")
+    const member = await screen.findByRole("checkbox", {
+      name: "Active member",
+    })
+    expect(
+      screen.queryByRole("checkbox", { name: "Pending invite" })
+    ).toBeNull()
+    fireEvent.click(member)
+    await waitFor(() =>
+      expect(mocks.assign).toHaveBeenCalledWith("company-1", "member-1", true)
+    )
+  })
+  it("prevents assigning licenses beyond the purchased seat count", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({
+        legacy: false,
+        planKey: "business",
+        paidSeats: 1,
+        assignedSeats: 1,
+        assignedMemberUIDs: ["member-1"],
+      })
+    )
+    mocks.members = [
+      { userUid: "member-1", name: "Licensed member", status: "active" },
+      { userUid: "member-2", name: "Other member", status: "active" },
+    ]
+    renderCard("company-1")
+    expect(
+      (
+        (await screen.findByRole("checkbox", {
+          name: "Other member",
+        })) as HTMLInputElement
+      ).disabled
+    ).toBe(true)
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: "Licensed member",
+        }) as HTMLInputElement
+      ).disabled
+    ).toBe(false)
+  })
+  it("keeps company subscription and licenses read-only for ordinary members", async () => {
+    mocks.subscription.mockResolvedValue(
+      subscriptionFixture({ legacy: false, planKey: "business" })
+    )
+    mocks.members = [
+      { userUid: "member-1", name: "Active member", status: "active" },
+    ]
+    renderCard("company-1", false)
+    await screen.findByRole("table")
+    expect(
+      screen.queryByRole("button", { name: "Preview plan change" })
+    ).toBeNull()
+    expect(mocks.subscription).not.toHaveBeenCalled()
+    expect(screen.queryByRole("checkbox", { name: "Active member" })).toBeNull()
+  })
+  it("keeps native billing on its existing channel", () => {
+    mocks.native = true
+    renderCard()
+    expect(mocks.subscription).not.toHaveBeenCalled()
+    expect(screen.queryByRole("table")).toBeNull()
+  })
+})

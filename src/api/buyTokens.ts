@@ -1,10 +1,10 @@
-import { getToken } from "@/api/auth"
-import { routes } from "@/firebaseConfig"
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
  * Minimum one-time token (credit) top-up amount in whole USD.
  */
-export const MIN_TOKEN_TOPUP_USD = 5
+export const MIN_TOKEN_TOPUP_USD = 25
 export const DEFAULT_TOKEN_TOPUP_USD = MIN_TOKEN_TOPUP_USD
 
 export function normalizeTokenTopUpUsd(usd: number): number {
@@ -25,21 +25,7 @@ export function estimateTokenTopUpTokens(usd: number): number {
   return normalizeTokenTopUpUsd(usd) * 1_000_000_000
 }
 
-/**
- * Starts a Stripe Checkout session for a one-time token (credit) purchase.
- *
- * The legacy `/v1/stripe/checkout-session` endpoint responds with a 303 redirect
- * to Stripe, so we submit a real HTML form (rather than fetch) to let the browser
- * follow the redirect. Authentication is carried in the `authorization` form
- * field, matching the original Stripe checkout forms.
- *
- * Web only — native (Capacitor) builds must hand billing off to the external
- * browser and must not surface in-app Stripe checkout.
- *
- * Resolves true once the browser is leaving for Stripe. Simulator builds never
- * post the form (the demo's CSP blocks it); they open the demo handoff and
- * resolve false so the caller can clear its busy state.
- */
+/** Web funding is quoted by the backend; native products retain RevenueCat. */
 export async function startTokenCheckout(
   usd: number = DEFAULT_TOKEN_TOPUP_USD
 ): Promise<boolean> {
@@ -49,37 +35,30 @@ export async function startTokenCheckout(
     showDemoHandoff()
     return false
   }
-  const result = await getToken()
-  if (result.err || !result.ok) {
-    throw result.err ?? new Error("You must be signed in to buy credits")
-  }
-  const { token, userID, email } = result.ok
-
-  const baseURL = `${window.location.origin}${window.location.pathname}`
-  const fields: Record<string, string> = {
-    authorization: `Bearer ${token}`,
-    user_id: userID,
-    product_type: "ditto_tokens",
-    usd: String(normalizedUsd),
-    success_url: `${baseURL}?tokenSuccess=true`,
-    cancel_url: baseURL,
-  }
-  if (email) fields.email = email
-
-  const form = document.createElement("form")
-  form.method = "POST"
-  form.action = routes.checkoutSession
-  form.style.display = "none"
-
-  for (const [name, value] of Object.entries(fields)) {
-    const input = document.createElement("input")
-    input.type = "hidden"
-    input.name = name
-    input.value = value
-    form.appendChild(input)
-  }
-
-  document.body.appendChild(form)
-  form.submit()
+  const result = await fetchDittoAPIOrThrow(
+    (userId: string) =>
+      `/api/v5/users/${encodeURIComponent(userId)}/billing/credit-checkout`,
+    z.object({ url: z.string().url() }),
+    {
+      method: "POST",
+      body: {
+        amountCents: normalizedUsd * 100,
+        returnUrl: `${window.location.origin}/settings/usage`,
+      },
+    }
+  )
+  window.location.assign(result.url)
   return true
+}
+
+/** Saving billing details does not opt the customer into automatic payments. */
+export function setupCreditFunding(companyId?: string) {
+  const url = companyId
+    ? `/api/v5/companies/${encodeURIComponent(companyId)}/billing/funding/setup`
+    : (userId: string) =>
+        `/api/v5/users/${encodeURIComponent(userId)}/billing/funding/setup`
+  return fetchDittoAPIOrThrow(url, z.object({ url: z.string().url() }), {
+    method: "POST",
+    body: { returnUrl: `${window.location.origin}/settings/usage` },
+  })
 }

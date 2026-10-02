@@ -25,6 +25,8 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { hasErrorStatus } from "@/types/errors"
 import AutoTopUpCard from "./AutoTopUpCard"
+import ResourcePlanCard from "./ResourcePlanCard"
+import ResourceUsageCard from "./ResourceUsageCard"
 
 const fmt = (n: number) => n.toLocaleString()
 
@@ -280,6 +282,20 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           <AutoTopUpCard companyId={props.company.id} />
         </div>
       </Show>
+      <div class="mt-4 space-y-4">
+        <ResourceUsageCard
+          companyId={props.company.id}
+          canManage={
+            props.company.role === "owner" || props.company.role === "admin"
+          }
+        />
+        <ResourcePlanCard
+          companyId={props.company.id}
+          canManage={
+            props.company.role === "owner" || props.company.role === "admin"
+          }
+        />
+      </div>
     </div>
   )
 }

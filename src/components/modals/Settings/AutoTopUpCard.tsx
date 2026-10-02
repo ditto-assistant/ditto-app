@@ -293,9 +293,16 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                   </div>
                   <p class="text-xs text-muted-foreground">
                     <T>
-                      Each top-up must be $5–$1,000. Set a monthly budget
+                      Each top-up must be $25–$1,000. Set a monthly budget
                       between one top-up and $10,000. The threshold cannot
                       exceed the top-up amount.
+                    </T>
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      The recharge budget limits new automatic purchases. It
+                      does not cap spending from credits you already own. Set a
+                      separate usage budget to limit execution.
                     </T>
                   </p>
                   <Show when={!current().enabled}>

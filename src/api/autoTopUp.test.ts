@@ -78,7 +78,7 @@ describe("auto-top-up dollar validation", () => {
     expect(validAutoTopUpLimits(2500, 500, null)).toBe(false)
     expect(validAutoTopUpLimits(2500, 500, 2499)).toBe(false)
     expect(validAutoTopUpLimits(2500, 2501, 5000)).toBe(false)
-    expect(validAutoTopUpLimits(499, 0, 5000)).toBe(false)
+    expect(validAutoTopUpLimits(2499, 0, 5000)).toBe(false)
     expect(validAutoTopUpLimits(100_001, 0, 1_000_000)).toBe(false)
     expect(validAutoTopUpLimits(2500, 0, 1_000_001)).toBe(false)
   })
