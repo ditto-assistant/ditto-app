@@ -23,6 +23,10 @@ import {
 import { notifyError } from "@/lib/errors"
 import { getErrorCode } from "@/types/errors"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
+import {
+  conversationMoveHeldIn,
+  conversationMoveScope,
+} from "@/lib/queuedConversationMove"
 
 /**
  * Moves a conversation out of the chat it is in and into a new one.
@@ -78,16 +82,21 @@ export function useMoveConversation() {
    * Move the conversation that starts at `pairId`. `firstPrompt` is its first
    * message, which names the new chat. `afterReply` marks a move carried out
    * as its reply finished, which waits out a turn the backend has not closed.
+   * `sourceThreadId` is the chat a held request was made in (null for Main);
+   * without it the move is made from the open chat.
    */
   const move = async (
     pairId: string,
     firstPrompt: string,
-    options: { afterReply?: boolean } = {}
+    options: { afterReply?: boolean; sourceThreadId?: string | null } = {}
   ): Promise<void> => {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined || movingPairId() || movingBack()) return
-    const sourceThreadId = threads.activeThreadId()
+    const sourceThreadId =
+      options.sourceThreadId !== undefined
+        ? options.sourceThreadId
+        : threads.activeThreadId()
     const main = resolveMainAgentIdentity(
       kgID,
       threads.sidebarAgents(),
@@ -165,11 +174,19 @@ export function useMoveConversation() {
         queryKey: ["chatAgentThreads", agentId],
       })
 
-      // Open the new chat only if the reader is still where they asked from.
+      // Open the new chat only if the reader is still where they asked from,
+      // and nothing else is waiting to move out of that chat. Leaving a chat
+      // drops the request held in it (see useHeldConversationMove), so opening
+      // the new chat now would lose the next move the reader asked for.
+      // Instead they stay, the held move runs as soon as this one has
+      // finished, and it opens its own new chat.
       if (
         user()?.uid === uid &&
         activeKgID() === kgID &&
-        threads.activeThreadId() === sourceThreadId
+        threads.activeThreadId() === sourceThreadId &&
+        !conversationMoveHeldIn(
+          conversationMoveScope(uid, kgID, sourceThreadId)
+        )
       ) {
         surfaces.openThread(thread.id)
       }

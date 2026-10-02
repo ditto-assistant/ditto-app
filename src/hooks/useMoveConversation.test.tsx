@@ -148,6 +148,23 @@ describe("useMoveConversation", () => {
     expect(api.movingPairId()).toBeNull()
   })
 
+  it("moves a held request from the chat it was asked in, not the open one", async () => {
+    mocks.activeThreadId = "thread-elsewhere"
+    const api = mount()
+
+    await api.move("weather-1", "", { sourceThreadId: "thread-trip" })
+
+    expect(mocks.move).toHaveBeenCalledExactlyOnceWith(
+      "main",
+      "thread-trip",
+      "weather-1",
+      ""
+    )
+    expect(idsAt(sourceKey)).toEqual(["trip-1"])
+    // The reader is not in that chat, so nothing is opened for them.
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
   it("moves out of Main by its alias", async () => {
     mocks.activeThreadId = null
     const api = mount()

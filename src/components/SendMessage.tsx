@@ -166,7 +166,7 @@ import {
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
-  cancelQueuedConversationMove,
+  cancelQueuedConversationMoveIf,
   conversationMoveScope,
   queueConversationMove,
   queuedConversationMove,
@@ -5015,20 +5015,31 @@ export default function SendMessage(props: SendMessageProps) {
       )
       let placementAnnounced = false
       let placementNotice: string | number | undefined
+      let placementSentAt = Number.NaN
+      // Every id this message's row carries on its way to being saved: the
+      // optimistic one, the queued turn's, and the saved pair's. A move asked
+      // for from the divider names one of them.
+      const placementPairIds = new Set<string>()
       // The message never made it: take back the notice that says it was
-      // added, and any move that was asked for from it.
+      // added, and any move that was asked for from it. Only that move: one
+      // asked for since, for another conversation in the chat, still stands.
       const retractHomePlacement = (): void => {
         if (!placementAnnounced) return
         if (placementNotice !== undefined) toast.dismiss(placementNotice)
-        if (queuedConversationMove()?.scope === placementScope) {
-          cancelQueuedConversationMove()
-        }
+        cancelQueuedConversationMoveIf(
+          (queued) =>
+            queued.scope === placementScope &&
+            (queued.pairId === null
+              ? queued.at === placementSentAt
+              : placementPairIds.has(queued.pairId))
+        )
       }
       const announceHomePlacement = (): void => {
         if (!homePlacement || placementAnnounced) return
         placementAnnounced = true
         const scope = placementScope
         const sentAt = Date.now()
+        placementSentAt = sentAt
         placementNotice = toast.info(
           placedChatName
             ? t(msg("Added to {{chat}}"), { chat: placedChatName })
@@ -5047,7 +5058,12 @@ export default function SendMessage(props: SendMessageProps) {
                     composerSurfaces.openThread(placedThreadId)
                   else composerSurfaces.openMainAgent()
                 }
-                queueConversationMove(scope, null, sentAt)
+                queueConversationMove(
+                  scope,
+                  placedThreadId ?? null,
+                  null,
+                  sentAt
+                )
                 // The feed carries the request out at once when the reply
                 // has already finished. If it is still held a moment later,
                 // the reply is still being written: say the press was heard.
@@ -5380,6 +5396,7 @@ export default function SendMessage(props: SendMessageProps) {
             interactiveClientMessageID,
             ...conversationStartOptions
           )
+          placementPairIds.add(optimisticPairID)
           announceHomePlacement()
           // The bubble may keep its optimistic id for a while (or, in the
           // simulator, indefinitely) — the provenance chip must not wait for
@@ -5468,6 +5485,7 @@ export default function SendMessage(props: SendMessageProps) {
               interactiveClientMessageID,
               ...conversationStartOptions
             )
+            placementPairIds.add(optimisticPairID)
             announceHomePlacement()
           }
           addToolResult({
@@ -5526,11 +5544,13 @@ export default function SendMessage(props: SendMessageProps) {
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
-          addCommandMessage(
-            optimisticInput,
-            targetThreadId,
-            result.command.turnID,
-            ...conversationStartOptions
+          placementPairIds.add(
+            addCommandMessage(
+              optimisticInput,
+              targetThreadId,
+              result.command.turnID,
+              ...conversationStartOptions
+            )
           )
           announceHomePlacement()
           applyQueueCommandEvent(result.event)
@@ -5596,6 +5616,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onPairID: (id) => {
             if (!sameSubmissionAccount()) return
+            placementPairIds.add(id)
             finalizeOptimisticMessage(id)
             // Legacy sends have no queue receipt to name the turn; record
             // under the real pair id (the optimistic id is already covered).
@@ -5715,6 +5736,10 @@ export default function SendMessage(props: SendMessageProps) {
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID || generatedOutputBlocked) {
+            // The message is taken off the screen here rather than restored to
+            // the composer. The notice that it was added, and a move asked for
+            // from it, go with it, as for any other failed send.
+            retractHomePlacement()
             rollbackOptimisticMessage({
               uid: userID,
               accountVersion: submissionAccountVersion,
