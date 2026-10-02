@@ -102,6 +102,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [surfaces, setSurfaces] = createSignal<string[]>([])
   const [passphrase, setPassphrase] = createSignal("")
 
+  // Names are also ${secrets.NAME} references, so keep the backend's grammar.
+  const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
+
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
     on(
@@ -165,6 +168,16 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     e.preventDefault()
     if (!name().trim()) {
       toast.error(t(msg("Give the secret a name")))
+      return
+    }
+    if (!validName()) {
+      toast.error(
+        t(
+          msg(
+            "Use a name like BLOCKMACHINE_API_KEY: start with a letter, then use letters, numbers, or underscores (up to 64 characters)."
+          )
+        )
+      )
       return
     }
     if (isEdit()) {
@@ -241,12 +254,31 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               </label>
               <Input
                 id="secret-name"
-                placeholder="STRIPE_API_KEY"
+                placeholder="BLOCKMACHINE_API_KEY"
                 value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
+                onInput={(e) => {
+                  const input = e.currentTarget
+                  const start = input.selectionStart
+                  const end = input.selectionEnd
+                  input.value = input.value.toUpperCase()
+                  input.setSelectionRange(start, end)
+                  setName(input.value)
+                }}
+                maxLength={64}
+                autocapitalize="characters"
+                spellcheck={false}
+                aria-describedby="secret-name-help"
+                aria-invalid={name().trim().length > 0 && !validName()}
                 disabled={isEdit() || pending()}
                 required
               />
+              <p id="secret-name-help" class="text-xs text-muted-foreground">
+                <T>
+                  Start with a letter; use letters, numbers, or underscores (up
+                  to 64 characters). Letters become uppercase. For example:
+                  BLOCKMACHINE_API_KEY.
+                </T>
+              </p>
             </div>
             <div class="space-y-1.5">
               <label for="secret-scope" class="text-sm font-medium">
