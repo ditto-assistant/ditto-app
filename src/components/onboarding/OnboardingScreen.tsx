@@ -570,7 +570,7 @@ export default function OnboardingScreen() {
               <div class="mt-auto rounded-2xl border border-border p-4">
                 <p class="flex items-center gap-2 text-sm font-semibold">
                   <Coins class="h-4 w-4" aria-hidden="true" />
-                  <T>Free tokens</T>
+                  <T>Free credits</T>
                 </p>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {t(msg("{{have}} of {{cap}} — connect apps to earn more."), {
