@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
-  autoModelOffered: false,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -59,8 +58,7 @@ vi.mock("@/components/model-preferences/FusionModeControl", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: (key: string) => () =>
-    key === "auto_model" && mocks.autoModelOffered,
+  useFeature: () => () => false,
 }))
 
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
@@ -268,7 +266,6 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.hasNextPromptModels = false
-    mocks.autoModelOffered = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
       mainModel: "openrouter/current-model",
@@ -293,14 +290,16 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const open = () =>
       render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
 
-    it("is not offered without the feature", () => {
+    it("is offered to everyone, and is off until chosen", () => {
       open()
 
-      expect(screen.queryByTestId("auto-model-control")).toBeNull()
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
     })
 
     it("stores the chosen level as the model and clears the replaced model's thinking effort", () => {
-      mocks.autoModelOffered = true
       open()
 
       expect(screen.getByTestId("auto-model-control")).toHaveAttribute(

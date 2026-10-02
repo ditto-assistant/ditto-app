@@ -4,14 +4,10 @@ import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAutoModel } from "./useAutoModel"
 
 const mocks = vi.hoisted(() => ({
-  flag: false,
   mainModel: "openai/gpt-6-luna" as string,
   update: vi.fn(),
 }))
 
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.flag,
-}))
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     get preferences() {
@@ -29,23 +25,16 @@ const withHook = <T>(read: (auto: ReturnType<typeof useAutoModel>) => T): T =>
   })
 
 beforeEach(() => {
-  mocks.flag = false
   mocks.mainModel = "openai/gpt-6-luna"
   mocks.update.mockReset()
 })
 
 describe("useAutoModel", () => {
-  it("is offered by the flag, and always to someone already on Auto", () => {
-    expect(withHook((auto) => auto.offered())).toBe(false)
+  it("reads the level from the stored model, and none for a picked model", () => {
+    expect(withHook((auto) => auto.level())).toBeUndefined()
 
-    mocks.flag = true
-    expect(withHook((auto) => auto.offered())).toBe(true)
-
-    mocks.flag = false
     mocks.mainModel = "ditto/auto-thorough"
-    expect(
-      withHook((auto) => ({ offered: auto.offered(), level: auto.level() }))
-    ).toEqual({ offered: true, level: "thorough" })
+    expect(withHook((auto) => auto.level())).toBe("thorough")
   })
 
   it("stores the level as the model and drops the old model's reasoning effort", () => {

@@ -621,16 +621,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     <>
       <PickerSurface>
         <div class="v2-model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
-          <Show when={autoModel.offered()}>
-            <AutoModelControl
-              class="mb-2.5"
-              level={autoModel.level()}
-              onChange={(level) => {
-                track("settings", { action: "update", context: "model" })
-                autoModel.setLevel(level)
-              }}
-            />
-          </Show>
+          <AutoModelControl
+            class="mb-2.5"
+            level={autoModel.level()}
+            onChange={(level) => {
+              track("settings", { action: "update", context: "model" })
+              autoModel.setLevel(level)
+            }}
+          />
           <div class="relative">
             <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
