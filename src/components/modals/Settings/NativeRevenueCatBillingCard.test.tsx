@@ -376,13 +376,13 @@ describe("NativeRevenueCatBillingCard", () => {
     ).not.toBeNull()
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
-    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
-    expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("Credits").length).toBeGreaterThan(0)
+    expect(screen.getByText("2.500B credits")).toBeInTheDocument()
     expect(screen.getByText("Subscription")).toBeInTheDocument()
     expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
-    expect(screen.getByText("Tokens/month")).toBeInTheDocument()
-    expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("Credits/month")).toBeInTheDocument()
+    expect(screen.getByText("5.000B credits")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -394,7 +394,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$4.99")).toBeInTheDocument()
-    expect(screen.getByText("10.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("10.000B credits")).toBeInTheDocument()
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
   })
 
@@ -692,9 +692,9 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Flex - TestFlight")).toBeInTheDocument()
-    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Credits").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
     expect(screen.getByText("Flex - Monthly")).toBeInTheDocument()
     expect(
@@ -739,7 +739,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("Flex - TestFlight")).toBeNull()
-    expect(screen.queryByText("Test Tokens")).toBeNull()
+    expect(screen.queryByText("Test Credits")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
@@ -770,7 +770,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.queryByText("Flex - TestFlight")).toBeNull()
   })
 
-  it("shows top-up-only test tokens without locking subscription tiers", () => {
+  it("shows top-up-only test credits without locking subscription tiers", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -791,8 +791,8 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("10.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("10.000B credits").length).toBeGreaterThan(0)
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     ).not.toBeDisabled()
@@ -857,8 +857,8 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
     expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
-    expect(screen.getByText("Tokens/year")).toBeInTheDocument()
-    expect(screen.getByText("50.000B tokens")).toBeInTheDocument()
+    expect(screen.getByText("Credits/year")).toBeInTheDocument()
+    expect(screen.getByText("50.000B credits")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -1258,7 +1258,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
   })
 
-  it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
+  it("retries purchase confirmation until TestFlight credits appear from refresh", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -1297,8 +1297,8 @@ describe("NativeRevenueCatBillingCard", () => {
         ),
       { timeout: 7000 }
     )
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
     expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
       "user-1",
@@ -1308,7 +1308,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(3)
   })
 
-  it("updates displayed TestFlight tokens after a top-up when subscription patch is stale", async () => {
+  it("updates displayed TestFlight credits after a top-up when subscription patch is stale", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -1359,8 +1359,8 @@ describe("NativeRevenueCatBillingCard", () => {
         "TestFlight purchase verified"
       )
     )
-    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
-    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getByText("Test Credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B credits").length).toBeGreaterThan(0)
     mocks.preflightRevenueCatSubscriptionPurchase.mockClear()
 
     fireEvent.click(
@@ -1370,7 +1370,7 @@ describe("NativeRevenueCatBillingCard", () => {
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
     )
-    expect(screen.getAllByText("15.000B tokens").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("15.000B credits").length).toBeGreaterThan(0)
     expect(mocks.preflightRevenueCatSubscriptionPurchase).not.toHaveBeenCalled()
   })
 
