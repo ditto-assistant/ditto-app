@@ -667,7 +667,7 @@ function BillingPicker(props: {
         <BillingPill
           current={props.current}
           value="ditto_tokens"
-          label={t(msg("Ditto tokens"))}
+          label={t(msg("Ditto credits"))}
           onPick={props.onPick}
         />
         <BillingPill
