@@ -94,13 +94,20 @@ function ReturnHint(props: { redirectUri: string }) {
  */
 export function skipsConsent(
   context:
-    | { allowed: boolean; trusted: boolean; member: boolean; external: boolean }
+    | {
+        isApp?: boolean
+        allowed: boolean
+        trusted: boolean
+        member: boolean
+        external: boolean
+      }
     | null
     | undefined,
   scope: string
 ): boolean {
   return (
     !!context &&
+    context.isApp === true &&
     context.allowed &&
     context.trusted &&
     context.member &&
@@ -186,7 +193,7 @@ export function orgScopeNarrowedTo(
   context: { isApp?: boolean; visibility?: string; ownerName?: string } | null
 ): string | null {
   if (!context?.isApp || context.visibility === "public") return null
-  return context.ownerName || null
+  return context.ownerName || "the organization that owns this app"
 }
 
 /** Requested scopes in a stable, user-meaningful order. */
@@ -235,7 +242,14 @@ export function usesAgentConnection(scope?: string): boolean {
     scopes.length === 0 ||
     scopes.some(
       (value) =>
-        !["openid", "profile", "email", "org", "credits:spend"].includes(value)
+        ![
+          "openid",
+          "profile",
+          "email",
+          "org",
+          "operator",
+          "credits:spend",
+        ].includes(value)
     )
   )
 }
@@ -371,6 +385,9 @@ export default function OAuthConsent() {
   }))
   const consentContext = () =>
     contextQuery.isSuccess ? contextQuery.data : null
+  // A registered app's audience is unknown until this answers: never let the
+  // person authorize before they can see whether they are inside it.
+  const contextLoading = () => contextQuery.isLoading
   const accessDenied = () =>
     consentContext()?.isApp === true && consentContext()?.allowed === false
   const externalSignIn = () =>
@@ -502,13 +519,24 @@ export default function OAuthConsent() {
   const busy = () =>
     consentState() === "authorizing" || consentState() === "denying"
 
+  let cancelRequested = false
   const handleAllow = async () => {
     const body = request()
-    if (!hasValidParams() || !body || !selectionReady() || busy()) return
+    if (
+      !hasValidParams() ||
+      !body ||
+      !selectionReady() ||
+      busy() ||
+      contextLoading()
+    )
+      return
+    cancelRequested = false
     setConsentState("authorizing")
     setErrorMessage("")
 
     const result = await createOAuthAuthorize(body, apiBase())
+    // Cancel was pressed while this was in flight: the decline wins.
+    if (cancelRequested) return
 
     if (result.err) {
       setConsentState("error")
@@ -539,7 +567,8 @@ export default function OAuthConsent() {
   // a redirect_uri registered to this client, so a crafted link cannot turn
   // Deny into an open redirect or a javascript: navigation.
   const handleDeny = async () => {
-    if (!hasValidParams() || busy()) return
+    if (!hasValidParams() || consentState() === "denying") return
+    cancelRequested = true
     setConsentState("denying")
     setErrorMessage("")
     const result = await denyOAuthAuthorize(
@@ -566,10 +595,17 @@ export default function OAuthConsent() {
 
   // A trusted sign-in continues on its own, once per account: if it fails the
   // ordinary screen comes back with the error rather than retrying in a loop.
+  // Switching to another account forgets the latch, so coming back to one
+  // whose attempt failed gets one fresh try rather than a stuck screen.
   let autoContinuedFor = ""
+  let lastAccountKey = ""
   createEffect(() => {
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
     const key = `${user()?.uid ?? ""}|${clientId()}`
+    if (key !== lastAccountKey) {
+      lastAccountKey = key
+      autoContinuedFor = ""
+    }
+    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
     if (autoContinuedFor === key) return
     autoContinuedFor = key
     untrack(() => void handleAllow())
@@ -704,14 +740,24 @@ export default function OAuthConsent() {
                       <Show
                         when={accessDenied()}
                         fallback={
-                          <p
-                            role="status"
-                            class="text-center text-sm text-muted-foreground"
-                          >
-                            <T>
-                              Signing you in to <Var>{appName()}</Var>…
-                            </T>
-                          </p>
+                          <div class="space-y-3">
+                            <p
+                              role="status"
+                              class="text-center text-sm text-muted-foreground"
+                            >
+                              <T>
+                                Signing you in to <Var>{appName()}</Var>…
+                              </T>
+                            </p>
+                            <Button
+                              variant="outline"
+                              class="w-full min-h-11"
+                              onClick={handleDeny}
+                              disabled={consentState() === "denying"}
+                            >
+                              <T>Cancel</T>
+                            </Button>
+                          </div>
                         }
                       >
                         <div
@@ -1162,7 +1208,12 @@ export default function OAuthConsent() {
                       <Button
                         class="flex-1 min-h-11"
                         onClick={handleAllow}
-                        disabled={busy() || !request() || !selectionReady()}
+                        disabled={
+                          busy() ||
+                          !request() ||
+                          !selectionReady() ||
+                          contextLoading()
+                        }
                       >
                         {consentState() === "authorizing" ? (
                           <T>Authorizing...</T>

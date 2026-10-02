@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
     endpoints: never[]
   },
   agentsFetch: vi.fn(),
+  contextGate: null as Promise<void> | null,
   context: null as null | {
     isApp: boolean
     allowed: boolean
@@ -124,8 +125,16 @@ vi.mock("@/api/oauth", async (importOriginal) => ({
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () => Promise.resolve(mocks.profile),
-  getConsentContext: () => Promise.resolve(mocks.context),
+  getConsentContext: () =>
+    (mocks.contextGate ?? Promise.resolve()).then(() => mocks.context),
 }))
+
+/** Continue stays disabled until the app's audience is known; wait for that. */
+async function clickContinue() {
+  const button = await screen.findByRole("button", { name: "Continue" })
+  await waitFor(() => expect(button).toBeEnabled())
+  fireEvent.click(button)
+}
 
 const consentAgents = {
   agents: [
@@ -161,7 +170,7 @@ describe("OAuth multi-agent consent UI", () => {
         target: { value: "research" },
       }
     )
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
       agent_id: "research",
@@ -196,7 +205,7 @@ describe("OAuth multi-agent consent UI", () => {
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
       agent_id: "main",
@@ -231,7 +240,7 @@ describe("OAuth multi-agent consent UI", () => {
     fireEvent.input(screen.getByRole("textbox", { name: "New agent name" }), {
       target: { value: "New helper" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
       new_agent_name: "New helper",
@@ -269,7 +278,7 @@ describe("OAuth multi-agent consent UI", () => {
     )
     resolveAgents(consentAgents)
     await screen.findByRole("checkbox", { name: "Research" })
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][1]).toBe(
       "https://staging-api.heyditto.ai"
@@ -284,7 +293,7 @@ describe("OAuth multi-agent consent UI", () => {
     )
     const research = await screen.findByRole("checkbox", { name: "Research" })
     mocks.authorize.mockImplementation(() => new Promise(() => {}))
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     expect(research).toBeDisabled()
     expect(screen.getByRole("combobox", { name: "Connect to" })).toBeDisabled()
   })
@@ -352,7 +361,7 @@ describe("OAuth spending consent UI", () => {
     expect(screen.queryByText("Expires")).toBeNull()
     expect(screen.queryByLabelText("Daily spending limit (USD)")).toBeNull()
     expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].scope).toBe("openid")
     expect(screen.queryByText("Writes into agent")).toBeNull()
@@ -374,7 +383,7 @@ describe("OAuth spending consent UI", () => {
       "https://api.heyditto.ai/mcp",
     ]
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].resource).toBe(
       "https://api.heyditto.ai/admin"
@@ -389,7 +398,7 @@ describe("OAuth spending consent UI", () => {
     expect(screen.queryByText("Connect agents")).toBeNull()
     expect(screen.queryByText("Connection name")).toBeNull()
     expect(screen.getByText("Stay connected while you're away")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
   })
@@ -434,7 +443,7 @@ describe("OAuth spending consent UI", () => {
     // with invalid_grant.
     mocks.params.resource = "https://api.heyditto.ai/admin"
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].resource).toBe(
       "https://api.heyditto.ai/admin"
@@ -458,7 +467,7 @@ describe("OAuth spending consent UI", () => {
     fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
       target: { value: "5" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
@@ -538,7 +547,7 @@ describe("OAuth consent link hardening", () => {
     expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
       "/api/v5/chat-agents?status=active"
     )
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][1]).toBeUndefined()
   })
@@ -609,7 +618,7 @@ describe("OAuth consent link hardening", () => {
     })
     render(withQuery(() => <OAuthConsent />))
     await screen.findByRole("checkbox", { name: "Research" })
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     await screen.findByText(/did not return a redirect/)
     expect(assigned).toEqual([])
@@ -631,9 +640,11 @@ describe("OAuth consent for an organization's app", () => {
     mocks.params._api_base = ""
     mocks.profile = null
     mocks.context = null
+    mocks.contextGate = null
   })
   afterEach(() => {
     mocks.context = null
+    mocks.contextGate = null
     cleanup()
   })
 
@@ -718,8 +729,72 @@ describe("OAuth consent for an organization's app", () => {
     expect(orgScopeNarrowedTo(null)).toBeNull()
   })
 
+  it("treats operator like the other identity scopes, never an agent connection", () => {
+    expect(
+      usesAgentConnection("openid email org operator offline_access")
+    ).toBe(false)
+    expect(usesAgentConnection("operator")).toBe(false)
+    expect(usesAgentConnection("operator memory:read")).toBe(true)
+  })
+
+  it("keeps the org line narrowed when the owner has no name", () => {
+    expect(
+      orgScopeNarrowedTo({ isApp: true, visibility: "internal", ownerName: "" })
+    ).toBe("the organization that owns this app")
+  })
+
+  it("never skips consent without an app context", () => {
+    const trusted = {
+      allowed: true,
+      trusted: true,
+      member: true,
+      external: false,
+    }
+    expect(skipsConsent({ ...trusted, isApp: false }, "openid")).toBe(false)
+    expect(skipsConsent(trusted, "openid")).toBe(false)
+    expect(skipsConsent({ ...trusted, isApp: true }, "openid")).toBe(true)
+  })
+
+  it("holds Continue until the app's audience is known", async () => {
+    let open: () => void = () => {}
+    mocks.contextGate = new Promise<void>((resolve) => (open = resolve))
+    mocks.context = {
+      isApp: true,
+      visibility: "internal",
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    const button = await screen.findByRole("button", { name: "Continue" })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(mocks.authorize).not.toHaveBeenCalled()
+    open()
+    await waitFor(() => expect(button).toBeEnabled())
+  })
+
+  it("lets someone cancel a trusted sign-in that is still in flight", async () => {
+    mocks.authorize.mockReset().mockReturnValue(new Promise(() => {}))
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: true,
+      ownerName: "Acme",
+    }
+    render(withQuery(() => <OAuthConsent />))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledTimes(1))
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(mocks.deny).toHaveBeenCalledTimes(1))
+  })
+
   it("only skips a plain sign-in", () => {
     const member = {
+      isApp: true,
       allowed: true,
       trusted: true,
       member: true,
