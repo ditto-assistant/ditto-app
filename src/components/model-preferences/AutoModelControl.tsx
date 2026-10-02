@@ -1,5 +1,5 @@
 import { Sparkles } from "lucide-solid"
-import { type Component, For, Show } from "solid-js"
+import { type Component, createUniqueId, For, Show } from "solid-js"
 import { msg, T, useT } from "@/i18n"
 import {
   AUTO_LEVELS,
@@ -41,6 +41,10 @@ const LEVEL_DESCRIPTIONS = {
 export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
   const t = useT()
   const enabled = () => props.level !== undefined
+  // The switch is named by its visible label, so a voice-control user who
+  // says "Auto" reaches it (WCAG 2.5.3); the line under it describes it.
+  const labelId = createUniqueId()
+  const descriptionId = createUniqueId()
   const choose = (level: AutoLevel | undefined) => {
     triggerHaptic(VibrationPatterns.Success)
     props.onChange(level)
@@ -76,7 +80,8 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
         type="button"
         role="switch"
         aria-checked={enabled()}
-        aria-label={t(msg("Let Ditto pick the model for each message"))}
+        aria-labelledby={labelId}
+        aria-describedby={descriptionId}
         onClick={() => choose(enabled() ? undefined : DEFAULT_AUTO_LEVEL)}
         class="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
@@ -92,10 +97,13 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
             <Sparkles class="h-4 w-4" aria-hidden="true" />
           </span>
           <span class="min-w-0">
-            <span class="block text-sm font-medium">
+            <span id={labelId} class="block text-sm font-medium">
               <T>Auto</T>
             </span>
-            <span class="block truncate text-[11px] text-muted-foreground">
+            <span
+              id={descriptionId}
+              class="block truncate text-[11px] text-muted-foreground"
+            >
               <T>Ditto picks the model for each message</T>
             </span>
           </span>

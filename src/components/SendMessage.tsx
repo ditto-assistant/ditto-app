@@ -1221,10 +1221,35 @@ export default function SendMessage(props: SendMessageProps) {
         })
       : ""
   )
+  // Auto stays selected and keeps sending text when its details fail to load
+  // (see currentModelButtonState), but what it accepts comes from those
+  // details. Without them nothing is known either way, so attachments wait
+  // and say so honestly instead of claiming Auto does not support them.
+  const autoCapabilitiesUnknown = createMemo(
+    () => isAutoModel(currentModelName()) && currentModelQuery.isError
+  )
+  const autoCapabilitiesUnknownReason = createMemo(() =>
+    autoCapabilitiesUnknown()
+      ? t(msg("Couldn't check what Auto accepts right now. Try again."))
+      : ""
+  )
+  const recheckAutoCapabilities = () => {
+    if (autoCapabilitiesUnknown() && !currentModelQuery.isFetching)
+      void currentModelQuery.refetch()
+  }
+  // Ask again while they are missing, so "Try again" can work even where the
+  // attachment buttons are disabled. Each failed attempt re-arms the timer.
+  createEffect(() => {
+    if (!autoCapabilitiesUnknown()) return
+    void currentModelQuery.errorUpdatedAt
+    const recheck = setTimeout(recheckAutoCapabilities, 30_000)
+    onCleanup(() => clearTimeout(recheck))
+  })
   const imageInputDisabledReason = createMemo(() => {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsImageInput()) {
       return t(msg("{{model}} does not support image input"), {
         model: currentModelLabel(),
@@ -1236,6 +1261,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsFileInput()) {
       return t(msg("{{model}} does not support file input"), {
         model: currentModelLabel(),
@@ -1247,6 +1273,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (!supportsAudioInput()) {
       return t(msg("{{model}} does not support audio input"), {
         model: currentModelLabel(),
@@ -1258,6 +1285,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isUploading()) return t(msg("Uploading files..."))
     if (isCurrentModelLoading()) return t(msg("Loading selected model"))
     if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (autoCapabilitiesUnknown()) return autoCapabilitiesUnknownReason()
     if (
       !supportsImageInput() &&
       !supportsFileInput() &&
@@ -1273,12 +1301,14 @@ export default function SendMessage(props: SendMessageProps) {
     const reason = imageInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
+    recheckAutoCapabilities()
     return true
   }
   const { setMediaUrl } = useMediaViewer()
@@ -6117,26 +6147,36 @@ export default function SendMessage(props: SendMessageProps) {
 
   /** One toast per rejection category, shared by every attachment entry point. */
   const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
-    if (routing.unsupportedImageCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support image input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedAudioCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support audio input"), {
-          model: currentModelLabel(),
-        })
-      )
-    }
-    if (routing.unsupportedDocumentCount > 0) {
-      toast.error(
-        t(msg("{{model}} does not support file input"), {
-          model: currentModelLabel(),
-        })
-      )
+    const unsupportedByModel =
+      routing.unsupportedImageCount +
+      routing.unsupportedAudioCount +
+      routing.unsupportedDocumentCount
+    if (unsupportedByModel > 0 && autoCapabilitiesUnknown()) {
+      // Not known to be unsupported: Auto's details did not load.
+      toast.error(autoCapabilitiesUnknownReason())
+      recheckAutoCapabilities()
+    } else {
+      if (routing.unsupportedImageCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support image input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedAudioCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support audio input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
+      if (routing.unsupportedDocumentCount > 0) {
+        toast.error(
+          t(msg("{{model}} does not support file input"), {
+            model: currentModelLabel(),
+          })
+        )
+      }
     }
     if (routing.docxDisabledCount > 0) {
       toast.error(

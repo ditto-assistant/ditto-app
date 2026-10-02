@@ -83,12 +83,18 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         return t(msg("Used this Auto level's usual model."))
     }
   })
-  // Wall-clock time the model calls took, across every attempt.
+  // Wall-clock time the model calls took, across every attempt. Shown only
+  // when every attempt was timed: a sum missing one would be labelled the
+  // total while undercounting it.
   const totalDurationMs = createMemo(() => {
     const attempts = execution()?.attempts ?? []
-    const timed = attempts.filter((attempt) => attempt.durationMs != null)
-    if (timed.length === 0) return undefined
-    return timed.reduce((sum, attempt) => sum + (attempt.durationMs ?? 0), 0)
+    if (attempts.length === 0) return undefined
+    let total = 0
+    for (const attempt of attempts) {
+      if (attempt.durationMs == null) return undefined
+      total += attempt.durationMs
+    }
+    return total
   })
   const requestedMismatch = createMemo(() => {
     const provenance = execution()

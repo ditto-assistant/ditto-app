@@ -16,7 +16,11 @@ describe("AutoModelControl", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level={undefined} onChange={onChange} />)
 
-    const toggle = screen.getByRole("switch")
+    // Named by its visible label (WCAG 2.5.3), described by the line under it.
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+    expect(toggle).toHaveAccessibleDescription(
+      "Ditto picks the model for each message"
+    )
     expect(toggle).toHaveAttribute("aria-checked", "false")
     // The level choice is not offered until Auto is on.
     expect(screen.queryByRole("radiogroup")).toBeNull()

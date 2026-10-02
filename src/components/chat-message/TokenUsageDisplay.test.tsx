@@ -290,4 +290,34 @@ describe("TokenUsageDisplay", () => {
     fireEvent.click(screen.getByRole("button"))
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
   })
+
+  it("shows the total time only when every attempt was timed", () => {
+    const execution = autoExecution("hard")
+    const first = execution.attempts[0]!
+    const attempts = (second: number | undefined) => ({
+      ...execution,
+      totalAttempts: 2,
+      attempts: [
+        { ...first, outcome: "failed", durationMs: 1200 },
+        { ...first, ordinal: 2, durationMs: second },
+      ],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: attempts(3000) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    unmount()
+
+    // One attempt has no time: 1.2 s would be shown as the total, and it is
+    // not. Each attempt's own time is still listed with it.
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: attempts(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+    expect(screen.getByText(/1200 ms/)).toBeInTheDocument()
+  })
 })
